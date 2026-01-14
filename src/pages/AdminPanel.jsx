@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import Button from '../components/Button';
 import Modal from '../components/Modal';
+import CustomerBilling from '../components/CustomerBilling';
 import {
   getCurrentPayPeriodEntries,
   getAllEntries,
@@ -24,6 +25,7 @@ const AdminPanel = ({ user, onBack }) => {
   const [loading, setLoading] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showRatesModal, setShowRatesModal] = useState(false);
+  const [activeTab, setActiveTab] = useState('payroll'); // 'payroll' or 'billing'
   const [ownerEmail, setOwnerEmail] = useState('');
   const [resendApiKey, setResendApiKey] = useState('');
   const [error, setError] = useState('');
@@ -244,6 +246,33 @@ const AdminPanel = ({ user, onBack }) => {
           </div>
         )}
 
+        {/* Tab Navigation */}
+        <div className="mb-6 flex gap-2 border-b border-gray-200">
+          <button
+            onClick={() => setActiveTab('payroll')}
+            className={`px-6 py-3 font-semibold transition-colors ${
+              activeTab === 'payroll'
+                ? 'border-b-2 border-blue-600 text-blue-600'
+                : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            👥 Employee Payroll
+          </button>
+          <button
+            onClick={() => setActiveTab('billing')}
+            className={`px-6 py-3 font-semibold transition-colors ${
+              activeTab === 'billing'
+                ? 'border-b-2 border-green-600 text-green-600'
+                : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            💰 Customer Billing
+          </button>
+        </div>
+
+        {/* Payroll Tab */}
+        {activeTab === 'payroll' && (
+          <>
         {/* Summary Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 mb-6">
           <div className="bg-white rounded-lg shadow p-4 sm:p-6">
@@ -449,6 +478,18 @@ const AdminPanel = ({ user, onBack }) => {
           <div className="bg-white rounded-lg shadow p-12 text-center text-gray-500">
             No time entries for this pay period yet.
           </div>
+        )}
+          </>
+        )}
+
+        {/* Billing Tab */}
+        {activeTab === 'billing' && (
+          <CustomerBilling
+            ownerEmail={ownerEmail}
+            resendApiKey={resendApiKey}
+            onError={setError}
+            onSuccess={setSuccess}
+          />
         )}
       </div>
 
