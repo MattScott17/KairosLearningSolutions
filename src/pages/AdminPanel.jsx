@@ -14,22 +14,30 @@ import {
   downloadCSV
 } from '../services/emailService';
 import { sendPayPeriodEmailResend } from '../services/resendService';
+import { getAllRates, updateEmployeeRates, calculatePay } from '../services/ratesService';
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '../firebase/config';
 
 const AdminPanel = ({ user, onBack }) => {
   const [entries, setEntries] = useState([]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showRatesModal, setShowRatesModal] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState('');
   const [resendApiKey, setResendApiKey] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [employees, setEmployees] = useState([]);
+  const [rates, setRates] = useState({});
+  const [editingRates, setEditingRates] = useState({});
 
   const payPeriod = getCurrentPayPeriod();
 
   useEffect(() => {
     loadEntries();
     loadSettings();
+    loadEmployeesAndRates();
   }, []);
 
   const loadEntries = async () => {
@@ -52,6 +60,65 @@ const AdminPanel = ({ user, onBack }) => {
       setResendApiKey(data.resendApiKey || '');
     } catch (err) {
       console.error('Failed to load settings:', err);
+    }
+  };
+
+  const loadEmployeesAndRates = async () => {
+    try {
+      // Load all users
+      const usersSnapshot = await getDocs(collection(db, 'users'));
+      const employeesList = usersSnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      setEmployees(employeesList);
+
+      // Load all rates
+      const ratesData = await getAllRates();
+      setRates(ratesData);
+
+      // Initialize editing rates
+      const editing = {};
+      employeesList.forEach(emp => {
+        const empRate = ratesData[emp.id] || { tutoringRate: 0, teachingRate: 0 };
+        editing[emp.id] = {
+          tutoringRate: empRate.tutoringRate || 0,
+          teachingRate: empRate.teachingRate || 0
+        };
+      });
+      setEditingRates(editing);
+    } catch (err) {
+      console.error('Failed to load employees and rates:', err);
+    }
+  };
+
+  const handleRateChange = (employeeId, field, value) => {
+    setEditingRates(prev => ({
+      ...prev,
+      [employeeId]: {
+        ...prev[employeeId],
+        [field]: value
+      }
+    }));
+  };
+
+  const handleSaveRates = async () => {
+    setLoading(true);
+    try {
+      // Save all rates
+      for (const [employeeId, empRates] of Object.entries(editingRates)) {
+        await updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate);
+      }
+
+      // Reload rates
+      await loadEmployeesAndRates();
+      setShowRatesModal(false);
+      setSuccess('Rates updated successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError('Failed to save rates');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -116,7 +183,8 @@ const AdminPanel = ({ user, onBack }) => {
     tutoringHours: 0,
     teachingHours: 0,
     totalEntries: entries.length,
-    totalEdits: 0
+    totalEdits: 0,
+    totalPay: 0
   };
 
   entries.forEach(entry => {
@@ -128,6 +196,10 @@ const AdminPanel = ({ user, onBack }) => {
     }
     summary.totalEdits += (entry.edits || []).length;
   });
+
+  // Calculate total pay
+  const payCalculation = calculatePay(entries, rates);
+  summary.totalPay = payCalculation.totalPay;
 
   // Group entries by employee
   const employeeGroups = {};
@@ -173,35 +245,41 @@ const AdminPanel = ({ user, onBack }) => {
         )}
 
         {/* Summary Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="text-sm text-gray-600 mb-1">Total Hours</div>
-            <div className="text-3xl font-bold text-blue-600">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 mb-6">
+          <div className="bg-white rounded-lg shadow p-4 sm:p-6">
+            <div className="text-xs sm:text-sm text-gray-600 mb-1">Total Hours</div>
+            <div className="text-2xl sm:text-3xl font-bold text-blue-600">
               {summary.totalHours.toFixed(2)}
             </div>
           </div>
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="text-sm text-gray-600 mb-1">Tutoring Hours</div>
-            <div className="text-3xl font-bold text-green-600">
+          <div className="bg-white rounded-lg shadow p-4 sm:p-6">
+            <div className="text-xs sm:text-sm text-gray-600 mb-1">Tutoring Hours</div>
+            <div className="text-2xl sm:text-3xl font-bold text-green-600">
               {summary.tutoringHours.toFixed(2)}
             </div>
           </div>
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="text-sm text-gray-600 mb-1">Teaching Hours</div>
-            <div className="text-3xl font-bold text-purple-600">
+          <div className="bg-white rounded-lg shadow p-4 sm:p-6">
+            <div className="text-xs sm:text-sm text-gray-600 mb-1">Teaching Hours</div>
+            <div className="text-2xl sm:text-3xl font-bold text-purple-600">
               {summary.teachingHours.toFixed(2)}
             </div>
           </div>
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="text-sm text-gray-600 mb-1">Total Entries</div>
-            <div className="text-3xl font-bold text-gray-700">
+          <div className="bg-white rounded-lg shadow p-4 sm:p-6">
+            <div className="text-xs sm:text-sm text-gray-600 mb-1">Total Entries</div>
+            <div className="text-2xl sm:text-3xl font-bold text-gray-700">
               {summary.totalEntries}
+            </div>
+          </div>
+          <div className="bg-white rounded-lg shadow p-4 sm:p-6">
+            <div className="text-xs sm:text-sm text-gray-600 mb-1">Total Pay</div>
+            <div className="text-2xl sm:text-3xl font-bold text-green-700">
+              ${summary.totalPay.toFixed(2)}
             </div>
           </div>
         </div>
 
         {/* Action Buttons */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           <Button
             onClick={handleSendEmail}
             variant="primary"
@@ -218,6 +296,14 @@ const AdminPanel = ({ user, onBack }) => {
             fullWidth
           >
             Export CSV
+          </Button>
+          <Button
+            onClick={() => setShowRatesModal(true)}
+            variant="warning"
+            size="lg"
+            fullWidth
+          >
+            Manage Rates
           </Button>
           <Button
             onClick={() => setShowSettingsModal(true)}
@@ -365,6 +451,69 @@ const AdminPanel = ({ user, onBack }) => {
           </div>
         )}
       </div>
+
+      {/* Rates Management Modal */}
+      <Modal
+        isOpen={showRatesModal}
+        onClose={() => setShowRatesModal(false)}
+        title="Manage Employee Hourly Rates"
+        size="lg"
+      >
+        <div className="space-y-4 max-h-[60vh] overflow-y-auto">
+          {employees.map(employee => (
+            <div key={employee.id} className="bg-gray-50 p-4 rounded-lg">
+              <h3 className="font-semibold text-lg mb-3">{employee.name}</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium mb-1">
+                    Tutoring Rate ($/hour)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editingRates[employee.id]?.tutoringRate || 0}
+                    onChange={(e) => handleRateChange(employee.id, 'tutoringRate', e.target.value)}
+                    className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+                    placeholder="0.00"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">
+                    Teaching Rate ($/hour)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editingRates[employee.id]?.teachingRate || 0}
+                    onChange={(e) => handleRateChange(employee.id, 'teachingRate', e.target.value)}
+                    className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+                    placeholder="0.00"
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-6 flex gap-4">
+          <Button
+            onClick={() => setShowRatesModal(false)}
+            variant="outline"
+            fullWidth
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={handleSaveRates}
+            fullWidth
+            disabled={loading}
+          >
+            Save All Rates
+          </Button>
+        </div>
+      </Modal>
 
       {/* Settings Modal */}
       <Modal

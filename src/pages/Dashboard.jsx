@@ -3,11 +3,14 @@ import { format, differenceInMinutes } from 'date-fns';
 import Button from '../components/Button';
 import Modal from '../components/Modal';
 import PINPad from '../components/PINPad';
+import CalendarView from '../components/CalendarView';
+import PayPeriodOverview from '../components/PayPeriodOverview';
 import {
   clockIn,
   clockOut,
   getActiveEntry,
-  editTimeEntry
+  editTimeEntry,
+  getEmployeeEntries
 } from '../services/timeEntriesService';
 import { getActiveStudents, addStudent } from '../services/studentsService';
 import { verifyAdminPin, logout, isAdmin } from '../services/authService';
@@ -19,12 +22,16 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [showStudentModal, setShowStudentModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
+  const [showNotesModal, setShowNotesModal] = useState(false);
+  const [showCalendarModal, setShowCalendarModal] = useState(false);
   const [clockInType, setClockInType] = useState(null); // 'tutoring' or 'teaching'
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [newStudentName, setNewStudentName] = useState('');
+  const [notes, setNotes] = useState('');
   const [currentTime, setCurrentTime] = useState(new Date());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [myEntries, setMyEntries] = useState([]);
 
   // Edit modal states
   const [editComment, setEditComment] = useState('');
@@ -35,7 +42,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   useEffect(() => {
     loadActiveEntry();
     loadStudents();
+    loadMyEntries();
   }, [user]);
+
+  const loadMyEntries = async () => {
+    try {
+      const entries = await getEmployeeEntries(user.id);
+      setMyEntries(entries);
+    } catch (err) {
+      console.error('Error loading entries:', err);
+    }
+  };
 
   // Update current time every second
   useEffect(() => {
@@ -103,23 +120,36 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     if (type === 'tutoring') {
       setShowStudentModal(true);
     } else {
-      handleClockIn(type, null, null);
+      // Show notes modal before clocking in for teaching
+      setShowNotesModal(true);
     }
   };
 
   const handleStudentSelect = (student) => {
     setSelectedStudent(student);
     setShowStudentModal(false);
-    handleClockIn('tutoring', student.id, student.name);
+    // Show notes modal after selecting student
+    setShowNotesModal(true);
   };
 
-  const handleClockIn = async (type, studentId, studentName) => {
+  const handleNotesSubmit = () => {
+    setShowNotesModal(false);
+    if (clockInType === 'tutoring' && selectedStudent) {
+      handleClockIn('tutoring', selectedStudent.id, selectedStudent.name, notes);
+    } else {
+      handleClockIn('teaching', null, null, notes);
+    }
+    setNotes(''); // Reset notes
+  };
+
+  const handleClockIn = async (type, studentId, studentName, notes) => {
     setLoading(true);
     setError('');
 
     try {
-      const entry = await clockIn(user.id, user.name, type, studentId, studentName);
+      const entry = await clockIn(user.id, user.name, type, studentId, studentName, notes);
       setActiveEntry(entry);
+      await loadMyEntries(); // Reload entries for pay period overview
     } catch (err) {
       setError(err.message);
     } finally {
@@ -250,6 +280,23 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
             {error}
           </div>
         )}
+
+        {/* Pay Period Overview */}
+        <div className="mb-6">
+          <PayPeriodOverview employeeId={user.id} />
+        </div>
+
+        {/* View Calendar Button */}
+        <div className="mb-6">
+          <Button
+            onClick={() => setShowCalendarModal(true)}
+            variant="secondary"
+            size="md"
+            fullWidth
+          >
+            📅 View Calendar
+          </Button>
+        </div>
 
         {/* Status Card */}
         <div className="bg-white rounded-lg shadow-lg p-8 mb-6">
@@ -472,6 +519,62 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
             Confirm & Continue
           </Button>
         </form>
+      </Modal>
+
+      {/* Notes Modal */}
+      <Modal
+        isOpen={showNotesModal}
+        onClose={() => {
+          setShowNotesModal(false);
+          setNotes('');
+        }}
+        title="Add Notes (Optional)"
+        size="md"
+      >
+        <div className="mb-6">
+          <label className="block text-lg font-semibold mb-2">
+            Notes for this session
+          </label>
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="w-full px-4 py-3 text-lg border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+            rows="4"
+            placeholder="Add any notes about this session (optional)..."
+          />
+          <p className="text-sm text-gray-500 mt-2">
+            Examples: Topics covered, student progress, materials used, etc.
+          </p>
+        </div>
+
+        <div className="flex gap-4">
+          <Button
+            onClick={() => {
+              setShowNotesModal(false);
+              setNotes('');
+            }}
+            variant="outline"
+            fullWidth
+          >
+            Cancel
+          </Button>
+          <Button onClick={handleNotesSubmit} fullWidth>
+            Clock In
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Calendar View Modal */}
+      <Modal
+        isOpen={showCalendarModal}
+        onClose={() => setShowCalendarModal(false)}
+        title="My Calendar"
+        size="xl"
+      >
+        <CalendarView
+          entries={myEntries}
+          onClose={() => setShowCalendarModal(false)}
+        />
       </Modal>
 
       {/* Admin PIN Modal */}

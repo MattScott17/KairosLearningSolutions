@@ -19,7 +19,7 @@ const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 8;
 /**
  * Clock in for tutoring or teaching
  */
-export const clockIn = async (employeeId, employeeName, type, studentId = null, studentName = null) => {
+export const clockIn = async (employeeId, employeeName, type, studentId = null, studentName = null, notes = '') => {
   try {
     // Check if already clocked in
     const activeEntry = await getActiveEntry(employeeId);
@@ -36,6 +36,7 @@ export const clockIn = async (employeeId, employeeName, type, studentId = null, 
       type, // 'tutoring' or 'teaching'
       studentId: studentId || null,
       studentName: studentName || null,
+      notes: notes || '',
       clockIn: now.toISOString(),
       clockOut: null,
       totalHours: 0,
