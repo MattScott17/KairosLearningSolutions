@@ -1,15 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
 
-// TODO: Replace with your Firebase project configuration
-// Get these from Firebase Console > Project Settings > General > Your apps > SDK setup and configuration
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.appspot.com",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyCWBW8HfUTl4R39j3JSkTacvFKdz2oGRO0",
+  authDomain: "kairostimetracker.firebaseapp.com",
+  projectId: "kairostimetracker",
+  storageBucket: "kairostimetracker.firebasestorage.app",
+  messagingSenderId: "681323759611",
+  appId: "1:681323759611:web:8b58d9993881ea412f6d5e",
+  measurementId: "G-6YE5GJX3EG"
 };
 
 // Initialize Firebase
