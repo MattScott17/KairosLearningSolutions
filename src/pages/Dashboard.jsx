@@ -36,7 +36,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [adminPinVerified, setAdminPinVerified] = useState(false);
   const [clockActionCompleted, setClockActionCompleted] = useState(false);
   const [showLogoutWarning, setShowLogoutWarning] = useState(false);
-  const [logoutCountdown, setLogoutCountdown] = useState(5);
+  const [logoutCountdown, setLogoutCountdown] = useState(10);
+  const [showClockOutConfirm, setShowClockOutConfirm] = useState(false);
+  const [staySignedInTrigger, setStaySignedInTrigger] = useState(0);
 
   // Responsive breakpoints - tablet first (iPad portrait ~768-1024px)
   const isDesktop = windowWidth > 1200;
@@ -75,49 +77,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     return () => clearInterval(timer);
   }, []);
 
-  // Auto logout after 20 seconds of inactivity (show warning at 15 seconds)
-  // Disabled for admin users
-  useEffect(() => {
-    // Skip auto logout for admin users
-    if (isAdmin(user)) return;
-
-    let warningTimeout;
-    let logoutTimeout;
-
-    const resetTimeouts = () => {
-      if (warningTimeout) clearTimeout(warningTimeout);
-      if (logoutTimeout) clearTimeout(logoutTimeout);
-      setShowLogoutWarning(false);
-      setLogoutCountdown(5);
-
-      // Show warning after 15 seconds
-      warningTimeout = setTimeout(() => {
-        if (!clockActionCompleted) {
-          setShowLogoutWarning(true);
-          setLogoutCountdown(5);
-        }
-      }, 15 * 1000);
-
-      // Logout after 20 seconds
-      logoutTimeout = setTimeout(() => {
-        if (!clockActionCompleted) {
-          handleLogout();
-        }
-      }, 20 * 1000);
-    };
-
-    const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
-    events.forEach(event => document.addEventListener(event, resetTimeouts));
-    resetTimeouts();
-
-    return () => {
-      if (warningTimeout) clearTimeout(warningTimeout);
-      if (logoutTimeout) clearTimeout(logoutTimeout);
-      events.forEach(event => document.removeEventListener(event, resetTimeouts));
-    };
-  }, [clockActionCompleted, user]);
-
-  // Auto logout 10 seconds after clock in/out (show warning at 5 seconds)
+  // Auto logout 40 seconds after clock in/out (show warning at 30 seconds)
+  // Only triggers after a clock action, not on general inactivity
   // Disabled for admin users
   useEffect(() => {
     // Skip auto logout for admin users
@@ -126,17 +87,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     if (clockActionCompleted) {
       const warningTimeout = setTimeout(() => {
         setShowLogoutWarning(true);
-        setLogoutCountdown(5);
-      }, 5 * 1000);
+        setLogoutCountdown(10);
+      }, 30 * 1000);
 
-      const logoutTimeout = setTimeout(() => handleLogout(), 10 * 1000);
+      const logoutTimeout = setTimeout(() => handleLogout(), 40 * 1000);
 
       return () => {
         clearTimeout(warningTimeout);
         clearTimeout(logoutTimeout);
       };
     }
-  }, [clockActionCompleted, user]);
+  }, [clockActionCompleted, staySignedInTrigger, user]);
 
   // Countdown timer when warning is shown
   useEffect(() => {
@@ -150,8 +111,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
   const handleStaySignedIn = () => {
     setShowLogoutWarning(false);
-    setLogoutCountdown(5);
-    setClockActionCompleted(false);
+    setLogoutCountdown(10);
+    // Increment trigger to restart the timeout timer (keeps clockActionCompleted true)
+    setStaySignedInTrigger(prev => prev + 1);
   };
 
   const loadActiveEntry = async () => {
@@ -228,6 +190,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
   const handleClockOut = async () => {
     if (!activeEntry) return;
+    setShowClockOutConfirm(false);
     setLoading(true);
     setError('');
     try {
@@ -689,7 +652,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                       Started at {format(new Date(activeEntry.clockIn), 'h:mm a')}
                     </p>
                     <button
-                      onClick={handleClockOut}
+                      onClick={() => setShowClockOutConfirm(true)}
                       disabled={loading}
                       style={{
                         ...buttonStyle,
@@ -837,6 +800,62 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
       <Modal isOpen={showAdminPinModal} onClose={() => setShowAdminPinModal(false)} title="Admin PIN Required" size="sm">
         <PINPad onComplete={handleAdminPinSubmit} variant="kiosk" />
+      </Modal>
+
+      {/* Clock Out Confirmation Modal */}
+      <Modal isOpen={showClockOutConfirm} onClose={() => setShowClockOutConfirm(false)} title="Clock Out" size="sm">
+        <p style={{ color: '#6b7280', marginBottom: '24px', textAlign: 'center' }}>
+          Are you sure you want to clock out?
+        </p>
+        {activeEntry && (
+          <div style={{
+            marginBottom: '24px',
+            padding: '16px',
+            backgroundColor: '#f9fafb',
+            borderRadius: '12px',
+            textAlign: 'center'
+          }}>
+            <div style={{ fontSize: '24px', fontWeight: 600, fontFamily: 'monospace', color: '#111827' }}>
+              {getElapsedTime()}
+            </div>
+            <div style={{ fontSize: '14px', color: '#6b7280', marginTop: '4px', textTransform: 'capitalize' }}>
+              {activeEntry.type}{activeEntry.studentName && ` with ${activeEntry.studentName}`}
+            </div>
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: '12px' }}>
+          <button
+            onClick={() => setShowClockOutConfirm(false)}
+            style={{
+              flex: 1,
+              padding: '14px',
+              border: '1px solid #d1d5db',
+              borderRadius: '12px',
+              background: 'white',
+              cursor: 'pointer',
+              fontSize: '16px',
+              fontWeight: 500
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleClockOut}
+            style={{
+              flex: 1,
+              padding: '14px',
+              border: 'none',
+              borderRadius: '12px',
+              backgroundColor: '#dc2626',
+              color: 'white',
+              cursor: 'pointer',
+              fontSize: '16px',
+              fontWeight: 600
+            }}
+          >
+            Clock Out
+          </button>
+        </div>
       </Modal>
 
       {/* Logout Warning Modal */}

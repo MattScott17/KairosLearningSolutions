@@ -9,6 +9,7 @@ function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [currentView, setCurrentView] = useState('login'); // 'login', 'create', 'dashboard', 'admin'
   const [loading, setLoading] = useState(true);
+  const [transitioning, setTransitioning] = useState(false);
 
   useEffect(() => {
     // Check if user is already logged in
@@ -41,7 +42,12 @@ function App() {
   const handleLogout = () => {
     logout();
     setCurrentUser(null);
-    setCurrentView('login');
+    // Brief delay to prevent click events from leaking to the login screen
+    setTransitioning(true);
+    setTimeout(() => {
+      setCurrentView('login');
+      setTransitioning(false);
+    }, 150);
   };
 
   const handleViewAdmin = () => {
@@ -52,10 +58,10 @@ function App() {
     setCurrentView('dashboard');
   };
 
-  if (loading) {
+  if (loading || transitioning) {
     return (
       <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-        <div className="text-2xl text-gray-600">Loading...</div>
+        <div className="text-2xl text-gray-600">{transitioning ? '' : 'Loading...'}</div>
       </div>
     );
   }

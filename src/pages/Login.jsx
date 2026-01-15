@@ -269,6 +269,7 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                   key={num}
                   onClick={() => handleNumberClick(num.toString())}
                   disabled={loading}
+                  className="pin-button"
                   style={{
                     width: `${buttonSize}px`,
                     height: `${buttonSize}px`,
@@ -279,10 +280,9 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                     fontWeight: 500,
                     color: '#374151',
                     cursor: 'pointer',
-                    transition: 'background-color 0.15s'
+                    transition: 'background-color 0.15s',
+                    WebkitTapHighlightColor: 'transparent'
                   }}
-                  onMouseOver={(e) => e.target.style.backgroundColor = '#e5e7eb'}
-                  onMouseOut={(e) => e.target.style.backgroundColor = '#f3f4f6'}
                 >
                   {num}
                 </button>
@@ -291,6 +291,7 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
               <button
                 onClick={() => handleNumberClick('0')}
                 disabled={loading}
+                className="pin-button"
                 style={{
                   width: `${buttonSize}px`,
                   height: `${buttonSize}px`,
@@ -301,10 +302,9 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                   fontWeight: 500,
                   color: '#374151',
                   cursor: 'pointer',
-                  transition: 'background-color 0.15s'
+                  transition: 'background-color 0.15s',
+                  WebkitTapHighlightColor: 'transparent'
                 }}
-                onMouseOver={(e) => e.target.style.backgroundColor = '#e5e7eb'}
-                onMouseOut={(e) => e.target.style.backgroundColor = '#f3f4f6'}
               >
                 0
               </button>
@@ -322,7 +322,8 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center'
+                  justifyContent: 'center',
+                  WebkitTapHighlightColor: 'transparent'
                 }}
               >
                 <svg width={Math.round(buttonSize * 0.4)} height={Math.round(buttonSize * 0.4)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -357,6 +358,16 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
         </div>
         </div>
       </div>
+
+      <style>{`
+        .pin-button:hover {
+          background-color: #e5e7eb !important;
+        }
+        .pin-button:active {
+          background-color: #d1d5db !important;
+          transform: scale(0.95);
+        }
+      `}</style>
     </div>
   );
 };
