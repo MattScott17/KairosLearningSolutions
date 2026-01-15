@@ -8,11 +8,25 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
   const [now, setNow] = useState(new Date());
   const [pin, setPin] = useState('');
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+  const [windowHeight, setWindowHeight] = useState(window.innerHeight);
 
   // Responsive breakpoints - match Dashboard
   const isDesktop = windowWidth > 1200;
   const isMobile = windowWidth <= 600;
   const isTablet = !isMobile && !isDesktop;
+
+  // Dynamic sizing based on viewport height for tablets
+  // This ensures the PIN pad fits on smaller tablets like iPad Mini
+  const isSmallTablet = isTablet && windowHeight < 800;
+
+  // Calculate dynamic button size based on available height
+  // Target: fit logo + title + dots + 4 rows of buttons + create account link
+  const getButtonSize = () => {
+    if (isMobile) return 64;
+    if (isSmallTablet) return Math.min(80, Math.floor((windowHeight - 350) / 5));
+    return 100;
+  };
+  const buttonSize = getButtonSize();
 
   // Detect portrait orientation on tablet
   const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth);
@@ -26,7 +40,10 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
   }, []);
 
   useEffect(() => {
-    const handleResize = () => setWindowWidth(window.innerWidth);
+    const handleResize = () => {
+      setWindowWidth(window.innerWidth);
+      setWindowHeight(window.innerHeight);
+    };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
@@ -180,10 +197,10 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
         }}>
         <div style={{ width: '100%', maxWidth: isMobile ? '320px' : '520px' }}>
           {/* Logo Circle */}
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: isMobile ? '16px' : '32px' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: isMobile ? '16px' : isSmallTablet ? '16px' : '32px' }}>
             <div style={{
-              width: isMobile ? '64px' : '120px',
-              height: isMobile ? '64px' : '120px',
+              width: isMobile ? '64px' : isSmallTablet ? '72px' : '120px',
+              height: isMobile ? '64px' : isSmallTablet ? '72px' : '120px',
               borderRadius: '50%',
               backgroundColor: '#f0f5e8',
               display: 'flex',
@@ -191,17 +208,17 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
               justifyContent: 'center',
               overflow: 'hidden'
             }}>
-              <KairosLogo size={isMobile ? 'sm' : 'lg'} variant="icon" />
+              <KairosLogo size={isMobile ? 'sm' : isSmallTablet ? 'md' : 'lg'} variant="icon" />
             </div>
           </div>
 
           {/* Title */}
           <h1 style={{
             textAlign: 'center',
-            fontSize: isMobile ? '22px' : '40px',
+            fontSize: isMobile ? '22px' : isSmallTablet ? '28px' : '40px',
             fontWeight: 600,
             color: '#1f2937',
-            marginBottom: isMobile ? '24px' : '48px'
+            marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '48px'
           }}>
             Enter your PIN
           </h1>
@@ -209,27 +226,27 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
           {/* Error */}
           {error && (
             <div style={{
-              marginBottom: isMobile ? '24px' : '40px',
-              padding: isMobile ? '12px' : '20px',
+              marginBottom: isMobile ? '24px' : isSmallTablet ? '20px' : '40px',
+              padding: isMobile ? '12px' : isSmallTablet ? '12px' : '20px',
               backgroundColor: '#fef2f2',
               border: '1px solid #fecaca',
               borderRadius: '16px',
               color: '#dc2626',
               textAlign: 'center',
-              fontSize: isMobile ? '14px' : '18px'
+              fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '18px'
             }}>
               {error}
             </div>
           )}
 
           {/* PIN Dots */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: isMobile ? '16px' : '32px', marginBottom: isMobile ? '24px' : '48px' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: isMobile ? '16px' : isSmallTablet ? '20px' : '32px', marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '48px' }}>
             {[0, 1, 2, 3].map((i) => (
               <div
                 key={i}
                 style={{
-                  width: isMobile ? '16px' : '28px',
-                  height: isMobile ? '16px' : '28px',
+                  width: isMobile ? '16px' : isSmallTablet ? '20px' : '28px',
+                  height: isMobile ? '16px' : isSmallTablet ? '20px' : '28px',
                   borderRadius: '50%',
                   border: isMobile ? '2px solid' : '3px solid',
                   borderColor: i < pin.length ? '#4e6b35' : '#d1d5db',
@@ -245,7 +262,7 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
             <div style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: isMobile ? '12px' : '24px'
+              gap: isMobile ? '12px' : isSmallTablet ? '12px' : '24px'
             }}>
               {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
                 <button
@@ -253,12 +270,12 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                   onClick={() => handleNumberClick(num.toString())}
                   disabled={loading}
                   style={{
-                    width: isMobile ? '64px' : '100px',
-                    height: isMobile ? '64px' : '100px',
+                    width: `${buttonSize}px`,
+                    height: `${buttonSize}px`,
                     borderRadius: '50%',
                     backgroundColor: '#f3f4f6',
                     border: 'none',
-                    fontSize: isMobile ? '24px' : '40px',
+                    fontSize: `${Math.round(buttonSize * 0.4)}px`,
                     fontWeight: 500,
                     color: '#374151',
                     cursor: 'pointer',
@@ -270,17 +287,17 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                   {num}
                 </button>
               ))}
-              <div style={{ width: isMobile ? '64px' : '100px', height: isMobile ? '64px' : '100px' }} />
+              <div style={{ width: `${buttonSize}px`, height: `${buttonSize}px` }} />
               <button
                 onClick={() => handleNumberClick('0')}
                 disabled={loading}
                 style={{
-                  width: isMobile ? '64px' : '100px',
-                  height: isMobile ? '64px' : '100px',
+                  width: `${buttonSize}px`,
+                  height: `${buttonSize}px`,
                   borderRadius: '50%',
                   backgroundColor: '#f3f4f6',
                   border: 'none',
-                  fontSize: isMobile ? '24px' : '40px',
+                  fontSize: `${Math.round(buttonSize * 0.4)}px`,
                   fontWeight: 500,
                   color: '#374151',
                   cursor: 'pointer',
@@ -295,8 +312,8 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                 onClick={handleBackspace}
                 disabled={loading}
                 style={{
-                  width: isMobile ? '64px' : '100px',
-                  height: isMobile ? '64px' : '100px',
+                  width: `${buttonSize}px`,
+                  height: `${buttonSize}px`,
                   borderRadius: '50%',
                   backgroundColor: 'transparent',
                   border: 'none',
@@ -308,7 +325,7 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                   justifyContent: 'center'
                 }}
               >
-                <svg width={isMobile ? '24' : '40'} height={isMobile ? '24' : '40'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width={Math.round(buttonSize * 0.4)} height={Math.round(buttonSize * 0.4)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414-6.414a2 2 0 011.414-.586H19a2 2 0 012 2v10a2 2 0 01-2 2h-8.172a2 2 0 01-1.414-.586L3 12z" />
                 </svg>
               </button>
@@ -316,13 +333,13 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
           </div>
 
           {loading && (
-            <div style={{ marginTop: isMobile ? '24px' : '40px', textAlign: 'center', color: '#6b7280', fontSize: isMobile ? '14px' : '18px' }}>
+            <div style={{ marginTop: isMobile ? '24px' : isSmallTablet ? '16px' : '40px', textAlign: 'center', color: '#6b7280', fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '18px' }}>
               Logging in...
             </div>
           )}
 
           {/* Create Account */}
-          <div style={{ marginTop: isMobile ? '24px' : '48px', textAlign: 'center' }}>
+          <div style={{ marginTop: isMobile ? '24px' : isSmallTablet ? '20px' : '48px', textAlign: 'center' }}>
             <button
               onClick={onCreateAccount}
               style={{
@@ -331,7 +348,7 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                 color: '#4e6b35',
                 fontWeight: 500,
                 cursor: 'pointer',
-                fontSize: isMobile ? '14px' : '20px'
+                fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '20px'
               }}
             >
               Create New Account
