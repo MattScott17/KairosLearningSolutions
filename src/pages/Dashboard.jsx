@@ -18,12 +18,9 @@ import { verifyAdminPin, logout, isAdmin } from '../services/authService';
 const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [activeEntry, setActiveEntry] = useState(null);
   const [students, setStudents] = useState([]);
-  const [showStudentModal, setShowStudentModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
   const [showNotesModal, setShowNotesModal] = useState(false);
-  const [showCalendarModal, setShowCalendarModal] = useState(false);
-  const [showPayPeriodModal, setShowPayPeriodModal] = useState(false);
   const [clockInType, setClockInType] = useState(null);
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [newStudentName, setNewStudentName] = useState('');
@@ -32,10 +29,31 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [myEntries, setMyEntries] = useState([]);
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 
   const [editComment, setEditComment] = useState('');
   const [showAdminPinModal, setShowAdminPinModal] = useState(false);
   const [adminPinVerified, setAdminPinVerified] = useState(false);
+  const [clockActionCompleted, setClockActionCompleted] = useState(false);
+  const [showLogoutWarning, setShowLogoutWarning] = useState(false);
+  const [logoutCountdown, setLogoutCountdown] = useState(5);
+
+  // Responsive breakpoints - tablet first (iPad portrait ~768-1024px)
+  const isDesktop = windowWidth > 1200;
+  const isMobile = windowWidth <= 600;
+  const isTablet = !isMobile && !isDesktop;
+
+  // Detect portrait orientation on tablet
+  const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setWindowWidth(window.innerWidth);
+      setIsPortrait(window.innerHeight > window.innerWidth);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   useEffect(() => {
     loadActiveEntry();
@@ -57,20 +75,84 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     return () => clearInterval(timer);
   }, []);
 
+  // Auto logout after 20 seconds of inactivity (show warning at 15 seconds)
+  // Disabled for admin users
   useEffect(() => {
-    let timeout;
-    const resetTimeout = () => {
-      if (timeout) clearTimeout(timeout);
-      timeout = setTimeout(() => handleLogout(), 15 * 60 * 1000);
+    // Skip auto logout for admin users
+    if (isAdmin(user)) return;
+
+    let warningTimeout;
+    let logoutTimeout;
+
+    const resetTimeouts = () => {
+      if (warningTimeout) clearTimeout(warningTimeout);
+      if (logoutTimeout) clearTimeout(logoutTimeout);
+      setShowLogoutWarning(false);
+      setLogoutCountdown(5);
+
+      // Show warning after 15 seconds
+      warningTimeout = setTimeout(() => {
+        if (!clockActionCompleted) {
+          setShowLogoutWarning(true);
+          setLogoutCountdown(5);
+        }
+      }, 15 * 1000);
+
+      // Logout after 20 seconds
+      logoutTimeout = setTimeout(() => {
+        if (!clockActionCompleted) {
+          handleLogout();
+        }
+      }, 20 * 1000);
     };
+
     const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
-    events.forEach(event => document.addEventListener(event, resetTimeout));
-    resetTimeout();
+    events.forEach(event => document.addEventListener(event, resetTimeouts));
+    resetTimeouts();
+
     return () => {
-      if (timeout) clearTimeout(timeout);
-      events.forEach(event => document.removeEventListener(event, resetTimeout));
+      if (warningTimeout) clearTimeout(warningTimeout);
+      if (logoutTimeout) clearTimeout(logoutTimeout);
+      events.forEach(event => document.removeEventListener(event, resetTimeouts));
     };
-  }, []);
+  }, [clockActionCompleted, user]);
+
+  // Auto logout 10 seconds after clock in/out (show warning at 5 seconds)
+  // Disabled for admin users
+  useEffect(() => {
+    // Skip auto logout for admin users
+    if (isAdmin(user)) return;
+
+    if (clockActionCompleted) {
+      const warningTimeout = setTimeout(() => {
+        setShowLogoutWarning(true);
+        setLogoutCountdown(5);
+      }, 5 * 1000);
+
+      const logoutTimeout = setTimeout(() => handleLogout(), 10 * 1000);
+
+      return () => {
+        clearTimeout(warningTimeout);
+        clearTimeout(logoutTimeout);
+      };
+    }
+  }, [clockActionCompleted, user]);
+
+  // Countdown timer when warning is shown
+  useEffect(() => {
+    if (showLogoutWarning && logoutCountdown > 0) {
+      const interval = setInterval(() => {
+        setLogoutCountdown(prev => prev - 1);
+      }, 1000);
+      return () => clearInterval(interval);
+    }
+  }, [showLogoutWarning, logoutCountdown]);
+
+  const handleStaySignedIn = () => {
+    setShowLogoutWarning(false);
+    setLogoutCountdown(5);
+    setClockActionCompleted(false);
+  };
 
   const loadActiveEntry = async () => {
     try {
@@ -96,10 +178,13 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     }
   };
 
+  // View state: 'clockIn' | 'studentSelect' | 'payPeriod' | 'calendar'
+  const [currentView, setCurrentView] = useState('clockIn');
+
   const handleClockInClick = (type) => {
     setClockInType(type);
     if (type === 'tutoring') {
-      setShowStudentModal(true);
+      setCurrentView('studentSelect');
     } else {
       setShowNotesModal(true);
     }
@@ -107,8 +192,13 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
   const handleStudentSelect = (student) => {
     setSelectedStudent(student);
-    setShowStudentModal(false);
+    setCurrentView('clockIn');
     setShowNotesModal(true);
+  };
+
+  const handleBackToClockIn = () => {
+    setCurrentView('clockIn');
+    setClockInType(null);
   };
 
   const handleNotesSubmit = () => {
@@ -128,6 +218,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       const entry = await clockIn(user.id, user.name, type, studentId, studentName, sessionNotes);
       setActiveEntry(entry);
       await loadMyEntries();
+      setClockActionCompleted(true);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -142,6 +233,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     try {
       await clockOut(activeEntry.id);
       setActiveEntry(null);
+      setClockActionCompleted(true);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -214,55 +306,130 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const isPM = hour >= 12;
   const displayHour = hour % 12 || 12;
 
+  // Tablet-optimized button style with large touch targets
   const buttonStyle = {
     width: '100%',
-    padding: '24px',
+    padding: '28px 24px',
     borderRadius: '16px',
     border: 'none',
-    fontSize: '18px',
+    fontSize: '20px',
     fontWeight: 600,
     cursor: 'pointer',
-    transition: 'background-color 0.15s'
+    transition: 'background-color 0.15s',
+    WebkitTapHighlightColor: 'transparent'
   };
 
-  return (
-    <div style={{ display: 'flex', minHeight: '100vh' }}>
-      {/* Left Panel */}
+  // Show rotation prompt on tablet in portrait mode
+  if (isTablet && isPortrait) {
+    return (
       <div style={{
-        width: '400px',
-        minHeight: '100vh',
+        height: '100vh',
         backgroundColor: '#4e6b35',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
         color: 'white',
         padding: '40px',
-        display: 'flex',
-        flexDirection: 'column'
+        textAlign: 'center'
       }}>
-        <div>
-          <div style={{ fontSize: '14px', opacity: 0.8 }}>
-            {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+        <div style={{
+          width: '80px',
+          height: '80px',
+          marginBottom: '24px',
+          animation: 'rotate-phone 2s ease-in-out infinite'
+        }}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ width: '100%', height: '100%' }}>
+            <rect x="5" y="2" width="14" height="20" rx="2" />
+            <line x1="12" y1="18" x2="12" y2="18" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </div>
+        <h2 style={{ fontSize: '24px', fontWeight: 600, marginBottom: '12px' }}>
+          Please Rotate Your Device
+        </h2>
+        <p style={{ fontSize: '16px', opacity: 0.8 }}>
+          This app works best in landscape mode
+        </p>
+        <style>{`
+          @keyframes rotate-phone {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(90deg); }
+          }
+        `}</style>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{
+      display: 'flex',
+      flexDirection: isMobile ? 'column' : 'row',
+      height: '100vh',
+      overflow: 'hidden'
+    }}>
+      {/* Left Panel - optimized for tablet */}
+      <div style={{
+        width: isMobile ? '100%' : isDesktop ? '400px' : '300px',
+        height: isMobile ? 'auto' : '100vh',
+        backgroundColor: '#4e6b35',
+        color: 'white',
+        padding: isMobile ? '20px' : isDesktop ? '32px' : '24px',
+        display: 'flex',
+        flexDirection: 'column',
+        flexShrink: 0,
+        overflow: 'hidden',
+        boxSizing: 'border-box'
+      }}>
+        <div style={{
+          display: 'flex',
+          flexDirection: isMobile ? 'row' : 'column',
+          justifyContent: isMobile ? 'space-between' : 'flex-start',
+          alignItems: isMobile ? 'center' : 'flex-start'
+        }}>
+          <div>
+            <div style={{ fontSize: isMobile ? '16px' : isDesktop ? '20px' : '18px', opacity: 0.8 }}>
+              {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+            </div>
+            <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
+              <span style={{ fontSize: isMobile ? '56px' : isDesktop ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
+                {displayHour}:{minute}
+              </span>
+              <span style={{ fontSize: isMobile ? '22px' : isDesktop ? '36px' : '28px', marginLeft: '8px', opacity: 0.8 }}>
+                {isPM ? 'pm' : 'am'}
+              </span>
+            </div>
           </div>
-          <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
-            <span style={{ fontSize: '80px', fontWeight: 300, letterSpacing: '-2px' }}>
-              {displayHour}:{minute}
-            </span>
-            <span style={{ fontSize: '28px', marginLeft: '8px', opacity: 0.8 }}>
-              {isPM ? 'pm' : 'am'}
-            </span>
-          </div>
+
+          {/* Clock In Status - inline on mobile */}
+          {activeEntry && isMobile && (
+            <div style={{
+              padding: '12px 16px',
+              backgroundColor: 'rgba(255,255,255,0.1)',
+              borderRadius: '12px',
+              textAlign: 'right'
+            }}>
+              <div style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '1px', color: '#8fbc3f' }}>
+                Clocked In
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 300, fontFamily: 'monospace', marginTop: '4px' }}>
+                {getElapsedTime()}
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Clock In Status */}
-        {activeEntry && (
+        {/* Clock In Status - block on tablet/desktop */}
+        {activeEntry && !isMobile && (
           <div style={{
-            marginTop: '32px',
-            padding: '20px',
+            marginTop: '24px',
+            padding: '18px',
             backgroundColor: 'rgba(255,255,255,0.1)',
             borderRadius: '12px'
           }}>
             <div style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '1px', color: '#8fbc3f' }}>
               Clocked In
             </div>
-            <div style={{ fontSize: '36px', fontWeight: 300, fontFamily: 'monospace', marginTop: '8px' }}>
+            <div style={{ fontSize: isDesktop ? '36px' : '32px', fontWeight: 300, fontFamily: 'monospace', marginTop: '8px' }}>
               {getElapsedTime()}
             </div>
             <div style={{ fontSize: '14px', opacity: 0.8, marginTop: '8px', textTransform: 'capitalize' }}>
@@ -272,72 +439,78 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         )}
 
         {/* Quick Actions */}
-        <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <button
-            onClick={() => setShowPayPeriodModal(true)}
-            style={{
-              width: '100%',
-              padding: '12px 16px',
-              backgroundColor: 'rgba(255,255,255,0.1)',
-              border: 'none',
-              borderRadius: '8px',
-              color: 'white',
-              textAlign: 'left',
-              cursor: 'pointer',
-              fontSize: '14px'
-            }}
-          >
-            View Pay Period
-          </button>
-          <button
-            onClick={() => setShowCalendarModal(true)}
-            style={{
-              width: '100%',
-              padding: '12px 16px',
-              backgroundColor: 'rgba(255,255,255,0.1)',
-              border: 'none',
-              borderRadius: '8px',
-              color: 'white',
-              textAlign: 'left',
-              cursor: 'pointer',
-              fontSize: '14px'
-            }}
-          >
-            View Calendar
-          </button>
-          {isAdmin(user) && (
+        {!isMobile && (
+          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <button
-              onClick={onViewAdmin}
+              onClick={() => setCurrentView('payPeriod')}
               style={{
                 width: '100%',
-                padding: '12px 16px',
-                backgroundColor: 'rgba(255,255,255,0.1)',
+                padding: '14px 16px',
+                backgroundColor: currentView === 'payPeriod' ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.1)',
                 border: 'none',
-                borderRadius: '8px',
+                borderRadius: '10px',
                 color: 'white',
                 textAlign: 'left',
                 cursor: 'pointer',
-                fontSize: '14px'
+                fontSize: '15px',
+                transition: 'background-color 0.15s'
               }}
             >
-              Admin Panel
+              View Pay Period
             </button>
-          )}
-        </div>
+            <button
+              onClick={() => setCurrentView('calendar')}
+              style={{
+                width: '100%',
+                padding: '14px 16px',
+                backgroundColor: currentView === 'calendar' ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.1)',
+                border: 'none',
+                borderRadius: '10px',
+                color: 'white',
+                textAlign: 'left',
+                cursor: 'pointer',
+                fontSize: '15px',
+                transition: 'background-color 0.15s'
+              }}
+            >
+              View Calendar
+            </button>
+            {isAdmin(user) && (
+              <button
+                onClick={onViewAdmin}
+                style={{
+                  width: '100%',
+                  padding: '14px 16px',
+                  backgroundColor: 'rgba(255,255,255,0.1)',
+                  border: 'none',
+                  borderRadius: '10px',
+                  color: 'white',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  fontSize: '15px'
+                }}
+              >
+                Admin Panel
+              </button>
+            )}
+          </div>
+        )}
 
-        <div style={{ marginTop: '32px', paddingTop: '32px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
-          <KairosLogo size="sm" className="brightness-0 invert" />
-          <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Time Tracker Kiosk</p>
-        </div>
+        {!isMobile && (
+          <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+            <KairosLogo size="sm" className="brightness-0 invert" />
+            <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Time Tracker Kiosk</p>
+          </div>
+        )}
       </div>
 
       {/* Right Panel */}
-      <div style={{ flex: 1, backgroundColor: '#f9fafb', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: 1, backgroundColor: '#f9fafb', display: 'flex', flexDirection: 'column', minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto' }}>
         {/* Header */}
         <div style={{
           backgroundColor: 'white',
           borderBottom: '1px solid #e5e7eb',
-          padding: '16px 32px',
+          padding: isMobile ? '12px 16px' : '16px 32px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center'
@@ -358,7 +531,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
               color: '#6b7280',
               fontWeight: 500,
               cursor: 'pointer',
-              fontSize: '14px'
+              fontSize: '15px',
+              padding: '8px 12px'
             }}
           >
             Sign Out
@@ -368,7 +542,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         {/* Error */}
         {error && (
           <div style={{
-            margin: '24px 32px 0',
+            margin: isMobile ? '16px' : '24px 32px 0',
             padding: '12px 16px',
             backgroundColor: '#fef2f2',
             border: '1px solid #fecaca',
@@ -381,117 +555,212 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         )}
 
         {/* Main Content */}
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px' }}>
-          <div style={{ width: '100%', maxWidth: '400px' }}>
-            {!activeEntry ? (
-              <div>
-                <p style={{ textAlign: 'center', color: '#6b7280', marginBottom: '24px' }}>
-                  What are you working on?
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <button
-                    onClick={() => handleClockInClick('tutoring')}
-                    disabled={loading}
-                    style={{
-                      ...buttonStyle,
-                      backgroundColor: '#4e6b35',
-                      color: 'white'
-                    }}
-                  >
-                    Clock In - Tutoring
-                  </button>
-                  <button
-                    onClick={() => handleClockInClick('teaching')}
-                    disabled={loading}
-                    style={{
-                      ...buttonStyle,
-                      backgroundColor: '#6b8e23',
-                      color: 'white'
-                    }}
-                  >
-                    Clock In - Teaching
-                  </button>
-                </div>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'auto', padding: isMobile ? '24px 16px' : '32px' }}>
+          {/* Clock In View */}
+          {(currentView === 'clockIn' || currentView === 'studentSelect') && (
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ width: '100%', maxWidth: isMobile ? '100%' : '420px' }}>
+                {!activeEntry ? (
+                  <div>
+                    {currentView === 'clockIn' ? (
+                      <>
+                        <h2 style={{
+                          textAlign: 'center',
+                          fontSize: '32px',
+                          fontWeight: 700,
+                          color: '#111827',
+                          marginBottom: '32px'
+                        }}>
+                          Clock In
+                        </h2>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                          <button
+                            onClick={() => handleClockInClick('tutoring')}
+                            disabled={loading}
+                            style={{
+                              ...buttonStyle,
+                              backgroundColor: '#4e6b35',
+                              color: 'white'
+                            }}
+                          >
+                            Tutoring
+                          </button>
+                          <button
+                            onClick={() => handleClockInClick('teaching')}
+                            disabled={loading}
+                            style={{
+                              ...buttonStyle,
+                              backgroundColor: '#6b8e23',
+                              color: 'white'
+                            }}
+                          >
+                            Teaching
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          onClick={handleBackToClockIn}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#6b7280',
+                            fontSize: '14px',
+                            cursor: 'pointer',
+                            marginBottom: '16px',
+                            padding: '4px 0',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          ← Back
+                        </button>
+                        <h2 style={{
+                          textAlign: 'center',
+                          fontSize: '24px',
+                          fontWeight: 700,
+                          color: '#111827',
+                          marginBottom: '24px'
+                        }}>
+                          Select Student
+                        </h2>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
+                          {students.map((student) => (
+                            <button
+                              key={student.id}
+                              onClick={() => handleStudentSelect(student)}
+                              style={{
+                                width: '100%',
+                                padding: '16px 20px',
+                                textAlign: 'left',
+                                backgroundColor: 'white',
+                                border: '1px solid #e5e7eb',
+                                borderRadius: '12px',
+                                cursor: 'pointer',
+                                fontSize: '16px',
+                                fontWeight: 500,
+                                transition: 'all 0.15s'
+                              }}
+                            >
+                              {student.name}
+                            </button>
+                          ))}
+                        </div>
+                        <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid #e5e7eb' }}>
+                          <button
+                            onClick={() => { setCurrentView('clockIn'); setShowAddStudentModal(true); }}
+                            style={{ width: '100%', padding: '12px', background: 'none', border: 'none', color: '#4e6b35', fontWeight: 500, cursor: 'pointer', fontSize: '15px' }}
+                          >
+                            + Add New Student
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ textAlign: 'center' }}>
+                    <div style={{
+                      width: '96px',
+                      height: '96px',
+                      margin: '0 auto 24px',
+                      borderRadius: '50%',
+                      backgroundColor: 'rgba(143, 188, 63, 0.2)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}>
+                      <div style={{
+                        width: '16px',
+                        height: '16px',
+                        borderRadius: '50%',
+                        backgroundColor: '#6b8e23',
+                        animation: 'pulse 2s infinite'
+                      }} />
+                    </div>
+                    <h2 style={{ fontSize: '24px', fontWeight: 600, color: '#111827', marginBottom: '8px' }}>
+                      Session in Progress
+                    </h2>
+                    <p style={{ color: '#6b7280', textTransform: 'capitalize', marginBottom: '4px' }}>
+                      {activeEntry.type}{activeEntry.studentName && ` with ${activeEntry.studentName}`}
+                    </p>
+                    <p style={{ color: '#9ca3af', fontSize: '14px', marginBottom: '32px' }}>
+                      Started at {format(new Date(activeEntry.clockIn), 'h:mm a')}
+                    </p>
+                    <button
+                      onClick={handleClockOut}
+                      disabled={loading}
+                      style={{
+                        ...buttonStyle,
+                        backgroundColor: '#dc2626',
+                        color: 'white'
+                      }}
+                    >
+                      Clock Out
+                    </button>
+                  </div>
+                )}
               </div>
-            ) : (
-              <div style={{ textAlign: 'center' }}>
-                <div style={{
-                  width: '96px',
-                  height: '96px',
-                  margin: '0 auto 24px',
-                  borderRadius: '50%',
-                  backgroundColor: 'rgba(143, 188, 63, 0.2)',
+            </div>
+          )}
+
+          {/* Pay Period View */}
+          {currentView === 'payPeriod' && (
+            <div style={{ flex: 1 }}>
+              <button
+                onClick={() => setCurrentView('clockIn')}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#6b7280',
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                  marginBottom: '20px',
+                  padding: '4px 0',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center'
-                }}>
-                  <div style={{
-                    width: '16px',
-                    height: '16px',
-                    borderRadius: '50%',
-                    backgroundColor: '#6b8e23',
-                    animation: 'pulse 2s infinite'
-                  }} />
-                </div>
-                <h2 style={{ fontSize: '24px', fontWeight: 600, color: '#111827', marginBottom: '8px' }}>
-                  Session in Progress
-                </h2>
-                <p style={{ color: '#6b7280', textTransform: 'capitalize', marginBottom: '4px' }}>
-                  {activeEntry.type}{activeEntry.studentName && ` with ${activeEntry.studentName}`}
-                </p>
-                <p style={{ color: '#9ca3af', fontSize: '14px', marginBottom: '32px' }}>
-                  Started at {format(new Date(activeEntry.clockIn), 'h:mm a')}
-                </p>
+                  gap: '4px'
+                }}
+              >
+                ← Back to Clock In
+              </button>
+              <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#111827', marginBottom: '24px' }}>
+                Pay Period Overview
+              </h2>
+              <PayPeriodOverview employeeId={user.id} />
+            </div>
+          )}
+
+          {/* Calendar View */}
+          {currentView === 'calendar' && (
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ width: '100%', maxWidth: '500px' }}>
                 <button
-                  onClick={handleClockOut}
-                  disabled={loading}
+                  onClick={() => setCurrentView('clockIn')}
                   style={{
-                    ...buttonStyle,
-                    backgroundColor: '#dc2626',
-                    color: 'white'
+                    background: 'none',
+                    border: 'none',
+                    color: '#6b7280',
+                    fontSize: '14px',
+                    cursor: 'pointer',
+                    marginBottom: '16px',
+                    padding: '4px 0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px'
                   }}
                 >
-                  Clock Out
+                  ← Back to Clock In
                 </button>
+                <CalendarView entries={myEntries} />
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Modals */}
-      <Modal isOpen={showStudentModal} onClose={() => setShowStudentModal(false)} title="Select Student" size="md">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '400px', overflowY: 'auto' }}>
-          {students.map((student) => (
-            <button
-              key={student.id}
-              onClick={() => handleStudentSelect(student)}
-              style={{
-                width: '100%',
-                padding: '16px',
-                textAlign: 'left',
-                backgroundColor: '#f9fafb',
-                border: 'none',
-                borderRadius: '12px',
-                cursor: 'pointer',
-                fontSize: '16px',
-                fontWeight: 500
-              }}
-            >
-              {student.name}
-            </button>
-          ))}
-        </div>
-        <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid #e5e7eb' }}>
-          <button
-            onClick={() => { setShowStudentModal(false); setShowAddStudentModal(true); }}
-            style={{ width: '100%', padding: '12px', background: 'none', border: 'none', color: '#4e6b35', fontWeight: 500, cursor: 'pointer' }}
-          >
-            + Add New Student
-          </button>
-        </div>
-      </Modal>
-
       <Modal isOpen={showAddStudentModal} onClose={() => setShowAddStudentModal(false)} title="Add New Student" size="sm">
         <form onSubmit={handleAddStudent}>
           <input
@@ -521,14 +790,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
           <button onClick={() => { setShowNotesModal(false); setNotes(''); }} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: 'pointer' }}>Skip</button>
           <button onClick={handleNotesSubmit} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer' }}>Clock In</button>
         </div>
-      </Modal>
-
-      <Modal isOpen={showPayPeriodModal} onClose={() => setShowPayPeriodModal(false)} title="Pay Period Overview" size="lg">
-        <PayPeriodOverview employeeId={user.id} />
-      </Modal>
-
-      <Modal isOpen={showCalendarModal} onClose={() => setShowCalendarModal(false)} title="My Calendar" size="xl">
-        <CalendarView entries={myEntries} onClose={() => setShowCalendarModal(false)} />
       </Modal>
 
       <Modal isOpen={showEditModal} onClose={() => {}} title="Verify Time Entry" size="md">
@@ -577,6 +838,78 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       <Modal isOpen={showAdminPinModal} onClose={() => setShowAdminPinModal(false)} title="Admin PIN Required" size="sm">
         <PINPad onComplete={handleAdminPinSubmit} variant="kiosk" />
       </Modal>
+
+      {/* Logout Warning Modal */}
+      {showLogoutWarning && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.5)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000
+        }}>
+          <div style={{
+            backgroundColor: 'white',
+            borderRadius: '20px',
+            padding: '32px',
+            textAlign: 'center',
+            maxWidth: '320px',
+            width: '90%',
+            boxShadow: '0 20px 40px rgba(0,0,0,0.2)'
+          }}>
+            <div style={{
+              width: '80px',
+              height: '80px',
+              margin: '0 auto 20px',
+              borderRadius: '50%',
+              backgroundColor: '#fef3c7',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}>
+              <span style={{ fontSize: '36px', fontWeight: 700, color: '#d97706' }}>
+                {logoutCountdown}
+              </span>
+            </div>
+            <h3 style={{
+              fontSize: '20px',
+              fontWeight: 600,
+              color: '#111827',
+              marginBottom: '8px'
+            }}>
+              Signing Out Soon
+            </h3>
+            <p style={{
+              fontSize: '14px',
+              color: '#6b7280',
+              marginBottom: '24px'
+            }}>
+              You will be signed out in {logoutCountdown} second{logoutCountdown !== 1 ? 's' : ''}
+            </p>
+            <button
+              onClick={handleStaySignedIn}
+              style={{
+                width: '100%',
+                padding: '14px 24px',
+                backgroundColor: '#4e6b35',
+                color: 'white',
+                border: 'none',
+                borderRadius: '12px',
+                fontSize: '16px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              Stay Signed In
+            </button>
+          </div>
+        </div>
+      )}
 
       <style>{`
         @keyframes pulse {

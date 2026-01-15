@@ -1,30 +1,77 @@
 const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
   if (!isOpen) return null;
 
-  const sizeClasses = {
-    sm: 'max-w-md',
-    md: 'max-w-lg',
-    lg: 'max-w-2xl',
-    xl: 'max-w-4xl'
+  const sizeWidths = {
+    sm: '400px',
+    md: '500px',
+    lg: '600px',
+    xl: '800px'
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div style={{
+      position: 'fixed',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      zIndex: 50,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: '16px'
+    }}>
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black bg-opacity-50"
         onClick={onClose}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.5)'
+        }}
       />
 
       {/* Modal */}
-      <div className={`relative bg-white rounded-lg shadow-xl ${sizeClasses[size]} w-full max-h-[90vh] overflow-y-auto`}>
+      <div style={{
+        position: 'relative',
+        backgroundColor: 'white',
+        borderRadius: '16px',
+        boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+        width: '100%',
+        maxWidth: sizeWidths[size],
+        maxHeight: '90vh',
+        overflowY: 'auto'
+      }}>
         {/* Header */}
         {title && (
-          <div className="flex items-center justify-between p-6 border-b">
-            <h3 className="text-xl font-bold text-gray-900">{title}</h3>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '24px',
+            borderBottom: '1px solid #e5e7eb'
+          }}>
+            <h3 style={{
+              fontSize: '20px',
+              fontWeight: 700,
+              color: '#111827',
+              margin: 0
+            }}>{title}</h3>
             <button
               onClick={onClose}
-              className="text-gray-400 hover:text-gray-600 text-2xl font-bold"
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#9ca3af',
+                fontSize: '24px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                padding: '0',
+                lineHeight: 1
+              }}
             >
               ×
             </button>
@@ -32,7 +79,7 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
         )}
 
         {/* Content */}
-        <div className="p-6">
+        <div style={{ padding: '24px' }}>
           {children}
         </div>
       </div>

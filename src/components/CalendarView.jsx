@@ -1,16 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isSameMonth, startOfWeek, endOfWeek } from 'date-fns';
-import Button from './Button';
 
-const CalendarView = ({ entries, onClose }) => {
+const CalendarView = ({ entries }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
+  const [selectedDate, setSelectedDate] = useState(new Date());
 
   // Get calendar days for the current month view
   const monthStart = startOfMonth(currentDate);
   const monthEnd = endOfMonth(currentDate);
-  const calendarStart = startOfWeek(monthStart, { weekStartsOn: 0 }); // Start on Sunday
+  const calendarStart = startOfWeek(monthStart, { weekStartsOn: 0 });
   const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
-
   const calendarDays = eachDayOfInterval({ start: calendarStart, end: calendarEnd });
 
   // Group entries by date
@@ -23,18 +22,13 @@ const CalendarView = ({ entries, onClose }) => {
     entriesByDate[date].push(entry);
   });
 
-  const getDayInfo = (day) => {
+  const getDayEntries = (day) => {
     const dateKey = format(day, 'yyyy-MM-dd');
-    const dayEntries = entriesByDate[dateKey] || [];
+    return entriesByDate[dateKey] || [];
+  };
 
-    if (dayEntries.length === 0) return null;
-
-    const totalHours = dayEntries.reduce((sum, entry) => sum + (entry.totalHours || 0), 0);
-    return {
-      count: dayEntries.length,
-      hours: totalHours,
-      entries: dayEntries
-    };
+  const hasEntries = (day) => {
+    return getDayEntries(day).length > 0;
   };
 
   const goToPreviousMonth = () => {
@@ -45,124 +39,269 @@ const CalendarView = ({ entries, onClose }) => {
     setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1));
   };
 
-  const goToToday = () => {
-    setCurrentDate(new Date());
-  };
+  const selectedEntries = getDayEntries(selectedDate);
+  const selectedDateHours = selectedEntries.reduce((sum, entry) => sum + (entry.totalHours || 0), 0);
+
+  const weekDays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
   return (
-    <div className="bg-white rounded-lg">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-2xl font-bold text-gray-900">
-          {format(currentDate, 'MMMM yyyy')}
-        </h2>
-        <div className="flex gap-2">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%' }}>
+      {/* Calendar Card */}
+      <div style={{
+        backgroundColor: 'white',
+        borderRadius: '16px',
+        padding: '16px',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.08)'
+      }}>
+        {/* Month Navigation */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: '12px'
+        }}>
           <button
             onClick={goToPreviousMonth}
-            className="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg font-semibold"
+            style={{
+              width: '28px',
+              height: '28px',
+              borderRadius: '50%',
+              border: 'none',
+              backgroundColor: '#f5f5f5',
+              color: '#333',
+              fontSize: '16px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
           >
-            ←
+            ‹
           </button>
-          <button
-            onClick={goToToday}
-            className="px-4 py-2 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg font-semibold"
-          >
-            Today
-          </button>
+          <div style={{ fontSize: '15px', fontWeight: 600, color: '#000' }}>
+            {format(currentDate, 'MMMM yyyy')}
+          </div>
           <button
             onClick={goToNextMonth}
-            className="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg font-semibold"
+            style={{
+              width: '28px',
+              height: '28px',
+              borderRadius: '50%',
+              border: 'none',
+              backgroundColor: '#f5f5f5',
+              color: '#333',
+              fontSize: '16px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
           >
-            →
+            ›
           </button>
         </div>
-      </div>
 
-      {/* Calendar Grid */}
-      <div className="grid grid-cols-7 gap-2">
-        {/* Day headers */}
-        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-          <div key={day} className="text-center font-semibold text-gray-600 py-2">
-            {day}
-          </div>
-        ))}
-
-        {/* Calendar days */}
-        {calendarDays.map((day, index) => {
-          const dayInfo = getDayInfo(day);
-          const isToday = isSameDay(day, new Date());
-          const isCurrentMonth = isSameMonth(day, currentDate);
-
-          return (
+        {/* Week Day Headers */}
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(7, 1fr)',
+          marginBottom: '4px'
+        }}>
+          {weekDays.map((day, index) => (
             <div
               key={index}
-              className={`min-h-24 p-2 border rounded-lg ${
-                !isCurrentMonth ? 'bg-gray-50 text-gray-400' : 'bg-white'
-              } ${isToday ? 'border-blue-500 border-2' : 'border-gray-200'}`}
+              style={{
+                textAlign: 'center',
+                fontSize: '11px',
+                fontWeight: 600,
+                color: '#8e8e93',
+                padding: '4px 0'
+              }}
             >
-              <div className={`text-sm font-semibold mb-1 ${isToday ? 'text-blue-600' : ''}`}>
-                {format(day, 'd')}
-              </div>
+              {day}
+            </div>
+          ))}
+        </div>
 
-              {dayInfo && (
-                <div className="space-y-1">
-                  <div className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded font-semibold">
-                    {dayInfo.hours.toFixed(1)} hrs
-                  </div>
-                  <div className="text-xs text-gray-600">
-                    {dayInfo.count} {dayInfo.count === 1 ? 'entry' : 'entries'}
-                  </div>
+        {/* Calendar Grid */}
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(7, 1fr)',
+          gap: '0'
+        }}>
+          {calendarDays.map((day, index) => {
+            const isToday = isSameDay(day, new Date());
+            const isSelected = isSameDay(day, selectedDate);
+            const isCurrentMonth = isSameMonth(day, currentDate);
+            const dayHasEntries = hasEntries(day);
+            const dayEntries = getDayEntries(day);
+            const dayHours = dayEntries.reduce((sum, e) => sum + (e.totalHours || 0), 0);
 
-                  {/* Show entry types */}
-                  <div className="space-y-1">
-                    {dayInfo.entries.slice(0, 2).map((entry, idx) => (
-                      <div
-                        key={idx}
-                        className={`text-xs px-1 py-0.5 rounded ${
-                          entry.type === 'tutoring'
-                            ? 'bg-blue-50 text-blue-700'
-                            : 'bg-purple-50 text-purple-700'
-                        }`}
-                      >
-                        {entry.type === 'tutoring' && entry.studentName
-                          ? entry.studentName.substring(0, 10)
-                          : entry.type}
-                      </div>
-                    ))}
-                    {dayInfo.entries.length > 2 && (
-                      <div className="text-xs text-gray-500">
-                        +{dayInfo.entries.length - 2} more
-                      </div>
+            return (
+              <button
+                key={index}
+                onClick={() => setSelectedDate(day)}
+                style={{
+                  width: '100%',
+                  aspectRatio: '1',
+                  border: 'none',
+                  backgroundColor: 'transparent',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '2px',
+                  position: 'relative'
+                }}
+              >
+                <div style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: isSelected ? '#4e6b35' : isToday ? '#f0f0f0' : 'transparent',
+                  transition: 'background-color 0.15s'
+                }}>
+                  <span style={{
+                    fontSize: '16px',
+                    fontWeight: isToday || isSelected ? 600 : 400,
+                    color: isSelected ? 'white' : !isCurrentMonth ? '#c7c7cc' : isToday ? '#4e6b35' : '#000'
+                  }}>
+                    {format(day, 'd')}
+                  </span>
+                </div>
+                {/* Entry indicator dot */}
+                {dayHasEntries && !isSelected && (
+                  <div style={{
+                    width: '5px',
+                    height: '5px',
+                    borderRadius: '50%',
+                    backgroundColor: '#4e6b35',
+                    position: 'absolute',
+                    bottom: '2px'
+                  }} />
+                )}
+                {/* Hours badge for selected day */}
+                {dayHasEntries && isSelected && (
+                  <div style={{
+                    fontSize: '9px',
+                    color: 'white',
+                    position: 'absolute',
+                    bottom: '0px',
+                    fontWeight: 600
+                  }}>
+                    {dayHours.toFixed(1)}h
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Selected Day Details */}
+      <div style={{
+        backgroundColor: 'white',
+        borderRadius: '16px',
+        overflow: 'hidden',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.08)'
+      }}>
+        {/* Date Header */}
+        <div style={{
+          padding: '12px 16px',
+          borderBottom: '1px solid #f2f2f7',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center'
+        }}>
+          <div>
+            <div style={{ fontSize: '11px', color: '#8e8e93', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              {format(selectedDate, 'EEEE')}
+            </div>
+            <div style={{ fontSize: '17px', fontWeight: 600, color: '#000', marginTop: '2px' }}>
+              {format(selectedDate, 'MMM d, yyyy')}
+            </div>
+          </div>
+          {selectedEntries.length > 0 && (
+            <div style={{
+              backgroundColor: '#4e6b35',
+              color: 'white',
+              padding: '4px 10px',
+              borderRadius: '12px',
+              fontSize: '13px',
+              fontWeight: 600
+            }}>
+              {selectedDateHours.toFixed(1)} hrs
+            </div>
+          )}
+        </div>
+
+        {/* Entries List */}
+        <div style={{ maxHeight: '200px', overflowY: 'auto' }}>
+          {selectedEntries.length === 0 ? (
+            <div style={{
+              padding: '24px 16px',
+              textAlign: 'center',
+              color: '#8e8e93'
+            }}>
+              <div style={{ fontSize: '13px' }}>No entries for this day</div>
+            </div>
+          ) : (
+            selectedEntries.map((entry, index) => (
+              <div
+                key={entry.id || index}
+                style={{
+                  padding: '10px 16px',
+                  borderBottom: index < selectedEntries.length - 1 ? '1px solid #f2f2f7' : 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px'
+                }}
+              >
+                {/* Type Indicator */}
+                <div style={{
+                  width: '3px',
+                  height: '32px',
+                  borderRadius: '2px',
+                  backgroundColor: entry.type === 'tutoring' ? '#4e6b35' : '#6b8e23',
+                  flexShrink: 0
+                }} />
+
+                {/* Entry Info */}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    color: '#000',
+                    textTransform: 'capitalize'
+                  }}>
+                    {entry.type}
+                    {entry.studentName && (
+                      <span style={{ fontWeight: 400, color: '#666' }}> • {entry.studentName}</span>
                     )}
                   </div>
+                  <div style={{ fontSize: '11px', color: '#8e8e93', marginTop: '2px' }}>
+                    {format(new Date(entry.clockIn), 'h:mm a')}
+                    {entry.clockOut && ` – ${format(new Date(entry.clockOut), 'h:mm a')}`}
+                  </div>
                 </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
 
-      {/* Legend */}
-      <div className="mt-6 flex items-center gap-6 text-sm">
-        <div className="flex items-center gap-2">
-          <div className="w-4 h-4 bg-blue-50 border border-blue-200 rounded"></div>
-          <span>Tutoring</span>
+                {/* Hours */}
+                <div style={{
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  color: '#4e6b35',
+                  flexShrink: 0
+                }}>
+                  {entry.totalHours ? `${entry.totalHours.toFixed(1)}h` : '—'}
+                </div>
+              </div>
+            ))
+          )}
         </div>
-        <div className="flex items-center gap-2">
-          <div className="w-4 h-4 bg-purple-50 border border-purple-200 rounded"></div>
-          <span>Teaching</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-4 h-4 border-2 border-blue-500 rounded"></div>
-          <span>Today</span>
-        </div>
-      </div>
-
-      {/* Close button */}
-      <div className="mt-6">
-        <Button onClick={onClose} variant="secondary" fullWidth>
-          Close Calendar
-        </Button>
       </div>
     </div>
   );

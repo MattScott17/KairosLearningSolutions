@@ -7,6 +7,29 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(new Date());
   const [pin, setPin] = useState('');
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+
+  // Responsive breakpoints - match Dashboard
+  const isDesktop = windowWidth > 1200;
+  const isMobile = windowWidth <= 600;
+  const isTablet = !isMobile && !isDesktop;
+
+  // Detect portrait orientation on tablet
+  const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth);
+
+  useEffect(() => {
+    const handleOrientationChange = () => {
+      setIsPortrait(window.innerHeight > window.innerWidth);
+    };
+    window.addEventListener('resize', handleOrientationChange);
+    return () => window.removeEventListener('resize', handleOrientationChange);
+  }, []);
+
+  useEffect(() => {
+    const handleResize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -48,59 +71,119 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
   const isPM = hour >= 12;
   const displayHour = hour % 12 || 12;
 
-  return (
-    <div style={{ display: 'flex', minHeight: '100vh' }}>
-      {/* Left Panel - Time & Branding */}
+  // Show rotation prompt on tablet in portrait mode
+  if (isTablet && isPortrait) {
+    return (
       <div style={{
-        width: '400px',
-        minHeight: '100vh',
+        height: '100vh',
         backgroundColor: '#4e6b35',
-        color: 'white',
-        padding: '40px',
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'space-between'
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: 'white',
+        padding: '40px',
+        textAlign: 'center'
       }}>
-        <div>
-          <div style={{ fontSize: '14px', opacity: 0.8 }}>
-            {now.toLocaleDateString('en-US', {
-              weekday: 'short',
-              month: 'short',
-              day: 'numeric'
-            })}
-          </div>
-          <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
-            <span style={{ fontSize: '80px', fontWeight: 300, letterSpacing: '-2px' }}>
-              {displayHour}:{minute}
-            </span>
-            <span style={{ fontSize: '28px', marginLeft: '8px', opacity: 0.8 }}>
-              {isPM ? 'pm' : 'am'}
-            </span>
+        <div style={{
+          width: '80px',
+          height: '80px',
+          marginBottom: '24px',
+          animation: 'rotate-phone 2s ease-in-out infinite'
+        }}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ width: '100%', height: '100%' }}>
+            <rect x="5" y="2" width="14" height="20" rx="2" />
+            <line x1="12" y1="18" x2="12" y2="18" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </div>
+        <h2 style={{ fontSize: '24px', fontWeight: 600, marginBottom: '12px' }}>
+          Please Rotate Your Device
+        </h2>
+        <p style={{ fontSize: '16px', opacity: 0.8 }}>
+          This app works best in landscape mode
+        </p>
+        <style>{`
+          @keyframes rotate-phone {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(90deg); }
+          }
+        `}</style>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{
+      display: 'flex',
+      flexDirection: isMobile ? 'column' : 'row',
+      height: '100vh',
+      overflow: 'hidden'
+    }}>
+      {/* Left Panel - Time & Branding (matches Dashboard) */}
+      <div style={{
+        width: isMobile ? '100%' : isDesktop ? '400px' : '300px',
+        height: isMobile ? 'auto' : '100vh',
+        backgroundColor: '#4e6b35',
+        color: 'white',
+        padding: isMobile ? '20px' : isDesktop ? '32px' : '24px',
+        display: 'flex',
+        flexDirection: 'column',
+        flexShrink: 0,
+        overflow: 'hidden',
+        boxSizing: 'border-box'
+      }}>
+        <div style={{
+          display: 'flex',
+          flexDirection: isMobile ? 'row' : 'column',
+          justifyContent: isMobile ? 'space-between' : 'flex-start',
+          alignItems: isMobile ? 'center' : 'flex-start',
+          flex: isMobile ? 'none' : 1
+        }}>
+          <div>
+            <div style={{ fontSize: isMobile ? '16px' : isDesktop ? '20px' : '18px', opacity: 0.8 }}>
+              {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+            </div>
+            <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
+              <span style={{ fontSize: isMobile ? '56px' : isDesktop ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
+                {displayHour}:{minute}
+              </span>
+              <span style={{ fontSize: isMobile ? '22px' : isDesktop ? '36px' : '28px', marginLeft: '8px', opacity: 0.8 }}>
+                {isPM ? 'pm' : 'am'}
+              </span>
+            </div>
           </div>
         </div>
 
-        <div>
-          <KairosLogo size="sm" className="brightness-0 invert" />
-          <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Time Tracker Kiosk</p>
-        </div>
+        {!isMobile && (
+          <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+            <KairosLogo size="sm" className="brightness-0 invert" />
+            <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Time Tracker Kiosk</p>
+          </div>
+        )}
       </div>
 
       {/* Right Panel - PIN Entry */}
       <div style={{
         flex: 1,
-        backgroundColor: 'white',
+        backgroundColor: '#f9fafb',
         display: 'flex',
         flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '40px'
+        minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto',
+        overflow: 'auto'
       }}>
-        <div style={{ width: '100%', maxWidth: '320px' }}>
+        <div style={{
+          flex: 1,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: isMobile ? '24px 16px' : '32px'
+        }}>
+        <div style={{ width: '100%', maxWidth: isMobile ? '320px' : '520px' }}>
           {/* Logo Circle */}
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: isMobile ? '16px' : '32px' }}>
             <div style={{
-              width: '80px',
-              height: '80px',
+              width: isMobile ? '64px' : '120px',
+              height: isMobile ? '64px' : '120px',
               borderRadius: '50%',
               backgroundColor: '#f0f5e8',
               display: 'flex',
@@ -108,17 +191,17 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
               justifyContent: 'center',
               overflow: 'hidden'
             }}>
-              <KairosLogo size="md" variant="icon" />
+              <KairosLogo size={isMobile ? 'sm' : 'lg'} variant="icon" />
             </div>
           </div>
 
           {/* Title */}
           <h1 style={{
             textAlign: 'center',
-            fontSize: '24px',
+            fontSize: isMobile ? '22px' : '40px',
             fontWeight: 600,
             color: '#1f2937',
-            marginBottom: '32px'
+            marginBottom: isMobile ? '24px' : '48px'
           }}>
             Enter your PIN
           </h1>
@@ -126,29 +209,29 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
           {/* Error */}
           {error && (
             <div style={{
-              marginBottom: '24px',
-              padding: '12px',
+              marginBottom: isMobile ? '24px' : '40px',
+              padding: isMobile ? '12px' : '20px',
               backgroundColor: '#fef2f2',
               border: '1px solid #fecaca',
-              borderRadius: '8px',
+              borderRadius: '16px',
               color: '#dc2626',
               textAlign: 'center',
-              fontSize: '14px'
+              fontSize: isMobile ? '14px' : '18px'
             }}>
               {error}
             </div>
           )}
 
           {/* PIN Dots */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', marginBottom: '32px' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: isMobile ? '16px' : '32px', marginBottom: isMobile ? '24px' : '48px' }}>
             {[0, 1, 2, 3].map((i) => (
               <div
                 key={i}
                 style={{
-                  width: '16px',
-                  height: '16px',
+                  width: isMobile ? '16px' : '28px',
+                  height: isMobile ? '16px' : '28px',
                   borderRadius: '50%',
-                  border: '2px solid',
+                  border: isMobile ? '2px solid' : '3px solid',
                   borderColor: i < pin.length ? '#4e6b35' : '#d1d5db',
                   backgroundColor: i < pin.length ? '#4e6b35' : 'white',
                   transition: 'all 0.15s'
@@ -162,7 +245,7 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
             <div style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: '16px'
+              gap: isMobile ? '12px' : '24px'
             }}>
               {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
                 <button
@@ -170,12 +253,12 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                   onClick={() => handleNumberClick(num.toString())}
                   disabled={loading}
                   style={{
-                    width: '72px',
-                    height: '72px',
+                    width: isMobile ? '64px' : '100px',
+                    height: isMobile ? '64px' : '100px',
                     borderRadius: '50%',
                     backgroundColor: '#f3f4f6',
                     border: 'none',
-                    fontSize: '28px',
+                    fontSize: isMobile ? '24px' : '40px',
                     fontWeight: 500,
                     color: '#374151',
                     cursor: 'pointer',
@@ -187,17 +270,17 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                   {num}
                 </button>
               ))}
-              <div style={{ width: '72px', height: '72px' }} />
+              <div style={{ width: isMobile ? '64px' : '100px', height: isMobile ? '64px' : '100px' }} />
               <button
                 onClick={() => handleNumberClick('0')}
                 disabled={loading}
                 style={{
-                  width: '72px',
-                  height: '72px',
+                  width: isMobile ? '64px' : '100px',
+                  height: isMobile ? '64px' : '100px',
                   borderRadius: '50%',
                   backgroundColor: '#f3f4f6',
                   border: 'none',
-                  fontSize: '28px',
+                  fontSize: isMobile ? '24px' : '40px',
                   fontWeight: 500,
                   color: '#374151',
                   cursor: 'pointer',
@@ -212,8 +295,8 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                 onClick={handleBackspace}
                 disabled={loading}
                 style={{
-                  width: '72px',
-                  height: '72px',
+                  width: isMobile ? '64px' : '100px',
+                  height: isMobile ? '64px' : '100px',
                   borderRadius: '50%',
                   backgroundColor: 'transparent',
                   border: 'none',
@@ -225,7 +308,7 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                   justifyContent: 'center'
                 }}
               >
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width={isMobile ? '24' : '40'} height={isMobile ? '24' : '40'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414-6.414a2 2 0 011.414-.586H19a2 2 0 012 2v10a2 2 0 01-2 2h-8.172a2 2 0 01-1.414-.586L3 12z" />
                 </svg>
               </button>
@@ -233,13 +316,13 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
           </div>
 
           {loading && (
-            <div style={{ marginTop: '24px', textAlign: 'center', color: '#6b7280' }}>
+            <div style={{ marginTop: isMobile ? '24px' : '40px', textAlign: 'center', color: '#6b7280', fontSize: isMobile ? '14px' : '18px' }}>
               Logging in...
             </div>
           )}
 
           {/* Create Account */}
-          <div style={{ marginTop: '48px', textAlign: 'center' }}>
+          <div style={{ marginTop: isMobile ? '24px' : '48px', textAlign: 'center' }}>
             <button
               onClick={onCreateAccount}
               style={{
@@ -248,12 +331,13 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
                 color: '#4e6b35',
                 fontWeight: 500,
                 cursor: 'pointer',
-                fontSize: '16px'
+                fontSize: isMobile ? '14px' : '20px'
               }}
             >
               Create New Account
             </button>
           </div>
+        </div>
         </div>
       </div>
     </div>

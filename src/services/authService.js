@@ -1,13 +1,32 @@
 import { db } from '../firebase/config';
-import { collection, addDoc, getDocs, query, where, doc, getDoc } from 'firebase/firestore';
+import { collection, getDocs, query, where, doc, getDoc, setDoc } from 'firebase/firestore';
 
 const USERS_COLLECTION = 'users';
+
+/**
+ * Create a document ID from user's name
+ * Converts to lowercase and replaces spaces with underscores
+ */
+const createDocIdFromName = (name) => {
+  return name.trim().toLowerCase().replace(/\s+/g, '_');
+};
 
 /**
  * Create a new user account
  */
 export const createAccount = async (name, pin) => {
   try {
+    const trimmedName = name.trim();
+    const docId = createDocIdFromName(trimmedName);
+
+    // Check if user with this name already exists
+    const userDocRef = doc(db, USERS_COLLECTION, docId);
+    const existingUser = await getDoc(userDocRef);
+
+    if (existingUser.exists()) {
+      throw new Error('A user with this name already exists.');
+    }
+
     // Check if PIN already exists
     const q = query(collection(db, USERS_COLLECTION), where('pin', '==', pin));
     const querySnapshot = await getDocs(q);
@@ -16,9 +35,9 @@ export const createAccount = async (name, pin) => {
       throw new Error('PIN already exists. Please choose a different PIN.');
     }
 
-    // Create user
-    const userRef = await addDoc(collection(db, USERS_COLLECTION), {
-      name: name.trim(),
+    // Create user with name as document ID
+    await setDoc(userDocRef, {
+      name: trimmedName,
       pin: pin,
       role: 'employee',
       isActive: true,
@@ -26,8 +45,8 @@ export const createAccount = async (name, pin) => {
     });
 
     const user = {
-      id: userRef.id,
-      name: name.trim(),
+      id: docId,
+      name: trimmedName,
       pin: pin,
       role: 'employee'
     };
