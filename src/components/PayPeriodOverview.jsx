@@ -65,11 +65,11 @@ const PayPeriodOverview = ({ employeeId }) => {
   }
 
   return (
-    <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg shadow-lg p-4 sm:p-6">
-      <h3 className="text-lg sm:text-xl font-bold text-blue-900 mb-4">
+    <div className="bg-gradient-to-br from-kairos-light/20 to-kairos-light/30 rounded-lg shadow-lg p-4 sm:p-6">
+      <h3 className="text-lg sm:text-xl font-bold text-kairos-darker mb-4">
         Current Pay Period
       </h3>
-      <div className="text-sm text-blue-700 mb-4">
+      <div className="text-sm text-kairos-dark mb-4">
         {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d, yyyy')}
       </div>
 
@@ -78,7 +78,7 @@ const PayPeriodOverview = ({ employeeId }) => {
         {/* Total Hours */}
         <div className="bg-white rounded-lg p-3 sm:p-4 shadow">
           <div className="text-xs sm:text-sm text-gray-600 mb-1">Total Hours</div>
-          <div className="text-2xl sm:text-3xl font-bold text-blue-600">
+          <div className="text-2xl sm:text-3xl font-bold text-kairos-dark">
             {stats.totalHours}
           </div>
         </div>

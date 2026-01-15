@@ -1,7 +1,14 @@
 import { useState } from 'react';
 
-const PINPad = ({ onComplete, title = "Enter PIN", maxLength = 4 }) => {
+const PINPad = ({
+  onComplete,
+  title = "Enter PIN",
+  maxLength = 4,
+  variant = 'default'
+}) => {
   const [pin, setPin] = useState('');
+  const isKiosk = variant === 'kiosk';
+  const isIos = variant === 'ios';
 
   const handleNumberClick = (num) => {
     if (pin.length < maxLength) {
@@ -12,22 +19,130 @@ const PINPad = ({ onComplete, title = "Enter PIN", maxLength = 4 }) => {
         setTimeout(() => {
           onComplete(newPin);
           setPin('');
-        }, 100);
+        }, 150);
       }
     }
-  };
-
-  const handleClear = () => {
-    setPin('');
   };
 
   const handleBackspace = () => {
     setPin(pin.slice(0, -1));
   };
 
+  if (isKiosk) {
+    return (
+      <div className="w-full">
+        {/* PIN Dots */}
+        <div className="flex justify-center gap-4 mb-8">
+          {[...Array(maxLength)].map((_, index) => (
+            <div
+              key={index}
+              className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${
+                index < pin.length
+                  ? 'bg-kairos-dark border-kairos-dark'
+                  : 'border-gray-300 bg-white'
+              }`}
+            />
+          ))}
+        </div>
+
+        {/* Number Pad - Gusto Style */}
+        <div className="flex justify-center">
+          <div className="grid grid-cols-3 gap-4">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
+              <button
+                key={num}
+                onClick={() => handleNumberClick(num.toString())}
+                className="w-16 h-16 rounded-full bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-2xl font-medium text-gray-800 transition-colors"
+              >
+                {num}
+              </button>
+            ))}
+            <div className="w-16 h-16" /> {/* Empty space */}
+            <button
+              onClick={() => handleNumberClick('0')}
+              className="w-16 h-16 rounded-full bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-2xl font-medium text-gray-800 transition-colors"
+            >
+              0
+            </button>
+            <button
+              onClick={handleBackspace}
+              className="w-16 h-16 rounded-full hover:bg-gray-100 active:bg-gray-200 text-gray-500 transition-colors flex items-center justify-center"
+            >
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414-6.414a2 2 0 011.414-.586H19a2 2 0 012 2v10a2 2 0 01-2 2h-8.172a2 2 0 01-1.414-.586L3 12z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isIos) {
+    return (
+      <div className="w-full max-w-sm mx-auto">
+        {title && (
+          <h2 className="text-xl font-semibold text-center mb-6 text-slate-900">
+            {title}
+          </h2>
+        )}
+
+        {/* PIN Display - iOS dots */}
+        <div className="mb-8 flex justify-center gap-4">
+          {[...Array(maxLength)].map((_, index) => (
+            <div
+              key={index}
+              className={`w-4 h-4 rounded-full border transition-all duration-150 ${
+                index < pin.length
+                  ? 'bg-slate-900 border-slate-900'
+                  : 'border-slate-400'
+              }`}
+            />
+          ))}
+        </div>
+
+        {/* Number Pad - iOS style */}
+        <div className="flex justify-center">
+          <div className="grid grid-cols-3 gap-5">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
+              <button
+                key={num}
+                onClick={() => handleNumberClick(num.toString())}
+                className="h-16 w-16 text-2xl font-semibold bg-slate-100 border border-slate-200 rounded-full text-slate-900 shadow-sm active:scale-95 transition"
+              >
+                {num}
+              </button>
+            ))}
+            <button
+              onClick={() => setPin('')}
+              className="h-12 text-sm font-semibold text-slate-500 bg-transparent rounded-full active:scale-95 transition"
+            >
+              Clear
+            </button>
+            <button
+              onClick={() => handleNumberClick('0')}
+              className="h-16 w-16 text-2xl font-semibold bg-slate-100 border border-slate-200 rounded-full text-slate-900 shadow-sm active:scale-95 transition"
+            >
+              0
+            </button>
+            <button
+              onClick={handleBackspace}
+              className="h-12 text-sm font-semibold text-slate-500 bg-transparent rounded-full active:scale-95 transition"
+            >
+              Delete
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Default variant
   return (
     <div className="w-full max-w-md mx-auto">
-      <h2 className="text-2xl font-bold text-center mb-6">{title}</h2>
+      {title && (
+        <h2 className="text-2xl font-bold text-center mb-6">{title}</h2>
+      )}
 
       {/* PIN Display */}
       <div className="mb-8 flex justify-center gap-3">
@@ -36,7 +151,7 @@ const PINPad = ({ onComplete, title = "Enter PIN", maxLength = 4 }) => {
             key={index}
             className={`w-16 h-16 rounded-lg border-2 flex items-center justify-center text-3xl font-bold ${
               index < pin.length
-                ? 'border-blue-600 bg-blue-50'
+                ? 'border-kairos bg-kairos-light/20'
                 : 'border-gray-300 bg-white'
             }`}
           >
@@ -51,26 +166,26 @@ const PINPad = ({ onComplete, title = "Enter PIN", maxLength = 4 }) => {
           <button
             key={num}
             onClick={() => handleNumberClick(num.toString())}
-            className="h-20 text-2xl font-semibold bg-white border-2 border-gray-300 rounded-lg hover:bg-blue-50 hover:border-blue-500 active:bg-blue-100 transition-colors"
+            className="h-16 text-2xl font-semibold bg-white border-2 border-gray-300 rounded-lg hover:bg-kairos-light/20 hover:border-kairos active:bg-kairos-light/30 transition-colors"
           >
             {num}
           </button>
         ))}
         <button
-          onClick={handleClear}
-          className="h-20 text-lg font-semibold bg-red-50 border-2 border-red-300 rounded-lg hover:bg-red-100 active:bg-red-200 transition-colors"
+          onClick={() => setPin('')}
+          className="h-16 text-base font-semibold bg-red-50 border-2 border-red-300 rounded-lg hover:bg-red-100 active:bg-red-200 transition-colors"
         >
           Clear
         </button>
         <button
           onClick={() => handleNumberClick('0')}
-          className="h-20 text-2xl font-semibold bg-white border-2 border-gray-300 rounded-lg hover:bg-blue-50 hover:border-blue-500 active:bg-blue-100 transition-colors"
+          className="h-16 text-2xl font-semibold bg-white border-2 border-gray-300 rounded-lg hover:bg-kairos-light/20 hover:border-kairos active:bg-kairos-light/30 transition-colors"
         >
           0
         </button>
         <button
           onClick={handleBackspace}
-          className="h-20 text-lg font-semibold bg-gray-100 border-2 border-gray-300 rounded-lg hover:bg-gray-200 active:bg-gray-300 transition-colors"
+          className="h-16 text-base font-semibold bg-gray-100 border-2 border-gray-300 rounded-lg hover:bg-gray-200 active:bg-gray-300 transition-colors"
         >
           ←
         </button>

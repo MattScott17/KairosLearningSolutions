@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
-import Button from '../components/Button';
 import Modal from '../components/Modal';
 import CustomerBilling from '../components/CustomerBilling';
+import KairosLogo from '../components/KairosLogo';
 import {
   getCurrentPayPeriodEntries,
   getAllEntries,
@@ -25,7 +25,7 @@ const AdminPanel = ({ user, onBack }) => {
   const [loading, setLoading] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showRatesModal, setShowRatesModal] = useState(false);
-  const [activeTab, setActiveTab] = useState('payroll'); // 'payroll' or 'billing'
+  const [activeTab, setActiveTab] = useState('payroll');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [resendApiKey, setResendApiKey] = useState('');
   const [error, setError] = useState('');
@@ -33,8 +33,14 @@ const AdminPanel = ({ user, onBack }) => {
   const [employees, setEmployees] = useState([]);
   const [rates, setRates] = useState({});
   const [editingRates, setEditingRates] = useState({});
+  const [now, setNow] = useState(new Date());
 
   const payPeriod = getCurrentPayPeriod();
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     loadEntries();
@@ -67,7 +73,6 @@ const AdminPanel = ({ user, onBack }) => {
 
   const loadEmployeesAndRates = async () => {
     try {
-      // Load all users
       const usersSnapshot = await getDocs(collection(db, 'users'));
       const employeesList = usersSnapshot.docs.map(doc => ({
         id: doc.id,
@@ -75,11 +80,9 @@ const AdminPanel = ({ user, onBack }) => {
       }));
       setEmployees(employeesList);
 
-      // Load all rates
       const ratesData = await getAllRates();
       setRates(ratesData);
 
-      // Initialize editing rates
       const editing = {};
       employeesList.forEach(emp => {
         const empRate = ratesData[emp.id] || { tutoringRate: 0, teachingRate: 0 };
@@ -107,12 +110,9 @@ const AdminPanel = ({ user, onBack }) => {
   const handleSaveRates = async () => {
     setLoading(true);
     try {
-      // Save all rates
       for (const [employeeId, empRates] of Object.entries(editingRates)) {
         await updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate);
       }
-
-      // Reload rates
       await loadEmployeesAndRates();
       setShowRatesModal(false);
       setSuccess('Rates updated successfully!');
@@ -199,7 +199,6 @@ const AdminPanel = ({ user, onBack }) => {
     summary.totalEdits += (entry.edits || []).length;
   });
 
-  // Calculate total pay
   const payCalculation = calculatePay(entries, rates);
   summary.totalPay = payCalculation.totalPay;
 
@@ -215,282 +214,415 @@ const AdminPanel = ({ user, onBack }) => {
     employeeGroups[entry.employeeId].entries.push(entry);
   });
 
+  const hour = now.getHours();
+  const minute = now.getMinutes().toString().padStart(2, '0');
+  const isPM = hour >= 12;
+  const displayHour = hour % 12 || 12;
+
+  const buttonStyle = {
+    padding: '12px 24px',
+    borderRadius: '8px',
+    border: 'none',
+    fontSize: '14px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    transition: 'background-color 0.15s'
+  };
+
+  const primaryButtonStyle = {
+    ...buttonStyle,
+    backgroundColor: '#4e6b35',
+    color: 'white'
+  };
+
+  const secondaryButtonStyle = {
+    ...buttonStyle,
+    backgroundColor: '#f3f4f6',
+    color: '#374151',
+    border: '1px solid #d1d5db'
+  };
+
+  const cardStyle = {
+    backgroundColor: 'white',
+    borderRadius: '12px',
+    padding: '20px',
+    boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+  };
+
+  const inputStyle = {
+    width: '100%',
+    padding: '12px 16px',
+    border: '1px solid #d1d5db',
+    borderRadius: '8px',
+    fontSize: '14px',
+    boxSizing: 'border-box'
+  };
+
   return (
-    <div className="min-h-screen bg-gray-100">
-      {/* Header */}
-      <div className="bg-white shadow">
-        <div className="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
-          <div>
-            <h1 className="text-2xl font-bold text-blue-600">Admin Panel</h1>
-            <p className="text-gray-600">
-              Pay Period: {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d, yyyy')}
-            </p>
+    <div style={{ display: 'flex', minHeight: '100vh' }}>
+      {/* Left Panel - Time & Branding */}
+      <div style={{
+        width: '280px',
+        minHeight: '100vh',
+        backgroundColor: '#4e6b35',
+        color: 'white',
+        padding: '32px',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        flexShrink: 0
+      }}>
+        <div>
+          <div style={{ fontSize: '14px', opacity: 0.8 }}>
+            {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
           </div>
-          <Button onClick={onBack} variant="secondary" size="md">
+          <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
+            <span style={{ fontSize: '56px', fontWeight: 300, letterSpacing: '-2px' }}>
+              {displayHour}:{minute}
+            </span>
+            <span style={{ fontSize: '20px', marginLeft: '6px', opacity: 0.8 }}>
+              {isPM ? 'pm' : 'am'}
+            </span>
+          </div>
+
+          <div style={{ marginTop: '40px', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+            <div style={{ fontSize: '12px', opacity: 0.7, marginBottom: '8px' }}>Pay Period</div>
+            <div style={{ fontSize: '16px', fontWeight: 500 }}>
+              {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d')}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <button
+            onClick={onBack}
+            style={{
+              width: '100%',
+              padding: '14px',
+              backgroundColor: 'rgba(255,255,255,0.15)',
+              color: 'white',
+              border: 'none',
+              borderRadius: '8px',
+              fontSize: '14px',
+              fontWeight: 500,
+              cursor: 'pointer',
+              marginBottom: '24px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px'
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M15 19l-7-7 7-7" />
+            </svg>
             Back to Dashboard
-          </Button>
+          </button>
+          <KairosLogo size="sm" className="brightness-0 invert" />
+          <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Admin Panel</p>
         </div>
       </div>
 
       {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        {error && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
-            {error}
-          </div>
-        )}
-
-        {success && (
-          <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg text-green-700">
-            {success}
-          </div>
-        )}
-
-        {/* Tab Navigation */}
-        <div className="mb-6 flex gap-2 border-b border-gray-200">
-          <button
-            onClick={() => setActiveTab('payroll')}
-            className={`px-6 py-3 font-semibold transition-colors ${
-              activeTab === 'payroll'
-                ? 'border-b-2 border-blue-600 text-blue-600'
-                : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            👥 Employee Payroll
-          </button>
-          <button
-            onClick={() => setActiveTab('billing')}
-            className={`px-6 py-3 font-semibold transition-colors ${
-              activeTab === 'billing'
-                ? 'border-b-2 border-green-600 text-green-600'
-                : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            💰 Customer Billing
-          </button>
-        </div>
-
-        {/* Payroll Tab */}
-        {activeTab === 'payroll' && (
-          <>
-        {/* Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 mb-6">
-          <div className="bg-white rounded-lg shadow p-4 sm:p-6">
-            <div className="text-xs sm:text-sm text-gray-600 mb-1">Total Hours</div>
-            <div className="text-2xl sm:text-3xl font-bold text-blue-600">
-              {summary.totalHours.toFixed(2)}
-            </div>
-          </div>
-          <div className="bg-white rounded-lg shadow p-4 sm:p-6">
-            <div className="text-xs sm:text-sm text-gray-600 mb-1">Tutoring Hours</div>
-            <div className="text-2xl sm:text-3xl font-bold text-green-600">
-              {summary.tutoringHours.toFixed(2)}
-            </div>
-          </div>
-          <div className="bg-white rounded-lg shadow p-4 sm:p-6">
-            <div className="text-xs sm:text-sm text-gray-600 mb-1">Teaching Hours</div>
-            <div className="text-2xl sm:text-3xl font-bold text-purple-600">
-              {summary.teachingHours.toFixed(2)}
-            </div>
-          </div>
-          <div className="bg-white rounded-lg shadow p-4 sm:p-6">
-            <div className="text-xs sm:text-sm text-gray-600 mb-1">Total Entries</div>
-            <div className="text-2xl sm:text-3xl font-bold text-gray-700">
-              {summary.totalEntries}
-            </div>
-          </div>
-          <div className="bg-white rounded-lg shadow p-4 sm:p-6">
-            <div className="text-xs sm:text-sm text-gray-600 mb-1">Total Pay</div>
-            <div className="text-2xl sm:text-3xl font-bold text-green-700">
-              ${summary.totalPay.toFixed(2)}
-            </div>
+      <div style={{ flex: 1, backgroundColor: '#f9fafb', overflow: 'auto' }}>
+        {/* Header */}
+        <div style={{
+          backgroundColor: 'white',
+          borderBottom: '1px solid #e5e7eb',
+          padding: '16px 32px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center'
+        }}>
+          <h1 style={{ fontSize: '24px', fontWeight: 600, color: '#111827', margin: 0 }}>
+            Admin Panel
+          </h1>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              onClick={() => setActiveTab('payroll')}
+              style={{
+                padding: '10px 20px',
+                borderRadius: '8px',
+                border: 'none',
+                fontSize: '14px',
+                fontWeight: 500,
+                cursor: 'pointer',
+                backgroundColor: activeTab === 'payroll' ? '#4e6b35' : '#f3f4f6',
+                color: activeTab === 'payroll' ? 'white' : '#6b7280'
+              }}
+            >
+              Employee Payroll
+            </button>
+            <button
+              onClick={() => setActiveTab('billing')}
+              style={{
+                padding: '10px 20px',
+                borderRadius: '8px',
+                border: 'none',
+                fontSize: '14px',
+                fontWeight: 500,
+                cursor: 'pointer',
+                backgroundColor: activeTab === 'billing' ? '#4e6b35' : '#f3f4f6',
+                color: activeTab === 'billing' ? 'white' : '#6b7280'
+              }}
+            >
+              Customer Billing
+            </button>
           </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-          <Button
-            onClick={handleSendEmail}
-            variant="primary"
-            size="lg"
-            fullWidth
-            disabled={loading}
-          >
-            Send Email Report
-          </Button>
-          <Button
-            onClick={handleExportCSV}
-            variant="success"
-            size="lg"
-            fullWidth
-          >
-            Export CSV
-          </Button>
-          <Button
-            onClick={() => setShowRatesModal(true)}
-            variant="warning"
-            size="lg"
-            fullWidth
-          >
-            Manage Rates
-          </Button>
-          <Button
-            onClick={() => setShowSettingsModal(true)}
-            variant="secondary"
-            size="lg"
-            fullWidth
-          >
-            Settings
-          </Button>
-        </div>
+        {/* Content Area */}
+        <div style={{ padding: '24px 32px' }}>
+          {/* Alerts */}
+          {error && (
+            <div style={{
+              marginBottom: '20px',
+              padding: '12px 16px',
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
+              borderRadius: '8px',
+              color: '#dc2626',
+              fontSize: '14px'
+            }}>
+              {error}
+            </div>
+          )}
 
-        {/* Entries by Employee */}
-        {Object.entries(employeeGroups).map(([employeeId, group]) => {
-          const employeeTotalHours = group.entries.reduce(
-            (sum, entry) => sum + (entry.totalHours || 0),
-            0
-          );
+          {success && (
+            <div style={{
+              marginBottom: '20px',
+              padding: '12px 16px',
+              backgroundColor: '#f0fdf4',
+              border: '1px solid #bbf7d0',
+              borderRadius: '8px',
+              color: '#16a34a',
+              fontSize: '14px'
+            }}>
+              {success}
+            </div>
+          )}
 
-          return (
-            <div key={employeeId} className="bg-white rounded-lg shadow mb-6">
-              <div className="bg-blue-600 text-white px-6 py-4 rounded-t-lg">
-                <h2 className="text-xl font-bold">{group.name}</h2>
-                <p className="text-blue-100">
-                  Total: {employeeTotalHours.toFixed(2)} hours ({group.entries.length} entries)
-                </p>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-gray-50 border-b">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Date
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Type
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Student
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Clock In
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Clock Out
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Hours
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Status
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {group.entries.map((entry) => {
-                      const hasEdits = entry.edits && entry.edits.length > 0;
-                      const clockInDate = new Date(entry.clockIn);
-                      const clockOutDate = entry.clockOut ? new Date(entry.clockOut) : null;
-
-                      return (
-                        <tr key={entry.id} className={hasEdits ? 'bg-yellow-50' : ''}>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm">
-                            {format(clockInDate, 'MM/dd/yyyy')}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm capitalize">
-                            {entry.type}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm">
-                            {entry.studentName || 'N/A'}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm">
-                            {format(clockInDate, 'h:mm a')}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm">
-                            {clockOutDate ? format(clockOutDate, 'h:mm a') : '-'}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold">
-                            {entry.totalHours ? entry.totalHours.toFixed(2) : '0.00'}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm">
-                            {hasEdits && (
-                              <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-200 text-yellow-800">
-                                Edited ({entry.edits.length})
-                              </span>
-                            )}
-                            {entry.isAutoClockOut && (
-                              <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-orange-200 text-orange-800 ml-2">
-                                Auto
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Show edits if any */}
-              {group.entries.some(e => e.edits && e.edits.length > 0) && (
-                <div className="p-6 bg-yellow-50 border-t">
-                  <h3 className="text-lg font-bold text-yellow-800 mb-4">
-                    Edits for {group.name}
-                  </h3>
-                  <div className="space-y-3">
-                    {group.entries
-                      .filter(e => e.edits && e.edits.length > 0)
-                      .map(entry =>
-                        entry.edits.map((edit, idx) => (
-                          <div key={`${entry.id}-${idx}`} className="bg-white p-4 rounded border border-yellow-300">
-                            <div className="grid grid-cols-2 gap-2 text-sm">
-                              <div>
-                                <span className="font-semibold">Date:</span>{' '}
-                                {format(new Date(entry.clockIn), 'MM/dd/yyyy')}
-                              </div>
-                              <div>
-                                <span className="font-semibold">Type:</span>{' '}
-                                <span className="capitalize">{entry.type}</span>
-                              </div>
-                              <div>
-                                <span className="font-semibold">Edited By:</span> {edit.editedBy}
-                              </div>
-                              <div>
-                                <span className="font-semibold">Timestamp:</span>{' '}
-                                {format(new Date(edit.timestamp), 'MM/dd h:mm a')}
-                              </div>
-                              <div className="col-span-2">
-                                <span className="font-semibold">Comment:</span> {edit.comment}
-                              </div>
-                            </div>
-                          </div>
-                        ))
-                      )}
+          {/* Payroll Tab */}
+          {activeTab === 'payroll' && (
+            <>
+              {/* Summary Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '16px', marginBottom: '24px' }}>
+                <div style={cardStyle}>
+                  <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Hours</div>
+                  <div style={{ fontSize: '28px', fontWeight: 700, color: '#4e6b35' }}>
+                    {summary.totalHours.toFixed(2)}
                   </div>
                 </div>
+                <div style={cardStyle}>
+                  <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Tutoring</div>
+                  <div style={{ fontSize: '28px', fontWeight: 700, color: '#059669' }}>
+                    {summary.tutoringHours.toFixed(2)}
+                  </div>
+                </div>
+                <div style={cardStyle}>
+                  <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Teaching</div>
+                  <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>
+                    {summary.teachingHours.toFixed(2)}
+                  </div>
+                </div>
+                <div style={cardStyle}>
+                  <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Entries</div>
+                  <div style={{ fontSize: '28px', fontWeight: 700, color: '#374151' }}>
+                    {summary.totalEntries}
+                  </div>
+                </div>
+                <div style={cardStyle}>
+                  <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Pay</div>
+                  <div style={{ fontSize: '28px', fontWeight: 700, color: '#16a34a' }}>
+                    ${summary.totalPay.toFixed(2)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
+                <button
+                  onClick={handleSendEmail}
+                  disabled={loading}
+                  style={{
+                    ...primaryButtonStyle,
+                    opacity: loading ? 0.6 : 1
+                  }}
+                >
+                  Send Email Report
+                </button>
+                <button onClick={handleExportCSV} style={secondaryButtonStyle}>
+                  Export CSV
+                </button>
+                <button onClick={() => setShowRatesModal(true)} style={secondaryButtonStyle}>
+                  Manage Rates
+                </button>
+                <button onClick={() => setShowSettingsModal(true)} style={secondaryButtonStyle}>
+                  Settings
+                </button>
+              </div>
+
+              {/* Employee Tables */}
+              {Object.entries(employeeGroups).map(([employeeId, group]) => {
+                const employeeTotalHours = group.entries.reduce(
+                  (sum, entry) => sum + (entry.totalHours || 0),
+                  0
+                );
+
+                return (
+                  <div key={employeeId} style={{ ...cardStyle, marginBottom: '20px', padding: 0, overflow: 'hidden' }}>
+                    <div style={{
+                      backgroundColor: '#4e6b35',
+                      color: 'white',
+                      padding: '16px 24px'
+                    }}>
+                      <h2 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>{group.name}</h2>
+                      <p style={{ fontSize: '14px', opacity: 0.8, margin: '4px 0 0' }}>
+                        {employeeTotalHours.toFixed(2)} hours ({group.entries.length} entries)
+                      </p>
+                    </div>
+
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
+                            {['Date', 'Type', 'Student', 'Clock In', 'Clock Out', 'Hours', 'Status'].map(header => (
+                              <th key={header} style={{
+                                padding: '12px 16px',
+                                textAlign: 'left',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                color: '#6b7280',
+                                textTransform: 'uppercase'
+                              }}>
+                                {header}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.entries.map((entry) => {
+                            const hasEdits = entry.edits && entry.edits.length > 0;
+                            const clockInDate = new Date(entry.clockIn);
+                            const clockOutDate = entry.clockOut ? new Date(entry.clockOut) : null;
+
+                            return (
+                              <tr key={entry.id} style={{
+                                borderBottom: '1px solid #e5e7eb',
+                                backgroundColor: hasEdits ? '#fffbeb' : 'white'
+                              }}>
+                                <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                  {format(clockInDate, 'MM/dd/yyyy')}
+                                </td>
+                                <td style={{ padding: '12px 16px', fontSize: '14px', textTransform: 'capitalize' }}>
+                                  {entry.type}
+                                </td>
+                                <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                  {entry.studentName || 'N/A'}
+                                </td>
+                                <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                  {format(clockInDate, 'h:mm a')}
+                                </td>
+                                <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                  {clockOutDate ? format(clockOutDate, 'h:mm a') : '-'}
+                                </td>
+                                <td style={{ padding: '12px 16px', fontSize: '14px', fontWeight: 600 }}>
+                                  {entry.totalHours ? entry.totalHours.toFixed(2) : '0.00'}
+                                </td>
+                                <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                  {hasEdits && (
+                                    <span style={{
+                                      display: 'inline-block',
+                                      padding: '2px 8px',
+                                      backgroundColor: '#fef3c7',
+                                      color: '#92400e',
+                                      borderRadius: '12px',
+                                      fontSize: '12px',
+                                      fontWeight: 500
+                                    }}>
+                                      Edited ({entry.edits.length})
+                                    </span>
+                                  )}
+                                  {entry.isAutoClockOut && (
+                                    <span style={{
+                                      display: 'inline-block',
+                                      padding: '2px 8px',
+                                      backgroundColor: '#ffedd5',
+                                      color: '#9a3412',
+                                      borderRadius: '12px',
+                                      fontSize: '12px',
+                                      fontWeight: 500,
+                                      marginLeft: hasEdits ? '8px' : 0
+                                    }}>
+                                      Auto
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Show edits if any */}
+                    {group.entries.some(e => e.edits && e.edits.length > 0) && (
+                      <div style={{ padding: '16px 24px', backgroundColor: '#fffbeb', borderTop: '1px solid #fde68a' }}>
+                        <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#92400e', marginBottom: '12px' }}>
+                          Edit History
+                        </h3>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {group.entries
+                            .filter(e => e.edits && e.edits.length > 0)
+                            .map(entry =>
+                              entry.edits.map((edit, idx) => (
+                                <div key={`${entry.id}-${idx}`} style={{
+                                  backgroundColor: 'white',
+                                  padding: '12px',
+                                  borderRadius: '8px',
+                                  border: '1px solid #fde68a',
+                                  fontSize: '13px'
+                                }}>
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+                                    <div><strong>Date:</strong> {format(new Date(entry.clockIn), 'MM/dd/yyyy')}</div>
+                                    <div><strong>Type:</strong> <span style={{ textTransform: 'capitalize' }}>{entry.type}</span></div>
+                                    <div><strong>Edited By:</strong> {edit.editedBy}</div>
+                                    <div><strong>When:</strong> {format(new Date(edit.timestamp), 'MM/dd h:mm a')}</div>
+                                  </div>
+                                  <div style={{ marginTop: '8px' }}><strong>Comment:</strong> {edit.comment}</div>
+                                </div>
+                              ))
+                            )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {entries.length === 0 && !loading && (
+                <div style={{
+                  ...cardStyle,
+                  padding: '48px',
+                  textAlign: 'center',
+                  color: '#6b7280'
+                }}>
+                  No time entries for this pay period yet.
+                </div>
               )}
-            </div>
-          );
-        })}
+            </>
+          )}
 
-        {entries.length === 0 && !loading && (
-          <div className="bg-white rounded-lg shadow p-12 text-center text-gray-500">
-            No time entries for this pay period yet.
-          </div>
-        )}
-          </>
-        )}
-
-        {/* Billing Tab */}
-        {activeTab === 'billing' && (
-          <CustomerBilling
-            ownerEmail={ownerEmail}
-            resendApiKey={resendApiKey}
-            onError={setError}
-            onSuccess={setSuccess}
-          />
-        )}
+          {/* Billing Tab */}
+          {activeTab === 'billing' && (
+            <CustomerBilling
+              ownerEmail={ownerEmail}
+              resendApiKey={resendApiKey}
+              onError={setError}
+              onSuccess={setSuccess}
+            />
+          )}
+        </div>
       </div>
 
       {/* Rates Management Modal */}
@@ -500,13 +632,18 @@ const AdminPanel = ({ user, onBack }) => {
         title="Manage Employee Hourly Rates"
         size="lg"
       >
-        <div className="space-y-4 max-h-[60vh] overflow-y-auto">
+        <div style={{ maxHeight: '60vh', overflowY: 'auto' }}>
           {employees.map(employee => (
-            <div key={employee.id} className="bg-gray-50 p-4 rounded-lg">
-              <h3 className="font-semibold text-lg mb-3">{employee.name}</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div key={employee.id} style={{
+              backgroundColor: '#f9fafb',
+              padding: '16px',
+              borderRadius: '8px',
+              marginBottom: '12px'
+            }}>
+              <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '12px' }}>{employee.name}</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 <div>
-                  <label className="block text-sm font-medium mb-1">
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>
                     Tutoring Rate ($/hour)
                   </label>
                   <input
@@ -515,12 +652,12 @@ const AdminPanel = ({ user, onBack }) => {
                     min="0"
                     value={editingRates[employee.id]?.tutoringRate || 0}
                     onChange={(e) => handleRateChange(employee.id, 'tutoringRate', e.target.value)}
-                    className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+                    style={inputStyle}
                     placeholder="0.00"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>
                     Teaching Rate ($/hour)
                   </label>
                   <input
@@ -529,7 +666,7 @@ const AdminPanel = ({ user, onBack }) => {
                     min="0"
                     value={editingRates[employee.id]?.teachingRate || 0}
                     onChange={(e) => handleRateChange(employee.id, 'teachingRate', e.target.value)}
-                    className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+                    style={inputStyle}
                     placeholder="0.00"
                   />
                 </div>
@@ -538,21 +675,20 @@ const AdminPanel = ({ user, onBack }) => {
           ))}
         </div>
 
-        <div className="mt-6 flex gap-4">
-          <Button
+        <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
+          <button
             onClick={() => setShowRatesModal(false)}
-            variant="outline"
-            fullWidth
+            style={{ ...secondaryButtonStyle, flex: 1 }}
           >
             Cancel
-          </Button>
-          <Button
+          </button>
+          <button
             onClick={handleSaveRates}
-            fullWidth
             disabled={loading}
+            style={{ ...primaryButtonStyle, flex: 1, opacity: loading ? 0.6 : 1 }}
           >
             Save All Rates
-          </Button>
+          </button>
         </div>
       </Modal>
 
@@ -564,74 +700,65 @@ const AdminPanel = ({ user, onBack }) => {
         size="md"
       >
         <form onSubmit={handleSaveSettings}>
-          <div className="space-y-6">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             <div>
-              <label className="block text-sm font-semibold mb-2">
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
                 Owner Email
               </label>
               <input
                 type="email"
                 value={ownerEmail}
                 onChange={(e) => setOwnerEmail(e.target.value)}
-                className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+                style={inputStyle}
                 placeholder="owner@example.com"
                 required
               />
-              <p className="text-xs text-gray-500 mt-1">
+              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
                 Email where pay period reports will be sent
               </p>
             </div>
 
             <div>
-              <label className="block text-sm font-semibold mb-2">
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
                 Resend API Key
               </label>
               <input
                 type="password"
                 value={resendApiKey}
                 onChange={(e) => setResendApiKey(e.target.value)}
-                className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+                style={inputStyle}
                 placeholder="re_..."
                 required
               />
-              <p className="text-xs text-gray-500 mt-1">
-                Get your API key from{' '}
-                <a
-                  href="https://resend.com/api-keys"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-600 hover:underline"
-                >
-                  resend.com/api-keys
-                </a>
+              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                Get your API key from resend.com/api-keys
               </p>
             </div>
 
             <div>
-              <label className="block text-sm font-semibold mb-2">
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
                 Pay Period Type
               </label>
               <input
                 type="text"
                 value="Bi-weekly (every 2 weeks)"
                 disabled
-                className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg bg-gray-100"
+                style={{ ...inputStyle, backgroundColor: '#f3f4f6' }}
               />
             </div>
           </div>
 
-          <div className="mt-6 flex gap-4">
-            <Button
+          <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
+            <button
               type="button"
               onClick={() => setShowSettingsModal(false)}
-              variant="outline"
-              fullWidth
+              style={{ ...secondaryButtonStyle, flex: 1 }}
             >
               Cancel
-            </Button>
-            <Button type="submit" fullWidth>
+            </button>
+            <button type="submit" style={{ ...primaryButtonStyle, flex: 1 }}>
               Save Settings
-            </Button>
+            </button>
           </div>
         </form>
       </Modal>

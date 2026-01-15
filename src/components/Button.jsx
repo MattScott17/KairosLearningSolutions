@@ -10,12 +10,13 @@ const Button = ({
   const baseClasses = 'font-semibold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2';
 
   const variantClasses = {
-    primary: 'bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 disabled:bg-blue-300',
-    secondary: 'bg-gray-600 text-white hover:bg-gray-700 focus:ring-gray-500 disabled:bg-gray-300',
-    success: 'bg-green-600 text-white hover:bg-green-700 focus:ring-green-500 disabled:bg-green-300',
+    primary: 'bg-kairos-dark text-white hover:bg-kairos-darker focus:ring-kairos-dark disabled:bg-kairos-dark/50',
+    secondary: 'bg-kairos text-white hover:bg-kairos-dark focus:ring-kairos disabled:bg-kairos/50',
+    success: 'bg-kairos-light text-kairos-darker hover:bg-kairos focus:ring-kairos-light hover:text-white disabled:bg-kairos-light/50',
     danger: 'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500 disabled:bg-red-300',
     warning: 'bg-yellow-500 text-white hover:bg-yellow-600 focus:ring-yellow-500 disabled:bg-yellow-300',
-    outline: 'bg-white border-2 border-blue-600 text-blue-600 hover:bg-blue-50 focus:ring-blue-500 disabled:border-blue-300 disabled:text-blue-300'
+    outline: 'bg-white border-2 border-kairos-dark text-kairos-dark hover:bg-kairos-light/20 focus:ring-kairos-dark disabled:border-kairos/50 disabled:text-kairos/50',
+    light: 'bg-white/90 text-kairos-dark hover:bg-white focus:ring-white disabled:bg-white/50'
   };
 
   const sizeClasses = {
