@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Users collection - anyone can read to check PINs, anyone can create accounts
+    match /users/{userId} {
+      allow read: if true;
+      allow create: if true;
+      allow update, delete: if true; // For admin management
+    }
+
+    // Time entries - read/write access for clock in/out
+    match /timeEntries/{entryId} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if true;
+      allow delete: if false; // Prevent accidental deletion
+    }
+
+    // Settings - readable by all, writable by admins (handled in app)
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Students - full access for management
+    match /students/{studentId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Employee rates - admin access
+    match /rates/{rateId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Customer rates - admin access
+    match /customerRates/{rateId} {
+      allow read: if true;
+      allow write: if true;
+    }
+  }
+}
