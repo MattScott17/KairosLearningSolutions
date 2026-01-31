@@ -61,7 +61,7 @@ export const clockIn = async (employeeId, employeeName, type, studentId = null, 
 /**
  * Clock out
  */
-export const clockOut = async (entryId) => {
+export const clockOut = async (entryId, sessionNotes = null) => {
   try {
     const now = new Date();
     const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
@@ -76,10 +76,16 @@ export const clockOut = async (entryId) => {
     const hours = differenceInHours(now, clockInTime, { roundingMethod: 'ceil' });
     const totalHours = parseFloat((hours + (now - clockInTime - hours * 3600000) / 3600000).toFixed(2));
 
-    await updateDoc(entryRef, {
+    const updateData = {
       clockOut: now.toISOString(),
       totalHours: totalHours
-    });
+    };
+
+    if (sessionNotes) {
+      updateData.notes = sessionNotes;
+    }
+
+    await updateDoc(entryRef, updateData);
 
     return {
       id: entryId,

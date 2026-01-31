@@ -148,14 +148,16 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     if (type === 'tutoring') {
       setCurrentView('studentSelect');
     } else {
-      setShowNotesModal(true);
+      // Clock in immediately for teaching - notes will be added at clock out
+      handleClockIn('teaching', null, null, null);
     }
   };
 
   const handleStudentSelect = (student) => {
     setSelectedStudent(student);
     setCurrentView('clockIn');
-    setShowNotesModal(true);
+    // Clock in immediately for tutoring - notes will be added at clock out
+    handleClockIn('tutoring', student.id, student.name, null);
   };
 
   const handleBackToClockIn = () => {
@@ -163,12 +165,40 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     setClockInType(null);
   };
 
-  const handleNotesSubmit = () => {
+  const handleNotesSubmit = async () => {
     setShowNotesModal(false);
-    if (clockInType === 'tutoring' && selectedStudent) {
-      handleClockIn('tutoring', selectedStudent.id, selectedStudent.name, notes);
-    } else {
-      handleClockIn('teaching', null, null, notes);
+    if (activeEntry) {
+      if (clockInType === 'switchToTeaching') {
+        // Switching from tutoring to teaching - clock out with notes then clock in for teaching
+        setLoading(true);
+        try {
+          await clockOut(activeEntry.id, notes);
+          const entry = await clockIn(user.id, user.name, 'teaching', null, null, null);
+          setActiveEntry(entry);
+          await loadMyEntries();
+          setClockInType(null);
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setLoading(false);
+        }
+      } else if (clockInType === 'switchToTutoring') {
+        // Switching from teaching to tutoring - clock out with notes then show student select
+        setLoading(true);
+        try {
+          await clockOut(activeEntry.id, notes);
+          setActiveEntry(null);
+          setClockInType('tutoring');
+          setCurrentView('studentSelect');
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setLoading(false);
+        }
+      } else {
+        // Regular clock out with notes for both tutoring and teaching
+        handleClockOutWithNotes(notes);
+      }
     }
     setNotes('');
   };
@@ -191,10 +221,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const handleClockOut = async () => {
     if (!activeEntry) return;
     setShowClockOutConfirm(false);
+
+    // Show notes modal before clocking out for both tutoring and teaching
+    setShowNotesModal(true);
+  };
+
+  const handleClockOutWithNotes = async (sessionNotes) => {
+    if (!activeEntry) return;
     setLoading(true);
     setError('');
     try {
-      await clockOut(activeEntry.id);
+      await clockOut(activeEntry.id, sessionNotes);
       setActiveEntry(null);
       setClockActionCompleted(true);
     } catch (err) {
@@ -202,6 +239,38 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSwitchToTeaching = async () => {
+    if (!activeEntry) return;
+    setLoading(true);
+    setError('');
+    try {
+      // Clock out of tutoring (with notes prompt)
+      if (activeEntry.type === 'tutoring') {
+        setShowNotesModal(true);
+        // After notes, we'll switch - store intent
+        setClockInType('switchToTeaching');
+        setLoading(false);
+        return;
+      }
+      // Clock out and then clock in for teaching
+      await clockOut(activeEntry.id);
+      const entry = await clockIn(user.id, user.name, 'teaching', null, null, null);
+      setActiveEntry(entry);
+      await loadMyEntries();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSwitchToTutoring = async () => {
+    if (!activeEntry) return;
+    // Show notes modal before switching
+    setShowNotesModal(true);
+    setClockInType('switchToTutoring');
   };
 
   const handleAddStudent = async (e) => {
@@ -275,7 +344,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     padding: '28px 24px',
     borderRadius: '16px',
     border: 'none',
-    fontSize: '20px',
+    fontSize: '28px',
     fontWeight: 600,
     cursor: 'pointer',
     transition: 'background-color 0.15s',
@@ -468,15 +537,20 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       </div>
 
       {/* Right Panel */}
-      <div style={{ flex: 1, backgroundColor: '#f9fafb', display: 'flex', flexDirection: 'column', minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto' }}>
+      <div style={{ flex: 1, backgroundColor: '#f9fafb', display: 'flex', flexDirection: 'column', minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto', position: 'relative' }}>
         {/* Header */}
         <div style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
           backgroundColor: 'white',
           borderBottom: '1px solid #e5e7eb',
           padding: isMobile ? '12px 16px' : '16px 32px',
           display: 'flex',
           justifyContent: 'space-between',
-          alignItems: 'center'
+          alignItems: 'center',
+          zIndex: 10
         }}>
           <div>
             <h1 style={{ fontSize: '20px', fontWeight: 600, color: '#111827', margin: 0 }}>
@@ -505,23 +579,33 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         {/* Error */}
         {error && (
           <div style={{
-            margin: isMobile ? '16px' : '24px 32px 0',
+            position: 'absolute',
+            top: isMobile ? '60px' : '70px',
+            left: isMobile ? '16px' : '32px',
+            right: isMobile ? '16px' : '32px',
             padding: '12px 16px',
             backgroundColor: '#fef2f2',
             border: '1px solid #fecaca',
             borderRadius: '8px',
             color: '#dc2626',
-            fontSize: '14px'
+            fontSize: '14px',
+            zIndex: 10
           }}>
             {error}
           </div>
         )}
 
         {/* Main Content */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'auto', padding: isMobile ? '24px 16px' : '32px' }}>
+        <div style={{
+          flex: 1,
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'auto',
+          padding: (currentView === 'clockIn' || currentView === 'studentSelect') ? 0 : (isMobile ? '24px 16px' : '32px')
+        }}>
           {/* Clock In View */}
           {(currentView === 'clockIn' || currentView === 'studentSelect') && (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: isMobile ? '24px 16px' : '32px' }}>
               <div style={{ width: '100%', maxWidth: isMobile ? '100%' : '420px' }}>
                 {!activeEntry ? (
                   <div>
@@ -662,6 +746,37 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                     >
                       Clock Out
                     </button>
+
+                    <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid #e5e7eb' }}>
+                      <p style={{ color: '#9ca3af', fontSize: '14px', marginBottom: '12px' }}>
+                        or switch to
+                      </p>
+                      {activeEntry.type === 'tutoring' ? (
+                        <button
+                          onClick={handleSwitchToTeaching}
+                          disabled={loading}
+                          style={{
+                            ...buttonStyle,
+                            backgroundColor: '#6b8e23',
+                            color: 'white'
+                          }}
+                        >
+                          Teaching
+                        </button>
+                      ) : (
+                        <button
+                          onClick={handleSwitchToTutoring}
+                          disabled={loading}
+                          style={{
+                            ...buttonStyle,
+                            backgroundColor: '#4e6b35',
+                            color: 'white'
+                          }}
+                        >
+                          Tutoring
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -741,17 +856,83 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         </form>
       </Modal>
 
-      <Modal isOpen={showNotesModal} onClose={() => { setShowNotesModal(false); setNotes(''); }} title="Session Notes" size="md">
+      <Modal
+        isOpen={showNotesModal}
+        onClose={() => { setShowNotesModal(false); setNotes(''); setClockInType(null); }}
+        title="Session Notes"
+        size="md"
+      >
+        {activeEntry && (
+          <p style={{ fontSize: '14px', color: '#6b7280', marginBottom: '16px' }}>
+            {activeEntry.type === 'tutoring'
+              ? `Add notes about your tutoring session with ${activeEntry.studentName}`
+              : 'Add notes about your teaching session'}
+          </p>
+        )}
         <textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Add notes about this session (optional)"
+          placeholder="What did you work on today? (optional)"
           rows="4"
           style={{ width: '100%', padding: '12px 16px', border: '1px solid #d1d5db', borderRadius: '12px', fontSize: '16px', marginBottom: '24px', resize: 'none', boxSizing: 'border-box' }}
         />
         <div style={{ display: 'flex', gap: '12px' }}>
-          <button onClick={() => { setShowNotesModal(false); setNotes(''); }} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: 'pointer' }}>Skip</button>
-          <button onClick={handleNotesSubmit} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer' }}>Clock In</button>
+          <button
+            onClick={async () => {
+              setShowNotesModal(false);
+              setNotes('');
+              if (activeEntry) {
+                if (clockInType === 'switchToTeaching') {
+                  // Skip notes but still switch to teaching
+                  setLoading(true);
+                  try {
+                    await clockOut(activeEntry.id, null);
+                    const entry = await clockIn(user.id, user.name, 'teaching', null, null, null);
+                    setActiveEntry(entry);
+                    await loadMyEntries();
+                  } catch (err) {
+                    setError(err.message);
+                  } finally {
+                    setLoading(false);
+                  }
+                  setClockInType(null);
+                } else if (clockInType === 'switchToTutoring') {
+                  // Skip notes but still switch to tutoring
+                  setLoading(true);
+                  try {
+                    await clockOut(activeEntry.id, null);
+                    setActiveEntry(null);
+                    setClockInType('tutoring');
+                    setCurrentView('studentSelect');
+                  } catch (err) {
+                    setError(err.message);
+                  } finally {
+                    setLoading(false);
+                  }
+                } else {
+                  // Skip notes but still clock out
+                  handleClockOutWithNotes(null);
+                }
+              }
+            }}
+            style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: 'pointer' }}
+          >
+            Skip
+          </button>
+          <button
+            onClick={handleNotesSubmit}
+            style={{
+              flex: 1,
+              padding: '12px',
+              border: 'none',
+              borderRadius: '12px',
+              backgroundColor: clockInType === 'switchToTeaching' ? '#6b8e23' : clockInType === 'switchToTutoring' ? '#4e6b35' : '#dc2626',
+              color: 'white',
+              cursor: 'pointer'
+            }}
+          >
+            {clockInType === 'switchToTeaching' ? 'Switch to Teaching' : clockInType === 'switchToTutoring' ? 'Switch to Tutoring' : 'Clock Out'}
+          </button>
         </div>
       </Modal>
 

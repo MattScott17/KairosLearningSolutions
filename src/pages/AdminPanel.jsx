@@ -24,7 +24,6 @@ const AdminPanel = ({ user, onBack }) => {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [showRatesModal, setShowRatesModal] = useState(false);
   const [activeTab, setActiveTab] = useState('payroll');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [resendApiKey, setResendApiKey] = useState('');
@@ -33,6 +32,7 @@ const AdminPanel = ({ user, onBack }) => {
   const [employees, setEmployees] = useState([]);
   const [rates, setRates] = useState({});
   const [editingRates, setEditingRates] = useState({});
+  const [showRates, setShowRates] = useState(false);
   const [now, setNow] = useState(new Date());
 
   const payPeriod = getCurrentPayPeriod();
@@ -114,7 +114,7 @@ const AdminPanel = ({ user, onBack }) => {
         await updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate);
       }
       await loadEmployeesAndRates();
-      setShowRatesModal(false);
+      setShowRates(false);
       setSuccess('Rates updated successfully!');
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
@@ -259,28 +259,30 @@ const AdminPanel = ({ user, onBack }) => {
   };
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh' }}>
+    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
       {/* Left Panel - Time & Branding */}
       <div style={{
-        width: '280px',
-        minHeight: '100vh',
+        width: '300px',
+        height: '100vh',
         backgroundColor: '#4e6b35',
         color: 'white',
-        padding: '32px',
+        padding: '24px',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
-        flexShrink: 0
+        flexShrink: 0,
+        overflow: 'hidden',
+        boxSizing: 'border-box'
       }}>
         <div>
-          <div style={{ fontSize: '14px', opacity: 0.8 }}>
+          <div style={{ fontSize: '18px', opacity: 0.8 }}>
             {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
           </div>
           <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
-            <span style={{ fontSize: '56px', fontWeight: 300, letterSpacing: '-2px' }}>
+            <span style={{ fontSize: '80px', fontWeight: 300, letterSpacing: '-2px' }}>
               {displayHour}:{minute}
             </span>
-            <span style={{ fontSize: '20px', marginLeft: '6px', opacity: 0.8 }}>
+            <span style={{ fontSize: '28px', marginLeft: '8px', opacity: 0.8 }}>
               {isPM ? 'pm' : 'am'}
             </span>
           </div>
@@ -298,19 +300,20 @@ const AdminPanel = ({ user, onBack }) => {
             onClick={onBack}
             style={{
               width: '100%',
-              padding: '14px',
-              backgroundColor: 'rgba(255,255,255,0.15)',
+              padding: '14px 16px',
+              backgroundColor: 'rgba(255,255,255,0.1)',
               color: 'white',
               border: 'none',
-              borderRadius: '8px',
-              fontSize: '14px',
+              borderRadius: '10px',
+              fontSize: '15px',
               fontWeight: 500,
               cursor: 'pointer',
               marginBottom: '24px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: '8px'
+              gap: '8px',
+              transition: 'background-color 0.15s'
             }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -318,13 +321,15 @@ const AdminPanel = ({ user, onBack }) => {
             </svg>
             Back to Dashboard
           </button>
-          <KairosLogo size="sm" className="brightness-0 invert" />
-          <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Admin Panel</p>
+          <div style={{ paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+            <KairosLogo size="sm" className="brightness-0 invert" />
+            <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Admin Panel</p>
+          </div>
         </div>
       </div>
 
       {/* Main Content */}
-      <div style={{ flex: 1, backgroundColor: '#f9fafb', overflow: 'auto' }}>
+      <div style={{ flex: 1, backgroundColor: '#f9fafb', overflow: 'auto', height: '100vh' }}>
         {/* Header */}
         <div style={{
           backgroundColor: 'white',
@@ -405,6 +410,92 @@ const AdminPanel = ({ user, onBack }) => {
           {/* Payroll Tab */}
           {activeTab === 'payroll' && (
             <>
+              {/* Action Buttons */}
+              <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
+                <button
+                  onClick={handleSendEmail}
+                  disabled={loading}
+                  style={{
+                    ...primaryButtonStyle,
+                    opacity: loading ? 0.6 : 1
+                  }}
+                >
+                  Send Email Report
+                </button>
+                <button
+                  onClick={() => setShowRates(!showRates)}
+                  style={{
+                    ...secondaryButtonStyle,
+                    backgroundColor: showRates ? '#4e6b35' : '#f3f4f6',
+                    color: showRates ? 'white' : '#374151'
+                  }}
+                >
+                  {showRates ? 'Hide Rates' : 'Manage Rates'}
+                </button>
+                <button onClick={handleExportCSV} style={secondaryButtonStyle}>
+                  Export CSV
+                </button>
+                <button onClick={() => setShowSettingsModal(true)} style={secondaryButtonStyle}>
+                  Settings
+                </button>
+              </div>
+
+              {/* Inline Rates Management - Toggle */}
+              {showRates && (
+                <div style={{ ...cardStyle, marginBottom: '24px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                    <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Employee Hourly Rates</h3>
+                    <button
+                      onClick={handleSaveRates}
+                      disabled={loading}
+                      style={{ ...primaryButtonStyle, padding: '8px 16px', fontSize: '13px', opacity: loading ? 0.6 : 1 }}
+                    >
+                      Save Rates
+                    </button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
+                    {employees.map(employee => (
+                      <div key={employee.id} style={{
+                        backgroundColor: '#f9fafb',
+                        padding: '12px 16px',
+                        borderRadius: '8px',
+                        border: '1px solid #e5e7eb'
+                      }}>
+                        <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>{employee.name}</div>
+                        <div style={{ display: 'flex', gap: '12px' }}>
+                          <div style={{ flex: 1 }}>
+                            <label style={{ display: 'block', fontSize: '11px', color: '#6b7280', marginBottom: '4px' }}>
+                              Tutoring $/hr
+                            </label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={editingRates[employee.id]?.tutoringRate || 0}
+                              onChange={(e) => handleRateChange(employee.id, 'tutoringRate', e.target.value)}
+                              style={{ ...inputStyle, padding: '8px 10px', fontSize: '13px' }}
+                            />
+                          </div>
+                          <div style={{ flex: 1 }}>
+                            <label style={{ display: 'block', fontSize: '11px', color: '#6b7280', marginBottom: '4px' }}>
+                              Teaching $/hr
+                            </label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={editingRates[employee.id]?.teachingRate || 0}
+                              onChange={(e) => handleRateChange(employee.id, 'teachingRate', e.target.value)}
+                              style={{ ...inputStyle, padding: '8px 10px', fontSize: '13px' }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Summary Cards */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '16px', marginBottom: '24px' }}>
                 <div style={cardStyle}>
@@ -437,29 +528,6 @@ const AdminPanel = ({ user, onBack }) => {
                     ${summary.totalPay.toFixed(2)}
                   </div>
                 </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
-                <button
-                  onClick={handleSendEmail}
-                  disabled={loading}
-                  style={{
-                    ...primaryButtonStyle,
-                    opacity: loading ? 0.6 : 1
-                  }}
-                >
-                  Send Email Report
-                </button>
-                <button onClick={handleExportCSV} style={secondaryButtonStyle}>
-                  Export CSV
-                </button>
-                <button onClick={() => setShowRatesModal(true)} style={secondaryButtonStyle}>
-                  Manage Rates
-                </button>
-                <button onClick={() => setShowSettingsModal(true)} style={secondaryButtonStyle}>
-                  Settings
-                </button>
               </div>
 
               {/* Employee Tables */}
@@ -624,73 +692,6 @@ const AdminPanel = ({ user, onBack }) => {
           )}
         </div>
       </div>
-
-      {/* Rates Management Modal */}
-      <Modal
-        isOpen={showRatesModal}
-        onClose={() => setShowRatesModal(false)}
-        title="Manage Employee Hourly Rates"
-        size="lg"
-      >
-        <div style={{ maxHeight: '60vh', overflowY: 'auto' }}>
-          {employees.map(employee => (
-            <div key={employee.id} style={{
-              backgroundColor: '#f9fafb',
-              padding: '16px',
-              borderRadius: '8px',
-              marginBottom: '12px'
-            }}>
-              <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '12px' }}>{employee.name}</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>
-                    Tutoring Rate ($/hour)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={editingRates[employee.id]?.tutoringRate || 0}
-                    onChange={(e) => handleRateChange(employee.id, 'tutoringRate', e.target.value)}
-                    style={inputStyle}
-                    placeholder="0.00"
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>
-                    Teaching Rate ($/hour)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={editingRates[employee.id]?.teachingRate || 0}
-                    onChange={(e) => handleRateChange(employee.id, 'teachingRate', e.target.value)}
-                    style={inputStyle}
-                    placeholder="0.00"
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-          <button
-            onClick={() => setShowRatesModal(false)}
-            style={{ ...secondaryButtonStyle, flex: 1 }}
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSaveRates}
-            disabled={loading}
-            style={{ ...primaryButtonStyle, flex: 1, opacity: loading ? 0.6 : 1 }}
-          >
-            Save All Rates
-          </button>
-        </div>
-      </Modal>
 
       {/* Settings Modal */}
       <Modal
