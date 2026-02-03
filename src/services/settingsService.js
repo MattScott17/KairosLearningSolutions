@@ -20,6 +20,7 @@ export const getSettings = async () => {
     return {
       ownerEmail: '',
       payPeriodType: 'biweekly',
+      payPeriodStartDate: '2025-01-25',
       timezone: 'America/New_York'
     };
   } catch (error) {
@@ -27,6 +28,7 @@ export const getSettings = async () => {
     return {
       ownerEmail: '',
       payPeriodType: 'biweekly',
+      payPeriodStartDate: '2025-01-25',
       timezone: 'America/New_York'
     };
   }

@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 
 /**
  * Generate PDF report for pay period
@@ -46,108 +46,62 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
 
   let yPos = 75;
 
-  // Employee breakdown
-  Object.entries(employeeData).forEach(([employeeId, data]) => {
-    // Check if we need a new page
-    if (yPos > 250) {
-      doc.addPage();
-      yPos = 20;
-    }
+  // Auto-logout notices section
+  const autoLogoutEmployees = Object.entries(employeeData)
+    .filter(([_, data]) => data.entries.some(e => e.isAutoClockOut));
 
-    // Employee header
-    doc.setFillColor(37, 99, 235); // Blue
-    doc.setTextColor(255, 255, 255); // White text
-    doc.rect(14, yPos, 182, 10, 'F');
+  if (autoLogoutEmployees.length > 0) {
+    if (yPos > 250) { doc.addPage(); yPos = 20; }
 
-    doc.setFontSize(14);
+    doc.setFillColor(255, 237, 213); // Orange background
+    doc.rect(14, yPos, 182, 8, 'F');
+    doc.setTextColor(154, 52, 18); // Dark orange text
     doc.setFont(undefined, 'bold');
-    doc.text(data.name, 18, yPos + 7);
-
-    yPos += 15;
-
-    // Employee summary
+    doc.setFontSize(11);
+    doc.text(`AUTO-LOGOUT ALERTS (${autoLogoutEmployees.length} employee${autoLogoutEmployees.length > 1 ? 's' : ''})`, 18, yPos + 6);
     doc.setTextColor(0, 0, 0);
-    doc.setFontSize(10);
     doc.setFont(undefined, 'normal');
-    doc.text(`Total Hours: ${data.totalHours.toFixed(2)}`, 18, yPos);
-    doc.text(`Tutoring: ${data.tutoringHours.toFixed(2)}`, 80, yPos);
-    doc.text(`Teaching: ${data.teachingHours.toFixed(2)}`, 140, yPos);
+    yPos += 12;
 
-    yPos += 6;
-
-    if (data.students.size > 0) {
-      doc.text(`Students: ${Array.from(data.students).join(', ')}`, 18, yPos);
+    autoLogoutEmployees.forEach(([_, data]) => {
+      doc.setFontSize(10);
+      doc.text(`• ${data.name} - was auto-clocked out after 8 hours (needs review)`, 18, yPos);
       yPos += 6;
-    }
-
-    yPos += 2;
-
-    // Edits warning if any
-    if (data.edits.length > 0) {
-      doc.setFillColor(254, 243, 199); // Yellow background
-      doc.rect(14, yPos, 182, 8, 'F');
-      doc.setTextColor(220, 38, 38); // Red text
-      doc.setFont(undefined, 'bold');
-      doc.text(`⚠ EDITS MADE (${data.edits.length})`, 18, yPos + 6);
-      doc.setTextColor(0, 0, 0);
-      doc.setFont(undefined, 'normal');
-      yPos += 10;
-    }
-
-    // Time entries table
-    const tableData = data.entries.map(entry => {
-      const clockInDate = new Date(entry.clockIn);
-      const clockOutDate = entry.clockOut ? new Date(entry.clockOut) : null;
-
-      return [
-        format(clockInDate, 'MM/dd/yyyy'),
-        entry.type,
-        entry.studentName || 'N/A',
-        format(clockInDate, 'h:mm a'),
-        clockOutDate ? format(clockOutDate, 'h:mm a') : '-',
-        entry.totalHours ? entry.totalHours.toFixed(2) : '0.00'
-      ];
     });
 
-    doc.autoTable({
-      startY: yPos,
-      head: [['Date', 'Type', 'Student', 'Clock In', 'Clock Out', 'Hours']],
-      body: tableData,
-      theme: 'striped',
-      headStyles: { fillColor: [37, 99, 235] },
-      margin: { left: 14, right: 14 },
-      styles: { fontSize: 9 }
-    });
+    yPos += 8;
+  }
 
-    yPos = doc.lastAutoTable.finalY + 5;
-
-    // Edits table if any
-    if (data.edits.length > 0) {
-      const editTableData = data.edits.map(edit => [
-        edit.entryDate,
-        edit.type,
-        edit.student,
-        edit.editedBy,
-        edit.comment,
-        format(new Date(edit.timestamp), 'MM/dd h:mm a')
-      ]);
-
-      doc.autoTable({
-        startY: yPos,
-        head: [['Date', 'Type', 'Student', 'Edited By', 'Comment', 'Timestamp']],
-        body: editTableData,
-        theme: 'grid',
-        headStyles: { fillColor: [245, 158, 11] }, // Orange
-        bodyStyles: { fillColor: [254, 243, 199] }, // Light yellow
-        margin: { left: 14, right: 14 },
-        styles: { fontSize: 8 }
-      });
-
-      yPos = doc.lastAutoTable.finalY + 10;
-    } else {
-      yPos += 10;
-    }
+  // Employee summary table
+  const summaryTableData = Object.entries(employeeData).map(([_, data]) => {
+    const hasAutoLogout = data.entries.some(e => e.isAutoClockOut);
+    return [
+      data.name,
+      data.tutoringHours.toFixed(2),
+      data.teachingHours.toFixed(2),
+      data.totalHours.toFixed(2),
+      hasAutoLogout ? 'YES' : 'No'
+    ];
   });
+
+  if (yPos > 250) { doc.addPage(); yPos = 20; }
+
+  doc.setFontSize(14);
+  doc.setFont(undefined, 'bold');
+  doc.text('Employee Hours Summary', 14, yPos);
+  yPos += 6;
+
+  autoTable(doc, {
+    startY: yPos,
+    head: [['Employee', 'Tutoring Hrs', 'Teaching Hrs', 'Total Hrs', 'Auto-Logout']],
+    body: summaryTableData,
+    theme: 'striped',
+    headStyles: { fillColor: [78, 107, 53] },
+    margin: { left: 14, right: 14 },
+    styles: { fontSize: 10 }
+  });
+
+  yPos = doc.lastAutoTable.finalY + 10;
 
   return doc;
 };
@@ -253,24 +207,39 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
             ${totalEdits > 0 ? `<p class="warning">⚠ ${totalEdits} total edits made this period</p>` : ''}
           </div>
 
-          <h2>Employee Breakdown</h2>
-          ${Object.entries(employeeData)
-            .map(
-              ([_, data]) => `
-            <div class="employee">
-              <h3>${data.name}</h3>
-              <p><strong>Total Hours:</strong> ${data.totalHours.toFixed(2)}</p>
-              <p><strong>Tutoring Hours:</strong> ${data.tutoringHours.toFixed(2)}</p>
-              <p><strong>Teaching Hours:</strong> ${data.teachingHours.toFixed(2)}</p>
-              ${data.students.size > 0 ? `<p><strong>Students:</strong> ${Array.from(data.students).join(', ')}</p>` : ''}
-              ${data.edits.length > 0 ? `<div class="warning">⚠ ${data.edits.length} edits made</div>` : ''}
-            </div>
-          `
-            )
-            .join('')}
+          ${(() => {
+            const autoLogoutList = Object.entries(employeeData)
+              .filter(([_, data]) => data.entries.some(e => e.isAutoClockOut));
+            if (autoLogoutList.length === 0) return '';
+            return `
+              <div class="warning">
+                <strong>AUTO-LOGOUT ALERTS:</strong><br/>
+                ${autoLogoutList.map(([_, data]) => `${data.name} was auto-clocked out after 8 hours and needs review`).join('<br/>')}
+              </div>
+            `;
+          })()}
+
+          <h2>Employee Summary</h2>
+          <table>
+            <tr>
+              <th>Employee</th>
+              <th>Tutoring Hours</th>
+              <th>Teaching Hours</th>
+              <th>Total Hours</th>
+            </tr>
+            ${Object.entries(employeeData)
+              .map(([_, data]) => `
+                <tr>
+                  <td>${data.name}</td>
+                  <td>${data.tutoringHours.toFixed(2)}</td>
+                  <td>${data.teachingHours.toFixed(2)}</td>
+                  <td><strong>${data.totalHours.toFixed(2)}</strong></td>
+                </tr>
+              `).join('')}
+          </table>
 
           <p style="margin-top: 30px; color: #6b7280; font-size: 14px;">
-            See attached PDF for complete details including all time entries and edit history.
+            See attached PDF for complete summary.
           </p>
         </body>
       </html>

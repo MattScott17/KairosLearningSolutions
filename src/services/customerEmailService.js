@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 
 /**
  * Generate customer billing PDF
@@ -88,7 +88,7 @@ export const generateCustomerBillingPDF = (studentBilling, weekRange, centerInfo
       session.notes || '-'
     ]);
 
-    doc.autoTable({
+    autoTable(doc, {
       startY: yPos,
       head: [['Date', 'Time', 'Tutor', 'Hours', 'Notes']],
       body: sessionData,

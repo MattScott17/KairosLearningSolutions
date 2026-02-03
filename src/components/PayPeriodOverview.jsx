@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import { getEmployeeEntries, getCurrentPayPeriod } from '../services/timeEntriesService';
 import { getEmployeeRates } from '../services/ratesService';
+import { getSettings } from '../services/settingsService';
 
 const PayPeriodOverview = ({ employeeId }) => {
   const [stats, setStats] = useState({
@@ -12,7 +13,7 @@ const PayPeriodOverview = ({ employeeId }) => {
     estimatedPay: 0
   });
   const [loading, setLoading] = useState(true);
-  const payPeriod = getCurrentPayPeriod();
+  const [payPeriod, setPayPeriod] = useState(getCurrentPayPeriod());
 
   useEffect(() => {
     loadStats();
@@ -21,7 +22,11 @@ const PayPeriodOverview = ({ employeeId }) => {
   const loadStats = async () => {
     setLoading(true);
     try {
-      const entries = await getEmployeeEntries(employeeId, payPeriod.start, payPeriod.end);
+      const settings = await getSettings();
+      const pp = getCurrentPayPeriod(settings.payPeriodStartDate || null);
+      setPayPeriod(pp);
+
+      const entries = await getEmployeeEntries(employeeId, pp.start, pp.end);
       const rates = await getEmployeeRates(employeeId);
 
       let totalHours = 0;
@@ -56,66 +61,88 @@ const PayPeriodOverview = ({ employeeId }) => {
     }
   };
 
+  const cardStyle = {
+    backgroundColor: 'white',
+    borderRadius: '12px',
+    padding: '20px',
+    boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+  };
+
   if (loading) {
     return (
-      <div className="bg-white rounded-lg shadow-lg p-6">
-        <div className="text-center text-gray-500">Loading...</div>
+      <div style={{ ...cardStyle, textAlign: 'center', color: '#6b7280', padding: '32px' }}>
+        Loading...
       </div>
     );
   }
 
   return (
-    <div className="bg-gradient-to-br from-kairos-light/20 to-kairos-light/30 rounded-lg shadow-lg p-4 sm:p-6">
-      <h3 className="text-lg sm:text-xl font-bold text-kairos-darker mb-4">
-        Current Pay Period
-      </h3>
-      <div className="text-sm text-kairos-dark mb-4">
-        {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d, yyyy')}
+    <div>
+      {/* Header */}
+      <div style={{
+        backgroundColor: '#4e6b35',
+        color: 'white',
+        padding: '20px 24px',
+        borderRadius: '12px 12px 0 0'
+      }}>
+        <h3 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>
+          Current Pay Period
+        </h3>
+        <p style={{ fontSize: '15px', opacity: 0.85, margin: '6px 0 0' }}>
+          {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d, yyyy')}
+        </p>
       </div>
 
-      {/* Stats Grid - Mobile Responsive */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-        {/* Total Hours */}
-        <div className="bg-white rounded-lg p-3 sm:p-4 shadow">
-          <div className="text-xs sm:text-sm text-gray-600 mb-1">Total Hours</div>
-          <div className="text-2xl sm:text-3xl font-bold text-kairos-dark">
-            {stats.totalHours}
-          </div>
-        </div>
-
-        {/* Tutoring Hours */}
-        <div className="bg-white rounded-lg p-3 sm:p-4 shadow">
-          <div className="text-xs sm:text-sm text-gray-600 mb-1">Tutoring</div>
-          <div className="text-2xl sm:text-3xl font-bold text-green-600">
-            {stats.tutoringHours}
-          </div>
-        </div>
-
-        {/* Teaching Hours */}
-        <div className="bg-white rounded-lg p-3 sm:p-4 shadow">
-          <div className="text-xs sm:text-sm text-gray-600 mb-1">Teaching</div>
-          <div className="text-2xl sm:text-3xl font-bold text-purple-600">
-            {stats.teachingHours}
-          </div>
-        </div>
-
-        {/* Total Entries */}
-        <div className="bg-white rounded-lg p-3 sm:p-4 shadow">
-          <div className="text-xs sm:text-sm text-gray-600 mb-1">Sessions</div>
-          <div className="text-2xl sm:text-3xl font-bold text-gray-700">
-            {stats.totalEntries}
-          </div>
-        </div>
-
-        {/* Estimated Pay */}
-        {stats.estimatedPay > 0 && (
-          <div className="bg-white rounded-lg p-3 sm:p-4 shadow col-span-2">
-            <div className="text-xs sm:text-sm text-gray-600 mb-1">Estimated Pay</div>
-            <div className="text-2xl sm:text-3xl font-bold text-green-600">
-              ${stats.estimatedPay.toFixed(2)}
+      {/* Stats Grid */}
+      <div style={{
+        backgroundColor: '#f9fafb',
+        padding: '20px',
+        borderRadius: '0 0 12px 12px',
+        border: '1px solid #e5e7eb',
+        borderTop: 'none'
+      }}>
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+          gap: '14px'
+        }}>
+          <div style={cardStyle}>
+            <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Hours</div>
+            <div style={{ fontSize: '28px', fontWeight: 700, color: '#4e6b35' }}>
+              {stats.totalHours}
             </div>
           </div>
-        )}
+
+          <div style={cardStyle}>
+            <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Tutoring</div>
+            <div style={{ fontSize: '28px', fontWeight: 700, color: '#059669' }}>
+              {stats.tutoringHours}
+            </div>
+          </div>
+
+          <div style={cardStyle}>
+            <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Teaching</div>
+            <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>
+              {stats.teachingHours}
+            </div>
+          </div>
+
+          <div style={cardStyle}>
+            <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Sessions</div>
+            <div style={{ fontSize: '28px', fontWeight: 700, color: '#374151' }}>
+              {stats.totalEntries}
+            </div>
+          </div>
+
+          {stats.estimatedPay > 0 && (
+            <div style={{ ...cardStyle, gridColumn: 'span 2' }}>
+              <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Estimated Pay</div>
+              <div style={{ fontSize: '28px', fontWeight: 700, color: '#16a34a' }}>
+                ${stats.estimatedPay.toFixed(2)}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

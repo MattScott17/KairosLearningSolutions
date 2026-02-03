@@ -5,8 +5,8 @@ import CustomerBilling from '../components/CustomerBilling';
 import KairosLogo from '../components/KairosLogo';
 import {
   getCurrentPayPeriodEntries,
-  getAllEntries,
-  getCurrentPayPeriod
+  getCurrentPayPeriod,
+  editTimeEntry
 } from '../services/timeEntriesService';
 import { getSettings, updateSettings } from '../services/settingsService';
 import {
@@ -32,10 +32,24 @@ const AdminPanel = ({ user, onBack }) => {
   const [employees, setEmployees] = useState([]);
   const [rates, setRates] = useState({});
   const [editingRates, setEditingRates] = useState({});
-  const [showRates, setShowRates] = useState(false);
+  const [editingEntry, setEditingEntry] = useState(null);
+  const [editClockIn, setEditClockIn] = useState('');
+  const [editClockOut, setEditClockOut] = useState('');
+  const [editComment, setEditComment] = useState('');
   const [now, setNow] = useState(new Date());
 
-  const payPeriod = getCurrentPayPeriod();
+  const [payPeriodStartDate, setPayPeriodStartDate] = useState('');
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+
+  const isMobile = windowWidth <= 768;
+
+  const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null);
+
+  useEffect(() => {
+    const handleResize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -43,15 +57,18 @@ const AdminPanel = ({ user, onBack }) => {
   }, []);
 
   useEffect(() => {
-    loadEntries();
     loadSettings();
     loadEmployeesAndRates();
   }, []);
 
+  useEffect(() => {
+    loadEntries();
+  }, [settings?.payPeriodStartDate]);
+
   const loadEntries = async () => {
     setLoading(true);
     try {
-      const data = await getCurrentPayPeriodEntries();
+      const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null);
       setEntries(data);
     } catch (err) {
       setError('Failed to load entries');
@@ -66,6 +83,7 @@ const AdminPanel = ({ user, onBack }) => {
       setSettings(data);
       setOwnerEmail(data.ownerEmail || '');
       setResendApiKey(data.resendApiKey || '');
+      setPayPeriodStartDate(data.payPeriodStartDate || '2025-01-25');
     } catch (err) {
       console.error('Failed to load settings:', err);
     }
@@ -114,11 +132,63 @@ const AdminPanel = ({ user, onBack }) => {
         await updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate);
       }
       await loadEmployeesAndRates();
-      setShowRates(false);
       setSuccess('Rates updated successfully!');
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
       setError('Failed to save rates');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEditEntry = (entry) => {
+    setEditingEntry(entry);
+    // Format times for time input (HH:MM)
+    const clockIn = new Date(entry.clockIn);
+    setEditClockIn(format(clockIn, 'HH:mm'));
+    if (entry.clockOut) {
+      const clockOut = new Date(entry.clockOut);
+      setEditClockOut(format(clockOut, 'HH:mm'));
+    } else {
+      setEditClockOut('');
+    }
+    setEditComment('');
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editComment.trim()) {
+      setError('A comment is required when editing time entries');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const updates = {};
+      if (editClockIn) {
+        // Preserve original date, only change time
+        const originalClockIn = new Date(editingEntry.clockIn);
+        const [hours, minutes] = editClockIn.split(':').map(Number);
+        originalClockIn.setHours(hours, minutes, 0, 0);
+        updates.clockIn = originalClockIn.toISOString();
+      }
+      if (editClockOut) {
+        // Use clockOut date if it exists, otherwise use clockIn date
+        const originalClockOut = editingEntry.clockOut
+          ? new Date(editingEntry.clockOut)
+          : new Date(editingEntry.clockIn);
+        const [hours, minutes] = editClockOut.split(':').map(Number);
+        originalClockOut.setHours(hours, minutes, 0, 0);
+        updates.clockOut = originalClockOut.toISOString();
+      }
+
+      await editTimeEntry(editingEntry.id, updates, true, editComment, user.name);
+      setEditingEntry(null);
+      setEditComment('');
+      await loadEntries();
+      setSuccess('Time entry updated successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to update time entry');
     } finally {
       setLoading(false);
     }
@@ -131,7 +201,8 @@ const AdminPanel = ({ user, onBack }) => {
         ...settings,
         ownerEmail,
         resendApiKey,
-        payPeriodType: 'biweekly'
+        payPeriodType: 'biweekly',
+        payPeriodStartDate
       };
       await updateSettings(newSettings);
       setSettings(newSettings);
@@ -259,125 +330,208 @@ const AdminPanel = ({ user, onBack }) => {
   };
 
   return (
-    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
-      {/* Left Panel - Time & Branding */}
-      <div style={{
-        width: '300px',
-        height: '100vh',
-        backgroundColor: '#4e6b35',
-        color: 'white',
-        padding: '24px',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        flexShrink: 0,
-        overflow: 'hidden',
-        boxSizing: 'border-box'
-      }}>
-        <div>
-          <div style={{ fontSize: '18px', opacity: 0.8 }}>
-            {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
-          </div>
-          <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
-            <span style={{ fontSize: '80px', fontWeight: 300, letterSpacing: '-2px' }}>
-              {displayHour}:{minute}
-            </span>
-            <span style={{ fontSize: '28px', marginLeft: '8px', opacity: 0.8 }}>
-              {isPM ? 'pm' : 'am'}
-            </span>
+    <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', height: '100vh', overflow: 'hidden' }}>
+      {/* Left Panel - hidden on mobile, replaced with compact header */}
+      {!isMobile && (
+        <div style={{
+          width: '300px',
+          height: '100vh',
+          backgroundColor: '#4e6b35',
+          color: 'white',
+          padding: '24px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          flexShrink: 0,
+          overflow: 'hidden',
+          boxSizing: 'border-box'
+        }}>
+          <div>
+            <div style={{ fontSize: '18px', opacity: 0.8 }}>
+              {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+            </div>
+            <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
+              <span style={{ fontSize: '80px', fontWeight: 300, letterSpacing: '-2px' }}>
+                {displayHour}:{minute}
+              </span>
+              <span style={{ fontSize: '28px', marginLeft: '8px', opacity: 0.8 }}>
+                {isPM ? 'pm' : 'am'}
+              </span>
+            </div>
+
+            <div style={{ marginTop: '40px', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+              <div style={{ fontSize: '12px', opacity: 0.7, marginBottom: '8px' }}>Pay Period</div>
+              <div style={{ fontSize: '16px', fontWeight: 500 }}>
+                {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d')}
+              </div>
+            </div>
           </div>
 
-          <div style={{ marginTop: '40px', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
-            <div style={{ fontSize: '12px', opacity: 0.7, marginBottom: '8px' }}>Pay Period</div>
-            <div style={{ fontSize: '16px', fontWeight: 500 }}>
-              {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d')}
+          <div>
+            <button
+              onClick={onBack}
+              style={{
+                width: '100%',
+                padding: '14px 16px',
+                backgroundColor: 'rgba(255,255,255,0.1)',
+                color: 'white',
+                border: 'none',
+                borderRadius: '10px',
+                fontSize: '15px',
+                fontWeight: 500,
+                cursor: 'pointer',
+                marginBottom: '24px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                transition: 'background-color 0.15s'
+              }}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M15 19l-7-7 7-7" />
+              </svg>
+              Back to Dashboard
+            </button>
+            <div style={{ paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+              <KairosLogo size="sm" className="brightness-0 invert" />
+              <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Admin Panel</p>
             </div>
           </div>
         </div>
+      )}
 
-        <div>
+      {/* Mobile Header */}
+      {isMobile && (
+        <div style={{
+          backgroundColor: '#4e6b35',
+          color: 'white',
+          padding: '12px 16px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexShrink: 0
+        }}>
           <button
             onClick={onBack}
             style={{
-              width: '100%',
-              padding: '14px 16px',
-              backgroundColor: 'rgba(255,255,255,0.1)',
-              color: 'white',
+              background: 'none',
               border: 'none',
-              borderRadius: '10px',
-              fontSize: '15px',
+              color: 'white',
+              fontSize: '14px',
               fontWeight: 500,
               cursor: 'pointer',
-              marginBottom: '24px',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              transition: 'background-color 0.15s'
+              gap: '4px',
+              padding: '4px 0'
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M15 19l-7-7 7-7" />
+            </svg>
+            Back
+          </button>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: '14px', fontWeight: 600 }}>Admin Panel</div>
+            <div style={{ fontSize: '11px', opacity: 0.8 }}>
+              {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d')}
+            </div>
+          </div>
+          <button
+            onClick={() => setShowSettingsModal(true)}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'white',
+              cursor: 'pointer',
+              padding: '4px'
             }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M15 19l-7-7 7-7" />
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
-            Back to Dashboard
           </button>
-          <div style={{ paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
-            <KairosLogo size="sm" className="brightness-0 invert" />
-            <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Admin Panel</p>
-          </div>
         </div>
-      </div>
+      )}
 
       {/* Main Content */}
-      <div style={{ flex: 1, backgroundColor: '#f9fafb', overflow: 'auto', height: '100vh' }}>
+      <div style={{ flex: 1, backgroundColor: '#f9fafb', overflow: 'auto', height: isMobile ? 'auto' : '100vh' }}>
         {/* Header */}
         <div style={{
           backgroundColor: 'white',
           borderBottom: '1px solid #e5e7eb',
-          padding: '16px 32px',
+          padding: isMobile ? '12px 16px' : '16px 32px',
           display: 'flex',
+          flexDirection: isMobile ? 'column' : 'row',
           justifyContent: 'space-between',
-          alignItems: 'center'
+          alignItems: isMobile ? 'stretch' : 'center',
+          gap: isMobile ? '10px' : '0'
         }}>
-          <h1 style={{ fontSize: '24px', fontWeight: 600, color: '#111827', margin: 0 }}>
-            Admin Panel
-          </h1>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', flexShrink: 0 }}>
+            {['payroll', 'rates', 'billing'].map(tab => {
+              const labels = { payroll: isMobile ? 'Hours' : 'Manage Employee Hours', rates: 'Rates', billing: 'Billing' };
+              return (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  style={{
+                    padding: isMobile ? '8px 14px' : '10px 20px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    fontSize: isMobile ? '13px' : '14px',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    backgroundColor: activeTab === tab ? '#4e6b35' : '#f3f4f6',
+                    color: activeTab === tab ? 'white' : '#6b7280',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0
+                  }}
+                >
+                  {labels[tab]}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
             <button
-              onClick={() => setActiveTab('payroll')}
+              onClick={handleSendEmail}
+              disabled={loading}
               style={{
-                padding: '10px 20px',
-                borderRadius: '8px',
-                border: 'none',
-                fontSize: '14px',
-                fontWeight: 500,
-                cursor: 'pointer',
-                backgroundColor: activeTab === 'payroll' ? '#4e6b35' : '#f3f4f6',
-                color: activeTab === 'payroll' ? 'white' : '#6b7280'
+                ...primaryButtonStyle,
+                padding: isMobile ? '8px 12px' : '12px 24px',
+                fontSize: isMobile ? '12px' : '14px',
+                opacity: loading ? 0.6 : 1,
+                flex: isMobile ? 1 : 'none'
               }}
             >
-              Employee Payroll
+              {isMobile ? 'Email' : 'Send Email Report'}
             </button>
-            <button
-              onClick={() => setActiveTab('billing')}
-              style={{
-                padding: '10px 20px',
-                borderRadius: '8px',
-                border: 'none',
-                fontSize: '14px',
-                fontWeight: 500,
-                cursor: 'pointer',
-                backgroundColor: activeTab === 'billing' ? '#4e6b35' : '#f3f4f6',
-                color: activeTab === 'billing' ? 'white' : '#6b7280'
-              }}
-            >
-              Customer Billing
+            <button onClick={handleExportCSV} style={{
+              ...secondaryButtonStyle,
+              padding: isMobile ? '8px 12px' : '12px 24px',
+              fontSize: isMobile ? '12px' : '14px',
+              flex: isMobile ? 1 : 'none'
+            }}>
+              CSV
             </button>
+            {!isMobile && (
+              <button onClick={() => setShowSettingsModal(true)} style={{
+                ...secondaryButtonStyle,
+                padding: '10px 12px'
+              }}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ display: 'block' }}>
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+              </button>
+            )}
           </div>
         </div>
 
         {/* Content Area */}
-        <div style={{ padding: '24px 32px' }}>
+        <div style={{ padding: isMobile ? '16px' : '24px 32px' }}>
           {/* Alerts */}
           {error && (
             <div style={{
@@ -407,277 +561,325 @@ const AdminPanel = ({ user, onBack }) => {
             </div>
           )}
 
+          {/* Rates Tab */}
+          {activeTab === 'rates' && (
+            <div style={{ ...cardStyle }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Employee Hourly Rates</h3>
+                <button
+                  onClick={handleSaveRates}
+                  disabled={loading}
+                  style={{ ...primaryButtonStyle, padding: '8px 16px', fontSize: '13px', opacity: loading ? 0.6 : 1 }}
+                >
+                  Save Rates
+                </button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
+                {employees.map(employee => (
+                  <div key={employee.id} style={{
+                    backgroundColor: '#f9fafb',
+                    padding: '12px 16px',
+                    borderRadius: '8px',
+                    border: '1px solid #e5e7eb'
+                  }}>
+                    <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>{employee.name}</div>
+                    <div style={{ display: 'flex', gap: '12px' }}>
+                      <div style={{ flex: 1 }}>
+                        <label style={{ display: 'block', fontSize: '11px', color: '#6b7280', marginBottom: '4px' }}>
+                          Tutoring $/hr
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={editingRates[employee.id]?.tutoringRate || 0}
+                          onChange={(e) => handleRateChange(employee.id, 'tutoringRate', e.target.value)}
+                          style={{ ...inputStyle, padding: '8px 10px', fontSize: '13px' }}
+                        />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <label style={{ display: 'block', fontSize: '11px', color: '#6b7280', marginBottom: '4px' }}>
+                          Teaching $/hr
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={editingRates[employee.id]?.teachingRate || 0}
+                          onChange={(e) => handleRateChange(employee.id, 'teachingRate', e.target.value)}
+                          style={{ ...inputStyle, padding: '8px 10px', fontSize: '13px' }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Payroll Tab */}
           {activeTab === 'payroll' && (
             <>
-              {/* Action Buttons */}
-              <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
-                <button
-                  onClick={handleSendEmail}
-                  disabled={loading}
-                  style={{
-                    ...primaryButtonStyle,
-                    opacity: loading ? 0.6 : 1
-                  }}
-                >
-                  Send Email Report
-                </button>
-                <button
-                  onClick={() => setShowRates(!showRates)}
-                  style={{
-                    ...secondaryButtonStyle,
-                    backgroundColor: showRates ? '#4e6b35' : '#f3f4f6',
-                    color: showRates ? 'white' : '#374151'
-                  }}
-                >
-                  {showRates ? 'Hide Rates' : 'Manage Rates'}
-                </button>
-                <button onClick={handleExportCSV} style={secondaryButtonStyle}>
-                  Export CSV
-                </button>
-                <button onClick={() => setShowSettingsModal(true)} style={secondaryButtonStyle}>
-                  Settings
-                </button>
-              </div>
-
-              {/* Inline Rates Management - Toggle */}
-              {showRates && (
-                <div style={{ ...cardStyle, marginBottom: '24px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                    <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Employee Hourly Rates</h3>
-                    <button
-                      onClick={handleSaveRates}
-                      disabled={loading}
-                      style={{ ...primaryButtonStyle, padding: '8px 16px', fontSize: '13px', opacity: loading ? 0.6 : 1 }}
-                    >
-                      Save Rates
-                    </button>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
-                    {employees.map(employee => (
-                      <div key={employee.id} style={{
-                        backgroundColor: '#f9fafb',
-                        padding: '12px 16px',
-                        borderRadius: '8px',
-                        border: '1px solid #e5e7eb'
-                      }}>
-                        <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>{employee.name}</div>
-                        <div style={{ display: 'flex', gap: '12px' }}>
-                          <div style={{ flex: 1 }}>
-                            <label style={{ display: 'block', fontSize: '11px', color: '#6b7280', marginBottom: '4px' }}>
-                              Tutoring $/hr
-                            </label>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={editingRates[employee.id]?.tutoringRate || 0}
-                              onChange={(e) => handleRateChange(employee.id, 'tutoringRate', e.target.value)}
-                              style={{ ...inputStyle, padding: '8px 10px', fontSize: '13px' }}
-                            />
+              {/* Auto-Logout Warning Banner */}
+              {(() => {
+                const autoLogoutEntries = entries.filter(e => e.isAutoClockOut);
+                if (autoLogoutEntries.length === 0) return null;
+                return (
+                  <div style={{
+                    marginBottom: '20px',
+                    padding: '16px 20px',
+                    backgroundColor: '#fff7ed',
+                    border: '2px solid #fb923c',
+                    borderRadius: '12px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+                      <span style={{ fontSize: '20px' }}>&#9888;</span>
+                      <span style={{ fontSize: '16px', fontWeight: 700, color: '#9a3412' }}>
+                        Auto-Logout Alerts ({autoLogoutEntries.length})
+                      </span>
+                    </div>
+                    <p style={{ fontSize: '13px', color: '#9a3412', marginBottom: '12px' }}>
+                      The following employees were automatically clocked out after 8 hours and need review:
+                    </p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {autoLogoutEntries.map(entry => (
+                        <div key={entry.id} style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 14px',
+                          backgroundColor: 'white',
+                          borderRadius: '8px',
+                          border: '1px solid #fed7aa'
+                        }}>
+                          <div>
+                            <span style={{ fontWeight: 600, fontSize: '14px', color: '#111827' }}>
+                              {entry.employeeName}
+                            </span>
+                            <span style={{ color: '#6b7280', fontSize: '13px', marginLeft: '12px' }}>
+                              {format(new Date(entry.clockIn), 'MMM d')} — {entry.type}
+                            </span>
                           </div>
-                          <div style={{ flex: 1 }}>
-                            <label style={{ display: 'block', fontSize: '11px', color: '#6b7280', marginBottom: '4px' }}>
-                              Teaching $/hr
-                            </label>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={editingRates[employee.id]?.teachingRate || 0}
-                              onChange={(e) => handleRateChange(employee.id, 'teachingRate', e.target.value)}
-                              style={{ ...inputStyle, padding: '8px 10px', fontSize: '13px' }}
-                            />
-                          </div>
+                          <button
+                            onClick={() => handleEditEntry(entry)}
+                            style={{
+                              padding: '6px 14px',
+                              borderRadius: '6px',
+                              border: '1px solid #fb923c',
+                              backgroundColor: '#fff7ed',
+                              fontSize: '13px',
+                              fontWeight: 600,
+                              color: '#9a3412',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Fix Hours
+                          </button>
                         </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Summary Cards */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '16px', marginBottom: '24px' }}>
-                <div style={cardStyle}>
-                  <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Hours</div>
-                  <div style={{ fontSize: '28px', fontWeight: 700, color: '#4e6b35' }}>
-                    {summary.totalHours.toFixed(2)}
-                  </div>
-                </div>
-                <div style={cardStyle}>
-                  <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Tutoring</div>
-                  <div style={{ fontSize: '28px', fontWeight: 700, color: '#059669' }}>
-                    {summary.tutoringHours.toFixed(2)}
-                  </div>
-                </div>
-                <div style={cardStyle}>
-                  <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Teaching</div>
-                  <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>
-                    {summary.teachingHours.toFixed(2)}
-                  </div>
-                </div>
-                <div style={cardStyle}>
-                  <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Entries</div>
-                  <div style={{ fontSize: '28px', fontWeight: 700, color: '#374151' }}>
-                    {summary.totalEntries}
-                  </div>
-                </div>
-                <div style={cardStyle}>
-                  <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Pay</div>
-                  <div style={{ fontSize: '28px', fontWeight: 700, color: '#16a34a' }}>
-                    ${summary.totalPay.toFixed(2)}
-                  </div>
-                </div>
-              </div>
-
-              {/* Employee Tables */}
-              {Object.entries(employeeGroups).map(([employeeId, group]) => {
-                const employeeTotalHours = group.entries.reduce(
-                  (sum, entry) => sum + (entry.totalHours || 0),
-                  0
-                );
-
-                return (
-                  <div key={employeeId} style={{ ...cardStyle, marginBottom: '20px', padding: 0, overflow: 'hidden' }}>
-                    <div style={{
-                      backgroundColor: '#4e6b35',
-                      color: 'white',
-                      padding: '16px 24px'
-                    }}>
-                      <h2 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>{group.name}</h2>
-                      <p style={{ fontSize: '14px', opacity: 0.8, margin: '4px 0 0' }}>
-                        {employeeTotalHours.toFixed(2)} hours ({group.entries.length} entries)
-                      </p>
-                    </div>
-
-                    <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                        <thead>
-                          <tr style={{ backgroundColor: '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
-                            {['Date', 'Type', 'Student', 'Clock In', 'Clock Out', 'Hours', 'Status'].map(header => (
-                              <th key={header} style={{
-                                padding: '12px 16px',
-                                textAlign: 'left',
-                                fontSize: '12px',
-                                fontWeight: 600,
-                                color: '#6b7280',
-                                textTransform: 'uppercase'
-                              }}>
-                                {header}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {group.entries.map((entry) => {
-                            const hasEdits = entry.edits && entry.edits.length > 0;
-                            const clockInDate = new Date(entry.clockIn);
-                            const clockOutDate = entry.clockOut ? new Date(entry.clockOut) : null;
-
-                            return (
-                              <tr key={entry.id} style={{
-                                borderBottom: '1px solid #e5e7eb',
-                                backgroundColor: hasEdits ? '#fffbeb' : 'white'
-                              }}>
-                                <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                  {format(clockInDate, 'MM/dd/yyyy')}
-                                </td>
-                                <td style={{ padding: '12px 16px', fontSize: '14px', textTransform: 'capitalize' }}>
-                                  {entry.type}
-                                </td>
-                                <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                  {entry.studentName || 'N/A'}
-                                </td>
-                                <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                  {format(clockInDate, 'h:mm a')}
-                                </td>
-                                <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                  {clockOutDate ? format(clockOutDate, 'h:mm a') : '-'}
-                                </td>
-                                <td style={{ padding: '12px 16px', fontSize: '14px', fontWeight: 600 }}>
-                                  {entry.totalHours ? entry.totalHours.toFixed(2) : '0.00'}
-                                </td>
-                                <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                  {hasEdits && (
-                                    <span style={{
-                                      display: 'inline-block',
-                                      padding: '2px 8px',
-                                      backgroundColor: '#fef3c7',
-                                      color: '#92400e',
-                                      borderRadius: '12px',
-                                      fontSize: '12px',
-                                      fontWeight: 500
-                                    }}>
-                                      Edited ({entry.edits.length})
-                                    </span>
-                                  )}
-                                  {entry.isAutoClockOut && (
-                                    <span style={{
-                                      display: 'inline-block',
-                                      padding: '2px 8px',
-                                      backgroundColor: '#ffedd5',
-                                      color: '#9a3412',
-                                      borderRadius: '12px',
-                                      fontSize: '12px',
-                                      fontWeight: 500,
-                                      marginLeft: hasEdits ? '8px' : 0
-                                    }}>
-                                      Auto
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Show edits if any */}
-                    {group.entries.some(e => e.edits && e.edits.length > 0) && (
-                      <div style={{ padding: '16px 24px', backgroundColor: '#fffbeb', borderTop: '1px solid #fde68a' }}>
-                        <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#92400e', marginBottom: '12px' }}>
-                          Edit History
-                        </h3>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          {group.entries
-                            .filter(e => e.edits && e.edits.length > 0)
-                            .map(entry =>
-                              entry.edits.map((edit, idx) => (
-                                <div key={`${entry.id}-${idx}`} style={{
-                                  backgroundColor: 'white',
-                                  padding: '12px',
-                                  borderRadius: '8px',
-                                  border: '1px solid #fde68a',
-                                  fontSize: '13px'
-                                }}>
-                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-                                    <div><strong>Date:</strong> {format(new Date(entry.clockIn), 'MM/dd/yyyy')}</div>
-                                    <div><strong>Type:</strong> <span style={{ textTransform: 'capitalize' }}>{entry.type}</span></div>
-                                    <div><strong>Edited By:</strong> {edit.editedBy}</div>
-                                    <div><strong>When:</strong> {format(new Date(edit.timestamp), 'MM/dd h:mm a')}</div>
-                                  </div>
-                                  <div style={{ marginTop: '8px' }}><strong>Comment:</strong> {edit.comment}</div>
-                                </div>
-                              ))
-                            )}
-                        </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(5, 1fr)', gap: isMobile ? '10px' : '16px', marginBottom: '24px' }}>
+                    <div style={cardStyle}>
+                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Hours</div>
+                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#4e6b35' }}>
+                        {summary.totalHours.toFixed(2)}
                       </div>
-                    )}
+                    </div>
+                    <div style={cardStyle}>
+                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Tutoring</div>
+                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#059669' }}>
+                        {summary.tutoringHours.toFixed(2)}
+                      </div>
+                    </div>
+                    <div style={cardStyle}>
+                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Teaching</div>
+                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>
+                        {summary.teachingHours.toFixed(2)}
+                      </div>
+                    </div>
+                    <div style={cardStyle}>
+                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Entries</div>
+                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#374151' }}>
+                        {summary.totalEntries}
+                      </div>
+                    </div>
+                    <div style={cardStyle}>
+                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Pay</div>
+                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#16a34a' }}>
+                        ${summary.totalPay.toFixed(2)}
+                      </div>
+                    </div>
                   </div>
-                );
-              })}
 
-              {entries.length === 0 && !loading && (
-                <div style={{
-                  ...cardStyle,
-                  padding: '48px',
-                  textAlign: 'center',
-                  color: '#6b7280'
-                }}>
-                  No time entries for this pay period yet.
-                </div>
-              )}
+                  {/* Employee Tables */}
+                  {Object.entries(employeeGroups).map(([employeeId, group]) => {
+                    const employeeTotalHours = group.entries.reduce(
+                      (sum, entry) => sum + (entry.totalHours || 0),
+                      0
+                    );
+
+                    return (
+                      <div key={employeeId} style={{ ...cardStyle, marginBottom: '20px', padding: 0, overflow: 'hidden' }}>
+                        <div style={{
+                          backgroundColor: '#4e6b35',
+                          color: 'white',
+                          padding: '16px 24px'
+                        }}>
+                          <h2 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>{group.name}</h2>
+                          <p style={{ fontSize: '14px', opacity: 0.8, margin: '4px 0 0' }}>
+                            {employeeTotalHours.toFixed(2)} hours ({group.entries.length} entries)
+                          </p>
+                        </div>
+
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
+                                {['Date', 'Type', 'Student', 'Clock In', 'Clock Out', 'Hours', 'Status', ''].map(header => (
+                                  <th key={header} style={{
+                                    padding: '12px 16px',
+                                    textAlign: 'left',
+                                    fontSize: '12px',
+                                    fontWeight: 600,
+                                    color: '#6b7280',
+                                    textTransform: 'uppercase'
+                                  }}>
+                                    {header}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {group.entries.map((entry) => {
+                                const hasEdits = entry.edits && entry.edits.length > 0;
+                                const clockInDate = new Date(entry.clockIn);
+                                const clockOutDate = entry.clockOut ? new Date(entry.clockOut) : null;
+
+                                return (
+                                  <tr key={entry.id} style={{
+                                    borderBottom: '1px solid #e5e7eb',
+                                    backgroundColor: hasEdits ? '#fffbeb' : 'white'
+                                  }}>
+                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                      {format(clockInDate, 'MM/dd/yyyy')}
+                                    </td>
+                                    <td style={{ padding: '12px 16px', fontSize: '14px', textTransform: 'capitalize' }}>
+                                      {entry.type}
+                                    </td>
+                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                      {entry.studentName || 'N/A'}
+                                    </td>
+                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                      {format(clockInDate, 'h:mm a')}
+                                    </td>
+                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                      {clockOutDate ? format(clockOutDate, 'h:mm a') : '-'}
+                                    </td>
+                                    <td style={{ padding: '12px 16px', fontSize: '14px', fontWeight: 600 }}>
+                                      {entry.totalHours ? entry.totalHours.toFixed(2) : '0.00'}
+                                    </td>
+                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                      {hasEdits && (
+                                        <span style={{
+                                          display: 'inline-block',
+                                          padding: '2px 8px',
+                                          backgroundColor: '#fef3c7',
+                                          color: '#92400e',
+                                          borderRadius: '12px',
+                                          fontSize: '12px',
+                                          fontWeight: 500
+                                        }}>
+                                          Edited ({entry.edits.length})
+                                        </span>
+                                      )}
+                                      {entry.isAutoClockOut && (
+                                        <span style={{
+                                          display: 'inline-block',
+                                          padding: '2px 8px',
+                                          backgroundColor: '#ffedd5',
+                                          color: '#9a3412',
+                                          borderRadius: '12px',
+                                          fontSize: '12px',
+                                          fontWeight: 500,
+                                          marginLeft: hasEdits ? '8px' : 0
+                                        }}>
+                                          Auto
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                      <button
+                                        onClick={() => handleEditEntry(entry)}
+                                        style={{
+                                          padding: '4px 10px',
+                                          borderRadius: '6px',
+                                          border: '1px solid #d1d5db',
+                                          backgroundColor: 'white',
+                                          fontSize: '12px',
+                                          color: '#374151',
+                                          cursor: 'pointer'
+                                        }}
+                                      >
+                                        Edit
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Show edits if any */}
+                        {group.entries.some(e => e.edits && e.edits.length > 0) && (
+                          <div style={{ padding: '16px 24px', backgroundColor: '#fffbeb', borderTop: '1px solid #fde68a' }}>
+                            <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#92400e', marginBottom: '12px' }}>
+                              Edit History
+                            </h3>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                              {group.entries
+                                .filter(e => e.edits && e.edits.length > 0)
+                                .map(entry =>
+                                  entry.edits.map((edit, idx) => (
+                                    <div key={`${entry.id}-${idx}`} style={{
+                                      backgroundColor: 'white',
+                                      padding: '12px',
+                                      borderRadius: '8px',
+                                      border: '1px solid #fde68a',
+                                      fontSize: '13px'
+                                    }}>
+                                      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: '8px' }}>
+                                        <div><strong>Date:</strong> {format(new Date(entry.clockIn), 'MM/dd/yyyy')}</div>
+                                        <div><strong>Type:</strong> <span style={{ textTransform: 'capitalize' }}>{entry.type}</span></div>
+                                        <div><strong>Edited By:</strong> {edit.editedBy}</div>
+                                        <div><strong>When:</strong> {format(new Date(edit.timestamp), 'MM/dd h:mm a')}</div>
+                                      </div>
+                                      <div style={{ marginTop: '8px' }}><strong>Comment:</strong> {edit.comment}</div>
+                                    </div>
+                                  ))
+                                )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {entries.length === 0 && !loading && (
+                    <div style={{
+                      ...cardStyle,
+                      padding: '48px',
+                      textAlign: 'center',
+                      color: '#6b7280'
+                    }}>
+                      No time entries for this pay period yet.
+                    </div>
+                  )}
             </>
           )}
 
@@ -738,14 +940,17 @@ const AdminPanel = ({ user, onBack }) => {
 
             <div>
               <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Pay Period Type
+                Pay Period Start Date
               </label>
               <input
-                type="text"
-                value="Bi-weekly (every 2 weeks)"
-                disabled
-                style={{ ...inputStyle, backgroundColor: '#f3f4f6' }}
+                type="date"
+                value={payPeriodStartDate}
+                onChange={(e) => setPayPeriodStartDate(e.target.value)}
+                style={inputStyle}
               />
+              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                Enter the start date of any pay period (bi-weekly cycles are calculated from this date)
+              </p>
             </div>
           </div>
 
@@ -762,6 +967,93 @@ const AdminPanel = ({ user, onBack }) => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Edit Time Entry Modal */}
+      <Modal
+        isOpen={!!editingEntry}
+        onClose={() => setEditingEntry(null)}
+        title="Edit Time Entry"
+        size="md"
+      >
+        {editingEntry && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div style={{
+              padding: '12px 16px',
+              backgroundColor: '#f9fafb',
+              borderRadius: '8px',
+              border: '1px solid #e5e7eb',
+              fontSize: '14px'
+            }}>
+              <strong>{editingEntry.employeeName}</strong> — <span style={{ textTransform: 'capitalize' }}>{editingEntry.type}</span>
+              {editingEntry.studentName && ` with ${editingEntry.studentName}`}
+              {' '}on {format(new Date(editingEntry.clockIn), 'MM/dd/yyyy')}
+            </div>
+
+            <div style={{ display: 'flex', gap: '16px' }}>
+              <div style={{ flex: 1 }}>
+                <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                  Clock In Time
+                </label>
+                <input
+                  type="time"
+                  value={editClockIn}
+                  onChange={(e) => setEditClockIn(e.target.value)}
+                  style={inputStyle}
+                />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                  Clock Out Time
+                </label>
+                <input
+                  type="time"
+                  value={editClockOut}
+                  onChange={(e) => setEditClockOut(e.target.value)}
+                  style={inputStyle}
+                />
+                {!editClockOut && (
+                  <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                    Leave empty if still clocked in
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                Reason for Edit <span style={{ color: '#dc2626' }}>*</span>
+              </label>
+              <textarea
+                value={editComment}
+                onChange={(e) => setEditComment(e.target.value)}
+                placeholder="e.g. Employee forgot to clock in, adjusting start time"
+                rows="3"
+                style={{ ...inputStyle, resize: 'none' }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: '12px' }}>
+              <button
+                onClick={() => setEditingEntry(null)}
+                style={{ ...secondaryButtonStyle, flex: 1 }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveEdit}
+                disabled={loading || !editComment.trim()}
+                style={{
+                  ...primaryButtonStyle,
+                  flex: 1,
+                  opacity: (loading || !editComment.trim()) ? 0.6 : 1
+                }}
+              >
+                Save Changes
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

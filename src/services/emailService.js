@@ -108,10 +108,23 @@ export const formatReportHTML = (employeeData, payPeriod) => {
       </div>
   `;
 
-  // Employee breakdown
+  // Employee breakdown - summary only
   Object.entries(employeeData).forEach(([employeeId, data]) => {
+    const hasAutoLogout = data.entries.some(e => e.isAutoClockOut);
+
     html += `
       <h3>${data.name}</h3>
+    `;
+
+    if (hasAutoLogout) {
+      html += `
+        <div class="edit">
+          <p class="edit-warning">⚠️ AUTO-LOGOUT: This employee was automatically clocked out after 8 hours and needs review.</p>
+        </div>
+      `;
+    }
+
+    html += `
       <p><strong>Total Hours:</strong> ${data.totalHours.toFixed(2)}</p>
       <p><strong>Tutoring Hours:</strong> ${data.tutoringHours.toFixed(2)}</p>
       <p><strong>Teaching Hours:</strong> ${data.teachingHours.toFixed(2)}</p>
@@ -120,69 +133,6 @@ export const formatReportHTML = (employeeData, payPeriod) => {
     if (data.students.size > 0) {
       html += `<p><strong>Students Tutored:</strong> ${Array.from(data.students).join(', ')}</p>`;
     }
-
-    // Show edits if any
-    if (data.edits.length > 0) {
-      html += `
-        <div class="edit">
-          <p class="edit-warning">⚠️ EDITS MADE (${data.edits.length})</p>
-          <table>
-            <tr>
-              <th>Date</th>
-              <th>Type</th>
-              <th>Student</th>
-              <th>Edited By</th>
-              <th>Comment</th>
-              <th>Timestamp</th>
-            </tr>
-      `;
-
-      data.edits.forEach(edit => {
-        html += `
-          <tr>
-            <td>${edit.entryDate}</td>
-            <td>${edit.type}</td>
-            <td>${edit.student}</td>
-            <td>${edit.editedBy}</td>
-            <td>${edit.comment}</td>
-            <td>${format(new Date(edit.timestamp), 'MM/dd/yyyy hh:mm a')}</td>
-          </tr>
-        `;
-      });
-
-      html += `</table></div>`;
-    }
-
-    // Detailed entries
-    html += `
-      <table>
-        <tr>
-          <th>Date</th>
-          <th>Type</th>
-          <th>Student</th>
-          <th>Clock In</th>
-          <th>Clock Out</th>
-          <th>Hours</th>
-        </tr>
-    `;
-
-    data.entries.forEach(entry => {
-      const clockInDate = new Date(entry.clockIn);
-      const clockOutDate = entry.clockOut ? new Date(entry.clockOut) : null;
-
-      html += `
-        <tr>
-          <td>${format(clockInDate, 'MM/dd/yyyy')}</td>
-          <td>${entry.type}</td>
-          <td>${entry.studentName || 'N/A'}</td>
-          <td>${format(clockInDate, 'hh:mm a')}</td>
-          <td>${clockOutDate ? format(clockOutDate, 'hh:mm a') : 'Still clocked in'}</td>
-          <td>${entry.totalHours ? entry.totalHours.toFixed(2) : '0.00'}</td>
-        </tr>
-      `;
-    });
-
-    html += `</table>`;
   });
 
   html += `
@@ -194,26 +144,44 @@ export const formatReportHTML = (employeeData, payPeriod) => {
 };
 
 /**
- * Generate CSV export for QuickBooks
+ * Generate CSV export - summary per employee with auto-logout notices
  */
 export const generateCSV = (entries) => {
-  const headers = ['Date', 'Employee', 'Type', 'Student', 'Clock In', 'Clock Out', 'Hours', 'Edited'];
+  const headers = ['Employee', 'Tutoring Hours', 'Teaching Hours', 'Total Hours', 'Auto-Logout Notice'];
   const rows = [headers];
 
+  // Group by employee
+  const employeeSummary = {};
   entries.forEach(entry => {
-    const clockInDate = new Date(entry.clockIn);
-    const clockOutDate = entry.clockOut ? new Date(entry.clockOut) : null;
-    const hasEdits = entry.edits && entry.edits.length > 0 ? 'Yes' : 'No';
+    if (!employeeSummary[entry.employeeId]) {
+      employeeSummary[entry.employeeId] = {
+        name: entry.employeeName,
+        tutoringHours: 0,
+        teachingHours: 0,
+        totalHours: 0,
+        hasUnresolvedAutoLogout: false
+      };
+    }
+    const emp = employeeSummary[entry.employeeId];
+    const hours = entry.totalHours || 0;
+    emp.totalHours += hours;
+    if (entry.type === 'tutoring') {
+      emp.tutoringHours += hours;
+    } else {
+      emp.teachingHours += hours;
+    }
+    if (entry.isAutoClockOut) {
+      emp.hasUnresolvedAutoLogout = true;
+    }
+  });
 
+  Object.values(employeeSummary).forEach(emp => {
     rows.push([
-      format(clockInDate, 'MM/dd/yyyy'),
-      entry.employeeName,
-      entry.type,
-      entry.studentName || 'N/A',
-      format(clockInDate, 'hh:mm a'),
-      clockOutDate ? format(clockOutDate, 'hh:mm a') : 'Still clocked in',
-      entry.totalHours ? entry.totalHours.toFixed(2) : '0.00',
-      hasEdits
+      emp.name,
+      emp.tutoringHours.toFixed(2),
+      emp.teachingHours.toFixed(2),
+      emp.totalHours.toFixed(2),
+      emp.hasUnresolvedAutoLogout ? 'YES - Needs Review' : 'No'
     ]);
   });
 
