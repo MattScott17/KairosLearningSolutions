@@ -16,6 +16,8 @@ import {
 } from '../services/emailService';
 import { sendPayPeriodEmailResend } from '../services/resendService';
 import { getAllRates, updateEmployeeRates, calculatePay } from '../services/ratesService';
+import { getAllStudents, archiveStudent, reactivateStudent } from '../services/studentsService';
+import { getAllAccounts, deactivateAccount, reactivateAccount } from '../services/authService';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
@@ -41,6 +43,14 @@ const AdminPanel = ({ user, onBack }) => {
   const [payPeriodStartDate, setPayPeriodStartDate] = useState('');
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 
+  // Student management state
+  const [allStudents, setAllStudents] = useState([]);
+  const [studentFilter, setStudentFilter] = useState('all');
+
+  // Account management state
+  const [allAccounts, setAllAccounts] = useState([]);
+  const [accountFilter, setAccountFilter] = useState('all');
+
   const isMobile = windowWidth <= 768;
 
   const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null);
@@ -59,6 +69,8 @@ const AdminPanel = ({ user, onBack }) => {
   useEffect(() => {
     loadSettings();
     loadEmployeesAndRates();
+    loadAllStudents();
+    loadAllAccounts();
   }, []);
 
   useEffect(() => {
@@ -69,7 +81,7 @@ const AdminPanel = ({ user, onBack }) => {
     setLoading(true);
     try {
       const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null);
-      setEntries(data);
+      setEntries(data.filter(entry => entry.clockOut && entry.totalHours > 0));
     } catch (err) {
       setError('Failed to load entries');
     } finally {
@@ -103,10 +115,11 @@ const AdminPanel = ({ user, onBack }) => {
 
       const editing = {};
       employeesList.forEach(emp => {
-        const empRate = ratesData[emp.id] || { tutoringRate: 0, teachingRate: 0 };
+        const empRate = ratesData[emp.id] || { tutoringRate: 0, teachingRate: 0, adminRate: 0 };
         editing[emp.id] = {
           tutoringRate: empRate.tutoringRate || 0,
-          teachingRate: empRate.teachingRate || 0
+          teachingRate: empRate.teachingRate || 0,
+          adminRate: empRate.adminRate || 0
         };
       });
       setEditingRates(editing);
@@ -129,7 +142,7 @@ const AdminPanel = ({ user, onBack }) => {
     setLoading(true);
     try {
       for (const [employeeId, empRates] of Object.entries(editingRates)) {
-        await updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate);
+        await updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate, empRates.adminRate);
       }
       await loadEmployeesAndRates();
       setSuccess('Rates updated successfully!');
@@ -138,6 +151,75 @@ const AdminPanel = ({ user, onBack }) => {
       setError('Failed to save rates');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Student management
+  const loadAllStudents = async () => {
+    try {
+      const students = await getAllStudents();
+      setAllStudents(students);
+    } catch (err) {
+      console.error('Failed to load students:', err);
+    }
+  };
+
+  const handleArchiveStudent = async (studentId) => {
+    try {
+      await archiveStudent(studentId);
+      await loadAllStudents();
+      setSuccess('Student archived successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError('Failed to archive student');
+    }
+  };
+
+  const handleReactivateStudent = async (studentId) => {
+    try {
+      await reactivateStudent(studentId);
+      await loadAllStudents();
+      setSuccess('Student reactivated successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError('Failed to reactivate student');
+    }
+  };
+
+  // Account management
+  const loadAllAccounts = async () => {
+    try {
+      const accounts = await getAllAccounts();
+      setAllAccounts(accounts);
+    } catch (err) {
+      console.error('Failed to load accounts:', err);
+    }
+  };
+
+  const handleDeactivateAccount = async (accountId) => {
+    if (accountId === user.id) {
+      setError('You cannot deactivate your own account');
+      setTimeout(() => setError(''), 3000);
+      return;
+    }
+    try {
+      await deactivateAccount(accountId);
+      await loadAllAccounts();
+      setSuccess('Account deactivated successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError('Failed to deactivate account');
+    }
+  };
+
+  const handleReactivateAccount = async (accountId) => {
+    try {
+      await reactivateAccount(accountId);
+      await loadAllAccounts();
+      setSuccess('Account reactivated successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError('Failed to reactivate account');
     }
   };
 
@@ -255,6 +337,7 @@ const AdminPanel = ({ user, onBack }) => {
     totalHours: 0,
     tutoringHours: 0,
     teachingHours: 0,
+    adminHours: 0,
     totalEntries: entries.length,
     totalEdits: 0,
     totalPay: 0
@@ -264,6 +347,8 @@ const AdminPanel = ({ user, onBack }) => {
     summary.totalHours += entry.totalHours || 0;
     if (entry.type === 'tutoring') {
       summary.tutoringHours += entry.totalHours || 0;
+    } else if (entry.type === 'admin') {
+      summary.adminHours += entry.totalHours || 0;
     } else {
       summary.teachingHours += entry.totalHours || 0;
     }
@@ -470,8 +555,8 @@ const AdminPanel = ({ user, onBack }) => {
           gap: isMobile ? '10px' : '0'
         }}>
           <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', flexShrink: 0 }}>
-            {['payroll', 'rates', 'billing'].map(tab => {
-              const labels = { payroll: isMobile ? 'Hours' : 'Manage Employee Hours', rates: 'Rates', billing: 'Billing' };
+            {['payroll', 'rates', 'billing', 'students', 'accounts'].map(tab => {
+              const labels = { payroll: isMobile ? 'Hours' : 'Manage Employee Hours', rates: 'Rates', billing: 'Billing', students: 'Students', accounts: 'Accounts' };
               return (
                 <button
                   key={tab}
@@ -563,57 +648,101 @@ const AdminPanel = ({ user, onBack }) => {
 
           {/* Rates Tab */}
           {activeTab === 'rates' && (
-            <div style={{ ...cardStyle }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
                 <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Employee Hourly Rates</h3>
                 <button
                   onClick={handleSaveRates}
                   disabled={loading}
-                  style={{ ...primaryButtonStyle, padding: '8px 16px', fontSize: '13px', opacity: loading ? 0.6 : 1 }}
+                  style={{ ...primaryButtonStyle, padding: '8px 20px', fontSize: '14px', opacity: loading ? 0.6 : 1 }}
                 >
                   Save Rates
                 </button>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
-                {employees.map(employee => (
-                  <div key={employee.id} style={{
-                    backgroundColor: '#f9fafb',
-                    padding: '12px 16px',
-                    borderRadius: '8px',
-                    border: '1px solid #e5e7eb'
-                  }}>
-                    <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>{employee.name}</div>
-                    <div style={{ display: 'flex', gap: '12px' }}>
-                      <div style={{ flex: 1 }}>
-                        <label style={{ display: 'block', fontSize: '11px', color: '#6b7280', marginBottom: '4px' }}>
-                          Tutoring $/hr
-                        </label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={editingRates[employee.id]?.tutoringRate || 0}
-                          onChange={(e) => handleRateChange(employee.id, 'tutoringRate', e.target.value)}
-                          style={{ ...inputStyle, padding: '8px 10px', fontSize: '13px' }}
-                        />
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <label style={{ display: 'block', fontSize: '11px', color: '#6b7280', marginBottom: '4px' }}>
-                          Teaching $/hr
-                        </label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={editingRates[employee.id]?.teachingRate || 0}
-                          onChange={(e) => handleRateChange(employee.id, 'teachingRate', e.target.value)}
-                          style={{ ...inputStyle, padding: '8px 10px', fontSize: '13px' }}
-                        />
+              {isMobile ? (
+                <div style={{ padding: '12px' }}>
+                  {employees.map((employee, idx) => (
+                    <div key={employee.id} style={{
+                      padding: '14px 16px',
+                      borderBottom: idx < employees.length - 1 ? '1px solid #f3f4f6' : 'none'
+                    }}>
+                      <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '10px', color: '#111827' }}>{employee.name}</div>
+                      <div style={{ display: 'flex', gap: '10px' }}>
+                        {[
+                          { key: 'tutoringRate', label: 'Tutoring', color: '#059669' },
+                          { key: 'teachingRate', label: 'Teaching', color: '#7c3aed' },
+                          { key: 'adminRate', label: 'Admin', color: '#4b5563' }
+                        ].map(rate => (
+                          <div key={rate.key} style={{ flex: 1 }}>
+                            <label style={{ display: 'block', fontSize: '11px', color: rate.color, fontWeight: 600, marginBottom: '4px' }}>
+                              {rate.label}
+                            </label>
+                            <div style={{ position: 'relative' }}>
+                              <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', fontSize: '14px', pointerEvents: 'none' }}>$</span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={editingRates[employee.id]?.[rate.key] || 0}
+                                onChange={(e) => handleRateChange(employee.id, rate.key, e.target.value)}
+                                style={{ ...inputStyle, padding: '10px 10px 10px 24px', fontSize: '15px', width: '100%', boxSizing: 'border-box' }}
+                              />
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '2px solid #e5e7eb' }}>
+                        <th style={{ textAlign: 'left', padding: '12px 20px', fontSize: '13px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Employee</th>
+                        <th style={{ textAlign: 'center', padding: '12px 20px', fontSize: '13px', fontWeight: 600, color: '#059669', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Tutoring $/hr</th>
+                        <th style={{ textAlign: 'center', padding: '12px 20px', fontSize: '13px', fontWeight: 600, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Teaching $/hr</th>
+                        <th style={{ textAlign: 'center', padding: '12px 20px', fontSize: '13px', fontWeight: 600, color: '#4b5563', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Admin $/hr</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {employees.map((employee, idx) => (
+                        <tr key={employee.id} style={{
+                          borderBottom: idx < employees.length - 1 ? '1px solid #f3f4f6' : 'none',
+                          backgroundColor: idx % 2 === 0 ? 'white' : '#fafafa'
+                        }}>
+                          <td style={{ padding: '12px 20px', fontSize: '15px', fontWeight: 600, color: '#111827' }}>
+                            {employee.name}
+                          </td>
+                          {['tutoringRate', 'teachingRate', 'adminRate'].map(rateKey => (
+                            <td key={rateKey} style={{ padding: '8px 20px', textAlign: 'center' }}>
+                              <div style={{ position: 'relative', display: 'inline-block', width: '100px' }}>
+                                <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', fontSize: '14px', pointerEvents: 'none' }}>$</span>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={editingRates[employee.id]?.[rateKey] || 0}
+                                  onChange={(e) => handleRateChange(employee.id, rateKey, e.target.value)}
+                                  style={{
+                                    ...inputStyle,
+                                    padding: '10px 10px 10px 26px',
+                                    fontSize: '15px',
+                                    width: '100%',
+                                    boxSizing: 'border-box',
+                                    textAlign: 'right',
+                                    borderRadius: '8px'
+                                  }}
+                                />
+                              </div>
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
@@ -683,7 +812,7 @@ const AdminPanel = ({ user, onBack }) => {
               })()}
 
               {/* Summary Cards */}
-                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(5, 1fr)', gap: isMobile ? '10px' : '16px', marginBottom: '24px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)', gap: isMobile ? '10px' : '16px', marginBottom: '24px' }}>
                     <div style={cardStyle}>
                       <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Hours</div>
                       <div style={{ fontSize: '28px', fontWeight: 700, color: '#4e6b35' }}>
@@ -700,6 +829,12 @@ const AdminPanel = ({ user, onBack }) => {
                       <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Teaching</div>
                       <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>
                         {summary.teachingHours.toFixed(2)}
+                      </div>
+                    </div>
+                    <div style={cardStyle}>
+                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Admin</div>
+                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#4b5563' }}>
+                        {summary.adminHours.toFixed(2)}
                       </div>
                     </div>
                     <div style={cardStyle}>
@@ -891,6 +1026,142 @@ const AdminPanel = ({ user, onBack }) => {
               onError={setError}
               onSuccess={setSuccess}
             />
+          )}
+
+          {/* Students Tab */}
+          {activeTab === 'students' && (
+            <div style={{ ...cardStyle }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+                <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Student Management</h3>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {['all', 'active', 'archived'].map(filter => (
+                    <button
+                      key={filter}
+                      onClick={() => setStudentFilter(filter)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '13px',
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                        backgroundColor: studentFilter === filter ? '#4e6b35' : '#f3f4f6',
+                        color: studentFilter === filter ? 'white' : '#6b7280',
+                        textTransform: 'capitalize'
+                      }}
+                    >
+                      {filter}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {allStudents
+                  .filter(s => studentFilter === 'all' ? true : studentFilter === 'active' ? s.isActive : !s.isActive)
+                  .map(student => (
+                    <div key={student.id} style={{
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                      padding: '12px 16px', backgroundColor: '#f9fafb', borderRadius: '8px',
+                      border: '1px solid #e5e7eb'
+                    }}>
+                      <div>
+                        <div style={{ fontSize: '14px', fontWeight: 600 }}>{student.name}</div>
+                        <div style={{ fontSize: '12px', color: '#6b7280' }}>
+                          Added {student.createdAt ? format(new Date(student.createdAt), 'MM/dd/yyyy') : 'N/A'}
+                          {!student.isActive && <span style={{ color: '#dc2626', marginLeft: '8px' }}>Archived</span>}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => student.isActive ? handleArchiveStudent(student.id) : handleReactivateStudent(student.id)}
+                        style={{
+                          padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
+                          cursor: 'pointer', border: '1px solid',
+                          borderColor: student.isActive ? '#fecaca' : '#bbf7d0',
+                          backgroundColor: student.isActive ? '#fef2f2' : '#f0fdf4',
+                          color: student.isActive ? '#dc2626' : '#16a34a'
+                        }}
+                      >
+                        {student.isActive ? 'Archive' : 'Reactivate'}
+                      </button>
+                    </div>
+                  ))}
+                {allStudents.filter(s => studentFilter === 'all' ? true : studentFilter === 'active' ? s.isActive : !s.isActive).length === 0 && (
+                  <div style={{ textAlign: 'center', color: '#6b7280', padding: '24px', fontSize: '14px' }}>
+                    No {studentFilter !== 'all' ? studentFilter : ''} students found.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Accounts Tab */}
+          {activeTab === 'accounts' && (
+            <div style={{ ...cardStyle }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+                <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Account Management</h3>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {['all', 'active', 'inactive'].map(filter => (
+                    <button
+                      key={filter}
+                      onClick={() => setAccountFilter(filter)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '13px',
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                        backgroundColor: accountFilter === filter ? '#4e6b35' : '#f3f4f6',
+                        color: accountFilter === filter ? 'white' : '#6b7280',
+                        textTransform: 'capitalize'
+                      }}
+                    >
+                      {filter}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {allAccounts
+                  .filter(a => accountFilter === 'all' ? true : accountFilter === 'active' ? a.isActive !== false : a.isActive === false)
+                  .map(account => (
+                    <div key={account.id} style={{
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                      padding: '12px 16px', backgroundColor: '#f9fafb', borderRadius: '8px',
+                      border: '1px solid #e5e7eb'
+                    }}>
+                      <div>
+                        <div style={{ fontSize: '14px', fontWeight: 600 }}>
+                          {account.name}
+                          {account.role === 'owner' && (
+                            <span style={{ fontSize: '11px', color: '#6b7280', marginLeft: '8px', fontWeight: 400 }}>
+                              (Owner)
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: '12px', color: '#6b7280' }}>
+                          Created {account.createdAt ? format(new Date(account.createdAt), 'MM/dd/yyyy') : 'N/A'}
+                          {account.isActive === false && <span style={{ color: '#dc2626', marginLeft: '8px' }}>Inactive</span>}
+                        </div>
+                      </div>
+                      {account.id !== user.id && (
+                        <button
+                          onClick={() => account.isActive !== false ? handleDeactivateAccount(account.id) : handleReactivateAccount(account.id)}
+                          style={{
+                            padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
+                            cursor: 'pointer', border: '1px solid',
+                            borderColor: account.isActive !== false ? '#fecaca' : '#bbf7d0',
+                            backgroundColor: account.isActive !== false ? '#fef2f2' : '#f0fdf4',
+                            color: account.isActive !== false ? '#dc2626' : '#16a34a'
+                          }}
+                        >
+                          {account.isActive !== false ? 'Deactivate' : 'Reactivate'}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            </div>
           )}
         </div>
       </div>

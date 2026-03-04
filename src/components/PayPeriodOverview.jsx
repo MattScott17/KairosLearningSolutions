@@ -9,6 +9,7 @@ const PayPeriodOverview = ({ employeeId }) => {
     totalHours: 0,
     tutoringHours: 0,
     teachingHours: 0,
+    adminHours: 0,
     totalEntries: 0,
     estimatedPay: 0
   });
@@ -32,6 +33,7 @@ const PayPeriodOverview = ({ employeeId }) => {
       let totalHours = 0;
       let tutoringHours = 0;
       let teachingHours = 0;
+      let adminHours = 0;
       let estimatedPay = 0;
 
       entries.forEach(entry => {
@@ -41,6 +43,9 @@ const PayPeriodOverview = ({ employeeId }) => {
         if (entry.type === 'tutoring') {
           tutoringHours += hours;
           estimatedPay += hours * (rates.tutoringRate || 0);
+        } else if (entry.type === 'admin') {
+          adminHours += hours;
+          estimatedPay += hours * (rates.adminRate || 0);
         } else {
           teachingHours += hours;
           estimatedPay += hours * (rates.teachingRate || 0);
@@ -51,6 +56,7 @@ const PayPeriodOverview = ({ employeeId }) => {
         totalHours: parseFloat(totalHours.toFixed(2)),
         tutoringHours: parseFloat(tutoringHours.toFixed(2)),
         teachingHours: parseFloat(teachingHours.toFixed(2)),
+        adminHours: parseFloat(adminHours.toFixed(2)),
         totalEntries: entries.length,
         estimatedPay: parseFloat(estimatedPay.toFixed(2))
       });
@@ -124,6 +130,13 @@ const PayPeriodOverview = ({ employeeId }) => {
             <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Teaching</div>
             <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>
               {stats.teachingHours}
+            </div>
+          </div>
+
+          <div style={cardStyle}>
+            <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Admin</div>
+            <div style={{ fontSize: '28px', fontWeight: 700, color: '#4b5563' }}>
+              {stats.adminHours}
             </div>
           </div>
 

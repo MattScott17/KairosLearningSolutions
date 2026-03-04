@@ -29,6 +29,7 @@ export const generatePayPeriodReport = (entries, payPeriod) => {
         totalHours: 0,
         tutoringHours: 0,
         teachingHours: 0,
+        adminHours: 0,
         students: new Set(),
         entries: [],
         edits: []
@@ -43,6 +44,8 @@ export const generatePayPeriodReport = (entries, payPeriod) => {
       if (entry.studentName) {
         data.students.add(entry.studentName);
       }
+    } else if (entry.type === 'admin') {
+      data.adminHours += entry.totalHours || 0;
     } else {
       data.teachingHours += entry.totalHours || 0;
     }
@@ -75,11 +78,13 @@ export const formatReportHTML = (employeeData, payPeriod) => {
   let totalAllHours = 0;
   let totalTutoringHours = 0;
   let totalTeachingHours = 0;
+  let totalAdminHours = 0;
 
   Object.values(employeeData).forEach(data => {
     totalAllHours += data.totalHours;
     totalTutoringHours += data.tutoringHours;
     totalTeachingHours += data.teachingHours;
+    totalAdminHours += data.adminHours;
   });
 
   let html = `
@@ -105,6 +110,7 @@ export const formatReportHTML = (employeeData, payPeriod) => {
         <p><strong>Total Hours (All Employees):</strong> ${totalAllHours.toFixed(2)} hours</p>
         <p><strong>Total Tutoring Hours:</strong> ${totalTutoringHours.toFixed(2)} hours</p>
         <p><strong>Total Teaching Hours:</strong> ${totalTeachingHours.toFixed(2)} hours</p>
+        <p><strong>Total Admin Hours:</strong> ${totalAdminHours.toFixed(2)} hours</p>
       </div>
   `;
 
@@ -128,6 +134,7 @@ export const formatReportHTML = (employeeData, payPeriod) => {
       <p><strong>Total Hours:</strong> ${data.totalHours.toFixed(2)}</p>
       <p><strong>Tutoring Hours:</strong> ${data.tutoringHours.toFixed(2)}</p>
       <p><strong>Teaching Hours:</strong> ${data.teachingHours.toFixed(2)}</p>
+      <p><strong>Admin Hours:</strong> ${data.adminHours.toFixed(2)}</p>
     `;
 
     if (data.students.size > 0) {
@@ -147,7 +154,7 @@ export const formatReportHTML = (employeeData, payPeriod) => {
  * Generate CSV export - summary per employee with auto-logout notices
  */
 export const generateCSV = (entries) => {
-  const headers = ['Employee', 'Tutoring Hours', 'Teaching Hours', 'Total Hours', 'Auto-Logout Notice'];
+  const headers = ['Employee', 'Tutoring Hours', 'Teaching Hours', 'Admin Hours', 'Total Hours', 'Auto-Logout Notice'];
   const rows = [headers];
 
   // Group by employee
@@ -158,6 +165,7 @@ export const generateCSV = (entries) => {
         name: entry.employeeName,
         tutoringHours: 0,
         teachingHours: 0,
+        adminHours: 0,
         totalHours: 0,
         hasUnresolvedAutoLogout: false
       };
@@ -167,6 +175,8 @@ export const generateCSV = (entries) => {
     emp.totalHours += hours;
     if (entry.type === 'tutoring') {
       emp.tutoringHours += hours;
+    } else if (entry.type === 'admin') {
+      emp.adminHours += hours;
     } else {
       emp.teachingHours += hours;
     }
@@ -180,6 +190,7 @@ export const generateCSV = (entries) => {
       emp.name,
       emp.tutoringHours.toFixed(2),
       emp.teachingHours.toFixed(2),
+      emp.adminHours.toFixed(2),
       emp.totalHours.toFixed(2),
       emp.hasUnresolvedAutoLogout ? 'YES - Needs Review' : 'No'
     ]);

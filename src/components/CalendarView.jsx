@@ -266,7 +266,7 @@ const CalendarView = ({ entries }) => {
                   width: '3px',
                   height: '32px',
                   borderRadius: '2px',
-                  backgroundColor: entry.type === 'tutoring' ? '#4e6b35' : '#6b8e23',
+                  backgroundColor: entry.type === 'tutoring' ? '#4e6b35' : entry.type === 'admin' ? '#4b5563' : '#6b8e23',
                   flexShrink: 0
                 }} />
 

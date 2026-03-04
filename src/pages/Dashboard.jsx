@@ -10,7 +10,7 @@ import {
   clockOut,
   getActiveEntry,
   editTimeEntry,
-  getEmployeeEntries
+  getEmployeeEntries,
 } from '../services/timeEntriesService';
 import { getActiveStudents, addStudent } from '../services/studentsService';
 import { verifyAdminPin, logout, isAdmin } from '../services/authService';
@@ -39,6 +39,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [logoutCountdown, setLogoutCountdown] = useState(10);
   const [showClockOutConfirm, setShowClockOutConfirm] = useState(false);
   const [staySignedInTrigger, setStaySignedInTrigger] = useState(0);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [recentStudentIds, setRecentStudentIds] = useState([]);
 
   // Responsive breakpoints - tablet first (iPad portrait ~768-1024px)
   const isDesktop = windowWidth > 1200;
@@ -61,6 +63,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     loadActiveEntry();
     loadStudents();
     loadMyEntries();
+    loadRecentStudents();
   }, [user]);
 
   const loadMyEntries = async () => {
@@ -140,6 +143,24 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     }
   };
 
+  const loadRecentStudents = async () => {
+    try {
+      const entries = await getEmployeeEntries(user.id);
+      const seen = new Set();
+      const recent = [];
+      for (const entry of entries) {
+        if (entry.type === 'tutoring' && entry.studentId && !seen.has(entry.studentId)) {
+          seen.add(entry.studentId);
+          recent.push(entry.studentId);
+          if (recent.length >= 5) break;
+        }
+      }
+      setRecentStudentIds(recent);
+    } catch (err) {
+      console.error('Error loading recent students:', err);
+    }
+  };
+
   // View state: 'clockIn' | 'studentSelect' | 'payPeriod' | 'calendar'
   const [currentView, setCurrentView] = useState('clockIn');
 
@@ -148,13 +169,14 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     if (type === 'tutoring') {
       setCurrentView('studentSelect');
     } else {
-      // Clock in immediately for teaching - notes will be added at clock out
-      handleClockIn('teaching', null, null, null);
+      // Clock in immediately for teaching/admin - notes will be added at clock out
+      handleClockIn(type, null, null, null);
     }
   };
 
   const handleStudentSelect = (student) => {
     setSelectedStudent(student);
+    setStudentSearch('');
     setCurrentView('clockIn');
     // Clock in immediately for tutoring - notes will be added at clock out
     handleClockIn('tutoring', student.id, student.name, null);
@@ -163,40 +185,38 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const handleBackToClockIn = () => {
     setCurrentView('clockIn');
     setClockInType(null);
+    setStudentSearch('');
   };
 
   const handleNotesSubmit = async () => {
     setShowNotesModal(false);
     if (activeEntry) {
-      if (clockInType === 'switchToTeaching') {
-        // Switching from tutoring to teaching - clock out with notes then clock in for teaching
+      const switchMatch = clockInType?.match(/^switchTo(\w+)$/);
+      if (switchMatch) {
+        const targetType = switchMatch[1].toLowerCase();
         setLoading(true);
         try {
-          await clockOut(activeEntry.id, notes);
-          const entry = await clockIn(user.id, user.name, 'teaching', null, null, null);
-          setActiveEntry(entry);
-          await loadMyEntries();
-          setClockInType(null);
-        } catch (err) {
-          setError(err.message);
-        } finally {
-          setLoading(false);
-        }
-      } else if (clockInType === 'switchToTutoring') {
-        // Switching from teaching to tutoring - clock out with notes then show student select
-        setLoading(true);
-        try {
-          await clockOut(activeEntry.id, notes);
-          setActiveEntry(null);
-          setClockInType('tutoring');
-          setCurrentView('studentSelect');
+          if (targetType === 'tutoring') {
+            // Switching to tutoring - clock out with notes then show student select
+            await clockOut(activeEntry.id, notes);
+            setActiveEntry(null);
+            setClockInType('tutoring');
+            setCurrentView('studentSelect');
+          } else {
+            // Switching to teaching/admin - clock out with notes then clock in
+            await clockOut(activeEntry.id, notes);
+            const entry = await clockIn(user.id, user.name, targetType, null, null, null);
+            setActiveEntry(entry);
+            await loadMyEntries();
+            setClockInType(null);
+          }
         } catch (err) {
           setError(err.message);
         } finally {
           setLoading(false);
         }
       } else {
-        // Regular clock out with notes for both tutoring and teaching
+        // Regular clock out with notes
         handleClockOutWithNotes(notes);
       }
     }
@@ -241,22 +261,29 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     }
   };
 
-  const handleSwitchToTeaching = async () => {
+  const handleSwitchType = async (targetType) => {
     if (!activeEntry) return;
     setLoading(true);
     setError('');
     try {
-      // Clock out of tutoring (with notes prompt)
-      if (activeEntry.type === 'tutoring') {
+      if (targetType === 'tutoring') {
+        // Switching TO tutoring - show notes modal, then student select
         setShowNotesModal(true);
-        // After notes, we'll switch - store intent
-        setClockInType('switchToTeaching');
+        setClockInType('switchToTutoring');
         setLoading(false);
         return;
       }
-      // Clock out and then clock in for teaching
+      // Switching TO teaching or admin
+      if (activeEntry.type === 'tutoring') {
+        // From tutoring - show notes prompt first
+        setShowNotesModal(true);
+        setClockInType(`switchTo${targetType.charAt(0).toUpperCase() + targetType.slice(1)}`);
+        setLoading(false);
+        return;
+      }
+      // From non-tutoring to non-tutoring (e.g. teaching→admin or admin→teaching)
       await clockOut(activeEntry.id);
-      const entry = await clockIn(user.id, user.name, 'teaching', null, null, null);
+      const entry = await clockIn(user.id, user.name, targetType, null, null, null);
       setActiveEntry(entry);
       await loadMyEntries();
     } catch (err) {
@@ -264,13 +291,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleSwitchToTutoring = async () => {
-    if (!activeEntry) return;
-    // Show notes modal before switching
-    setShowNotesModal(true);
-    setClockInType('switchToTutoring');
   };
 
   const handleAddStudent = async (e) => {
@@ -643,6 +663,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                           >
                             Teaching
                           </button>
+                          <button
+                            onClick={() => handleClockInClick('admin')}
+                            disabled={loading}
+                            style={{
+                              ...buttonStyle,
+                              backgroundColor: '#4b5563',
+                              color: 'white'
+                            }}
+                          >
+                            Admin
+                          </button>
                         </div>
                       </>
                     ) : (
@@ -673,28 +704,106 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                         }}>
                           Select Student
                         </h2>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
-                          {students.map((student) => (
-                            <button
-                              key={student.id}
-                              onClick={() => handleStudentSelect(student)}
-                              style={{
-                                width: '100%',
-                                padding: '16px 20px',
-                                textAlign: 'left',
-                                backgroundColor: 'white',
-                                border: '1px solid #e5e7eb',
-                                borderRadius: '12px',
-                                cursor: 'pointer',
-                                fontSize: '16px',
-                                fontWeight: 500,
-                                transition: 'all 0.15s'
-                              }}
-                            >
-                              {student.name}
-                            </button>
-                          ))}
+                        <div style={{
+                          position: 'relative',
+                          marginBottom: '16px'
+                        }}>
+                          <span style={{
+                            position: 'absolute',
+                            left: '14px',
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            color: '#9ca3af',
+                            fontSize: '18px',
+                            pointerEvents: 'none'
+                          }}>&#x1F50D;</span>
+                          <input
+                            type="text"
+                            value={studentSearch}
+                            onChange={(e) => setStudentSearch(e.target.value)}
+                            placeholder="Search students..."
+                            autoFocus
+                            style={{
+                              width: '100%',
+                              padding: '14px 16px 14px 42px',
+                              border: '2px solid #4e6b35',
+                              borderRadius: '12px',
+                              fontSize: '17px',
+                              boxSizing: 'border-box',
+                              outline: 'none',
+                              backgroundColor: '#f9fafb'
+                            }}
+                          />
                         </div>
+                        {(() => {
+                          const filtered = students
+                            .filter(student => student.name.toLowerCase().includes(studentSearch.toLowerCase()));
+                          const recentSet = new Set(recentStudentIds);
+                          const recentFiltered = recentStudentIds
+                            .map(id => filtered.find(s => s.id === id))
+                            .filter(Boolean);
+                          const otherFiltered = filtered.filter(s => !recentSet.has(s.id));
+                          const showRecentLabel = recentFiltered.length > 0 && !studentSearch;
+                          return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
+                              {showRecentLabel && (
+                                <div style={{ fontSize: '12px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px 4px 0' }}>
+                                  Recent
+                                </div>
+                              )}
+                              {recentFiltered.map((student) => (
+                                <button
+                                  key={student.id}
+                                  onClick={() => handleStudentSelect(student)}
+                                  style={{
+                                    width: '100%',
+                                    padding: '16px 20px',
+                                    textAlign: 'left',
+                                    backgroundColor: showRecentLabel ? '#f0fdf4' : 'white',
+                                    border: showRecentLabel ? '1px solid #bbf7d0' : '1px solid #e5e7eb',
+                                    borderRadius: '12px',
+                                    cursor: 'pointer',
+                                    fontSize: '16px',
+                                    fontWeight: 500,
+                                    transition: 'all 0.15s'
+                                  }}
+                                >
+                                  {student.name}
+                                </button>
+                              ))}
+                              {showRecentLabel && otherFiltered.length > 0 && (
+                                <div style={{ fontSize: '12px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px', padding: '8px 4px 0' }}>
+                                  All Students
+                                </div>
+                              )}
+                              {otherFiltered.map((student) => (
+                                <button
+                                  key={student.id}
+                                  onClick={() => handleStudentSelect(student)}
+                                  style={{
+                                    width: '100%',
+                                    padding: '16px 20px',
+                                    textAlign: 'left',
+                                    backgroundColor: 'white',
+                                    border: '1px solid #e5e7eb',
+                                    borderRadius: '12px',
+                                    cursor: 'pointer',
+                                    fontSize: '16px',
+                                    fontWeight: 500,
+                                    transition: 'all 0.15s'
+                                  }}
+                                >
+                                  {student.name}
+                                </button>
+                              ))}
+                              {filtered.length === 0 && (
+                                <div style={{ textAlign: 'center', color: '#6b7280', padding: '16px', fontSize: '14px' }}>
+                                  No students match "{studentSearch}"
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                         <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid #e5e7eb' }}>
                           <button
                             onClick={() => { setCurrentView('clockIn'); setShowAddStudentModal(true); }}
@@ -751,31 +860,26 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                       <p style={{ color: '#9ca3af', fontSize: '14px', marginBottom: '12px' }}>
                         or switch to
                       </p>
-                      {activeEntry.type === 'tutoring' ? (
-                        <button
-                          onClick={handleSwitchToTeaching}
-                          disabled={loading}
-                          style={{
-                            ...buttonStyle,
-                            backgroundColor: '#6b8e23',
-                            color: 'white'
-                          }}
-                        >
-                          Teaching
-                        </button>
-                      ) : (
-                        <button
-                          onClick={handleSwitchToTutoring}
-                          disabled={loading}
-                          style={{
-                            ...buttonStyle,
-                            backgroundColor: '#4e6b35',
-                            color: 'white'
-                          }}
-                        >
-                          Tutoring
-                        </button>
-                      )}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {[
+                          { type: 'tutoring', color: '#4e6b35' },
+                          { type: 'teaching', color: '#6b8e23' },
+                          { type: 'admin', color: '#4b5563' }
+                        ].filter(t => t.type !== activeEntry.type).map(t => (
+                          <button
+                            key={t.type}
+                            onClick={() => handleSwitchType(t.type)}
+                            disabled={loading}
+                            style={{
+                              ...buttonStyle,
+                              backgroundColor: t.color,
+                              color: 'white'
+                            }}
+                          >
+                            {t.type.charAt(0).toUpperCase() + t.type.slice(1)}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -866,7 +970,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
           <p style={{ fontSize: '14px', color: '#6b7280', marginBottom: '16px' }}>
             {activeEntry.type === 'tutoring'
               ? `Add notes about your tutoring session with ${activeEntry.studentName}`
-              : 'Add notes about your teaching session'}
+              : `Add notes about your ${activeEntry.type} session`}
           </p>
         )}
         <textarea
@@ -882,28 +986,23 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
               setShowNotesModal(false);
               setNotes('');
               if (activeEntry) {
-                if (clockInType === 'switchToTeaching') {
-                  // Skip notes but still switch to teaching
+                const switchMatch = clockInType?.match(/^switchTo(\w+)$/);
+                if (switchMatch) {
+                  const targetType = switchMatch[1].toLowerCase();
                   setLoading(true);
                   try {
-                    await clockOut(activeEntry.id, null);
-                    const entry = await clockIn(user.id, user.name, 'teaching', null, null, null);
-                    setActiveEntry(entry);
-                    await loadMyEntries();
-                  } catch (err) {
-                    setError(err.message);
-                  } finally {
-                    setLoading(false);
-                  }
-                  setClockInType(null);
-                } else if (clockInType === 'switchToTutoring') {
-                  // Skip notes but still switch to tutoring
-                  setLoading(true);
-                  try {
-                    await clockOut(activeEntry.id, null);
-                    setActiveEntry(null);
-                    setClockInType('tutoring');
-                    setCurrentView('studentSelect');
+                    if (targetType === 'tutoring') {
+                      await clockOut(activeEntry.id, null);
+                      setActiveEntry(null);
+                      setClockInType('tutoring');
+                      setCurrentView('studentSelect');
+                    } else {
+                      await clockOut(activeEntry.id, null);
+                      const entry = await clockIn(user.id, user.name, targetType, null, null, null);
+                      setActiveEntry(entry);
+                      await loadMyEntries();
+                      setClockInType(null);
+                    }
                   } catch (err) {
                     setError(err.message);
                   } finally {
@@ -926,12 +1025,16 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
               padding: '12px',
               border: 'none',
               borderRadius: '12px',
-              backgroundColor: clockInType === 'switchToTeaching' ? '#6b8e23' : clockInType === 'switchToTutoring' ? '#4e6b35' : '#dc2626',
+              backgroundColor: clockInType?.startsWith('switchTo') ? (
+                clockInType === 'switchToTutoring' ? '#4e6b35' : clockInType === 'switchToAdmin' ? '#4b5563' : '#6b8e23'
+              ) : '#dc2626',
               color: 'white',
               cursor: 'pointer'
             }}
           >
-            {clockInType === 'switchToTeaching' ? 'Switch to Teaching' : clockInType === 'switchToTutoring' ? 'Switch to Tutoring' : 'Clock Out'}
+            {clockInType?.startsWith('switchTo')
+              ? `Switch to ${clockInType.replace('switchTo', '').replace(/^./, c => c.toUpperCase()).replace(/([a-z])([A-Z])/g, '$1 $2')}`
+              : 'Clock Out'}
           </button>
         </div>
       </Modal>

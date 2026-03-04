@@ -20,6 +20,7 @@ export const getEmployeeRates = async (employeeId) => {
       employeeId,
       tutoringRate: 0,
       teachingRate: 0,
+      adminRate: 0,
       updatedAt: new Date().toISOString()
     };
   } catch (error) {
@@ -28,6 +29,7 @@ export const getEmployeeRates = async (employeeId) => {
       employeeId,
       tutoringRate: 0,
       teachingRate: 0,
+      adminRate: 0,
       updatedAt: new Date().toISOString()
     };
   }
@@ -36,7 +38,7 @@ export const getEmployeeRates = async (employeeId) => {
 /**
  * Update employee rates
  */
-export const updateEmployeeRates = async (employeeId, tutoringRate, teachingRate) => {
+export const updateEmployeeRates = async (employeeId, tutoringRate, teachingRate, adminRate) => {
   try {
     const ratesRef = doc(db, RATES_COLLECTION, employeeId);
 
@@ -44,6 +46,7 @@ export const updateEmployeeRates = async (employeeId, tutoringRate, teachingRate
       employeeId,
       tutoringRate: parseFloat(tutoringRate) || 0,
       teachingRate: parseFloat(teachingRate) || 0,
+      adminRate: parseFloat(adminRate) || 0,
       updatedAt: new Date().toISOString()
     };
 
@@ -81,6 +84,7 @@ export const calculatePay = (entries, rates) => {
   let totalPay = 0;
   let tutoringPay = 0;
   let teachingPay = 0;
+  let adminPay = 0;
 
   entries.forEach(entry => {
     const employeeRates = rates[entry.employeeId];
@@ -96,12 +100,17 @@ export const calculatePay = (entries, rates) => {
       const pay = hours * employeeRates.teachingRate;
       teachingPay += pay;
       totalPay += pay;
+    } else if (entry.type === 'admin') {
+      const pay = hours * (employeeRates.adminRate || 0);
+      adminPay += pay;
+      totalPay += pay;
     }
   });
 
   return {
     totalPay: parseFloat(totalPay.toFixed(2)),
     tutoringPay: parseFloat(tutoringPay.toFixed(2)),
-    teachingPay: parseFloat(teachingPay.toFixed(2))
+    teachingPay: parseFloat(teachingPay.toFixed(2)),
+    adminPay: parseFloat(adminPay.toFixed(2))
   };
 };

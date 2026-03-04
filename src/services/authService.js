@@ -1,5 +1,5 @@
 import { db } from '../firebase/config';
-import { collection, getDocs, query, where, doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, getDocs, query, where, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 
 const USERS_COLLECTION = 'users';
 
@@ -142,4 +142,46 @@ export const logout = () => {
  */
 export const isAdmin = (user) => {
   return user && user.role === 'owner';
+};
+
+/**
+ * Get all user accounts (for admin management)
+ */
+export const getAllAccounts = async () => {
+  try {
+    const querySnapshot = await getDocs(collection(db, USERS_COLLECTION));
+    return querySnapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    }));
+  } catch (error) {
+    console.error('Error getting all accounts:', error);
+    return [];
+  }
+};
+
+/**
+ * Deactivate a user account (soft delete)
+ */
+export const deactivateAccount = async (userId) => {
+  try {
+    const userRef = doc(db, USERS_COLLECTION, userId);
+    await updateDoc(userRef, { isActive: false });
+  } catch (error) {
+    console.error('Error deactivating account:', error);
+    throw error;
+  }
+};
+
+/**
+ * Reactivate a user account
+ */
+export const reactivateAccount = async (userId) => {
+  try {
+    const userRef = doc(db, USERS_COLLECTION, userId);
+    await updateDoc(userRef, { isActive: true });
+  } catch (error) {
+    console.error('Error reactivating account:', error);
+    throw error;
+  }
 };

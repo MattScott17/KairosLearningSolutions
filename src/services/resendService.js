@@ -23,16 +23,18 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
   let totalAllHours = 0;
   let totalTutoringHours = 0;
   let totalTeachingHours = 0;
+  let totalAdminHours = 0;
 
   Object.values(employeeData).forEach(data => {
     totalAllHours += data.totalHours;
     totalTutoringHours += data.tutoringHours;
     totalTeachingHours += data.teachingHours;
+    totalAdminHours += data.adminHours;
   });
 
   // Summary section
   doc.setFillColor(243, 244, 246); // Gray background
-  doc.rect(14, 35, 182, 30, 'F');
+  doc.rect(14, 35, 182, 37, 'F');
 
   doc.setFontSize(14);
   doc.setFont(undefined, 'bold');
@@ -43,8 +45,9 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
   doc.text(`Total Hours (All Employees): ${totalAllHours.toFixed(2)} hours`, 18, 51);
   doc.text(`Total Tutoring Hours: ${totalTutoringHours.toFixed(2)} hours`, 18, 58);
   doc.text(`Total Teaching Hours: ${totalTeachingHours.toFixed(2)} hours`, 18, 65);
+  doc.text(`Total Admin Hours: ${totalAdminHours.toFixed(2)} hours`, 18, 72);
 
-  let yPos = 75;
+  let yPos = 82;
 
   // Auto-logout notices section
   const autoLogoutEmployees = Object.entries(employeeData)
@@ -79,6 +82,7 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
       data.name,
       data.tutoringHours.toFixed(2),
       data.teachingHours.toFixed(2),
+      data.adminHours.toFixed(2),
       data.totalHours.toFixed(2),
       hasAutoLogout ? 'YES' : 'No'
     ];
@@ -93,7 +97,7 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
 
   autoTable(doc, {
     startY: yPos,
-    head: [['Employee', 'Tutoring Hrs', 'Teaching Hrs', 'Total Hrs', 'Auto-Logout']],
+    head: [['Employee', 'Tutoring Hrs', 'Teaching Hrs', 'Admin Hrs', 'Total Hrs', 'Auto-Logout']],
     body: summaryTableData,
     theme: 'striped',
     headStyles: { fillColor: [78, 107, 53] },
@@ -132,12 +136,14 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
     let totalAllHours = 0;
     let totalTutoringHours = 0;
     let totalTeachingHours = 0;
+    let totalAdminHours = 0;
     let totalEdits = 0;
 
     Object.values(employeeData).forEach(data => {
       totalAllHours += data.totalHours;
       totalTutoringHours += data.tutoringHours;
       totalTeachingHours += data.teachingHours;
+      totalAdminHours += data.adminHours;
       totalEdits += data.edits.length;
     });
 
@@ -204,6 +210,7 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
             <p><strong>Total Hours (All Employees):</strong> ${totalAllHours.toFixed(2)} hours</p>
             <p><strong>Total Tutoring Hours:</strong> ${totalTutoringHours.toFixed(2)} hours</p>
             <p><strong>Total Teaching Hours:</strong> ${totalTeachingHours.toFixed(2)} hours</p>
+            <p><strong>Total Admin Hours:</strong> ${totalAdminHours.toFixed(2)} hours</p>
             ${totalEdits > 0 ? `<p class="warning">⚠ ${totalEdits} total edits made this period</p>` : ''}
           </div>
 
@@ -225,6 +232,7 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
               <th>Employee</th>
               <th>Tutoring Hours</th>
               <th>Teaching Hours</th>
+              <th>Admin Hours</th>
               <th>Total Hours</th>
             </tr>
             ${Object.entries(employeeData)
@@ -233,6 +241,7 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
                   <td>${data.name}</td>
                   <td>${data.tutoringHours.toFixed(2)}</td>
                   <td>${data.teachingHours.toFixed(2)}</td>
+                  <td>${data.adminHours.toFixed(2)}</td>
                   <td><strong>${data.totalHours.toFixed(2)}</strong></td>
                 </tr>
               `).join('')}

@@ -65,6 +65,26 @@ export const getActiveStudents = async () => {
 };
 
 /**
+ * Get all students (active and archived) for admin management
+ */
+export const getAllStudents = async () => {
+  try {
+    const q = query(
+      collection(db, STUDENTS_COLLECTION),
+      orderBy('name', 'asc')
+    );
+    const querySnapshot = await getDocs(q);
+    return querySnapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    }));
+  } catch (error) {
+    console.error('Error getting all students:', error);
+    return [];
+  }
+};
+
+/**
  * Archive a student (soft delete)
  */
 export const archiveStudent = async (studentId) => {

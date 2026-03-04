@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
-import Button from './Button';
 import Modal from './Modal';
 import {
   getCurrentWeek,
@@ -31,26 +30,19 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
   const loadBillingData = async () => {
     setLoading(true);
     try {
-      // Load all time entries for the current week
       const entries = await getAllEntries(weekRange.start, weekRange.end);
-
-      // Load customer rates
       const rates = await getAllCustomerRates();
       setCustomerRates(rates);
 
-      // Load students
       const studentsData = await getActiveStudents();
       setStudents(studentsData);
 
-      // Generate billing report
       const billing = generateCustomerBillingReport(entries, rates, weekRange);
       setStudentBilling(billing);
 
-      // Calculate totals
       const totalsData = calculateTotalBilling(billing);
       setTotals(totalsData);
 
-      // Initialize editing rates
       const editing = {};
       studentsData.forEach(student => {
         const rate = rates[student.id] || { rate: 0, parentEmail: '' };
@@ -81,7 +73,6 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
   const handleSaveRates = async () => {
     setLoading(true);
     try {
-      // Save all rates
       for (const student of students) {
         const studentRate = editingRates[student.id];
         if (studentRate) {
@@ -93,8 +84,6 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
           );
         }
       }
-
-      // Reload data
       await loadBillingData();
       setShowRatesModal(false);
       onSuccess('Customer rates updated successfully!');
@@ -110,12 +99,10 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
       onError('Please set owner email in settings first');
       return;
     }
-
     if (!resendApiKey) {
       onError('Please set Resend API key in settings first');
       return;
     }
-
     setLoading(true);
     try {
       await sendCustomerBillingSummaryEmail(
@@ -148,160 +135,178 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const link = document.createElement('a');
       const url = URL.createObjectURL(blob);
-
       link.setAttribute('href', url);
       link.setAttribute('download', `customer-billing-${format(weekRange.start, 'yyyy-MM-dd')}.csv`);
       link.style.visibility = 'hidden';
-
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-
       onSuccess('CSV exported successfully!');
     } catch (err) {
       onError('Failed to export CSV');
     }
   };
 
+  const cardStyle = {
+    backgroundColor: 'white',
+    borderRadius: '12px',
+    padding: '20px',
+    boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+  };
+
+  const actionBtnStyle = (bg) => ({
+    padding: '10px 16px',
+    borderRadius: '8px',
+    border: 'none',
+    fontSize: '14px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    backgroundColor: bg,
+    color: 'white',
+    flex: 1,
+    textAlign: 'center',
+    opacity: loading ? 0.6 : 1
+  });
+
+  const inputStyle = {
+    width: '100%',
+    padding: '10px 12px',
+    border: '1px solid #d1d5db',
+    borderRadius: '8px',
+    fontSize: '15px',
+    boxSizing: 'border-box',
+    outline: 'none'
+  };
+
+  const billingEntries = Object.values(studentBilling);
+
   return (
-    <div className="space-y-6">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Header */}
-      <div className="bg-gradient-to-r from-green-50 to-green-100 rounded-lg p-6">
-        <h2 className="text-2xl font-bold text-green-900 mb-2">Customer Billing</h2>
-        <p className="text-green-700">
+      <div style={{
+        backgroundColor: '#4e6b35',
+        color: 'white',
+        padding: '20px 24px',
+        borderRadius: '12px'
+      }}>
+        <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 4px' }}>Customer Billing</h2>
+        <p style={{ fontSize: '15px', opacity: 0.85, margin: 0 }}>
           Week of {format(weekRange.start, 'MMM d')} - {format(weekRange.end, 'MMM d, yyyy')}
         </p>
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="text-sm text-gray-600 mb-1">Total Students</div>
-          <div className="text-3xl font-bold text-blue-600">{totals.totalStudents}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
+        <div style={cardStyle}>
+          <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Students</div>
+          <div style={{ fontSize: '28px', fontWeight: 700, color: '#2563eb' }}>{totals.totalStudents}</div>
         </div>
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="text-sm text-gray-600 mb-1">Total Hours</div>
-          <div className="text-3xl font-bold text-purple-600">{totals.totalHours.toFixed(2)}</div>
+        <div style={cardStyle}>
+          <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Hours</div>
+          <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>{totals.totalHours.toFixed(2)}</div>
         </div>
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="text-sm text-gray-600 mb-1">Total Billing</div>
-          <div className="text-3xl font-bold text-green-600">${totals.totalAmount.toFixed(2)}</div>
+        <div style={cardStyle}>
+          <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Billing</div>
+          <div style={{ fontSize: '28px', fontWeight: 700, color: '#16a34a' }}>${totals.totalAmount.toFixed(2)}</div>
         </div>
       </div>
 
       {/* Action Buttons */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-        <Button
-          onClick={handleSendEmail}
-          variant="primary"
-          size="lg"
-          fullWidth
-          disabled={loading}
-        >
-          📧 Email Report
-        </Button>
-        <Button
-          onClick={handleDownloadPDF}
-          variant="success"
-          size="lg"
-          fullWidth
-        >
-          📄 Download PDF
-        </Button>
-        <Button
-          onClick={handleExportCSV}
-          variant="secondary"
-          size="lg"
-          fullWidth
-        >
-          📊 Export CSV
-        </Button>
-        <Button
-          onClick={() => setShowRatesModal(true)}
-          variant="warning"
-          size="lg"
-          fullWidth
-        >
-          💰 Manage Rates
-        </Button>
+      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <button onClick={handleSendEmail} disabled={loading} style={actionBtnStyle('#4e6b35')}>
+          Email Report
+        </button>
+        <button onClick={handleDownloadPDF} style={actionBtnStyle('#059669')}>
+          Download PDF
+        </button>
+        <button onClick={handleExportCSV} style={actionBtnStyle('#6b7280')}>
+          Export CSV
+        </button>
+        <button onClick={() => setShowRatesModal(true)} style={actionBtnStyle('#d97706')}>
+          Manage Rates
+        </button>
       </div>
 
       {/* Student Billing List */}
-      <div className="space-y-4">
-        {Object.values(studentBilling).length === 0 ? (
-          <div className="bg-white rounded-lg shadow p-12 text-center text-gray-500">
-            No tutoring sessions this week yet.
-          </div>
-        ) : (
-          Object.values(studentBilling).map(student => (
-            <div key={student.studentId} className="bg-white rounded-lg shadow overflow-hidden">
-              {/* Student Header */}
-              <div className="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-6 py-4">
-                <div className="flex justify-between items-center">
-                  <div>
-                    <h3 className="text-xl font-bold">{student.studentName}</h3>
-                    {student.parentEmail && (
-                      <p className="text-blue-100 text-sm">{student.parentEmail}</p>
-                    )}
-                  </div>
-                  <div className="text-right">
-                    <div className="text-2xl font-bold">${student.totalAmount.toFixed(2)}</div>
-                    <div className="text-blue-100 text-sm">
-                      {student.totalHours.toFixed(2)} hrs × ${student.rate.toFixed(2)}/hr
-                    </div>
-                  </div>
+      {billingEntries.length === 0 ? (
+        <div style={{ ...cardStyle, textAlign: 'center', color: '#6b7280', padding: '48px 20px' }}>
+          No tutoring sessions this week yet.
+        </div>
+      ) : (
+        billingEntries.map(student => (
+          <div key={student.studentId} style={{ backgroundColor: 'white', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+            {/* Student Header */}
+            <div style={{
+              background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+              color: 'white',
+              padding: '16px 20px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center'
+            }}>
+              <div>
+                <div style={{ fontSize: '17px', fontWeight: 700 }}>{student.studentName}</div>
+                {student.parentEmail && (
+                  <div style={{ fontSize: '13px', opacity: 0.8, marginTop: '2px' }}>{student.parentEmail}</div>
+                )}
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '22px', fontWeight: 700 }}>${student.totalAmount.toFixed(2)}</div>
+                <div style={{ fontSize: '12px', opacity: 0.8 }}>
+                  {student.totalHours.toFixed(2)} hrs × ${student.rate.toFixed(2)}/hr
                 </div>
               </div>
-
-              {/* Sessions Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-gray-50 border-b">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Date & Time
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Tutor
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Hours
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Amount
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                        Notes
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {student.sessions.map((session, idx) => (
-                      <tr key={idx}>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm">
-                          {format(new Date(session.date), 'MM/dd/yyyy h:mm a')}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm">
-                          {session.tutor}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold">
-                          {session.hours.toFixed(2)}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-green-600">
-                          ${(session.hours * student.rate).toFixed(2)}
-                        </td>
-                        <td className="px-6 py-4 text-sm text-gray-600">
-                          {session.notes || '-'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             </div>
-          ))
-        )}
-      </div>
+
+            {/* Sessions Table */}
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ borderBottom: '2px solid #e5e7eb' }}>
+                    {['Date & Time', 'Tutor', 'Hours', 'Amount', 'Notes'].map(header => (
+                      <th key={header} style={{
+                        textAlign: 'left',
+                        padding: '10px 16px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: '#6b7280',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.5px',
+                        backgroundColor: '#f9fafb'
+                      }}>
+                        {header}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {student.sessions.map((session, idx) => (
+                    <tr key={idx} style={{
+                      borderBottom: idx < student.sessions.length - 1 ? '1px solid #f3f4f6' : 'none'
+                    }}>
+                      <td style={{ padding: '10px 16px', fontSize: '14px', whiteSpace: 'nowrap' }}>
+                        {format(new Date(session.date), 'MM/dd/yyyy h:mm a')}
+                      </td>
+                      <td style={{ padding: '10px 16px', fontSize: '14px' }}>
+                        {session.tutor}
+                      </td>
+                      <td style={{ padding: '10px 16px', fontSize: '14px', fontWeight: 600 }}>
+                        {session.hours.toFixed(2)}
+                      </td>
+                      <td style={{ padding: '10px 16px', fontSize: '14px', fontWeight: 600, color: '#16a34a' }}>
+                        ${(session.hours * student.rate).toFixed(2)}
+                      </td>
+                      <td style={{ padding: '10px 16px', fontSize: '13px', color: '#6b7280' }}>
+                        {session.notes || '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ))
+      )}
 
       {/* Customer Rates Modal */}
       <Modal
@@ -310,35 +315,42 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
         title="Manage Customer Billing Rates"
         size="lg"
       >
-        <div className="space-y-4 max-h-[60vh] overflow-y-auto">
+        <div style={{ maxHeight: '60vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {students.map(student => (
-            <div key={student.id} className="bg-gray-50 p-4 rounded-lg">
-              <h3 className="font-semibold text-lg mb-3">{student.name}</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium mb-1">
-                    Tutoring Rate ($/hour)
+            <div key={student.id} style={{
+              backgroundColor: '#f9fafb',
+              padding: '14px 16px',
+              borderRadius: '10px',
+              border: '1px solid #e5e7eb'
+            }}>
+              <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '10px' }}>{student.name}</div>
+              <div style={{ display: 'flex', gap: '12px' }}>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#6b7280', fontWeight: 500, marginBottom: '4px' }}>
+                    Rate ($/hour)
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={editingRates[student.id]?.rate || 0}
-                    onChange={(e) => handleRateChange(student.id, 'rate', e.target.value)}
-                    className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
-                    placeholder="0.00"
-                  />
+                  <div style={{ position: 'relative' }}>
+                    <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', fontSize: '14px', pointerEvents: 'none' }}>$</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={editingRates[student.id]?.rate || 0}
+                      onChange={(e) => handleRateChange(student.id, 'rate', e.target.value)}
+                      style={{ ...inputStyle, paddingLeft: '24px' }}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">
+                <div style={{ flex: 2 }}>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#6b7280', fontWeight: 500, marginBottom: '4px' }}>
                     Parent Email (optional)
                   </label>
                   <input
                     type="email"
                     value={editingRates[student.id]?.parentEmail || ''}
                     onChange={(e) => handleRateChange(student.id, 'parentEmail', e.target.value)}
-                    className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
                     placeholder="parent@example.com"
+                    style={inputStyle}
                   />
                 </div>
               </div>
@@ -346,21 +358,40 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
           ))}
         </div>
 
-        <div className="mt-6 flex gap-4">
-          <Button
+        <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
+          <button
             onClick={() => setShowRatesModal(false)}
-            variant="outline"
-            fullWidth
+            style={{
+              flex: 1,
+              padding: '12px',
+              border: '1px solid #d1d5db',
+              borderRadius: '10px',
+              background: 'white',
+              fontSize: '15px',
+              fontWeight: 500,
+              cursor: 'pointer'
+            }}
           >
             Cancel
-          </Button>
-          <Button
+          </button>
+          <button
             onClick={handleSaveRates}
-            fullWidth
             disabled={loading}
+            style={{
+              flex: 1,
+              padding: '12px',
+              border: 'none',
+              borderRadius: '10px',
+              backgroundColor: '#4e6b35',
+              color: 'white',
+              fontSize: '15px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              opacity: loading ? 0.6 : 1
+            }}
           >
             Save All Rates
-          </Button>
+          </button>
         </div>
       </Modal>
     </div>

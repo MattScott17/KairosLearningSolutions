@@ -97,8 +97,8 @@ export const getCurrentWeek = () => {
  * Generate customer billing report by student
  */
 export const generateCustomerBillingReport = (entries, customerRates, weekRange) => {
-  // Filter only tutoring entries
-  const tutoringEntries = entries.filter(entry => entry.type === 'tutoring' && entry.studentId);
+  // Filter only completed tutoring entries with actual hours logged
+  const tutoringEntries = entries.filter(entry => entry.type === 'tutoring' && entry.studentId && entry.clockOut && entry.totalHours > 0);
 
   // Group by student
   const studentBilling = {};
