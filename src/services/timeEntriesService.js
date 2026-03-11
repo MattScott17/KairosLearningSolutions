@@ -122,8 +122,8 @@ export const clockOut = async (entryId, sessionNotes = null) => {
       totalHours: totalHours
     };
 
-    if (sessionNotes) {
-      updateData.notes = sessionNotes;
+    if (sessionNotes != null && sessionNotes.trim() !== '') {
+      updateData.notes = sessionNotes.trim();
     }
 
     await updateDoc(entryRef, updateData);
@@ -225,6 +225,11 @@ export const getActiveEntry = async (employeeId) => {
 /**
  * Edit time entry (requires admin PIN and comment)
  */
+export const deleteTimeEntry = async (entryId) => {
+  const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
+  await deleteDoc(entryRef);
+};
+
 export const editTimeEntry = async (entryId, updates, adminPinVerified, comment, editedBy) => {
   if (!adminPinVerified) {
     throw new Error('Admin PIN verification required');

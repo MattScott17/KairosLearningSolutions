@@ -7,6 +7,7 @@ import {
   getCurrentPayPeriodEntries,
   getCurrentPayPeriod,
   editTimeEntry,
+  deleteTimeEntry,
   getAllPayPeriods,
   getAllEntries,
   createManualEntry
@@ -47,6 +48,9 @@ const AdminPanel = ({ user, onBack }) => {
   const [payPeriodLengthDays, setPayPeriodLengthDays] = useState(14);
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
   const [expandedEditId, setExpandedEditId] = useState(null);
+  const [expandedNotesId, setExpandedNotesId] = useState(null);
+  const [employeeSearch, setEmployeeSearch] = useState('');
+  const [expandedEmployeeId, setExpandedEmployeeId] = useState(null);
 
   // Student management state
   const [allStudents, setAllStudents] = useState([]);
@@ -299,6 +303,25 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
+  const handleDeleteEntry = async (entry) => {
+    if (!window.confirm(`Are you sure you want to permanently delete this time entry for ${entry.employeeName} on ${format(new Date(entry.clockIn), 'MMM d, yyyy')}? This cannot be undone.`)) {
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      await deleteTimeEntry(entry.id);
+      setEditingEntry(null);
+      await loadEntries();
+      setSuccess('Time entry deleted successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to delete time entry');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     try {
@@ -471,6 +494,17 @@ const AdminPanel = ({ user, onBack }) => {
       };
     }
     employeeGroups[entry.employeeId].entries.push(entry);
+  });
+
+  const sortedEmployeeGroups = Object.entries(employeeGroups).sort(([, a], [, b]) => {
+    if (employeeSearch.trim()) {
+      const search = employeeSearch.trim().toLowerCase();
+      const aMatch = a.name.toLowerCase().includes(search);
+      const bMatch = b.name.toLowerCase().includes(search);
+      if (aMatch && !bMatch) return -1;
+      if (!aMatch && bMatch) return 1;
+    }
+    return a.name.localeCompare(b.name);
   });
 
   const hour = now.getHours();
@@ -1014,26 +1048,67 @@ const AdminPanel = ({ user, onBack }) => {
                     )}
                   </div>
 
+                  {/* Employee Search */}
+                  <div style={{ marginBottom: '20px' }}>
+                    <input
+                      type="text"
+                      value={employeeSearch}
+                      onChange={(e) => setEmployeeSearch(e.target.value)}
+                      placeholder="Search employees..."
+                      style={{
+                        width: '100%',
+                        padding: '12px 16px',
+                        border: '1px solid #d1d5db',
+                        borderRadius: '8px',
+                        fontSize: '14px',
+                        boxSizing: 'border-box',
+                        backgroundColor: 'white'
+                      }}
+                    />
+                  </div>
+
                   {/* Employee Tables */}
-                  {Object.entries(employeeGroups).map(([employeeId, group]) => {
+                  {sortedEmployeeGroups.map(([employeeId, group]) => {
                     const employeeTotalHours = group.entries.reduce(
                       (sum, entry) => sum + (entry.totalHours || 0),
                       0
                     );
 
+                    const isEmployeeExpanded = expandedEmployeeId === employeeId;
+
                     return (
                       <div key={employeeId} style={{ ...cardStyle, marginBottom: '20px', padding: 0, overflow: 'hidden' }}>
-                        <div style={{
-                          backgroundColor: '#4e6b35',
-                          color: 'white',
-                          padding: '16px 24px'
-                        }}>
-                          <h2 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>{group.name}</h2>
-                          <p style={{ fontSize: '14px', opacity: 0.8, margin: '4px 0 0' }}>
-                            {employeeTotalHours.toFixed(2)} hours ({group.entries.length} entries)
-                          </p>
-                        </div>
+                        <button
+                          onClick={() => setExpandedEmployeeId(isEmployeeExpanded ? null : employeeId)}
+                          style={{
+                            width: '100%',
+                            backgroundColor: '#4e6b35',
+                            color: 'white',
+                            padding: '16px 24px',
+                            border: 'none',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            textAlign: 'left'
+                          }}
+                        >
+                          <div>
+                            <h2 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>{group.name}</h2>
+                            <p style={{ fontSize: '14px', opacity: 0.8, margin: '4px 0 0' }}>
+                              {employeeTotalHours.toFixed(2)} hours ({group.entries.length} entries)
+                            </p>
+                          </div>
+                          <svg
+                            width="20" height="20" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" strokeWidth="2"
+                            style={{ transform: isEmployeeExpanded ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s', flexShrink: 0 }}
+                          >
+                            <path d="M6 9l6 6 6-6" />
+                          </svg>
+                        </button>
 
+                        {isEmployeeExpanded && (
                         <div style={{ overflowX: 'auto' }}>
                           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                             <thead>
@@ -1055,14 +1130,16 @@ const AdminPanel = ({ user, onBack }) => {
                             <tbody>
                               {group.entries.map((entry) => {
                                 const hasEdits = entry.edits && entry.edits.length > 0;
+                                const hasNotes = entry.notes && entry.notes.trim().length > 0;
                                 const clockInDate = new Date(entry.clockIn);
                                 const clockOutDate = entry.clockOut ? new Date(entry.clockOut) : null;
                                 const isExpanded = expandedEditId === entry.id;
+                                const isNotesExpanded = expandedNotesId === entry.id;
 
                                 return (
                                   <React.Fragment key={entry.id}>
                                     <tr style={{
-                                      borderBottom: isExpanded ? 'none' : '1px solid #e5e7eb',
+                                      borderBottom: (isExpanded || isNotesExpanded) ? 'none' : '1px solid #e5e7eb',
                                       backgroundColor: hasEdits ? '#fffbeb' : 'white'
                                     }}>
                                       <td style={{ padding: '12px 16px', fontSize: '14px' }}>
@@ -1129,6 +1206,25 @@ const AdminPanel = ({ user, onBack }) => {
                                           }}>
                                             Manual
                                           </span>
+                                        )}
+                                        {hasNotes && (
+                                          <button
+                                            onClick={() => setExpandedNotesId(isNotesExpanded ? null : entry.id)}
+                                            style={{
+                                              display: 'inline-block',
+                                              padding: '2px 8px',
+                                              backgroundColor: isNotesExpanded ? '#065f46' : '#d1fae5',
+                                              color: isNotesExpanded ? 'white' : '#065f46',
+                                              borderRadius: '12px',
+                                              fontSize: '12px',
+                                              fontWeight: 500,
+                                              border: 'none',
+                                              cursor: 'pointer',
+                                              marginLeft: (hasEdits || entry.isAutoClockOut || entry.isManualEntry) ? '8px' : 0
+                                            }}
+                                          >
+                                            Notes {isNotesExpanded ? '▲' : '▼'}
+                                          </button>
                                         )}
                                       </td>
                                       <td style={{ padding: '12px 16px', fontSize: '14px' }}>
@@ -1199,6 +1295,25 @@ const AdminPanel = ({ user, onBack }) => {
                                         </td>
                                       </tr>
                                     )}
+                                    {isNotesExpanded && (
+                                      <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                                        <td colSpan={8} style={{ padding: '0 16px 12px', backgroundColor: '#f0fdf4' }}>
+                                          <div style={{
+                                            backgroundColor: 'white',
+                                            padding: '12px 16px',
+                                            borderRadius: '8px',
+                                            border: '1px solid #bbf7d0',
+                                            fontSize: '13px',
+                                            color: '#374151'
+                                          }}>
+                                            <div style={{ fontSize: '11px', fontWeight: 600, color: '#065f46', textTransform: 'uppercase', marginBottom: '6px' }}>
+                                              Employee Notes
+                                            </div>
+                                            <div style={{ whiteSpace: 'pre-wrap' }}>{entry.notes}</div>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    )}
                                   </React.Fragment>
 
                                 );
@@ -1206,6 +1321,7 @@ const AdminPanel = ({ user, onBack }) => {
                             </tbody>
                           </table>
                         </div>
+                        )}
 
                       </div>
                     );
@@ -1596,6 +1712,27 @@ const AdminPanel = ({ user, onBack }) => {
                 }}
               >
                 Save Changes
+              </button>
+            </div>
+
+            <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '16px', marginTop: '4px' }}>
+              <button
+                onClick={() => handleDeleteEntry(editingEntry)}
+                disabled={loading}
+                style={{
+                  width: '100%',
+                  padding: '10px',
+                  borderRadius: '8px',
+                  border: '1px solid #fca5a5',
+                  backgroundColor: '#fef2f2',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  color: '#991b1b',
+                  cursor: 'pointer',
+                  opacity: loading ? 0.6 : 1
+                }}
+              >
+                Delete This Entry
               </button>
             </div>
           </div>
