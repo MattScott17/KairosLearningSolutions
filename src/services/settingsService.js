@@ -19,16 +19,16 @@ export const getSettings = async () => {
     // Return defaults if no settings exist
     return {
       ownerEmail: '',
-      payPeriodType: 'biweekly',
-      payPeriodStartDate: '2025-01-25',
+      payPeriodStartDate: '2025-01-26',
+      payPeriodLengthDays: 14,
       timezone: 'America/New_York'
     };
   } catch (error) {
     console.error('Error getting settings:', error);
     return {
       ownerEmail: '',
-      payPeriodType: 'biweekly',
-      payPeriodStartDate: '2025-01-25',
+      payPeriodStartDate: '2025-01-26',
+      payPeriodLengthDays: 14,
       timezone: 'America/New_York'
     };
   }

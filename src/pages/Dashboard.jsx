@@ -14,6 +14,7 @@ import {
 } from '../services/timeEntriesService';
 import { getActiveStudents, addStudent } from '../services/studentsService';
 import { verifyAdminPin, logout, isAdmin } from '../services/authService';
+import { getSettings } from '../services/settingsService';
 
 const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [activeEntry, setActiveEntry] = useState(null);
@@ -23,7 +24,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [showNotesModal, setShowNotesModal] = useState(false);
   const [clockInType, setClockInType] = useState(null);
   const [selectedStudent, setSelectedStudent] = useState(null);
-  const [newStudentName, setNewStudentName] = useState('');
+  const [newStudentFirstName, setNewStudentFirstName] = useState('');
+  const [newStudentLastName, setNewStudentLastName] = useState('');
   const [notes, setNotes] = useState('');
   const [now, setNow] = useState(new Date());
   const [loading, setLoading] = useState(false);
@@ -35,6 +37,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [showAdminPinModal, setShowAdminPinModal] = useState(false);
   const [adminPinVerified, setAdminPinVerified] = useState(false);
   const [clockActionCompleted, setClockActionCompleted] = useState(false);
+  const [settings, setSettings] = useState(null);
   const [showLogoutWarning, setShowLogoutWarning] = useState(false);
   const [logoutCountdown, setLogoutCountdown] = useState(10);
   const [showClockOutConfirm, setShowClockOutConfirm] = useState(false);
@@ -64,6 +67,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     loadStudents();
     loadMyEntries();
     loadRecentStudents();
+    getSettings().then(s => setSettings(s)).catch(() => {});
   }, [user]);
 
   const loadMyEntries = async () => {
@@ -205,7 +209,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
           } else {
             // Switching to teaching/admin - clock out with notes then clock in
             await clockOut(activeEntry.id, notes);
-            const entry = await clockIn(user.id, user.name, targetType, null, null, null);
+            const entry = await clockIn(user.id, user.name, targetType, null, null, null, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
             setActiveEntry(entry);
             await loadMyEntries();
             setClockInType(null);
@@ -227,7 +231,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     setLoading(true);
     setError('');
     try {
-      const entry = await clockIn(user.id, user.name, type, studentId, studentName, sessionNotes);
+      const entry = await clockIn(user.id, user.name, type, studentId, studentName, sessionNotes, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
       setActiveEntry(entry);
       await loadMyEntries();
       setClockActionCompleted(true);
@@ -283,7 +287,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       }
       // From non-tutoring to non-tutoring (e.g. teaching→admin or admin→teaching)
       await clockOut(activeEntry.id);
-      const entry = await clockIn(user.id, user.name, targetType, null, null, null);
+      const entry = await clockIn(user.id, user.name, targetType, null, null, null, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
       setActiveEntry(entry);
       await loadMyEntries();
     } catch (err) {
@@ -295,11 +299,15 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
   const handleAddStudent = async (e) => {
     e.preventDefault();
-    if (!newStudentName.trim()) return;
+    if (!newStudentFirstName.trim() || !newStudentLastName.trim()) {
+      setError('First and last name are required');
+      return;
+    }
     try {
-      const student = await addStudent(newStudentName, user.id);
+      const student = await addStudent(newStudentFirstName, newStudentLastName, user.id);
       setStudents([...students, student]);
-      setNewStudentName('');
+      setNewStudentFirstName('');
+      setNewStudentLastName('');
       setShowAddStudentModal(false);
     } catch (err) {
       setError(err.message);
@@ -943,19 +951,34 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       </div>
 
       {/* Modals */}
-      <Modal isOpen={showAddStudentModal} onClose={() => setShowAddStudentModal(false)} title="Add New Student" size="sm">
+      <Modal isOpen={showAddStudentModal} onClose={() => { setShowAddStudentModal(false); setNewStudentFirstName(''); setNewStudentLastName(''); }} title="Add New Student" size="sm">
         <form onSubmit={handleAddStudent}>
-          <input
-            type="text"
-            value={newStudentName}
-            onChange={(e) => setNewStudentName(e.target.value)}
-            placeholder="Student name"
-            autoFocus
-            style={{ width: '100%', padding: '12px 16px', border: '1px solid #d1d5db', borderRadius: '12px', fontSize: '16px', marginBottom: '24px', boxSizing: 'border-box' }}
-          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>First Name *</label>
+              <input
+                type="text"
+                value={newStudentFirstName}
+                onChange={(e) => setNewStudentFirstName(e.target.value)}
+                placeholder="First name"
+                autoFocus
+                style={{ width: '100%', padding: '12px 16px', border: '1px solid #d1d5db', borderRadius: '12px', fontSize: '16px', boxSizing: 'border-box' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>Last Name *</label>
+              <input
+                type="text"
+                value={newStudentLastName}
+                onChange={(e) => setNewStudentLastName(e.target.value)}
+                placeholder="Last name"
+                style={{ width: '100%', padding: '12px 16px', border: '1px solid #d1d5db', borderRadius: '12px', fontSize: '16px', boxSizing: 'border-box' }}
+              />
+            </div>
+          </div>
           <div style={{ display: 'flex', gap: '12px' }}>
-            <button type="button" onClick={() => setShowAddStudentModal(false)} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: 'pointer' }}>Cancel</button>
-            <button type="submit" style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer' }}>Add</button>
+            <button type="button" onClick={() => { setShowAddStudentModal(false); setNewStudentFirstName(''); setNewStudentLastName(''); }} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: 'pointer' }}>Cancel</button>
+            <button type="submit" disabled={!newStudentFirstName.trim() || !newStudentLastName.trim()} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer', opacity: (!newStudentFirstName.trim() || !newStudentLastName.trim()) ? 0.5 : 1 }}>Add</button>
           </div>
         </form>
       </Modal>
@@ -998,7 +1021,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                       setCurrentView('studentSelect');
                     } else {
                       await clockOut(activeEntry.id, null);
-                      const entry = await clockIn(user.id, user.name, targetType, null, null, null);
+                      const entry = await clockIn(user.id, user.name, targetType, null, null, null, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
                       setActiveEntry(entry);
                       await loadMyEntries();
                       setClockInType(null);

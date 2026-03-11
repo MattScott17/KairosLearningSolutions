@@ -1,4 +1,4 @@
-import { format } from 'date-fns';
+import { format, addDays } from 'date-fns';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -8,7 +8,7 @@ import autoTable from 'jspdf-autotable';
 export const generatePayPeriodPDF = (employeeData, payPeriod) => {
   const doc = new jsPDF();
   const { start, end } = payPeriod;
-  const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(end, 'MM/dd/yyyy')}`;
+  const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(addDays(end, -1), 'MM/dd/yyyy')}`;
 
   // Title
   doc.setFontSize(20);
@@ -116,7 +116,7 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
 export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod, apiKey) => {
   try {
     const { start, end } = payPeriod;
-    const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(end, 'MM/dd/yyyy')}`;
+    const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(addDays(end, -1), 'MM/dd/yyyy')}`;
 
     // Generate PDF
     const pdf = generatePayPeriodPDF(employeeData, payPeriod);

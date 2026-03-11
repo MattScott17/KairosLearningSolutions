@@ -7,15 +7,44 @@ import {
   where,
   orderBy,
   updateDoc,
+  deleteDoc,
   doc,
   getDoc,
   Timestamp
 } from 'firebase/firestore';
-import { format, differenceInHours, addHours, startOfWeek, addWeeks, isBefore, isAfter } from 'date-fns';
+import { format, differenceInHours, addHours, startOfWeek, addWeeks, addMonths, isBefore, isAfter } from 'date-fns';
 
 const TIME_ENTRIES_COLLECTION = 'timeEntries';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 8;
-const DEFAULT_PAY_PERIOD_START = '2025-01-25';
+const DEFAULT_PAY_PERIOD_START = '2025-01-26'; // Sunday
+const DEFAULT_PAY_PERIOD_LENGTH = 14; // days
+
+/**
+ * Parse a YYYY-MM-DD string as local midnight (not UTC)
+ */
+const parseLocalDate = (dateStr) => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+/**
+ * Advance a date by the pay period length
+ */
+const addPayPeriodLength = (date, lengthDays) => {
+  if (lengthDays === 7) return addWeeks(date, 1);
+  if (lengthDays === 14) return addWeeks(date, 2);
+  // For monthly (30), use calendar month
+  return addMonths(date, 1);
+};
+
+/**
+ * Go back one pay period length
+ */
+const subtractPayPeriodLength = (date, lengthDays) => {
+  if (lengthDays === 7) return addWeeks(date, -1);
+  if (lengthDays === 14) return addWeeks(date, -2);
+  return addMonths(date, -1);
+};
 
 /**
  * Round hours to the nearest 15 minutes (0.25 hour increments)
@@ -25,7 +54,7 @@ export const roundToNearest15 = (hours) => Math.round(hours * 4) / 4;
 /**
  * Clock in for tutoring or teaching
  */
-export const clockIn = async (employeeId, employeeName, type, studentId = null, studentName = null, notes = '', referenceStartDate = null) => {
+export const clockIn = async (employeeId, employeeName, type, studentId = null, studentName = null, notes = '', referenceStartDate = null, payPeriodLengthDays = null) => {
   try {
     // Check if already clocked in
     const activeEntry = await getActiveEntry(employeeId);
@@ -34,7 +63,7 @@ export const clockIn = async (employeeId, employeeName, type, studentId = null, 
     }
 
     const now = new Date();
-    const payPeriodStart = getPayPeriodStart(now, referenceStartDate);
+    const payPeriodStart = getPayPeriodStart(now, referenceStartDate, payPeriodLengthDays);
 
     const entry = {
       employeeId,
@@ -81,6 +110,12 @@ export const clockOut = async (entryId, sessionNotes = null) => {
     const clockInTime = new Date(entry.clockIn);
     const rawHours = (now - clockInTime) / 3600000;
     const totalHours = roundToNearest15(rawHours);
+
+    // Delete entry if it rounds to 0 hours
+    if (totalHours <= 0) {
+      await deleteDoc(entryRef);
+      return { id: entryId, deleted: true, totalHours: 0 };
+    }
 
     const updateData = {
       clockOut: now.toISOString(),
@@ -218,11 +253,23 @@ export const editTimeEntry = async (entryId, updates, adminPinVerified, comment,
       totalHours = roundToNearest15(rawHours);
     }
 
+    // Capture previous values for audit trail
+    const previousValues = {};
+    for (const key of Object.keys(updates)) {
+      if (entry[key] !== undefined) {
+        previousValues[key] = entry[key];
+      }
+    }
+    if (updates.clockIn || updates.clockOut) {
+      previousValues.totalHours = entry.totalHours;
+    }
+
     const edit = {
       timestamp: new Date().toISOString(),
       editedBy,
       comment: comment.trim(),
-      changes: updates
+      changes: updates,
+      previous: previousValues
     };
 
     const edits = entry.edits || [];
@@ -312,15 +359,14 @@ export const getAllEntries = async (startDate = null, endDate = null) => {
 };
 
 /**
- * Get pay period start date (bi-weekly from configurable reference date)
+ * Get pay period start date from configurable reference date and length
  * @param {Date} date - The date to find the pay period for
- * @param {string} referenceStartDate - Reference pay period start date (YYYY-MM-DD), e.g. '2025-01-25'
+ * @param {string} referenceStartDate - Reference pay period start date (YYYY-MM-DD)
+ * @param {number} payPeriodLengthDays - Pay period length in days (7, 14, or 30)
  */
-export const getPayPeriodStart = (date = new Date(), referenceStartDate = null) => {
-  const refDate = new Date(referenceStartDate || DEFAULT_PAY_PERIOD_START);
-  // Use the reference date directly (no week alignment - owner sets exact start)
-  let payPeriodStart = new Date(refDate);
-  payPeriodStart.setHours(0, 0, 0, 0);
+export const getPayPeriodStart = (date = new Date(), referenceStartDate = null, payPeriodLengthDays = null) => {
+  const lengthDays = payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH;
+  let payPeriodStart = parseLocalDate(referenceStartDate || DEFAULT_PAY_PERIOD_START);
 
   const target = new Date(date);
   target.setHours(0, 0, 0, 0);
@@ -328,14 +374,13 @@ export const getPayPeriodStart = (date = new Date(), referenceStartDate = null) 
   // If target is before reference, go backwards
   if (isBefore(target, payPeriodStart)) {
     while (isAfter(payPeriodStart, target)) {
-      payPeriodStart = addWeeks(payPeriodStart, -2);
+      payPeriodStart = subtractPayPeriodLength(payPeriodStart, lengthDays);
     }
   } else {
     // Go forward until we find the period containing the target
     while (true) {
-      const nextPeriod = addWeeks(payPeriodStart, 2);
+      const nextPeriod = addPayPeriodLength(payPeriodStart, lengthDays);
       if (isAfter(nextPeriod, target) || nextPeriod.getTime() === target.getTime()) {
-        // If target equals nextPeriod start, that's the start of the new period
         if (nextPeriod.getTime() === target.getTime()) {
           payPeriodStart = nextPeriod;
         }
@@ -351,11 +396,13 @@ export const getPayPeriodStart = (date = new Date(), referenceStartDate = null) 
 /**
  * Get current pay period range
  * @param {string} referenceStartDate - Reference pay period start date (YYYY-MM-DD)
+ * @param {number} payPeriodLengthDays - Pay period length in days (7, 14, or 30)
  */
-export const getCurrentPayPeriod = (referenceStartDate = null) => {
+export const getCurrentPayPeriod = (referenceStartDate = null, payPeriodLengthDays = null) => {
+  const lengthDays = payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH;
   const now = new Date();
-  const start = new Date(getPayPeriodStart(now, referenceStartDate));
-  const end = addWeeks(start, 2);
+  const start = parseLocalDate(getPayPeriodStart(now, referenceStartDate, lengthDays));
+  const end = addPayPeriodLength(start, lengthDays);
 
   return {
     start,
@@ -368,7 +415,84 @@ export const getCurrentPayPeriod = (referenceStartDate = null) => {
  * Get entries for current pay period
  * @param {string} referenceStartDate - Reference pay period start date (YYYY-MM-DD)
  */
-export const getCurrentPayPeriodEntries = async (referenceStartDate = null) => {
-  const { start, end } = getCurrentPayPeriod(referenceStartDate);
+export const getCurrentPayPeriodEntries = async (referenceStartDate = null, payPeriodLengthDays = null) => {
+  const { start, end } = getCurrentPayPeriod(referenceStartDate, payPeriodLengthDays);
   return await getAllEntries(start, end);
+};
+
+/**
+ * Get all pay periods from reference date to now (newest first)
+ */
+export const getAllPayPeriods = (referenceStartDate = null, payPeriodLengthDays = null) => {
+  const lengthDays = payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH;
+  const refDate = parseLocalDate(referenceStartDate || DEFAULT_PAY_PERIOD_START);
+
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+
+  const periods = [];
+  let periodStart = new Date(refDate);
+
+  while (isBefore(periodStart, now) || periodStart.getTime() === now.getTime()) {
+    const periodEnd = addPayPeriodLength(periodStart, lengthDays);
+    periods.push({
+      start: new Date(periodStart),
+      end: new Date(periodEnd),
+      id: format(periodStart, 'yyyy-MM-dd')
+    });
+    periodStart = periodEnd;
+  }
+
+  return periods.reverse();
+};
+
+/**
+ * Create a manual time entry (admin-only, bypasses clock in/out flow)
+ */
+export const createManualEntry = async (params, referenceStartDate = null, payPeriodLengthDays = null) => {
+  try {
+    const clockInDate = new Date(params.clockIn);
+    const clockOutDate = new Date(params.clockOut);
+
+    if (clockOutDate <= clockInDate) {
+      throw new Error('Clock out time must be after clock in time.');
+    }
+
+    const rawHours = (clockOutDate - clockInDate) / 3600000;
+    const totalHours = roundToNearest15(rawHours);
+
+    if (totalHours <= 0) {
+      throw new Error('Duration is too short (rounds to 0 hours).');
+    }
+
+    const payPeriodId = getPayPeriodStart(clockInDate, referenceStartDate, payPeriodLengthDays);
+
+    const entry = {
+      employeeId: params.employeeId,
+      employeeName: params.employeeName,
+      type: params.type,
+      studentId: params.studentId || null,
+      studentName: params.studentName || null,
+      notes: params.notes || '',
+      clockIn: clockInDate.toISOString(),
+      clockOut: clockOutDate.toISOString(),
+      totalHours,
+      payPeriodId,
+      isAutoClockOut: false,
+      isManualEntry: true,
+      manualEntryCreatedBy: params.createdBy,
+      edits: [],
+      createdAt: new Date().toISOString()
+    };
+
+    const docRef = await addDoc(collection(db, TIME_ENTRIES_COLLECTION), entry);
+
+    return {
+      id: docRef.id,
+      ...entry
+    };
+  } catch (error) {
+    console.error('Error creating manual entry:', error);
+    throw error;
+  }
 };

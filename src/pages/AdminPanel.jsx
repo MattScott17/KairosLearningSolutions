@@ -1,12 +1,15 @@
-import { useState, useEffect } from 'react';
-import { format } from 'date-fns';
+import React, { useState, useEffect } from 'react';
+import { format, addWeeks, addMonths, addDays } from 'date-fns';
 import Modal from '../components/Modal';
 import CustomerBilling from '../components/CustomerBilling';
 import KairosLogo from '../components/KairosLogo';
 import {
   getCurrentPayPeriodEntries,
   getCurrentPayPeriod,
-  editTimeEntry
+  editTimeEntry,
+  getAllPayPeriods,
+  getAllEntries,
+  createManualEntry
 } from '../services/timeEntriesService';
 import { getSettings, updateSettings } from '../services/settingsService';
 import {
@@ -15,8 +18,8 @@ import {
   downloadCSV
 } from '../services/emailService';
 import { sendPayPeriodEmailResend } from '../services/resendService';
-import { getAllRates, updateEmployeeRates, calculatePay } from '../services/ratesService';
-import { getAllStudents, archiveStudent, reactivateStudent } from '../services/studentsService';
+import { getAllRates, updateEmployeeRates } from '../services/ratesService';
+import { getAllStudents, archiveStudent, reactivateStudent, getActiveStudents } from '../services/studentsService';
 import { getAllAccounts, deactivateAccount, reactivateAccount } from '../services/authService';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -41,7 +44,9 @@ const AdminPanel = ({ user, onBack }) => {
   const [now, setNow] = useState(new Date());
 
   const [payPeriodStartDate, setPayPeriodStartDate] = useState('');
+  const [payPeriodLengthDays, setPayPeriodLengthDays] = useState(14);
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+  const [expandedEditId, setExpandedEditId] = useState(null);
 
   // Student management state
   const [allStudents, setAllStudents] = useState([]);
@@ -51,9 +56,26 @@ const AdminPanel = ({ user, onBack }) => {
   const [allAccounts, setAllAccounts] = useState([]);
   const [accountFilter, setAccountFilter] = useState('all');
 
+  // Pay period history state
+  const [showPayPeriodHistory, setShowPayPeriodHistory] = useState(false);
+  const [historyDownloading, setHistoryDownloading] = useState(null);
+
+  // Manual entry state
+  const [showAddEntryModal, setShowAddEntryModal] = useState(false);
+  const [activeStudents, setActiveStudents] = useState([]);
+  const [addEntryForm, setAddEntryForm] = useState({
+    employeeId: '',
+    type: 'tutoring',
+    studentId: '',
+    date: format(new Date(), 'yyyy-MM-dd'),
+    clockIn: '09:00',
+    clockOut: '10:00',
+    notes: ''
+  });
+
   const isMobile = windowWidth <= 768;
 
-  const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null);
+  const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
 
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
@@ -75,12 +97,12 @@ const AdminPanel = ({ user, onBack }) => {
 
   useEffect(() => {
     loadEntries();
-  }, [settings?.payPeriodStartDate]);
+  }, [settings?.payPeriodStartDate, settings?.payPeriodLengthDays]);
 
   const loadEntries = async () => {
     setLoading(true);
     try {
-      const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null);
+      const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
       setEntries(data.filter(entry => entry.clockOut && entry.totalHours > 0));
     } catch (err) {
       setError('Failed to load entries');
@@ -95,7 +117,8 @@ const AdminPanel = ({ user, onBack }) => {
       setSettings(data);
       setOwnerEmail(data.ownerEmail || '');
       setResendApiKey(data.resendApiKey || '');
-      setPayPeriodStartDate(data.payPeriodStartDate || '2025-01-25');
+      setPayPeriodStartDate(data.payPeriodStartDate || '2025-01-26');
+      setPayPeriodLengthDays(data.payPeriodLengthDays || 14);
     } catch (err) {
       console.error('Failed to load settings:', err);
     }
@@ -283,8 +306,8 @@ const AdminPanel = ({ user, onBack }) => {
         ...settings,
         ownerEmail,
         resendApiKey,
-        payPeriodType: 'biweekly',
-        payPeriodStartDate
+        payPeriodStartDate,
+        payPeriodLengthDays: Number(payPeriodLengthDays)
       };
       await updateSettings(newSettings);
       setSettings(newSettings);
@@ -326,37 +349,117 @@ const AdminPanel = ({ user, onBack }) => {
 
   const handleExportCSV = () => {
     const csv = generateCSV(entries);
-    const filename = `timesheet_${format(payPeriod.start, 'yyyy-MM-dd')}_to_${format(payPeriod.end, 'yyyy-MM-dd')}.csv`;
+    const filename = `timesheet_${format(payPeriod.start, 'yyyy-MM-dd')}_to_${format(addDays(payPeriod.end, -1), 'yyyy-MM-dd')}.csv`;
     downloadCSV(csv, filename);
     setSuccess('CSV exported successfully!');
     setTimeout(() => setSuccess(''), 3000);
   };
 
-  // Calculate summary statistics
-  const summary = {
-    totalHours: 0,
-    tutoringHours: 0,
-    teachingHours: 0,
-    adminHours: 0,
-    totalEntries: entries.length,
-    totalEdits: 0,
-    totalPay: 0
+  const handleDownloadHistoricalCSV = async (period) => {
+    setHistoryDownloading(period.id);
+    setError('');
+    try {
+      const periodEntries = await getAllEntries(period.start, period.end);
+      const completedEntries = periodEntries.filter(entry => entry.clockOut && entry.totalHours > 0);
+
+      if (completedEntries.length === 0) {
+        setError('No completed entries found for this pay period.');
+        setHistoryDownloading(null);
+        return;
+      }
+
+      const csv = generateCSV(completedEntries);
+      const filename = `timesheet_${format(period.start, 'yyyy-MM-dd')}_to_${format(addDays(period.end, -1), 'yyyy-MM-dd')}.csv`;
+      downloadCSV(csv, filename);
+      setSuccess('CSV exported successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError('Failed to download CSV for this pay period.');
+    } finally {
+      setHistoryDownloading(null);
+    }
   };
 
-  entries.forEach(entry => {
-    summary.totalHours += entry.totalHours || 0;
-    if (entry.type === 'tutoring') {
-      summary.tutoringHours += entry.totalHours || 0;
-    } else if (entry.type === 'admin') {
-      summary.adminHours += entry.totalHours || 0;
-    } else {
-      summary.teachingHours += entry.totalHours || 0;
+  const loadActiveStudentsForEntry = async () => {
+    try {
+      const students = await getActiveStudents();
+      setActiveStudents(students);
+    } catch (err) {
+      console.error('Failed to load active students:', err);
     }
-    summary.totalEdits += (entry.edits || []).length;
-  });
+  };
 
-  const payCalculation = calculatePay(entries, rates);
-  summary.totalPay = payCalculation.totalPay;
+  const handleAddEntryFormChange = (field, value) => {
+    setAddEntryForm(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleCreateManualEntry = async () => {
+    setLoading(true);
+    setError('');
+
+    try {
+      const selectedEmployee = employees.find(e => e.id === addEntryForm.employeeId);
+      if (!selectedEmployee) {
+        setError('Please select an employee.');
+        setLoading(false);
+        return;
+      }
+
+      let studentId = null;
+      let studentName = null;
+      if (addEntryForm.type === 'tutoring') {
+        if (!addEntryForm.studentId) {
+          setError('Please select a student for tutoring entries.');
+          setLoading(false);
+          return;
+        }
+        const selectedStudent = activeStudents.find(s => s.id === addEntryForm.studentId);
+        studentId = selectedStudent?.id || null;
+        studentName = selectedStudent?.name || null;
+      }
+
+      const [year, month, day] = addEntryForm.date.split('-').map(Number);
+      const [clockInHour, clockInMin] = addEntryForm.clockIn.split(':').map(Number);
+      const [clockOutHour, clockOutMin] = addEntryForm.clockOut.split(':').map(Number);
+
+      const clockInDate = new Date(year, month - 1, day, clockInHour, clockInMin, 0, 0);
+      const clockOutDate = new Date(year, month - 1, day, clockOutHour, clockOutMin, 0, 0);
+
+      if (clockOutDate <= clockInDate) {
+        clockOutDate.setDate(clockOutDate.getDate() + 1);
+      }
+
+      await createManualEntry({
+        employeeId: addEntryForm.employeeId,
+        employeeName: selectedEmployee.name,
+        type: addEntryForm.type,
+        studentId,
+        studentName,
+        clockIn: clockInDate.toISOString(),
+        clockOut: clockOutDate.toISOString(),
+        notes: addEntryForm.notes,
+        createdBy: user.name
+      }, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+
+      setShowAddEntryModal(false);
+      setAddEntryForm({
+        employeeId: '',
+        type: 'tutoring',
+        studentId: '',
+        date: format(new Date(), 'yyyy-MM-dd'),
+        clockIn: '09:00',
+        clockOut: '10:00',
+        notes: ''
+      });
+      await loadEntries();
+      setSuccess('Manual time entry created successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to create manual time entry.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // Group entries by employee
   const employeeGroups = {};
@@ -447,7 +550,7 @@ const AdminPanel = ({ user, onBack }) => {
             <div style={{ marginTop: '40px', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
               <div style={{ fontSize: '12px', opacity: 0.7, marginBottom: '8px' }}>Pay Period</div>
               <div style={{ fontSize: '16px', fontWeight: 500 }}>
-                {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d')}
+                {format(payPeriod.start, 'MMM d')} - {format(addDays(payPeriod.end, -1), 'MMM d')}
               </div>
             </div>
           </div>
@@ -520,7 +623,7 @@ const AdminPanel = ({ user, onBack }) => {
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: '14px', fontWeight: 600 }}>Admin Panel</div>
             <div style={{ fontSize: '11px', opacity: 0.8 }}>
-              {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d')}
+              {format(payPeriod.start, 'MMM d')} - {format(addDays(payPeriod.end, -1), 'MMM d')}
             </div>
           </div>
           <button
@@ -580,6 +683,23 @@ const AdminPanel = ({ user, onBack }) => {
             })}
           </div>
           <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+            {activeTab === 'payroll' && (
+              <button
+                onClick={() => {
+                  loadActiveStudentsForEntry();
+                  setShowAddEntryModal(true);
+                }}
+                style={{
+                  ...primaryButtonStyle,
+                  padding: isMobile ? '8px 12px' : '12px 24px',
+                  fontSize: isMobile ? '12px' : '14px',
+                  backgroundColor: '#2563eb',
+                  flex: isMobile ? 1 : 'none'
+                }}
+              >
+                {isMobile ? '+ Entry' : '+ Add Entry'}
+              </button>
+            )}
             <button
               onClick={handleSendEmail}
               disabled={loading}
@@ -811,44 +931,87 @@ const AdminPanel = ({ user, onBack }) => {
                 );
               })()}
 
-              {/* Summary Cards */}
-                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)', gap: isMobile ? '10px' : '16px', marginBottom: '24px' }}>
-                    <div style={cardStyle}>
-                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Hours</div>
-                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#4e6b35' }}>
-                        {summary.totalHours.toFixed(2)}
+              {/* Pay Period History */}
+                  <div style={{ ...cardStyle, marginBottom: '24px', padding: 0, overflow: 'hidden' }}>
+                    <button
+                      onClick={() => setShowPayPeriodHistory(!showPayPeriodHistory)}
+                      style={{
+                        width: '100%',
+                        padding: '16px 24px',
+                        backgroundColor: 'white',
+                        border: 'none',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontSize: '16px',
+                        fontWeight: 600,
+                        color: '#111827'
+                      }}
+                    >
+                      <span>Pay Period History</span>
+                      <svg
+                        width="20" height="20" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" strokeWidth="2"
+                        style={{ transform: showPayPeriodHistory ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }}
+                      >
+                        <path d="M6 9l6 6 6-6" />
+                      </svg>
+                    </button>
+
+                    {showPayPeriodHistory && (
+                      <div style={{ borderTop: '1px solid #e5e7eb', padding: '16px 24px' }}>
+                        <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '16px' }}>
+                          Click a pay period to download its CSV summary report.
+                        </p>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '400px', overflowY: 'auto' }}>
+                          {getAllPayPeriods(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null).map((period, index) => {
+                            const isCurrent = index === 0;
+                            return (
+                              <div
+                                key={period.id}
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  padding: '12px 16px',
+                                  backgroundColor: isCurrent ? '#f0fdf4' : '#f9fafb',
+                                  borderRadius: '8px',
+                                  border: `1px solid ${isCurrent ? '#bbf7d0' : '#e5e7eb'}`
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#111827' }}>
+                                    {format(period.start, 'MMM d')} - {format(addDays(period.end, -1), 'MMM d, yyyy')}
+                                    {isCurrent && (
+                                      <span style={{
+                                        marginLeft: '8px', fontSize: '11px', fontWeight: 500,
+                                        padding: '2px 8px', backgroundColor: '#4e6b35', color: 'white',
+                                        borderRadius: '12px'
+                                      }}>
+                                        Current
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <button
+                                  onClick={() => handleDownloadHistoricalCSV(period)}
+                                  disabled={historyDownloading === period.id}
+                                  style={{
+                                    ...secondaryButtonStyle,
+                                    padding: '6px 14px',
+                                    fontSize: '13px',
+                                    opacity: historyDownloading === period.id ? 0.6 : 1
+                                  }}
+                                >
+                                  {historyDownloading === period.id ? 'Loading...' : 'Download CSV'}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                    <div style={cardStyle}>
-                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Tutoring</div>
-                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#059669' }}>
-                        {summary.tutoringHours.toFixed(2)}
-                      </div>
-                    </div>
-                    <div style={cardStyle}>
-                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Teaching</div>
-                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>
-                        {summary.teachingHours.toFixed(2)}
-                      </div>
-                    </div>
-                    <div style={cardStyle}>
-                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Admin</div>
-                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#4b5563' }}>
-                        {summary.adminHours.toFixed(2)}
-                      </div>
-                    </div>
-                    <div style={cardStyle}>
-                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Entries</div>
-                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#374151' }}>
-                        {summary.totalEntries}
-                      </div>
-                    </div>
-                    <div style={cardStyle}>
-                      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Pay</div>
-                      <div style={{ fontSize: '28px', fontWeight: 700, color: '#16a34a' }}>
-                        ${summary.totalPay.toFixed(2)}
-                      </div>
-                    </div>
+                    )}
                   </div>
 
                   {/* Employee Tables */}
@@ -894,113 +1057,156 @@ const AdminPanel = ({ user, onBack }) => {
                                 const hasEdits = entry.edits && entry.edits.length > 0;
                                 const clockInDate = new Date(entry.clockIn);
                                 const clockOutDate = entry.clockOut ? new Date(entry.clockOut) : null;
+                                const isExpanded = expandedEditId === entry.id;
 
                                 return (
-                                  <tr key={entry.id} style={{
-                                    borderBottom: '1px solid #e5e7eb',
-                                    backgroundColor: hasEdits ? '#fffbeb' : 'white'
-                                  }}>
-                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                      {format(clockInDate, 'MM/dd/yyyy')}
-                                    </td>
-                                    <td style={{ padding: '12px 16px', fontSize: '14px', textTransform: 'capitalize' }}>
-                                      {entry.type}
-                                    </td>
-                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                      {entry.studentName || 'N/A'}
-                                    </td>
-                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                      {format(clockInDate, 'h:mm a')}
-                                    </td>
-                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                      {clockOutDate ? format(clockOutDate, 'h:mm a') : '-'}
-                                    </td>
-                                    <td style={{ padding: '12px 16px', fontSize: '14px', fontWeight: 600 }}>
-                                      {entry.totalHours ? entry.totalHours.toFixed(2) : '0.00'}
-                                    </td>
-                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                      {hasEdits && (
-                                        <span style={{
-                                          display: 'inline-block',
-                                          padding: '2px 8px',
-                                          backgroundColor: '#fef3c7',
-                                          color: '#92400e',
-                                          borderRadius: '12px',
-                                          fontSize: '12px',
-                                          fontWeight: 500
-                                        }}>
-                                          Edited ({entry.edits.length})
-                                        </span>
-                                      )}
-                                      {entry.isAutoClockOut && (
-                                        <span style={{
-                                          display: 'inline-block',
-                                          padding: '2px 8px',
-                                          backgroundColor: '#ffedd5',
-                                          color: '#9a3412',
-                                          borderRadius: '12px',
-                                          fontSize: '12px',
-                                          fontWeight: 500,
-                                          marginLeft: hasEdits ? '8px' : 0
-                                        }}>
-                                          Auto
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td style={{ padding: '12px 16px', fontSize: '14px' }}>
-                                      <button
-                                        onClick={() => handleEditEntry(entry)}
-                                        style={{
-                                          padding: '4px 10px',
-                                          borderRadius: '6px',
-                                          border: '1px solid #d1d5db',
-                                          backgroundColor: 'white',
-                                          fontSize: '12px',
-                                          color: '#374151',
-                                          cursor: 'pointer'
-                                        }}
-                                      >
-                                        Edit
-                                      </button>
-                                    </td>
-                                  </tr>
+                                  <React.Fragment key={entry.id}>
+                                    <tr style={{
+                                      borderBottom: isExpanded ? 'none' : '1px solid #e5e7eb',
+                                      backgroundColor: hasEdits ? '#fffbeb' : 'white'
+                                    }}>
+                                      <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                        {format(clockInDate, 'MM/dd/yyyy')}
+                                      </td>
+                                      <td style={{ padding: '12px 16px', fontSize: '14px', textTransform: 'capitalize' }}>
+                                        {entry.type}
+                                      </td>
+                                      <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                        {entry.studentName || 'N/A'}
+                                      </td>
+                                      <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                        {format(clockInDate, 'h:mm a')}
+                                      </td>
+                                      <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                        {clockOutDate ? format(clockOutDate, 'h:mm a') : '-'}
+                                      </td>
+                                      <td style={{ padding: '12px 16px', fontSize: '14px', fontWeight: 600 }}>
+                                        {entry.totalHours ? entry.totalHours.toFixed(2) : '0.00'}
+                                      </td>
+                                      <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                        {hasEdits && (
+                                          <button
+                                            onClick={() => setExpandedEditId(isExpanded ? null : entry.id)}
+                                            style={{
+                                              display: 'inline-block',
+                                              padding: '2px 8px',
+                                              backgroundColor: isExpanded ? '#92400e' : '#fef3c7',
+                                              color: isExpanded ? 'white' : '#92400e',
+                                              borderRadius: '12px',
+                                              fontSize: '12px',
+                                              fontWeight: 500,
+                                              border: 'none',
+                                              cursor: 'pointer'
+                                            }}
+                                          >
+                                            Edited ({entry.edits.length}) {isExpanded ? '▲' : '▼'}
+                                          </button>
+                                        )}
+                                        {entry.isAutoClockOut && (
+                                          <span style={{
+                                            display: 'inline-block',
+                                            padding: '2px 8px',
+                                            backgroundColor: '#ffedd5',
+                                            color: '#9a3412',
+                                            borderRadius: '12px',
+                                            fontSize: '12px',
+                                            fontWeight: 500,
+                                            marginLeft: hasEdits ? '8px' : 0
+                                          }}>
+                                            Auto
+                                          </span>
+                                        )}
+                                        {entry.isManualEntry && (
+                                          <span style={{
+                                            display: 'inline-block',
+                                            padding: '2px 8px',
+                                            backgroundColor: '#eff6ff',
+                                            color: '#1e40af',
+                                            borderRadius: '12px',
+                                            fontSize: '12px',
+                                            fontWeight: 500,
+                                            marginLeft: (hasEdits || entry.isAutoClockOut) ? '8px' : 0
+                                          }}>
+                                            Manual
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td style={{ padding: '12px 16px', fontSize: '14px' }}>
+                                        <button
+                                          onClick={() => handleEditEntry(entry)}
+                                          style={{
+                                            padding: '4px 10px',
+                                            borderRadius: '6px',
+                                            border: '1px solid #d1d5db',
+                                            backgroundColor: 'white',
+                                            fontSize: '12px',
+                                            color: '#374151',
+                                            cursor: 'pointer'
+                                          }}
+                                        >
+                                          Edit
+                                        </button>
+                                      </td>
+                                    </tr>
+                                    {isExpanded && (
+                                      <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                                        <td colSpan={8} style={{ padding: '0 16px 12px', backgroundColor: '#fffbeb' }}>
+                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                            {entry.edits.map((edit, idx) => (
+                                              <div key={idx} style={{
+                                                backgroundColor: 'white',
+                                                padding: '10px 12px',
+                                                borderRadius: '8px',
+                                                border: '1px solid #fde68a',
+                                                fontSize: '13px'
+                                              }}>
+                                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginBottom: edit.changes || edit.previous ? '8px' : 0 }}>
+                                                  <div><strong>Edited By:</strong> {edit.editedBy}</div>
+                                                  <div><strong>When:</strong> {format(new Date(edit.timestamp), 'MM/dd h:mm a')}</div>
+                                                  <div><strong>Comment:</strong> {edit.comment}</div>
+                                                </div>
+                                                {(edit.changes?.clockIn || edit.changes?.clockOut) && (
+                                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', padding: '6px 8px', backgroundColor: '#fefce8', borderRadius: '6px', fontSize: '12px' }}>
+                                                    {edit.changes.clockIn && (
+                                                      <div>
+                                                        <strong>Clock In:</strong>{' '}
+                                                        {edit.previous?.clockIn ? (
+                                                          <><span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{format(new Date(edit.previous.clockIn), 'h:mm a')}</span> → </>
+                                                        ) : null}
+                                                        <span style={{ color: '#16a34a', fontWeight: 500 }}>{format(new Date(edit.changes.clockIn), 'h:mm a')}</span>
+                                                      </div>
+                                                    )}
+                                                    {edit.changes.clockOut && (
+                                                      <div>
+                                                        <strong>Clock Out:</strong>{' '}
+                                                        {edit.previous?.clockOut ? (
+                                                          <><span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{format(new Date(edit.previous.clockOut), 'h:mm a')}</span> → </>
+                                                        ) : null}
+                                                        <span style={{ color: '#16a34a', fontWeight: 500 }}>{format(new Date(edit.changes.clockOut), 'h:mm a')}</span>
+                                                      </div>
+                                                    )}
+                                                    {edit.previous?.totalHours != null && (
+                                                      <div>
+                                                        <strong>Hours:</strong>{' '}
+                                                        <span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{edit.previous.totalHours.toFixed(2)}</span> → <span style={{ color: '#16a34a', fontWeight: 500 }}>{entry.totalHours.toFixed(2)}</span>
+                                                      </div>
+                                                    )}
+                                                  </div>
+                                                )}
+                                              </div>
+                                            ))}
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    )}
+                                  </React.Fragment>
+
                                 );
                               })}
                             </tbody>
                           </table>
                         </div>
 
-                        {/* Show edits if any */}
-                        {group.entries.some(e => e.edits && e.edits.length > 0) && (
-                          <div style={{ padding: '16px 24px', backgroundColor: '#fffbeb', borderTop: '1px solid #fde68a' }}>
-                            <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#92400e', marginBottom: '12px' }}>
-                              Edit History
-                            </h3>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                              {group.entries
-                                .filter(e => e.edits && e.edits.length > 0)
-                                .map(entry =>
-                                  entry.edits.map((edit, idx) => (
-                                    <div key={`${entry.id}-${idx}`} style={{
-                                      backgroundColor: 'white',
-                                      padding: '12px',
-                                      borderRadius: '8px',
-                                      border: '1px solid #fde68a',
-                                      fontSize: '13px'
-                                    }}>
-                                      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: '8px' }}>
-                                        <div><strong>Date:</strong> {format(new Date(entry.clockIn), 'MM/dd/yyyy')}</div>
-                                        <div><strong>Type:</strong> <span style={{ textTransform: 'capitalize' }}>{entry.type}</span></div>
-                                        <div><strong>Edited By:</strong> {edit.editedBy}</div>
-                                        <div><strong>When:</strong> {format(new Date(edit.timestamp), 'MM/dd h:mm a')}</div>
-                                      </div>
-                                      <div style={{ marginTop: '8px' }}><strong>Comment:</strong> {edit.comment}</div>
-                                    </div>
-                                  ))
-                                )}
-                            </div>
-                          </div>
-                        )}
                       </div>
                     );
                   })}
@@ -1015,6 +1221,7 @@ const AdminPanel = ({ user, onBack }) => {
                       No time entries for this pay period yet.
                     </div>
                   )}
+
             </>
           )}
 
@@ -1211,7 +1418,22 @@ const AdminPanel = ({ user, onBack }) => {
 
             <div>
               <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Pay Period Start Date
+                Pay Period Length
+              </label>
+              <select
+                value={payPeriodLengthDays}
+                onChange={(e) => setPayPeriodLengthDays(Number(e.target.value))}
+                style={inputStyle}
+              >
+                <option value={7}>Weekly (7 days)</option>
+                <option value={14}>Bi-weekly (14 days)</option>
+                <option value={30}>Monthly</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                Pay Period Reference Date
               </label>
               <input
                 type="date"
@@ -1220,9 +1442,62 @@ const AdminPanel = ({ user, onBack }) => {
                 style={inputStyle}
               />
               <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
-                Enter the start date of any pay period (bi-weekly cycles are calculated from this date)
+                Pick a Sunday — pay periods run every 2 weeks starting on Sunday. All other periods are calculated from this date.
               </p>
             </div>
+
+            {/* Live preview of calculated pay periods */}
+            {payPeriodStartDate && (
+              <div style={{
+                padding: '14px 16px',
+                backgroundColor: '#f0fdf4',
+                border: '1px solid #bbf7d0',
+                borderRadius: '8px'
+              }}>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: '#166534', marginBottom: '10px' }}>
+                  Preview — Upcoming Pay Periods
+                </div>
+                {(() => {
+                  try {
+                    const current = getCurrentPayPeriod(payPeriodStartDate, payPeriodLengthDays);
+                    const len = payPeriodLengthDays || 14;
+                    const stepForward = (d) => len === 7 ? addWeeks(d, 1) : len === 14 ? addWeeks(d, 2) : addMonths(d, 1);
+                    const periods = [{ start: current.start, end: current.end, label: 'Current' }];
+                    let nextStart = current.end;
+                    for (let i = 0; i < 3; i++) {
+                      const nextEnd = stepForward(nextStart);
+                      periods.push({ start: new Date(nextStart), end: new Date(nextEnd) });
+                      nextStart = nextEnd;
+                    }
+                    return periods.map((p, i) => (
+                      <div key={i} style={{
+                        fontSize: '13px',
+                        color: '#374151',
+                        padding: '4px 0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px'
+                      }}>
+                        <span style={{ fontWeight: 500 }}>
+                          {format(p.start, 'MMM d, yyyy')} — {format(addDays(p.end, -1), 'MMM d, yyyy')}
+                        </span>
+                        {p.label && (
+                          <span style={{
+                            fontSize: '10px', fontWeight: 600,
+                            padding: '1px 6px', backgroundColor: '#4e6b35', color: 'white',
+                            borderRadius: '8px'
+                          }}>
+                            {p.label}
+                          </span>
+                        )}
+                      </div>
+                    ));
+                  } catch {
+                    return <div style={{ fontSize: '13px', color: '#dc2626' }}>Invalid date</div>;
+                  }
+                })()}
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
@@ -1325,6 +1600,178 @@ const AdminPanel = ({ user, onBack }) => {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Add Manual Entry Modal */}
+      <Modal
+        isOpen={showAddEntryModal}
+        onClose={() => setShowAddEntryModal(false)}
+        title="Add Manual Time Entry"
+        size="lg"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div style={{
+            padding: '12px 16px',
+            backgroundColor: '#eff6ff',
+            border: '1px solid #bfdbfe',
+            borderRadius: '8px',
+            fontSize: '13px',
+            color: '#1e40af'
+          }}>
+            Use this form to add hours that were not tracked through the normal clock in/out process.
+            This entry will be marked as manually created for audit purposes.
+          </div>
+
+          {/* Employee Select */}
+          <div>
+            <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+              Employee <span style={{ color: '#dc2626' }}>*</span>
+            </label>
+            <select
+              value={addEntryForm.employeeId}
+              onChange={(e) => handleAddEntryFormChange('employeeId', e.target.value)}
+              style={inputStyle}
+            >
+              <option value="">Select an employee...</option>
+              {employees.filter(e => e.isActive !== false).map(emp => (
+                <option key={emp.id} value={emp.id}>{emp.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Type Select */}
+          <div>
+            <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+              Type <span style={{ color: '#dc2626' }}>*</span>
+            </label>
+            <select
+              value={addEntryForm.type}
+              onChange={(e) => handleAddEntryFormChange('type', e.target.value)}
+              style={inputStyle}
+            >
+              <option value="tutoring">Tutoring</option>
+              <option value="teaching">Teaching</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+
+          {/* Student Select (shown only when type is tutoring) */}
+          {addEntryForm.type === 'tutoring' && (
+            <div>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                Student <span style={{ color: '#dc2626' }}>*</span>
+              </label>
+              <select
+                value={addEntryForm.studentId}
+                onChange={(e) => handleAddEntryFormChange('studentId', e.target.value)}
+                style={inputStyle}
+              >
+                <option value="">Select a student...</option>
+                {activeStudents.map(student => (
+                  <option key={student.id} value={student.id}>{student.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Date */}
+          <div>
+            <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+              Date <span style={{ color: '#dc2626' }}>*</span>
+            </label>
+            <input
+              type="date"
+              value={addEntryForm.date}
+              onChange={(e) => handleAddEntryFormChange('date', e.target.value)}
+              style={inputStyle}
+            />
+          </div>
+
+          {/* Clock In / Clock Out side-by-side */}
+          <div style={{ display: 'flex', gap: '16px' }}>
+            <div style={{ flex: 1 }}>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                Clock In Time <span style={{ color: '#dc2626' }}>*</span>
+              </label>
+              <input
+                type="time"
+                value={addEntryForm.clockIn}
+                onChange={(e) => handleAddEntryFormChange('clockIn', e.target.value)}
+                style={inputStyle}
+              />
+            </div>
+            <div style={{ flex: 1 }}>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                Clock Out Time <span style={{ color: '#dc2626' }}>*</span>
+              </label>
+              <input
+                type="time"
+                value={addEntryForm.clockOut}
+                onChange={(e) => handleAddEntryFormChange('clockOut', e.target.value)}
+                style={inputStyle}
+              />
+            </div>
+          </div>
+
+          {/* Calculated hours preview */}
+          {addEntryForm.clockIn && addEntryForm.clockOut && (
+            <div style={{
+              padding: '10px 16px',
+              backgroundColor: '#f9fafb',
+              borderRadius: '8px',
+              border: '1px solid #e5e7eb',
+              fontSize: '14px',
+              color: '#374151'
+            }}>
+              <strong>Estimated hours:</strong> {(() => {
+                const [inH, inM] = addEntryForm.clockIn.split(':').map(Number);
+                const [outH, outM] = addEntryForm.clockOut.split(':').map(Number);
+                let diff = (outH * 60 + outM) - (inH * 60 + inM);
+                if (diff <= 0) diff += 24 * 60;
+                const hours = diff / 60;
+                return (Math.round(hours * 4) / 4).toFixed(2);
+              })()}
+              <span style={{ fontSize: '12px', color: '#6b7280', marginLeft: '8px' }}>
+                (rounded to nearest 15 min)
+              </span>
+            </div>
+          )}
+
+          {/* Notes */}
+          <div>
+            <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+              Notes
+            </label>
+            <textarea
+              value={addEntryForm.notes}
+              onChange={(e) => handleAddEntryFormChange('notes', e.target.value)}
+              placeholder="e.g. Session not tracked due to system issue"
+              rows="3"
+              style={{ ...inputStyle, resize: 'none' }}
+            />
+          </div>
+
+          {/* Action Buttons */}
+          <div style={{ display: 'flex', gap: '12px' }}>
+            <button
+              onClick={() => setShowAddEntryModal(false)}
+              style={{ ...secondaryButtonStyle, flex: 1 }}
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleCreateManualEntry}
+              disabled={loading || !addEntryForm.employeeId || !addEntryForm.date || !addEntryForm.clockIn || !addEntryForm.clockOut}
+              style={{
+                ...primaryButtonStyle,
+                flex: 1,
+                opacity: (loading || !addEntryForm.employeeId || !addEntryForm.date || !addEntryForm.clockIn || !addEntryForm.clockOut) ? 0.6 : 1
+              }}
+            >
+              {loading ? 'Creating...' : 'Create Entry'}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

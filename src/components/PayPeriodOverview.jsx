@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { format } from 'date-fns';
+import { format, addDays } from 'date-fns';
 import { getEmployeeEntries, getCurrentPayPeriod } from '../services/timeEntriesService';
 import { getEmployeeRates } from '../services/ratesService';
 import { getSettings } from '../services/settingsService';
@@ -14,7 +14,7 @@ const PayPeriodOverview = ({ employeeId }) => {
     estimatedPay: 0
   });
   const [loading, setLoading] = useState(true);
-  const [payPeriod, setPayPeriod] = useState(getCurrentPayPeriod());
+  const [payPeriod, setPayPeriod] = useState(null);
 
   useEffect(() => {
     loadStats();
@@ -24,7 +24,7 @@ const PayPeriodOverview = ({ employeeId }) => {
     setLoading(true);
     try {
       const settings = await getSettings();
-      const pp = getCurrentPayPeriod(settings.payPeriodStartDate || null);
+      const pp = getCurrentPayPeriod(settings.payPeriodStartDate || null, settings.payPeriodLengthDays || null);
       setPayPeriod(pp);
 
       const entries = await getEmployeeEntries(employeeId, pp.start, pp.end);
@@ -74,7 +74,7 @@ const PayPeriodOverview = ({ employeeId }) => {
     boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
   };
 
-  if (loading) {
+  if (loading || !payPeriod) {
     return (
       <div style={{ ...cardStyle, textAlign: 'center', color: '#6b7280', padding: '32px' }}>
         Loading...
@@ -95,7 +95,7 @@ const PayPeriodOverview = ({ employeeId }) => {
           Current Pay Period
         </h3>
         <p style={{ fontSize: '15px', opacity: 0.85, margin: '6px 0 0' }}>
-          {format(payPeriod.start, 'MMM d')} - {format(payPeriod.end, 'MMM d, yyyy')}
+          {format(payPeriod.start, 'MMM d')} - {format(addDays(payPeriod.end, -1), 'MMM d, yyyy')}
         </p>
       </div>
 

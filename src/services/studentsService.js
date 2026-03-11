@@ -1,19 +1,22 @@
 import { db } from '../firebase/config';
-import { collection, addDoc, getDocs, query, where, orderBy, updateDoc, doc } from 'firebase/firestore';
+import { collection, addDoc, getDocs, query, where, orderBy, updateDoc, doc, setDoc } from 'firebase/firestore';
 
 const STUDENTS_COLLECTION = 'students';
 
 /**
  * Add a new student
  */
-export const addStudent = async (name, addedBy) => {
+export const addStudent = async (firstName, lastName, addedBy) => {
   try {
-    // Check if student already exists (case-insensitive)
+    const fullName = `${firstName.trim()} ${lastName.trim()}`;
+    const docId = fullName.toLowerCase().replace(/\s+/g, '-');
+
+    // Check if student already exists
     const q = query(collection(db, STUDENTS_COLLECTION));
     const querySnapshot = await getDocs(q);
 
     const exists = querySnapshot.docs.some(
-      doc => doc.data().name.toLowerCase() === name.toLowerCase().trim()
+      doc => doc.data().name.toLowerCase() === fullName.toLowerCase()
     );
 
     if (exists) {
@@ -21,16 +24,18 @@ export const addStudent = async (name, addedBy) => {
     }
 
     const student = {
-      name: name.trim(),
+      name: fullName,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
       addedBy,
       isActive: true,
       createdAt: new Date().toISOString()
     };
 
-    const docRef = await addDoc(collection(db, STUDENTS_COLLECTION), student);
+    await setDoc(doc(db, STUDENTS_COLLECTION, docId), student);
 
     return {
-      id: docRef.id,
+      id: docId,
       ...student
     };
   } catch (error) {

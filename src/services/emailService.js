@@ -1,4 +1,4 @@
-import { format } from 'date-fns';
+import { format, addDays } from 'date-fns';
 
 /**
  * Send pay period report email using EmailJS
@@ -73,7 +73,7 @@ export const generatePayPeriodReport = (entries, payPeriod) => {
  */
 export const formatReportHTML = (employeeData, payPeriod) => {
   const { start, end } = payPeriod;
-  const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(end, 'MM/dd/yyyy')}`;
+  const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(addDays(end, -1), 'MM/dd/yyyy')}`;
 
   let totalAllHours = 0;
   let totalTutoringHours = 0;
@@ -219,7 +219,7 @@ export const sendPayPeriodEmail = async (ownerEmail, employeeData, payPeriod) =>
 
     const htmlReport = formatReportHTML(employeeData, payPeriod);
     const { start, end } = payPeriod;
-    const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(end, 'MM/dd/yyyy')}`;
+    const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(addDays(end, -1), 'MM/dd/yyyy')}`;
 
     const templateParams = {
       to_email: ownerEmail,
