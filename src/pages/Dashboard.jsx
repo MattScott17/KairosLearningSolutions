@@ -9,6 +9,7 @@ import {
   clockIn,
   clockOut,
   getActiveEntry,
+  checkAndAutoClockOut,
   editTimeEntry,
   getEmployeeEntries,
 } from '../services/timeEntriesService';
@@ -106,6 +107,24 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     }
   }, [clockActionCompleted, staySignedInTrigger, user]);
 
+  // Periodic auto clock-out check (11:59 PM or 12 hours, whichever first)
+  useEffect(() => {
+    if (!activeEntry || activeEntry.clockOut) return;
+
+    const checkAutoClockOut = async () => {
+      const result = await checkAndAutoClockOut(activeEntry.id);
+      if (result) {
+        setActiveEntry(result);
+        setShowEditModal(true);
+        setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
+        await loadMyEntries();
+      }
+    };
+
+    const interval = setInterval(checkAutoClockOut, 60 * 1000);
+    return () => clearInterval(interval);
+  }, [activeEntry]);
+
   // Countdown timer when warning is shown
   useEffect(() => {
     if (showLogoutWarning && logoutCountdown > 0) {
@@ -129,7 +148,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       if (entry && entry.isAutoClockOut) {
         setActiveEntry(entry);
         setShowEditModal(true);
-        setError('You were automatically clocked out after 8 hours.');
+        setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
       } else {
         setActiveEntry(entry);
       }

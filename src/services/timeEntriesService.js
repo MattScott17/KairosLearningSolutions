@@ -12,10 +12,10 @@ import {
   getDoc,
   Timestamp
 } from 'firebase/firestore';
-import { format, differenceInHours, addHours, startOfWeek, addWeeks, addMonths, isBefore, isAfter } from 'date-fns';
+import { format, addHours, addWeeks, addMonths, isBefore, isAfter } from 'date-fns';
 
 const TIME_ENTRIES_COLLECTION = 'timeEntries';
-const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 8;
+const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
 const DEFAULT_PAY_PERIOD_START = '2025-01-26'; // Sunday
 const DEFAULT_PAY_PERIOD_LENGTH = 14; // days
 
@@ -141,7 +141,9 @@ export const clockOut = async (entryId, sessionNotes = null) => {
 };
 
 /**
- * Auto clock out after 8 hours
+ * Auto clock out — whichever comes first:
+ *   1. 11:59 PM on the day they clocked in
+ *   2. 12 hours after clock-in
  */
 export const checkAndAutoClockOut = async (entryId) => {
   try {
@@ -159,14 +161,22 @@ export const checkAndAutoClockOut = async (entryId) => {
 
     const clockInTime = new Date(entry.clockIn);
     const now = new Date();
-    const hoursElapsed = differenceInHours(now, clockInTime);
 
-    if (hoursElapsed >= MAX_HOURS_BEFORE_AUTO_CLOCKOUT) {
-      const autoClockOutTime = addHours(clockInTime, MAX_HOURS_BEFORE_AUTO_CLOCKOUT);
+    // Calculate both auto clock-out cutoffs
+    const twelveHourCutoff = addHours(clockInTime, MAX_HOURS_BEFORE_AUTO_CLOCKOUT);
+    const endOfDay = new Date(clockInTime);
+    endOfDay.setHours(23, 59, 0, 0);
+
+    // Use whichever comes first
+    const autoClockOutTime = twelveHourCutoff < endOfDay ? twelveHourCutoff : endOfDay;
+
+    if (now >= autoClockOutTime) {
+      const rawHours = (autoClockOutTime - clockInTime) / 3600000;
+      const totalHours = roundToNearest15(rawHours);
 
       await updateDoc(entryRef, {
         clockOut: autoClockOutTime.toISOString(),
-        totalHours: MAX_HOURS_BEFORE_AUTO_CLOCKOUT,
+        totalHours,
         isAutoClockOut: true
       });
 
@@ -174,7 +184,7 @@ export const checkAndAutoClockOut = async (entryId) => {
         id: entryId,
         ...entry,
         clockOut: autoClockOutTime.toISOString(),
-        totalHours: MAX_HOURS_BEFORE_AUTO_CLOCKOUT,
+        totalHours,
         isAutoClockOut: true
       };
     }
