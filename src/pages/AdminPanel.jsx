@@ -41,6 +41,8 @@ const AdminPanel = ({ user, onBack }) => {
   const [editingEntry, setEditingEntry] = useState(null);
   const [editClockIn, setEditClockIn] = useState('');
   const [editClockOut, setEditClockOut] = useState('');
+  const [editClockInDate, setEditClockInDate] = useState('');
+  const [editClockOutDate, setEditClockOutDate] = useState('');
   const [editComment, setEditComment] = useState('');
   const [now, setNow] = useState(new Date());
 
@@ -252,14 +254,16 @@ const AdminPanel = ({ user, onBack }) => {
 
   const handleEditEntry = (entry) => {
     setEditingEntry(entry);
-    // Format times for time input (HH:MM)
     const clockIn = new Date(entry.clockIn);
     setEditClockIn(format(clockIn, 'HH:mm'));
+    setEditClockInDate(format(clockIn, 'yyyy-MM-dd'));
     if (entry.clockOut) {
       const clockOut = new Date(entry.clockOut);
       setEditClockOut(format(clockOut, 'HH:mm'));
+      setEditClockOutDate(format(clockOut, 'yyyy-MM-dd'));
     } else {
       setEditClockOut('');
+      setEditClockOutDate('');
     }
     setEditComment('');
   };
@@ -273,21 +277,17 @@ const AdminPanel = ({ user, onBack }) => {
     setError('');
     try {
       const updates = {};
-      if (editClockIn) {
-        // Preserve original date, only change time
-        const originalClockIn = new Date(editingEntry.clockIn);
+      if (editClockIn && editClockInDate) {
+        const [year, month, day] = editClockInDate.split('-').map(Number);
         const [hours, minutes] = editClockIn.split(':').map(Number);
-        originalClockIn.setHours(hours, minutes, 0, 0);
-        updates.clockIn = originalClockIn.toISOString();
+        const newClockIn = new Date(year, month - 1, day, hours, minutes, 0, 0);
+        updates.clockIn = newClockIn.toISOString();
       }
-      if (editClockOut) {
-        // Use clockOut date if it exists, otherwise use clockIn date
-        const originalClockOut = editingEntry.clockOut
-          ? new Date(editingEntry.clockOut)
-          : new Date(editingEntry.clockIn);
+      if (editClockOut && editClockOutDate) {
+        const [year, month, day] = editClockOutDate.split('-').map(Number);
         const [hours, minutes] = editClockOut.split(':').map(Number);
-        originalClockOut.setHours(hours, minutes, 0, 0);
-        updates.clockOut = originalClockOut.toISOString();
+        const newClockOut = new Date(year, month - 1, day, hours, minutes, 0, 0);
+        updates.clockOut = newClockOut.toISOString();
       }
 
       await editTimeEntry(editingEntry.id, updates, true, editComment, user.name);
@@ -1652,34 +1652,60 @@ const AdminPanel = ({ user, onBack }) => {
               {' '}on {format(new Date(editingEntry.clockIn), 'MM/dd/yyyy')}
             </div>
 
-            <div style={{ display: 'flex', gap: '16px' }}>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                  Clock In Time
-                </label>
-                <input
-                  type="time"
-                  value={editClockIn}
-                  onChange={(e) => setEditClockIn(e.target.value)}
-                  style={inputStyle}
-                />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', gap: '12px' }}>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                    Clock In Date
+                  </label>
+                  <input
+                    type="date"
+                    value={editClockInDate}
+                    onChange={(e) => setEditClockInDate(e.target.value)}
+                    style={inputStyle}
+                  />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                    Clock In Time
+                  </label>
+                  <input
+                    type="time"
+                    value={editClockIn}
+                    onChange={(e) => setEditClockIn(e.target.value)}
+                    style={inputStyle}
+                  />
+                </div>
               </div>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                  Clock Out Time
-                </label>
-                <input
-                  type="time"
-                  value={editClockOut}
-                  onChange={(e) => setEditClockOut(e.target.value)}
-                  style={inputStyle}
-                />
-                {!editClockOut && (
-                  <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
-                    Leave empty if still clocked in
-                  </p>
-                )}
+              <div style={{ display: 'flex', gap: '12px' }}>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                    Clock Out Date
+                  </label>
+                  <input
+                    type="date"
+                    value={editClockOutDate}
+                    onChange={(e) => setEditClockOutDate(e.target.value)}
+                    style={inputStyle}
+                  />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                    Clock Out Time
+                  </label>
+                  <input
+                    type="time"
+                    value={editClockOut}
+                    onChange={(e) => setEditClockOut(e.target.value)}
+                    style={inputStyle}
+                  />
+                </div>
               </div>
+              {!editClockOut && (
+                <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '-4px' }}>
+                  Leave clock out empty if still clocked in
+                </p>
+              )}
             </div>
 
             <div>
