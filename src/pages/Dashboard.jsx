@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { format } from 'date-fns';
 import Modal from '../components/Modal';
 import PINPad from '../components/PINPad';
@@ -9,7 +9,9 @@ import {
   clockIn,
   clockOut,
   getActiveEntry,
+  getEntryById,
   checkAndAutoClockOut,
+  subscribeToActiveEntry,
   editTimeEntry,
   getEmployeeEntries,
 } from '../services/timeEntriesService';
@@ -45,6 +47,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [staySignedInTrigger, setStaySignedInTrigger] = useState(0);
   const [studentSearch, setStudentSearch] = useState('');
   const [recentStudentIds, setRecentStudentIds] = useState([]);
+  const activeEntryRef = useRef(null);
 
   // Responsive breakpoints - tablet first (iPad portrait ~768-1024px)
   const isDesktop = windowWidth > 1200;
@@ -63,13 +66,66 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  // Load non-clock data on user change
   useEffect(() => {
-    loadActiveEntry();
     loadStudents();
     loadMyEntries();
     loadRecentStudents();
     getSettings().then(s => setSettings(s)).catch(() => {});
   }, [user]);
+
+  // Real-time listener for active entry — syncs across devices
+  useEffect(() => {
+    let unmounted = false;
+    // Track auto-clock-out entry ID so the follow-up empty snapshot preserves modal state
+    let pendingAutoClockOutId = null;
+
+    const unsubscribe = subscribeToActiveEntry(user.id, async (result) => {
+      if (unmounted) return;
+      const previousEntry = activeEntryRef.current;
+
+      if (result.type === 'active') {
+        activeEntryRef.current = result.entry;
+        setActiveEntry(result.entry);
+      } else if (result.type === 'autoClockOut') {
+        // Keep ref populated so the follow-up empty snapshot doesn't clobber modal
+        pendingAutoClockOutId = result.entry.id;
+        activeEntryRef.current = null;
+        setActiveEntry(result.entry);
+        setShowEditModal(true);
+        setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
+        loadMyEntries();
+      } else if (result.type === 'empty') {
+        // If this empty snapshot is the follow-up from our own auto-clock-out, skip it
+        if (pendingAutoClockOutId) {
+          pendingAutoClockOutId = null;
+          return;
+        }
+        activeEntryRef.current = null;
+        // Entry disappeared — check if it was auto-clocked-out on another device
+        if (previousEntry && previousEntry.id) {
+          const closedEntry = await getEntryById(previousEntry.id);
+          if (unmounted) return;
+          if (closedEntry && closedEntry.isAutoClockOut) {
+            setActiveEntry(closedEntry);
+            setShowEditModal(true);
+            setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
+          } else {
+            // Normal clock-out (another device or admin) or entry was deleted
+            setActiveEntry(null);
+          }
+        } else {
+          setActiveEntry(null);
+        }
+        loadMyEntries();
+      }
+    });
+
+    return () => {
+      unmounted = true;
+      unsubscribe();
+    };
+  }, [user.id]);
 
   const loadMyEntries = async () => {
     try {
@@ -107,22 +163,43 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     }
   }, [clockActionCompleted, staySignedInTrigger, user]);
 
-  // Periodic auto clock-out check (11:59 PM or 12 hours, whichever first)
+  // Targeted auto clock-out timeout — fires at the exact deadline instead of polling
   useEffect(() => {
     if (!activeEntry || activeEntry.clockOut) return;
 
-    const checkAutoClockOut = async () => {
+    const clockInTime = new Date(activeEntry.clockIn);
+    const twelveHourCutoff = new Date(clockInTime.getTime() + 12 * 3600000);
+    const endOfDay = new Date(clockInTime);
+    endOfDay.setHours(23, 59, 0, 0);
+    const autoClockOutTime = twelveHourCutoff < endOfDay ? twelveHourCutoff : endOfDay;
+    const msUntilAutoClockOut = autoClockOutTime.getTime() - Date.now();
+
+    if (msUntilAutoClockOut <= 0) {
+      // Already past deadline — trigger immediately
+      checkAndAutoClockOut(activeEntry.id).then((result) => {
+        if (result) {
+          activeEntryRef.current = null;
+          setActiveEntry(result);
+          setShowEditModal(true);
+          setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
+          loadMyEntries();
+        }
+      });
+      return;
+    }
+
+    const timeout = setTimeout(async () => {
       const result = await checkAndAutoClockOut(activeEntry.id);
       if (result) {
+        activeEntryRef.current = null;
         setActiveEntry(result);
         setShowEditModal(true);
         setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
-        await loadMyEntries();
+        loadMyEntries();
       }
-    };
+    }, msUntilAutoClockOut + 1000); // +1s buffer
 
-    const interval = setInterval(checkAutoClockOut, 60 * 1000);
-    return () => clearInterval(interval);
+    return () => clearTimeout(timeout);
   }, [activeEntry]);
 
   // Countdown timer when warning is shown
@@ -251,6 +328,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     setError('');
     try {
       const entry = await clockIn(user.id, user.name, type, studentId, studentName, sessionNotes, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+      activeEntryRef.current = entry;
       setActiveEntry(entry);
       await loadMyEntries();
       setClockActionCompleted(true);
@@ -275,6 +353,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     setError('');
     try {
       await clockOut(activeEntry.id, sessionNotes);
+      activeEntryRef.current = null;
       setActiveEntry(null);
       setClockActionCompleted(true);
     } catch (err) {

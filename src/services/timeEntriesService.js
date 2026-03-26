@@ -6,10 +6,12 @@ import {
   query,
   where,
   orderBy,
+  limit,
   updateDoc,
   deleteDoc,
   doc,
   getDoc,
+  onSnapshot,
   Timestamp
 } from 'firebase/firestore';
 import { format, addHours, addWeeks, addMonths, isBefore, isAfter } from 'date-fns';
@@ -204,7 +206,9 @@ export const getActiveEntry = async (employeeId) => {
     const q = query(
       collection(db, TIME_ENTRIES_COLLECTION),
       where('employeeId', '==', employeeId),
-      where('clockOut', '==', null)
+      where('clockOut', '==', null),
+      orderBy('clockIn', 'desc'),
+      limit(1)
     );
 
     const querySnapshot = await getDocs(q);
@@ -230,6 +234,76 @@ export const getActiveEntry = async (employeeId) => {
     console.error('Error getting active entry:', error);
     return null;
   }
+};
+
+/**
+ * Get a single time entry by ID
+ */
+export const getEntryById = async (entryId) => {
+  try {
+    const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
+    const entryDoc = await getDoc(entryRef);
+    if (!entryDoc.exists()) return null;
+    return { id: entryDoc.id, ...entryDoc.data() };
+  } catch (error) {
+    console.error('Error getting entry by ID:', error);
+    return null;
+  }
+};
+
+/**
+ * Subscribe to real-time updates for the active (not clocked out) entry.
+ * Returns an unsubscribe function.
+ */
+export const subscribeToActiveEntry = (employeeId, callback) => {
+  const q = query(
+    collection(db, TIME_ENTRIES_COLLECTION),
+    where('employeeId', '==', employeeId),
+    where('clockOut', '==', null),
+    orderBy('clockIn', 'desc'),
+    limit(1)
+  );
+
+  const unsubscribe = onSnapshot(q, async (snapshot) => {
+    if (snapshot.empty) {
+      callback({ type: 'empty' });
+      return;
+    }
+
+    const docSnap = snapshot.docs[0];
+    const entry = { id: docSnap.id, ...docSnap.data() };
+
+    // Check if auto clock-out deadline has passed (locally, no server read)
+    const clockInTime = new Date(entry.clockIn);
+    const twelveHourCutoff = addHours(clockInTime, MAX_HOURS_BEFORE_AUTO_CLOCKOUT);
+    const endOfDay = new Date(clockInTime);
+    endOfDay.setHours(23, 59, 0, 0);
+    const autoClockOutTime = twelveHourCutoff < endOfDay ? twelveHourCutoff : endOfDay;
+
+    if (new Date() >= autoClockOutTime) {
+      const autoResult = await checkAndAutoClockOut(entry.id);
+      if (autoResult) {
+        callback({ type: 'autoClockOut', entry: autoResult });
+        return;
+      }
+    }
+
+    callback({ type: 'active', entry });
+  }, (error) => {
+    console.error('Active entry listener error:', error);
+    // Fallback to one-time fetch on error
+    getActiveEntry(employeeId).then((entry) => {
+      if (entry && entry.isAutoClockOut) {
+        callback({ type: 'autoClockOut', entry });
+      } else if (entry) {
+        callback({ type: 'active', entry });
+      } else {
+        callback({ type: 'empty' });
+      }
+    }).catch(() => callback({ type: 'empty' }));
+  });
+
+  return unsubscribe;
 };
 
 /**
