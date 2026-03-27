@@ -68,7 +68,7 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
 
     autoLogoutEmployees.forEach(([_, data]) => {
       doc.setFontSize(10);
-      doc.text(`• ${data.name} - was auto-clocked out after 8 hours (needs review)`, 18, yPos);
+      doc.text(`• ${data.name} - was auto-clocked out after 12 hours or at 11:59 PM (needs review)`, 18, yPos);
       yPos += 6;
     });
 
@@ -221,7 +221,7 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
             return `
               <div class="warning">
                 <strong>AUTO-LOGOUT ALERTS:</strong><br/>
-                ${autoLogoutList.map(([_, data]) => `${data.name} was auto-clocked out after 8 hours and needs review`).join('<br/>')}
+                ${autoLogoutList.map(([_, data]) => `${data.name} was auto-clocked out after 12 hours or at 11:59 PM and needs review`).join('<br/>')}
               </div>
             `;
           })()}

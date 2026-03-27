@@ -14,12 +14,32 @@ import {
   onSnapshot,
   Timestamp
 } from 'firebase/firestore';
-import { format, addHours, addWeeks, addMonths, isBefore, isAfter } from 'date-fns';
+import { format, addWeeks, addMonths, isBefore, isAfter } from 'date-fns';
+import { DateTime } from 'luxon';
 
 const TIME_ENTRIES_COLLECTION = 'timeEntries';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
 const DEFAULT_PAY_PERIOD_START = '2025-01-26'; // Sunday
 const DEFAULT_PAY_PERIOD_LENGTH = 14; // days
+const DEFAULT_TIMEZONE = 'America/New_York';
+
+/**
+ * Get auto clock-out time in UTC based on timezone policy.
+ * Whichever comes first:
+ *   1. 11:59 PM local time on the day they clocked in
+ *   2. 12 hours after clock-in
+ */
+export const getAutoClockOutTime = (clockInISO, timezone = DEFAULT_TIMEZONE) => {
+  const tz = timezone || DEFAULT_TIMEZONE;
+  const clockInUtc = DateTime.fromISO(clockInISO, { zone: 'utc' });
+  const clockInLocal = clockInUtc.setZone(tz);
+
+  const twelveHourCutoff = clockInLocal.plus({ hours: MAX_HOURS_BEFORE_AUTO_CLOCKOUT });
+  const endOfDay = clockInLocal.set({ hour: 23, minute: 59, second: 0, millisecond: 0 });
+
+  const autoLocal = twelveHourCutoff < endOfDay ? twelveHourCutoff : endOfDay;
+  return autoLocal.toUTC().toJSDate();
+};
 
 /**
  * Parse a YYYY-MM-DD string as local midnight (not UTC)
@@ -113,10 +133,25 @@ export const clockOut = async (entryId, sessionNotes = null) => {
     const rawHours = (now - clockInTime) / 3600000;
     const totalHours = roundToNearest15(rawHours);
 
-    // Delete entry if it rounds to 0 hours
+    // If it rounds to 0 hours, still clock out to avoid stuck active entries
     if (totalHours <= 0) {
-      await deleteDoc(entryRef);
-      return { id: entryId, deleted: true, totalHours: 0 };
+      const updateData = {
+        clockOut: now.toISOString(),
+        totalHours: 0
+      };
+
+      if (sessionNotes != null && sessionNotes.trim() !== '') {
+        updateData.notes = sessionNotes.trim();
+      }
+
+      await updateDoc(entryRef, updateData);
+
+      return {
+        id: entryId,
+        ...entry,
+        clockOut: now.toISOString(),
+        totalHours: 0
+      };
     }
 
     const updateData = {
@@ -147,7 +182,7 @@ export const clockOut = async (entryId, sessionNotes = null) => {
  *   1. 11:59 PM on the day they clocked in
  *   2. 12 hours after clock-in
  */
-export const checkAndAutoClockOut = async (entryId) => {
+export const checkAndAutoClockOut = async (entryId, timezone = null) => {
   try {
     const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
     const entryDoc = await getDoc(entryRef);
@@ -164,13 +199,7 @@ export const checkAndAutoClockOut = async (entryId) => {
     const clockInTime = new Date(entry.clockIn);
     const now = new Date();
 
-    // Calculate both auto clock-out cutoffs
-    const twelveHourCutoff = addHours(clockInTime, MAX_HOURS_BEFORE_AUTO_CLOCKOUT);
-    const endOfDay = new Date(clockInTime);
-    endOfDay.setHours(23, 59, 0, 0);
-
-    // Use whichever comes first
-    const autoClockOutTime = twelveHourCutoff < endOfDay ? twelveHourCutoff : endOfDay;
+    const autoClockOutTime = getAutoClockOutTime(entry.clockIn, timezone || DEFAULT_TIMEZONE);
 
     if (now >= autoClockOutTime) {
       const rawHours = (autoClockOutTime - clockInTime) / 3600000;
@@ -201,7 +230,7 @@ export const checkAndAutoClockOut = async (entryId) => {
 /**
  * Get active (not clocked out) entry for employee
  */
-export const getActiveEntry = async (employeeId) => {
+export const getActiveEntry = async (employeeId, timezone = null) => {
   try {
     const q = query(
       collection(db, TIME_ENTRIES_COLLECTION),
@@ -224,7 +253,7 @@ export const getActiveEntry = async (employeeId) => {
     };
 
     // Check if needs auto clock-out
-    const autoClockOut = await checkAndAutoClockOut(entry.id);
+    const autoClockOut = await checkAndAutoClockOut(entry.id, timezone || DEFAULT_TIMEZONE);
     if (autoClockOut) {
       return autoClockOut;
     }
@@ -255,7 +284,7 @@ export const getEntryById = async (entryId) => {
  * Subscribe to real-time updates for the active (not clocked out) entry.
  * Returns an unsubscribe function.
  */
-export const subscribeToActiveEntry = (employeeId, callback) => {
+export const subscribeToActiveEntry = (employeeId, callback, timezone = null) => {
   const q = query(
     collection(db, TIME_ENTRIES_COLLECTION),
     where('employeeId', '==', employeeId),
@@ -274,14 +303,10 @@ export const subscribeToActiveEntry = (employeeId, callback) => {
     const entry = { id: docSnap.id, ...docSnap.data() };
 
     // Check if auto clock-out deadline has passed (locally, no server read)
-    const clockInTime = new Date(entry.clockIn);
-    const twelveHourCutoff = addHours(clockInTime, MAX_HOURS_BEFORE_AUTO_CLOCKOUT);
-    const endOfDay = new Date(clockInTime);
-    endOfDay.setHours(23, 59, 0, 0);
-    const autoClockOutTime = twelveHourCutoff < endOfDay ? twelveHourCutoff : endOfDay;
+    const autoClockOutTime = getAutoClockOutTime(entry.clockIn, timezone || DEFAULT_TIMEZONE);
 
     if (new Date() >= autoClockOutTime) {
-      const autoResult = await checkAndAutoClockOut(entry.id);
+      const autoResult = await checkAndAutoClockOut(entry.id, timezone || DEFAULT_TIMEZONE);
       if (autoResult) {
         callback({ type: 'autoClockOut', entry: autoResult });
         return;
@@ -292,7 +317,7 @@ export const subscribeToActiveEntry = (employeeId, callback) => {
   }, (error) => {
     console.error('Active entry listener error:', error);
     // Fallback to one-time fetch on error
-    getActiveEntry(employeeId).then((entry) => {
+    getActiveEntry(employeeId, timezone || DEFAULT_TIMEZONE).then((entry) => {
       if (entry && entry.isAutoClockOut) {
         callback({ type: 'autoClockOut', entry });
       } else if (entry) {

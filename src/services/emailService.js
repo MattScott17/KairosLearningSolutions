@@ -125,7 +125,7 @@ export const formatReportHTML = (employeeData, payPeriod) => {
     if (hasAutoLogout) {
       html += `
         <div class="edit">
-          <p class="edit-warning">⚠️ AUTO-LOGOUT: This employee was automatically clocked out after 8 hours and needs review.</p>
+          <p class="edit-warning">⚠️ AUTO-LOGOUT: This employee was automatically clocked out after 12 hours or at 11:59 PM and needs review.</p>
         </div>
       `;
     }

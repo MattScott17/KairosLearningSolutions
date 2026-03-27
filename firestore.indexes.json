@@ -43,13 +43,6 @@
       ]
     },
     {
-      "collectionGroup": "timeEntries",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "clockIn", "order": "DESCENDING" }
-      ]
-    },
-    {
       "collectionGroup": "students",
       "queryScope": "COLLECTION",
       "fields": [

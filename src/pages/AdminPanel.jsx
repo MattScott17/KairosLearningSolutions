@@ -922,7 +922,7 @@ const AdminPanel = ({ user, onBack }) => {
                       </span>
                     </div>
                     <p style={{ fontSize: '13px', color: '#9a3412', marginBottom: '12px' }}>
-                      The following employees were automatically clocked out after 8 hours and need review:
+                      The following employees were automatically clocked out after 12 hours or at 11:59 PM and need review:
                     </p>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {autoLogoutEntries.map(entry => (

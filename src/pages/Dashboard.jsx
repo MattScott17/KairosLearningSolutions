@@ -11,6 +11,7 @@ import {
   getActiveEntry,
   getEntryById,
   checkAndAutoClockOut,
+  getAutoClockOutTime,
   subscribeToActiveEntry,
   editTimeEntry,
   getEmployeeEntries,
@@ -48,6 +49,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [studentSearch, setStudentSearch] = useState('');
   const [recentStudentIds, setRecentStudentIds] = useState([]);
   const activeEntryRef = useRef(null);
+  const timezone = settings?.timezone || 'America/New_York';
 
   // Responsive breakpoints - tablet first (iPad portrait ~768-1024px)
   const isDesktop = windowWidth > 1200;
@@ -119,13 +121,13 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         }
         loadMyEntries();
       }
-    });
+    }, timezone);
 
     return () => {
       unmounted = true;
       unsubscribe();
     };
-  }, [user.id]);
+  }, [user.id, timezone]);
 
   const loadMyEntries = async () => {
     try {
@@ -167,16 +169,12 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   useEffect(() => {
     if (!activeEntry || activeEntry.clockOut) return;
 
-    const clockInTime = new Date(activeEntry.clockIn);
-    const twelveHourCutoff = new Date(clockInTime.getTime() + 12 * 3600000);
-    const endOfDay = new Date(clockInTime);
-    endOfDay.setHours(23, 59, 0, 0);
-    const autoClockOutTime = twelveHourCutoff < endOfDay ? twelveHourCutoff : endOfDay;
+    const autoClockOutTime = getAutoClockOutTime(activeEntry.clockIn, timezone);
     const msUntilAutoClockOut = autoClockOutTime.getTime() - Date.now();
 
     if (msUntilAutoClockOut <= 0) {
       // Already past deadline — trigger immediately
-      checkAndAutoClockOut(activeEntry.id).then((result) => {
+      checkAndAutoClockOut(activeEntry.id, timezone).then((result) => {
         if (result) {
           activeEntryRef.current = null;
           setActiveEntry(result);
@@ -189,7 +187,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     }
 
     const timeout = setTimeout(async () => {
-      const result = await checkAndAutoClockOut(activeEntry.id);
+      const result = await checkAndAutoClockOut(activeEntry.id, timezone);
       if (result) {
         activeEntryRef.current = null;
         setActiveEntry(result);
@@ -200,7 +198,38 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     }, msUntilAutoClockOut + 1000); // +1s buffer
 
     return () => clearTimeout(timeout);
-  }, [activeEntry]);
+  }, [activeEntry, timezone]);
+
+  // Safety net: periodic auto clock-out checks (handles sleep/background throttling)
+  useEffect(() => {
+    if (!activeEntry || activeEntry.clockOut) return;
+
+    let cancelled = false;
+    const runCheck = async () => {
+      const result = await checkAndAutoClockOut(activeEntry.id, timezone);
+      if (cancelled || !result) return;
+      activeEntryRef.current = null;
+      setActiveEntry(result);
+      setShowEditModal(true);
+      setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
+      loadMyEntries();
+    };
+
+    const interval = setInterval(runCheck, 60 * 1000);
+    const handleVisibility = () => {
+      if (!document.hidden) runCheck();
+    };
+
+    window.addEventListener('focus', handleVisibility);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener('focus', handleVisibility);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [activeEntry, timezone]);
 
   // Countdown timer when warning is shown
   useEffect(() => {
@@ -221,7 +250,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
   const loadActiveEntry = async () => {
     try {
-      const entry = await getActiveEntry(user.id);
+      const entry = await getActiveEntry(user.id, timezone);
       if (entry && entry.isAutoClockOut) {
         setActiveEntry(entry);
         setShowEditModal(true);
@@ -1162,7 +1191,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
       <Modal isOpen={showEditModal} onClose={() => {}} title="Verify Time Entry" size="md">
         <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: '#fefce8', border: '1px solid #fde68a', borderRadius: '12px' }}>
-          <p style={{ color: '#92400e', fontWeight: 500 }}>You were automatically clocked out after 8 hours.</p>
+              <p style={{ color: '#92400e', fontWeight: 500 }}>You were automatically clocked out after 12 hours or at 11:59 PM.</p>
         </div>
         {activeEntry && (
           <div style={{ marginBottom: '24px', fontSize: '14px' }}>
