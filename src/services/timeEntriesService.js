@@ -69,9 +69,24 @@ const subtractPayPeriodLength = (date, lengthDays) => {
 };
 
 /**
- * Round hours to the nearest 15 minutes (0.25 hour increments)
+ * Round hours DOWN to the nearest 15 minutes (0.25 hour increments).
+ * Used for tutoring entries only.
  */
-export const roundToNearest15 = (hours) => Math.round(hours * 4) / 4;
+export const roundToNearest15 = (hours) => Math.floor(hours * 4) / 4;
+
+/**
+ * Round hours to 2 decimal places for exact tracking.
+ * Used for teaching and admin entries.
+ */
+export const roundToTwoDecimals = (hours) => Math.round(hours * 100) / 100;
+
+/**
+ * Pick rounding strategy based on entry type.
+ */
+export const roundHours = (hours, type) => {
+  if (type === 'tutoring') return roundToNearest15(hours);
+  return roundToTwoDecimals(hours);
+};
 
 /**
  * Clock in for tutoring or teaching
@@ -131,7 +146,7 @@ export const clockOut = async (entryId, sessionNotes = null) => {
     const entry = entryDoc.data();
     const clockInTime = new Date(entry.clockIn);
     const rawHours = (now - clockInTime) / 3600000;
-    const totalHours = roundToNearest15(rawHours);
+    const totalHours = roundHours(rawHours, entry.type);
 
     // If it rounds to 0 hours, still clock out to avoid stuck active entries
     if (totalHours <= 0) {
@@ -203,7 +218,7 @@ export const checkAndAutoClockOut = async (entryId, timezone = null) => {
 
     if (now >= autoClockOutTime) {
       const rawHours = (autoClockOutTime - clockInTime) / 3600000;
-      const totalHours = roundToNearest15(rawHours);
+      const totalHours = roundHours(rawHours, entry.type);
 
       await updateDoc(entryRef, {
         clockOut: autoClockOutTime.toISOString(),
@@ -358,13 +373,14 @@ export const editTimeEntry = async (entryId, updates, adminPinVerified, comment,
 
     const entry = entryDoc.data();
 
-    // Calculate new total hours if clock times are updated
+    // Calculate new total hours if clock times or type are updated
+    const effectiveType = updates.type || entry.type;
     let totalHours = entry.totalHours;
-    if (updates.clockIn || updates.clockOut) {
+    if (updates.clockIn || updates.clockOut || updates.type) {
       const clockIn = new Date(updates.clockIn || entry.clockIn);
       const clockOut = new Date(updates.clockOut || entry.clockOut);
       const rawHours = (clockOut - clockIn) / 3600000;
-      totalHours = roundToNearest15(rawHours);
+      totalHours = roundHours(rawHours, effectiveType);
     }
 
     // Capture previous values for audit trail
@@ -374,7 +390,7 @@ export const editTimeEntry = async (entryId, updates, adminPinVerified, comment,
         previousValues[key] = entry[key];
       }
     }
-    if (updates.clockIn || updates.clockOut) {
+    if (updates.clockIn || updates.clockOut || updates.type) {
       previousValues.totalHours = entry.totalHours;
     }
 
@@ -573,7 +589,7 @@ export const createManualEntry = async (params, referenceStartDate = null, payPe
     }
 
     const rawHours = (clockOutDate - clockInDate) / 3600000;
-    const totalHours = roundToNearest15(rawHours);
+    const totalHours = roundHours(rawHours, params.type);
 
     if (totalHours <= 0) {
       throw new Error('Duration is too short (rounds to 0 hours).');
