@@ -168,16 +168,12 @@ export const getRoomStatus = (roomId, bookings, blocks, dateStr, timezone = DEFA
 export const subscribeToRoomData = (todayDate, callback) => {
   const reservationsQuery = query(
     collection(db, ROOM_RESERVATIONS_COLLECTION),
-    where('date', '==', todayDate),
-    orderBy('roomId'),
-    orderBy('startHour')
+    where('date', '==', todayDate)
   );
 
   const blocksQuery = query(
     collection(db, ROOM_BLOCK_INSTANCES_COLLECTION),
-    where('date', '==', todayDate),
-    orderBy('roomId'),
-    orderBy('startHour')
+    where('date', '==', todayDate)
   );
 
   let latestBookings = null;

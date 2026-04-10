@@ -474,7 +474,7 @@ const syncRoomBlockInstancesInternal = async () => {
       );
       for (let i = 0; i < results.length; i += 2) {
         if (!results[i].exists && !results[i + 1].exists) {
-          missingInstances.push(instances[i / 2]);
+          missingInstances.push(chunk[i / 2]);
         }
       }
     }
