@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import KairosLogo from '../components/KairosLogo';
 import { loginWithPin } from '../services/authService';
+import FloorPlan from '../components/rooms/FloorPlan';
+import { getSettings } from '../services/settingsService';
+import { getTodayInTimezone, normalizeTimezone, subscribeToRoomData } from '../services/roomsService';
+
+const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 
 const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   const [error, setError] = useState('');
@@ -9,6 +14,10 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   const [pin, setPin] = useState('');
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
   const [windowHeight, setWindowHeight] = useState(window.innerHeight);
+  const [rightPanel, setRightPanel] = useState('pin');
+  const [roomBookings, setRoomBookings] = useState([]);
+  const [roomBlocks, setRoomBlocks] = useState([]);
+  const [roomTimezone, setRoomTimezone] = useState(localTimezone);
 
   // Responsive breakpoints - match Dashboard
   const isDesktop = windowWidth > 1200;
@@ -52,6 +61,39 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (rightPanel !== 'floorplan') return undefined;
+
+    let cancelled = false;
+    let unsubscribe = () => {};
+
+    const loadRoomData = async () => {
+      try {
+        const settings = await getSettings();
+        if (cancelled) return;
+
+        const timezone = normalizeTimezone(settings?.timezone || localTimezone);
+        const today = getTodayInTimezone(timezone);
+        setRoomTimezone(timezone);
+
+        unsubscribe = subscribeToRoomData(today, ({ bookings, blocks }) => {
+          if (cancelled) return;
+          setRoomBookings(bookings);
+          setRoomBlocks(blocks);
+        });
+      } catch (error) {
+        console.error('Failed to load room availability:', error);
+      }
+    };
+
+    loadRoomData();
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [rightPanel]);
 
   const handleNumberClick = (num) => {
     if (pin.length < 4) {
@@ -173,9 +215,45 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
 
         {!isMobile && (
           <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+            <button
+              onClick={() => setRightPanel('floorplan')}
+              style={{
+                width: '100%',
+                marginBottom: '20px',
+                padding: '14px 16px',
+                backgroundColor: 'rgba(255,255,255,0.15)',
+                color: 'white',
+                border: '1px solid rgba(255,255,255,0.3)',
+                borderRadius: '12px',
+                fontSize: '15px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              Room Availability
+            </button>
             <KairosLogo size="sm" className="brightness-0 invert" />
             <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Time Tracker Kiosk</p>
           </div>
+        )}
+
+        {isMobile && (
+          <button
+            onClick={() => setRightPanel('floorplan')}
+            style={{
+              marginTop: '16px',
+              padding: '12px 14px',
+              backgroundColor: 'rgba(255,255,255,0.15)',
+              color: 'white',
+              border: '1px solid rgba(255,255,255,0.3)',
+              borderRadius: '12px',
+              fontSize: '14px',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            Room Availability
+          </button>
         )}
       </div>
 
@@ -191,10 +269,11 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
         <div style={{
           flex: 1,
           display: 'flex',
-          alignItems: 'center',
+          alignItems: rightPanel === 'pin' ? 'center' : 'stretch',
           justifyContent: 'center',
           padding: isMobile ? '24px 16px' : '32px'
         }}>
+        {rightPanel === 'pin' ? (
         <div style={{ width: '100%', maxWidth: isMobile ? '320px' : '520px' }}>
           {/* Logo Circle */}
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: isMobile ? '16px' : isSmallTablet ? '16px' : '32px' }}>
@@ -356,6 +435,15 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
             </button>
           </div>
         </div>
+        ) : (
+          <FloorPlan
+            bookings={roomBookings}
+            blocks={roomBlocks}
+            todayDate={getTodayInTimezone(roomTimezone)}
+            timezone={roomTimezone}
+            onBack={() => setRightPanel('pin')}
+          />
+        )}
         </div>
       </div>
 

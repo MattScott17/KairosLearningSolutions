@@ -3,6 +3,7 @@ import { format, addWeeks, addMonths, addDays } from 'date-fns';
 import Modal from '../components/Modal';
 import CustomerBilling from '../components/CustomerBilling';
 import KairosLogo from '../components/KairosLogo';
+import AdminRoomsTab from '../components/rooms/AdminRoomsTab';
 import {
   getCurrentPayPeriodEntries,
   getCurrentPayPeriod,
@@ -692,8 +693,8 @@ const AdminPanel = ({ user, onBack }) => {
           gap: isMobile ? '10px' : '0'
         }}>
           <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', flexShrink: 0 }}>
-            {['payroll', 'rates', 'billing', 'students', 'accounts'].map(tab => {
-              const labels = { payroll: isMobile ? 'Hours' : 'Manage Employee Hours', rates: 'Rates', billing: 'Billing', students: 'Students', accounts: 'Accounts' };
+            {['payroll', 'rates', 'billing', 'students', 'accounts', 'rooms'].map(tab => {
+              const labels = { payroll: isMobile ? 'Hours' : 'Manage Employee Hours', rates: 'Rates', billing: 'Billing', students: 'Students', accounts: 'Accounts', rooms: 'Rooms' };
               return (
                 <button
                   key={tab}
@@ -1485,6 +1486,17 @@ const AdminPanel = ({ user, onBack }) => {
                   ))}
               </div>
             </div>
+          )}
+
+          {activeTab === 'rooms' && (
+            <AdminRoomsTab
+              isMobile={isMobile}
+              cardStyle={cardStyle}
+              inputStyle={inputStyle}
+              primaryButtonStyle={primaryButtonStyle}
+              secondaryButtonStyle={secondaryButtonStyle}
+              timezone={settings?.timezone || 'America/New_York'}
+            />
           )}
         </div>
       </div>
