@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import KairosLogo from '../components/KairosLogo';
 import { loginWithPin } from '../services/authService';
 
-const Login = ({ onLoginSuccess, onCreateAccount }) => {
+const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(new Date());
@@ -223,19 +223,19 @@ const Login = ({ onLoginSuccess, onCreateAccount }) => {
             Enter your PIN
           </h1>
 
-          {/* Error */}
-          {error && (
+          {/* Error / Notice */}
+          {(error || sessionNotice) && (
             <div style={{
               marginBottom: isMobile ? '24px' : isSmallTablet ? '20px' : '40px',
               padding: isMobile ? '12px' : isSmallTablet ? '12px' : '20px',
-              backgroundColor: '#fef2f2',
-              border: '1px solid #fecaca',
+              backgroundColor: error ? '#fef2f2' : '#fffbeb',
+              border: error ? '1px solid #fecaca' : '1px solid #fde68a',
               borderRadius: '16px',
-              color: '#dc2626',
+              color: error ? '#dc2626' : '#92400e',
               textAlign: 'center',
               fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '18px'
             }}>
-              {error}
+              {error || sessionNotice}
             </div>
           )}
 

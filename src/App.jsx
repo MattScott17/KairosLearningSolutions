@@ -1,36 +1,101 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Login from './pages/Login';
 import CreateAccount from './pages/CreateAccount';
 import Dashboard from './pages/Dashboard';
 import AdminPanel from './pages/AdminPanel';
-import { getCurrentUser, logout } from './services/authService';
+import { logout, restoreSession, subscribeToAuthState } from './services/authService';
+
+const getSessionNotice = (reason) => {
+  switch (reason) {
+    case 'signed_in_elsewhere':
+      return 'This account was opened on another device, so this screen was signed out.';
+    case 'account_inactive':
+      return 'This account is inactive. Please see an admin.';
+    case 'kiosk_auto_sign_out':
+      return 'This screen returned to the PIN page automatically. Your time entry stays active until you clock out.';
+    case 'manual_sign_out':
+      return '';
+    default:
+      return 'Your session ended. Please enter your PIN again.';
+  }
+};
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
-  const [currentView, setCurrentView] = useState('login'); // 'login', 'create', 'dashboard', 'admin'
+  const [currentView, setCurrentView] = useState('login');
   const [loading, setLoading] = useState(true);
   const [transitioning, setTransitioning] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState('');
 
   useEffect(() => {
-    // Check if user is already logged in
-    const user = getCurrentUser();
-    if (user) {
-      setCurrentUser(user);
-      setCurrentView('dashboard');
-    }
-    setLoading(false);
+    let mounted = true;
+
+    const loadSession = async () => {
+      const user = await restoreSession();
+      if (!mounted) return;
+
+      if (user) {
+        setCurrentUser(user);
+        setCurrentView('dashboard');
+      } else {
+        setCurrentUser(null);
+        setCurrentView('login');
+      }
+
+      setLoading(false);
+    };
+
+    loadSession();
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
+  useEffect(() => {
+    if (!currentUser?.id) return undefined;
+
+    return subscribeToAuthState(currentUser.id, ({ status, user, reason }) => {
+      if (status === 'active' && user) {
+        if (currentView === 'admin' && user.role !== 'owner') {
+          setCurrentView('dashboard');
+        }
+        setCurrentUser((previous) => {
+          if (
+            previous &&
+            previous.id === user.id &&
+            previous.role === user.role &&
+            previous.name === user.name &&
+            previous.isActive === user.isActive
+          ) {
+            return previous;
+          }
+
+          return user;
+        });
+        return;
+      }
+
+      setSessionNotice(getSessionNotice(reason));
+      setCurrentUser(null);
+      setCurrentView('login');
+      logout(null, { remote: false });
+    });
+  }, [currentUser?.id, currentView]);
+
   const handleLoginSuccess = (user) => {
+    setSessionNotice('');
     setCurrentUser(user);
     setCurrentView('dashboard');
   };
 
   const handleCreateAccountClick = () => {
+    setSessionNotice('');
     setCurrentView('create');
   };
 
   const handleCreateAccountSuccess = (user) => {
+    setSessionNotice('');
     setCurrentUser(user);
     setCurrentView('dashboard');
   };
@@ -39,10 +104,10 @@ function App() {
     setCurrentView('login');
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async (reason = 'manual_sign_out') => {
+    await logout(currentUser?.id, { reason });
     setCurrentUser(null);
-    // Brief delay to prevent click events from leaking to the login screen
+    setSessionNotice(reason === 'manual_sign_out' ? '' : getSessionNotice(reason));
     setTransitioning(true);
     setTimeout(() => {
       setCurrentView('login');
@@ -72,6 +137,7 @@ function App() {
         <Login
           onLoginSuccess={handleLoginSuccess}
           onCreateAccount={handleCreateAccountClick}
+          sessionNotice={sessionNotice}
         />
       )}
 

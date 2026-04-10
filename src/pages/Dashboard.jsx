@@ -8,16 +8,16 @@ import KairosLogo from '../components/KairosLogo';
 import {
   clockIn,
   clockOut,
-  getActiveEntry,
   getEntryById,
   checkAndAutoClockOut,
+  getAutoClockOutMessage,
   getAutoClockOutTime,
   subscribeToActiveEntry,
   editTimeEntry,
   getEmployeeEntries,
 } from '../services/timeEntriesService';
 import { getActiveStudents, addStudent } from '../services/studentsService';
-import { verifyAdminPin, logout, isAdmin } from '../services/authService';
+import { verifyAdminPin, isAdmin } from '../services/authService';
 import { getSettings } from '../services/settingsService';
 
 const Dashboard = ({ user, onLogout, onViewAdmin }) => {
@@ -27,7 +27,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
   const [showNotesModal, setShowNotesModal] = useState(false);
   const [clockInType, setClockInType] = useState(null);
-  const [selectedStudent, setSelectedStudent] = useState(null);
   const [newStudentFirstName, setNewStudentFirstName] = useState('');
   const [newStudentLastName, setNewStudentLastName] = useState('');
   const [notes, setNotes] = useState('');
@@ -49,7 +48,15 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [studentSearch, setStudentSearch] = useState('');
   const [recentStudentIds, setRecentStudentIds] = useState([]);
   const activeEntryRef = useRef(null);
+  const displayedAutoClockOutEntryIdRef = useRef(null);
   const timezone = settings?.timezone || 'America/New_York';
+
+  const showAutoClockOutNotice = (entry) => {
+    displayedAutoClockOutEntryIdRef.current = entry.id;
+    setActiveEntry(entry);
+    setShowEditModal(true);
+    setError(getAutoClockOutMessage(entry));
+  };
 
   // Responsive breakpoints - tablet first (iPad portrait ~768-1024px)
   const isDesktop = windowWidth > 1200;
@@ -93,9 +100,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         // Keep ref populated so the follow-up empty snapshot doesn't clobber modal
         pendingAutoClockOutId = result.entry.id;
         activeEntryRef.current = null;
-        setActiveEntry(result.entry);
-        setShowEditModal(true);
-        setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
+        showAutoClockOutNotice(result.entry);
         loadMyEntries();
       } else if (result.type === 'empty') {
         // If this empty snapshot is the follow-up from our own auto-clock-out, skip it
@@ -109,9 +114,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
           const closedEntry = await getEntryById(previousEntry.id);
           if (unmounted) return;
           if (closedEntry && closedEntry.isAutoClockOut) {
-            setActiveEntry(closedEntry);
-            setShowEditModal(true);
-            setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
+            showAutoClockOutNotice(closedEntry);
           } else {
             // Normal clock-out (another device or admin) or entry was deleted
             setActiveEntry(null);
@@ -139,6 +142,16 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   };
 
   useEffect(() => {
+    if (activeEntry && !activeEntry.clockOut) return;
+
+    const latestAutoClockOut = myEntries.find((entry) => entry.isAutoClockOut);
+    if (!latestAutoClockOut) return;
+    if (displayedAutoClockOutEntryIdRef.current === latestAutoClockOut.id) return;
+
+    showAutoClockOutNotice(latestAutoClockOut);
+  }, [myEntries, activeEntry]);
+
+  useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
@@ -156,7 +169,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         setLogoutCountdown(10);
       }, 30 * 1000);
 
-      const logoutTimeout = setTimeout(() => handleLogout(), 40 * 1000);
+      const logoutTimeout = setTimeout(() => {
+        handleLogout('kiosk_auto_sign_out');
+      }, 40 * 1000);
 
       return () => {
         clearTimeout(warningTimeout);
@@ -177,9 +192,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       checkAndAutoClockOut(activeEntry.id, timezone).then((result) => {
         if (result) {
           activeEntryRef.current = null;
-          setActiveEntry(result);
-          setShowEditModal(true);
-          setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
+          showAutoClockOutNotice(result);
           loadMyEntries();
         }
       });
@@ -190,9 +203,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       const result = await checkAndAutoClockOut(activeEntry.id, timezone);
       if (result) {
         activeEntryRef.current = null;
-        setActiveEntry(result);
-        setShowEditModal(true);
-        setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
+        showAutoClockOutNotice(result);
         loadMyEntries();
       }
     }, msUntilAutoClockOut + 1000); // +1s buffer
@@ -209,9 +220,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       const result = await checkAndAutoClockOut(activeEntry.id, timezone);
       if (cancelled || !result) return;
       activeEntryRef.current = null;
-      setActiveEntry(result);
-      setShowEditModal(true);
-      setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
+      showAutoClockOutNotice(result);
       loadMyEntries();
     };
 
@@ -246,21 +255,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     setLogoutCountdown(10);
     // Increment trigger to restart the timeout timer (keeps clockActionCompleted true)
     setStaySignedInTrigger(prev => prev + 1);
-  };
-
-  const loadActiveEntry = async () => {
-    try {
-      const entry = await getActiveEntry(user.id, timezone);
-      if (entry && entry.isAutoClockOut) {
-        setActiveEntry(entry);
-        setShowEditModal(true);
-        setError('You were automatically clocked out (11:59 PM or 12-hour limit).');
-      } else {
-        setActiveEntry(entry);
-      }
-    } catch (err) {
-      console.error('Error loading active entry:', err);
-    }
   };
 
   const loadStudents = async () => {
@@ -304,7 +298,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   };
 
   const handleStudentSelect = (student) => {
-    setSelectedStudent(student);
     setStudentSearch('');
     setCurrentView('clockIn');
     // Clock in immediately for tutoring - notes will be added at clock out
@@ -467,15 +460,15 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       setShowEditModal(false);
       setEditComment('');
       setAdminPinVerified(false);
+      displayedAutoClockOutEntryIdRef.current = activeEntry.id;
       setActiveEntry(null);
     } catch (err) {
       setError(err.message);
     }
   };
 
-  const handleLogout = () => {
-    logout();
-    onLogout();
+  const handleLogout = async (reason = 'manual_sign_out') => {
+    await onLogout(reason);
   };
 
   const getElapsedTime = () => {
@@ -1191,7 +1184,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
       <Modal isOpen={showEditModal} onClose={() => {}} title="Verify Time Entry" size="md">
         <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: '#fefce8', border: '1px solid #fde68a', borderRadius: '12px' }}>
-              <p style={{ color: '#92400e', fontWeight: 500 }}>You were automatically clocked out after 12 hours or at 11:59 PM.</p>
+          <p style={{ color: '#92400e', fontWeight: 500 }}>
+            {activeEntry ? getAutoClockOutMessage(activeEntry) : 'You were automatically clocked out.'}
+          </p>
         </div>
         {activeEntry && (
           <div style={{ marginBottom: '24px', fontSize: '14px' }}>
@@ -1335,14 +1330,14 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
               color: '#111827',
               marginBottom: '8px'
             }}>
-              Signing Out Soon
+              Returning To Login Soon
             </h3>
             <p style={{
               fontSize: '14px',
               color: '#6b7280',
               marginBottom: '24px'
             }}>
-              You will be signed out in {logoutCountdown} second{logoutCountdown !== 1 ? 's' : ''}
+              This screen will return to the PIN page in {logoutCountdown} second{logoutCountdown !== 1 ? 's' : ' '}. Your time entry will stay active until you clock out.
             </p>
             <button
               onClick={handleStaySignedIn}

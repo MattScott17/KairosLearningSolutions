@@ -17,6 +17,11 @@ service cloud.firestore {
       allow delete: if false; // Prevent accidental deletion
     }
 
+    // Session records - sync sign in/sign out and active clock state across devices
+    match /sessions/{userId} {
+      allow read, write: if true;
+    }
+
     // Settings - readable by all, writable by admins (handled in app)
     match /settings/{settingId} {
       allow read: if true;

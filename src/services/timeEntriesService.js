@@ -1,127 +1,190 @@
 import { db } from '../firebase/config';
 import {
-  collection,
   addDoc,
-  getDocs,
-  query,
-  where,
-  orderBy,
-  limit,
-  updateDoc,
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  limit,
   onSnapshot,
-  Timestamp
+  orderBy,
+  query,
+  runTransaction,
+  updateDoc,
+  where
 } from 'firebase/firestore';
-import { format, addWeeks, addMonths, isBefore, isAfter } from 'date-fns';
+import { addMonths, addWeeks, format, isAfter, isBefore } from 'date-fns';
 import { DateTime } from 'luxon';
 
 const TIME_ENTRIES_COLLECTION = 'timeEntries';
+const SESSIONS_COLLECTION = 'sessions';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
-const DEFAULT_PAY_PERIOD_START = '2025-01-26'; // Sunday
-const DEFAULT_PAY_PERIOD_LENGTH = 14; // days
+const DEFAULT_PAY_PERIOD_START = '2025-01-26';
+const DEFAULT_PAY_PERIOD_LENGTH = 14;
 const DEFAULT_TIMEZONE = 'America/New_York';
 
-/**
- * Get auto clock-out time in UTC based on timezone policy.
- * Whichever comes first:
- *   1. 11:59 PM local time on the day they clocked in
- *   2. 12 hours after clock-in
- */
-export const getAutoClockOutTime = (clockInISO, timezone = DEFAULT_TIMEZONE) => {
+const getSessionRef = (employeeId) => doc(db, SESSIONS_COLLECTION, employeeId);
+
+export const getAutoClockOutDetails = (clockInISO, timezone = DEFAULT_TIMEZONE) => {
   const tz = timezone || DEFAULT_TIMEZONE;
   const clockInUtc = DateTime.fromISO(clockInISO, { zone: 'utc' });
   const clockInLocal = clockInUtc.setZone(tz);
 
   const twelveHourCutoff = clockInLocal.plus({ hours: MAX_HOURS_BEFORE_AUTO_CLOCKOUT });
   const endOfDay = clockInLocal.set({ hour: 23, minute: 59, second: 0, millisecond: 0 });
+  const useTwelveHourLimit = twelveHourCutoff < endOfDay;
+  const autoLocal = useTwelveHourLimit ? twelveHourCutoff : endOfDay;
 
-  const autoLocal = twelveHourCutoff < endOfDay ? twelveHourCutoff : endOfDay;
-  return autoLocal.toUTC().toJSDate();
+  return {
+    autoClockOutTime: autoLocal.toUTC().toJSDate(),
+    autoClockOutDeadline: autoLocal.toUTC().toISO(),
+    autoClockOutReason: useTwelveHourLimit ? 'twelve_hour_limit' : 'end_of_day',
+    autoClockOutLabel: useTwelveHourLimit ? '12-hour limit' : '11:59 PM cutoff'
+  };
 };
 
-/**
- * Parse a YYYY-MM-DD string as local midnight (not UTC)
- */
+export const getAutoClockOutTime = (clockInISO, timezone = DEFAULT_TIMEZONE) => {
+  return getAutoClockOutDetails(clockInISO, timezone).autoClockOutTime;
+};
+
+export const getAutoClockOutMessage = (entry) => {
+  if (!entry?.clockOut) {
+    return 'You were automatically clocked out.';
+  }
+
+  const effectiveTime = format(new Date(entry.clockOut), 'h:mm a');
+  if (entry.autoClockOutReason === 'end_of_day') {
+    return `You were automatically clocked out at ${effectiveTime} because your session reached the 11:59 PM cutoff.`;
+  }
+
+  return `You were automatically clocked out at ${effectiveTime} because your session reached the 12-hour limit.`;
+};
+
 const parseLocalDate = (dateStr) => {
   const [y, m, d] = dateStr.split('-').map(Number);
   return new Date(y, m - 1, d);
 };
 
-/**
- * Advance a date by the pay period length
- */
 const addPayPeriodLength = (date, lengthDays) => {
   if (lengthDays === 7) return addWeeks(date, 1);
   if (lengthDays === 14) return addWeeks(date, 2);
-  // For monthly (30), use calendar month
   return addMonths(date, 1);
 };
 
-/**
- * Go back one pay period length
- */
 const subtractPayPeriodLength = (date, lengthDays) => {
   if (lengthDays === 7) return addWeeks(date, -1);
   if (lengthDays === 14) return addWeeks(date, -2);
   return addMonths(date, -1);
 };
 
-/**
- * Round hours DOWN to the nearest 15 minutes (0.25 hour increments).
- * Used for tutoring entries only.
- */
 export const roundToNearest15 = (hours) => Math.floor(hours * 4) / 4;
 
-/**
- * Round hours to 2 decimal places for exact tracking.
- * Used for teaching and admin entries.
- */
 export const roundToTwoDecimals = (hours) => Math.round(hours * 100) / 100;
 
-/**
- * Pick rounding strategy based on entry type.
- */
 export const roundHours = (hours, type) => {
   if (type === 'tutoring') return roundToNearest15(hours);
   return roundToTwoDecimals(hours);
 };
 
-/**
- * Clock in for tutoring or teaching
- */
-export const clockIn = async (employeeId, employeeName, type, studentId = null, studentName = null, notes = '', referenceStartDate = null, payPeriodLengthDays = null) => {
+const buildClosedEntryData = (entry, clockOutISO, sessionNotes = null, extraFields = {}) => {
+  const clockInTime = new Date(entry.clockIn);
+  const clockOutTime = new Date(clockOutISO);
+  const rawHours = (clockOutTime - clockInTime) / 3600000;
+  const totalHours = Math.max(0, roundHours(rawHours, entry.type));
+  const updateData = {
+    clockOut: clockOutISO,
+    totalHours,
+    ...extraFields
+  };
+
+  if (sessionNotes != null && sessionNotes.trim() !== '') {
+    updateData.notes = sessionNotes.trim();
+  }
+
+  return updateData;
+};
+
+const clearSessionActiveEntry = async (transaction, employeeId, entryId, atISO) => {
+  const sessionRef = getSessionRef(employeeId);
+  const sessionSnap = await transaction.get(sessionRef);
+  if (!sessionSnap.exists()) return;
+
+  const sessionData = sessionSnap.data();
+  if (sessionData.activeEntryId !== entryId) return;
+
+  transaction.set(sessionRef, {
+    activeEntryId: null,
+    activeEntryStartedAt: null,
+    lastClockActionAt: atISO
+  }, { merge: true });
+};
+
+export const clockIn = async (
+  employeeId,
+  employeeName,
+  type,
+  studentId = null,
+  studentName = null,
+  notes = '',
+  referenceStartDate = null,
+  payPeriodLengthDays = null
+) => {
   try {
-    // Check if already clocked in
-    const activeEntry = await getActiveEntry(employeeId);
-    if (activeEntry) {
+    const existingEntry = await getActiveEntry(employeeId);
+    if (existingEntry) {
       throw new Error('You are already clocked in. Please clock out first.');
     }
 
     const now = new Date();
+    const nowISO = now.toISOString();
     const payPeriodStart = getPayPeriodStart(now, referenceStartDate, payPeriodLengthDays);
+    const entryRef = doc(collection(db, TIME_ENTRIES_COLLECTION));
+    const sessionRef = getSessionRef(employeeId);
 
     const entry = {
       employeeId,
       employeeName,
-      type, // 'tutoring' or 'teaching'
+      type,
       studentId: studentId || null,
       studentName: studentName || null,
       notes: notes || '',
-      clockIn: now.toISOString(),
+      clockIn: nowISO,
       clockOut: null,
       totalHours: 0,
       payPeriodId: payPeriodStart,
       isAutoClockOut: false,
+      autoClockOutReason: null,
+      autoClockOutDeadline: null,
+      clockOutReason: null,
+      closedBy: null,
       edits: [],
-      createdAt: now.toISOString()
+      createdAt: nowISO
     };
 
-    const docRef = await addDoc(collection(db, TIME_ENTRIES_COLLECTION), entry);
+    await runTransaction(db, async (transaction) => {
+      const sessionSnap = await transaction.get(sessionRef);
+      const sessionData = sessionSnap.exists() ? sessionSnap.data() : {};
+      const activeEntryId = sessionData.activeEntryId || null;
+
+      if (activeEntryId) {
+        const activeEntryRef = doc(db, TIME_ENTRIES_COLLECTION, activeEntryId);
+        const activeEntrySnap = await transaction.get(activeEntryRef);
+        if (activeEntrySnap.exists() && !activeEntrySnap.data().clockOut) {
+          throw new Error('You are already clocked in. Please clock out first.');
+        }
+      }
+
+      transaction.set(entryRef, entry);
+      transaction.set(sessionRef, {
+        activeEntryId: entryRef.id,
+        activeEntryStartedAt: nowISO,
+        lastClockActionAt: nowISO
+      }, { merge: true });
+    });
 
     return {
-      id: docRef.id,
+      id: entryRef.id,
       ...entry
     };
   } catch (error) {
@@ -130,121 +193,97 @@ export const clockIn = async (employeeId, employeeName, type, studentId = null, 
   }
 };
 
-/**
- * Clock out
- */
 export const clockOut = async (entryId, sessionNotes = null) => {
   try {
-    const now = new Date();
-    const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
-    const entryDoc = await getDoc(entryRef);
+    let closedEntry = null;
 
-    if (!entryDoc.exists()) {
-      throw new Error('Time entry not found');
-    }
+    await runTransaction(db, async (transaction) => {
+      const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
+      const entryDoc = await transaction.get(entryRef);
 
-    const entry = entryDoc.data();
-    const clockInTime = new Date(entry.clockIn);
-    const rawHours = (now - clockInTime) / 3600000;
-    const totalHours = roundHours(rawHours, entry.type);
-
-    // If it rounds to 0 hours, still clock out to avoid stuck active entries
-    if (totalHours <= 0) {
-      const updateData = {
-        clockOut: now.toISOString(),
-        totalHours: 0
-      };
-
-      if (sessionNotes != null && sessionNotes.trim() !== '') {
-        updateData.notes = sessionNotes.trim();
+      if (!entryDoc.exists()) {
+        throw new Error('Time entry not found');
       }
 
-      await updateDoc(entryRef, updateData);
+      const entry = entryDoc.data();
+      if (entry.clockOut) {
+        closedEntry = { id: entryId, ...entry };
+        return;
+      }
 
-      return {
+      const nowISO = new Date().toISOString();
+      const updateData = buildClosedEntryData(entry, nowISO, sessionNotes, {
+        isAutoClockOut: false,
+        autoClockOutReason: null,
+        autoClockOutDeadline: null,
+        clockOutReason: 'manual_clock_out',
+        closedBy: 'user'
+      });
+
+      transaction.update(entryRef, updateData);
+      await clearSessionActiveEntry(transaction, entry.employeeId, entryId, nowISO);
+
+      closedEntry = {
         id: entryId,
         ...entry,
-        clockOut: now.toISOString(),
-        totalHours: 0
+        ...updateData
       };
-    }
+    });
 
-    const updateData = {
-      clockOut: now.toISOString(),
-      totalHours: totalHours
-    };
-
-    if (sessionNotes != null && sessionNotes.trim() !== '') {
-      updateData.notes = sessionNotes.trim();
-    }
-
-    await updateDoc(entryRef, updateData);
-
-    return {
-      id: entryId,
-      ...entry,
-      clockOut: now.toISOString(),
-      totalHours
-    };
+    return closedEntry;
   } catch (error) {
     console.error('Error clocking out:', error);
     throw error;
   }
 };
 
-/**
- * Auto clock out — whichever comes first:
- *   1. 11:59 PM on the day they clocked in
- *   2. 12 hours after clock-in
- */
 export const checkAndAutoClockOut = async (entryId, timezone = null) => {
   try {
-    const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
-    const entryDoc = await getDoc(entryRef);
+    let autoClosedEntry = null;
 
-    if (!entryDoc.exists()) {
-      return null;
-    }
+    await runTransaction(db, async (transaction) => {
+      const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
+      const entryDoc = await transaction.get(entryRef);
 
-    const entry = entryDoc.data();
-    if (entry.clockOut) {
-      return null; // Already clocked out
-    }
+      if (!entryDoc.exists()) {
+        return;
+      }
 
-    const clockInTime = new Date(entry.clockIn);
-    const now = new Date();
+      const entry = entryDoc.data();
+      if (entry.clockOut) {
+        return;
+      }
 
-    const autoClockOutTime = getAutoClockOutTime(entry.clockIn, timezone || DEFAULT_TIMEZONE);
+      const autoDetails = getAutoClockOutDetails(entry.clockIn, timezone || DEFAULT_TIMEZONE);
+      if (new Date() < autoDetails.autoClockOutTime) {
+        return;
+      }
 
-    if (now >= autoClockOutTime) {
-      const rawHours = (autoClockOutTime - clockInTime) / 3600000;
-      const totalHours = roundHours(rawHours, entry.type);
-
-      await updateDoc(entryRef, {
-        clockOut: autoClockOutTime.toISOString(),
-        totalHours,
-        isAutoClockOut: true
+      const updateData = buildClosedEntryData(entry, autoDetails.autoClockOutTime.toISOString(), null, {
+        isAutoClockOut: true,
+        autoClockOutReason: autoDetails.autoClockOutReason,
+        autoClockOutDeadline: autoDetails.autoClockOutDeadline,
+        clockOutReason: autoDetails.autoClockOutReason,
+        closedBy: 'system'
       });
 
-      return {
+      transaction.update(entryRef, updateData);
+      await clearSessionActiveEntry(transaction, entry.employeeId, entryId, autoDetails.autoClockOutDeadline);
+
+      autoClosedEntry = {
         id: entryId,
         ...entry,
-        clockOut: autoClockOutTime.toISOString(),
-        totalHours,
-        isAutoClockOut: true
+        ...updateData
       };
-    }
+    });
 
-    return null;
+    return autoClosedEntry;
   } catch (error) {
     console.error('Error auto clocking out:', error);
     return null;
   }
 };
 
-/**
- * Get active (not clocked out) entry for employee
- */
 export const getActiveEntry = async (employeeId, timezone = null) => {
   try {
     const q = query(
@@ -261,13 +300,12 @@ export const getActiveEntry = async (employeeId, timezone = null) => {
       return null;
     }
 
-    const doc = querySnapshot.docs[0];
+    const snapshot = querySnapshot.docs[0];
     const entry = {
-      id: doc.id,
-      ...doc.data()
+      id: snapshot.id,
+      ...snapshot.data()
     };
 
-    // Check if needs auto clock-out
     const autoClockOut = await checkAndAutoClockOut(entry.id, timezone || DEFAULT_TIMEZONE);
     if (autoClockOut) {
       return autoClockOut;
@@ -280,9 +318,6 @@ export const getActiveEntry = async (employeeId, timezone = null) => {
   }
 };
 
-/**
- * Get a single time entry by ID
- */
 export const getEntryById = async (entryId) => {
   try {
     const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
@@ -295,10 +330,6 @@ export const getEntryById = async (entryId) => {
   }
 };
 
-/**
- * Subscribe to real-time updates for the active (not clocked out) entry.
- * Returns an unsubscribe function.
- */
 export const subscribeToActiveEntry = (employeeId, callback, timezone = null) => {
   const q = query(
     collection(db, TIME_ENTRIES_COLLECTION),
@@ -316,8 +347,6 @@ export const subscribeToActiveEntry = (employeeId, callback, timezone = null) =>
 
     const docSnap = snapshot.docs[0];
     const entry = { id: docSnap.id, ...docSnap.data() };
-
-    // Check if auto clock-out deadline has passed (locally, no server read)
     const autoClockOutTime = getAutoClockOutTime(entry.clockIn, timezone || DEFAULT_TIMEZONE);
 
     if (new Date() >= autoClockOutTime) {
@@ -331,7 +360,6 @@ export const subscribeToActiveEntry = (employeeId, callback, timezone = null) =>
     callback({ type: 'active', entry });
   }, (error) => {
     console.error('Active entry listener error:', error);
-    // Fallback to one-time fetch on error
     getActiveEntry(employeeId, timezone || DEFAULT_TIMEZONE).then((entry) => {
       if (entry && entry.isAutoClockOut) {
         callback({ type: 'autoClockOut', entry });
@@ -346,9 +374,6 @@ export const subscribeToActiveEntry = (employeeId, callback, timezone = null) =>
   return unsubscribe;
 };
 
-/**
- * Edit time entry (requires admin PIN and comment)
- */
 export const deleteTimeEntry = async (entryId) => {
   const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
   await deleteDoc(entryRef);
@@ -372,18 +397,15 @@ export const editTimeEntry = async (entryId, updates, adminPinVerified, comment,
     }
 
     const entry = entryDoc.data();
-
-    // Calculate new total hours if clock times or type are updated
     const effectiveType = updates.type || entry.type;
     let totalHours = entry.totalHours;
     if (updates.clockIn || updates.clockOut || updates.type) {
-      const clockIn = new Date(updates.clockIn || entry.clockIn);
-      const clockOut = new Date(updates.clockOut || entry.clockOut);
-      const rawHours = (clockOut - clockIn) / 3600000;
+      const clockInValue = new Date(updates.clockIn || entry.clockIn);
+      const clockOutValue = new Date(updates.clockOut || entry.clockOut);
+      const rawHours = (clockOutValue - clockInValue) / 3600000;
       totalHours = roundHours(rawHours, effectiveType);
     }
 
-    // Capture previous values for audit trail
     const previousValues = {};
     for (const key of Object.keys(updates)) {
       if (entry[key] !== undefined) {
@@ -409,7 +431,11 @@ export const editTimeEntry = async (entryId, updates, adminPinVerified, comment,
       ...updates,
       totalHours,
       edits,
-      isAutoClockOut: false
+      isAutoClockOut: false,
+      autoClockOutReason: null,
+      autoClockOutDeadline: null,
+      clockOutReason: updates.clockOut || entry.clockOut ? 'admin_edit' : entry.clockOutReason || null,
+      closedBy: updates.clockOut || entry.clockOut ? 'admin' : entry.closedBy || null
     });
 
     return {
@@ -417,7 +443,10 @@ export const editTimeEntry = async (entryId, updates, adminPinVerified, comment,
       ...entry,
       ...updates,
       totalHours,
-      edits
+      edits,
+      isAutoClockOut: false,
+      autoClockOutReason: null,
+      autoClockOutDeadline: null
     };
   } catch (error) {
     console.error('Error editing time entry:', error);
@@ -425,26 +454,22 @@ export const editTimeEntry = async (entryId, updates, adminPinVerified, comment,
   }
 };
 
-/**
- * Get all time entries for an employee
- */
 export const getEmployeeEntries = async (employeeId, startDate = null, endDate = null) => {
   try {
-    let q = query(
+    const q = query(
       collection(db, TIME_ENTRIES_COLLECTION),
       where('employeeId', '==', employeeId),
       orderBy('clockIn', 'desc')
     );
 
     const querySnapshot = await getDocs(q);
-    let entries = querySnapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
+    let entries = querySnapshot.docs.map((snapshot) => ({
+      id: snapshot.id,
+      ...snapshot.data()
     }));
 
-    // Filter by date range if provided
     if (startDate && endDate) {
-      entries = entries.filter(entry => {
+      entries = entries.filter((entry) => {
         const entryDate = new Date(entry.clockIn);
         return isAfter(entryDate, startDate) && isBefore(entryDate, endDate);
       });
@@ -457,9 +482,6 @@ export const getEmployeeEntries = async (employeeId, startDate = null, endDate =
   }
 };
 
-/**
- * Get all time entries for all employees (admin view)
- */
 export const getAllEntries = async (startDate = null, endDate = null) => {
   try {
     const q = query(
@@ -468,14 +490,13 @@ export const getAllEntries = async (startDate = null, endDate = null) => {
     );
 
     const querySnapshot = await getDocs(q);
-    let entries = querySnapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
+    let entries = querySnapshot.docs.map((snapshot) => ({
+      id: snapshot.id,
+      ...snapshot.data()
     }));
 
-    // Filter by date range if provided
     if (startDate && endDate) {
-      entries = entries.filter(entry => {
+      entries = entries.filter((entry) => {
         const entryDate = new Date(entry.clockIn);
         return isAfter(entryDate, startDate) && isBefore(entryDate, endDate);
       });
@@ -488,12 +509,6 @@ export const getAllEntries = async (startDate = null, endDate = null) => {
   }
 };
 
-/**
- * Get pay period start date from configurable reference date and length
- * @param {Date} date - The date to find the pay period for
- * @param {string} referenceStartDate - Reference pay period start date (YYYY-MM-DD)
- * @param {number} payPeriodLengthDays - Pay period length in days (7, 14, or 30)
- */
 export const getPayPeriodStart = (date = new Date(), referenceStartDate = null, payPeriodLengthDays = null) => {
   const lengthDays = payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH;
   let payPeriodStart = parseLocalDate(referenceStartDate || DEFAULT_PAY_PERIOD_START);
@@ -501,13 +516,11 @@ export const getPayPeriodStart = (date = new Date(), referenceStartDate = null, 
   const target = new Date(date);
   target.setHours(0, 0, 0, 0);
 
-  // If target is before reference, go backwards
   if (isBefore(target, payPeriodStart)) {
     while (isAfter(payPeriodStart, target)) {
       payPeriodStart = subtractPayPeriodLength(payPeriodStart, lengthDays);
     }
   } else {
-    // Go forward until we find the period containing the target
     while (true) {
       const nextPeriod = addPayPeriodLength(payPeriodStart, lengthDays);
       if (isAfter(nextPeriod, target) || nextPeriod.getTime() === target.getTime()) {
@@ -523,11 +536,6 @@ export const getPayPeriodStart = (date = new Date(), referenceStartDate = null, 
   return format(payPeriodStart, 'yyyy-MM-dd');
 };
 
-/**
- * Get current pay period range
- * @param {string} referenceStartDate - Reference pay period start date (YYYY-MM-DD)
- * @param {number} payPeriodLengthDays - Pay period length in days (7, 14, or 30)
- */
 export const getCurrentPayPeriod = (referenceStartDate = null, payPeriodLengthDays = null) => {
   const lengthDays = payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH;
   const now = new Date();
@@ -541,18 +549,11 @@ export const getCurrentPayPeriod = (referenceStartDate = null, payPeriodLengthDa
   };
 };
 
-/**
- * Get entries for current pay period
- * @param {string} referenceStartDate - Reference pay period start date (YYYY-MM-DD)
- */
 export const getCurrentPayPeriodEntries = async (referenceStartDate = null, payPeriodLengthDays = null) => {
   const { start, end } = getCurrentPayPeriod(referenceStartDate, payPeriodLengthDays);
-  return await getAllEntries(start, end);
+  return getAllEntries(start, end);
 };
 
-/**
- * Get all pay periods from reference date to now (newest first)
- */
 export const getAllPayPeriods = (referenceStartDate = null, payPeriodLengthDays = null) => {
   const lengthDays = payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH;
   const refDate = parseLocalDate(referenceStartDate || DEFAULT_PAY_PERIOD_START);
@@ -576,9 +577,6 @@ export const getAllPayPeriods = (referenceStartDate = null, payPeriodLengthDays 
   return periods.reverse();
 };
 
-/**
- * Create a manual time entry (admin-only, bypasses clock in/out flow)
- */
 export const createManualEntry = async (params, referenceStartDate = null, payPeriodLengthDays = null) => {
   try {
     const clockInDate = new Date(params.clockIn);
@@ -609,6 +607,10 @@ export const createManualEntry = async (params, referenceStartDate = null, payPe
       totalHours,
       payPeriodId,
       isAutoClockOut: false,
+      autoClockOutReason: null,
+      autoClockOutDeadline: null,
+      clockOutReason: 'manual_entry',
+      closedBy: 'admin',
       isManualEntry: true,
       manualEntryCreatedBy: params.createdBy,
       edits: [],
