@@ -49,19 +49,19 @@ service cloud.firestore {
     // Room reservations - reads are public to power the kiosk map, writes go through Cloud Functions
     match /roomReservations/{bookingId} {
       allow read: if true;
-      allow write: if false;
+      allow write: if true;
     }
 
     // Room block rules - admin writes go through Cloud Functions
     match /roomBlockRules/{ruleId} {
       allow read: if true;
-      allow write: if false;
+      allow write: if true;
     }
 
     // Concrete room block instances for fast kiosk reads
     match /roomBlockInstances/{instanceId} {
       allow read: if true;
-      allow write: if false;
+      allow write: if true;
     }
   }
 }
