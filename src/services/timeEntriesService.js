@@ -105,15 +105,13 @@ const buildClosedEntryData = (entry, clockOutISO, sessionNotes = null, extraFiel
   return updateData;
 };
 
-const clearSessionActiveEntry = async (transaction, employeeId, entryId, atISO) => {
-  const sessionRef = getSessionRef(employeeId);
-  const sessionSnap = await transaction.get(sessionRef);
+const clearSessionActiveEntry = (transaction, sessionSnap, entryId, atISO) => {
   if (!sessionSnap.exists()) return;
 
   const sessionData = sessionSnap.data();
   if (sessionData.activeEntryId !== entryId) return;
 
-  transaction.set(sessionRef, {
+  transaction.set(sessionSnap.ref, {
     activeEntryId: null,
     activeEntryStartedAt: null,
     lastClockActionAt: atISO
@@ -212,6 +210,8 @@ export const clockOut = async (entryId, sessionNotes = null) => {
       }
 
       const nowISO = new Date().toISOString();
+      const sessionRef = getSessionRef(entry.employeeId);
+      const sessionSnap = await transaction.get(sessionRef);
       const updateData = buildClosedEntryData(entry, nowISO, sessionNotes, {
         isAutoClockOut: false,
         autoClockOutReason: null,
@@ -221,7 +221,7 @@ export const clockOut = async (entryId, sessionNotes = null) => {
       });
 
       transaction.update(entryRef, updateData);
-      await clearSessionActiveEntry(transaction, entry.employeeId, entryId, nowISO);
+      clearSessionActiveEntry(transaction, sessionSnap, entryId, nowISO);
 
       closedEntry = {
         id: entryId,
@@ -259,6 +259,8 @@ export const checkAndAutoClockOut = async (entryId, timezone = null) => {
         return;
       }
 
+      const sessionRef = getSessionRef(entry.employeeId);
+      const sessionSnap = await transaction.get(sessionRef);
       const updateData = buildClosedEntryData(entry, autoDetails.autoClockOutTime.toISOString(), null, {
         isAutoClockOut: true,
         autoClockOutReason: autoDetails.autoClockOutReason,
@@ -268,7 +270,7 @@ export const checkAndAutoClockOut = async (entryId, timezone = null) => {
       });
 
       transaction.update(entryRef, updateData);
-      await clearSessionActiveEntry(transaction, entry.employeeId, entryId, autoDetails.autoClockOutDeadline);
+      clearSessionActiveEntry(transaction, sessionSnap, entryId, autoDetails.autoClockOutDeadline);
 
       autoClosedEntry = {
         id: entryId,
