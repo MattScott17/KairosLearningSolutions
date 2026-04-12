@@ -287,7 +287,7 @@ export const downloadCustomerBillingPDF = (studentBilling, weekRange, centerInfo
 /**
  * Generate CSV for customer billing
  */
-export const generateCustomerBillingCSV = (studentBilling, weekRange) => {
+export const generateCustomerBillingCSV = (studentBilling) => {
   const headers = ['Student Name', 'Parent Email', 'Date', 'Time', 'Tutor', 'Hours', 'Rate', 'Amount', 'Notes'];
   const rows = [headers];
 

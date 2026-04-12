@@ -1,5 +1,5 @@
 import { db } from '../firebase/config';
-import { collection, addDoc, getDocs, query, where, orderBy, updateDoc, doc, setDoc } from 'firebase/firestore';
+import { collection, getDocs, query, where, orderBy, updateDoc, doc, setDoc } from 'firebase/firestore';
 
 const STUDENTS_COLLECTION = 'students';
 

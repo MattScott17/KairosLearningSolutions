@@ -18,7 +18,7 @@ const EMAILJS_TEMPLATE_ID = 'YOUR_TEMPLATE_ID';
 /**
  * Generate pay period summary report
  */
-export const generatePayPeriodReport = (entries, payPeriod) => {
+export const generatePayPeriodReport = (entries) => {
   // Group entries by employee
   const employeeData = {};
 
@@ -115,7 +115,7 @@ export const formatReportHTML = (employeeData, payPeriod) => {
   `;
 
   // Employee breakdown - summary only
-  Object.entries(employeeData).forEach(([employeeId, data]) => {
+  Object.values(employeeData).forEach((data) => {
     const hasAutoLogout = data.entries.some(e => e.isAutoClockOut);
 
     html += `

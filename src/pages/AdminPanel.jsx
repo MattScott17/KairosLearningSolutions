@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { format, addWeeks, addMonths, addDays } from 'date-fns';
 import Modal from '../components/Modal';
 import CustomerBilling from '../components/CustomerBilling';
@@ -37,7 +37,6 @@ const AdminPanel = ({ user, onBack }) => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [employees, setEmployees] = useState([]);
-  const [rates, setRates] = useState({});
   const [editingRates, setEditingRates] = useState({});
   const [editingEntry, setEditingEntry] = useState(null);
   const [editClockIn, setEditClockIn] = useState('');
@@ -102,21 +101,21 @@ const AdminPanel = ({ user, onBack }) => {
     loadAllAccounts();
   }, []);
 
-  useEffect(() => {
-    loadEntries();
-  }, [settings?.payPeriodStartDate, settings?.payPeriodLengthDays]);
-
-  const loadEntries = async () => {
+  const loadEntries = useCallback(async () => {
     setLoading(true);
     try {
       const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
       setEntries(data.filter(entry => entry.clockOut && entry.totalHours > 0));
-    } catch (err) {
+    } catch {
       setError('Failed to load entries');
     } finally {
       setLoading(false);
     }
-  };
+  }, [settings?.payPeriodLengthDays, settings?.payPeriodStartDate]);
+
+  useEffect(() => {
+    loadEntries();
+  }, [settings?.payPeriodStartDate, settings?.payPeriodLengthDays, loadEntries]);
 
   const loadSettings = async () => {
     try {
@@ -141,7 +140,6 @@ const AdminPanel = ({ user, onBack }) => {
       setEmployees(employeesList);
 
       const ratesData = await getAllRates();
-      setRates(ratesData);
 
       const editing = {};
       employeesList.forEach(emp => {
@@ -177,7 +175,7 @@ const AdminPanel = ({ user, onBack }) => {
       await loadEmployeesAndRates();
       setSuccess('Rates updated successfully!');
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
+    } catch {
       setError('Failed to save rates');
     } finally {
       setLoading(false);
@@ -200,7 +198,7 @@ const AdminPanel = ({ user, onBack }) => {
       await loadAllStudents();
       setSuccess('Student archived successfully!');
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
+    } catch {
       setError('Failed to archive student');
     }
   };
@@ -211,7 +209,7 @@ const AdminPanel = ({ user, onBack }) => {
       await loadAllStudents();
       setSuccess('Student reactivated successfully!');
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
+    } catch {
       setError('Failed to reactivate student');
     }
   };
@@ -237,7 +235,7 @@ const AdminPanel = ({ user, onBack }) => {
       await loadAllAccounts();
       setSuccess('Account deactivated successfully!');
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
+    } catch {
       setError('Failed to deactivate account');
     }
   };
@@ -248,7 +246,7 @@ const AdminPanel = ({ user, onBack }) => {
       await loadAllAccounts();
       setSuccess('Account reactivated successfully!');
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
+    } catch {
       setError('Failed to reactivate account');
     }
   };
@@ -338,7 +336,7 @@ const AdminPanel = ({ user, onBack }) => {
       setShowSettingsModal(false);
       setSuccess('Settings saved successfully!');
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
+    } catch {
       setError('Failed to save settings');
     }
   };
@@ -397,7 +395,7 @@ const AdminPanel = ({ user, onBack }) => {
       downloadCSV(csv, filename);
       setSuccess('CSV exported successfully!');
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
+    } catch {
       setError('Failed to download CSV for this pay period.');
     } finally {
       setHistoryDownloading(null);

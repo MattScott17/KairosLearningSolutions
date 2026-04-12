@@ -1,6 +1,6 @@
 import { db } from '../firebase/config';
 import { collection, getDocs, doc, getDoc, setDoc } from 'firebase/firestore';
-import { startOfWeek, endOfWeek, format, addWeeks } from 'date-fns';
+import { startOfWeek, endOfWeek, format } from 'date-fns';
 
 const CUSTOMER_RATES_COLLECTION = 'customerRates';
 
@@ -96,7 +96,7 @@ export const getCurrentWeek = () => {
 /**
  * Generate customer billing report by student
  */
-export const generateCustomerBillingReport = (entries, customerRates, weekRange) => {
+export const generateCustomerBillingReport = (entries, customerRates) => {
   // Filter only completed tutoring entries with actual hours logged
   const tutoringEntries = entries.filter(entry => entry.type === 'tutoring' && entry.studentId && entry.clockOut && entry.totalHours > 0);
 

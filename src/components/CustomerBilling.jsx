@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { format } from 'date-fns';
 import Modal from './Modal';
 import {
@@ -15,7 +15,6 @@ import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCu
 const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
   const [loading, setLoading] = useState(false);
   const [studentBilling, setStudentBilling] = useState({});
-  const [customerRates, setCustomerRates] = useState({});
   const [students, setStudents] = useState([]);
   const [showRatesModal, setShowRatesModal] = useState(false);
   const [editingRates, setEditingRates] = useState({});
@@ -23,21 +22,16 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
 
   const weekRange = getCurrentWeek();
 
-  useEffect(() => {
-    loadBillingData();
-  }, []);
-
-  const loadBillingData = async () => {
+  const loadBillingData = useCallback(async () => {
     setLoading(true);
     try {
       const entries = await getAllEntries(weekRange.start, weekRange.end);
       const rates = await getAllCustomerRates();
-      setCustomerRates(rates);
 
       const studentsData = await getActiveStudents();
       setStudents(studentsData);
 
-      const billing = generateCustomerBillingReport(entries, rates, weekRange);
+      const billing = generateCustomerBillingReport(entries, rates);
       setStudentBilling(billing);
 
       const totalsData = calculateTotalBilling(billing);
@@ -58,7 +52,11 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [onError, weekRange.end, weekRange.start]);
+
+  useEffect(() => {
+    loadBillingData();
+  }, [loadBillingData]);
 
   const handleRateChange = (studentId, field, value) => {
     setEditingRates(prev => ({
@@ -87,7 +85,7 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
       await loadBillingData();
       setShowRatesModal(false);
       onSuccess('Customer rates updated successfully!');
-    } catch (err) {
+    } catch {
       onError('Failed to save customer rates');
     } finally {
       setLoading(false);
@@ -124,14 +122,14 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
     try {
       downloadCustomerBillingPDF(studentBilling, weekRange, { name: 'Tutoring Center' });
       onSuccess('PDF downloaded successfully!');
-    } catch (err) {
+    } catch {
       onError('Failed to download PDF');
     }
   };
 
   const handleExportCSV = () => {
     try {
-      const csv = generateCustomerBillingCSV(studentBilling, weekRange);
+      const csv = generateCustomerBillingCSV(studentBilling);
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const link = document.createElement('a');
       const url = URL.createObjectURL(blob);
@@ -142,7 +140,7 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
       link.click();
       document.body.removeChild(link);
       onSuccess('CSV exported successfully!');
-    } catch (err) {
+    } catch {
       onError('Failed to export CSV');
     }
   };

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { format } from 'date-fns';
 import Modal from '../components/Modal';
 import PINPad from '../components/PINPad';
@@ -75,13 +75,44 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  const loadMyEntries = useCallback(async () => {
+    try {
+      const entries = await getEmployeeEntries(user.id);
+      setMyEntries(entries);
+    } catch (err) {
+      console.error('Error loading entries:', err);
+    }
+  }, [user.id]);
+
+  const loadRecentStudents = useCallback(async () => {
+    try {
+      const entries = await getEmployeeEntries(user.id);
+      const seen = new Set();
+      const recent = [];
+      for (const entry of entries) {
+        if (entry.type === 'tutoring' && entry.studentId && !seen.has(entry.studentId)) {
+          seen.add(entry.studentId);
+          recent.push(entry.studentId);
+          if (recent.length >= 5) break;
+        }
+      }
+      setRecentStudentIds(recent);
+    } catch (err) {
+      console.error('Error loading recent students:', err);
+    }
+  }, [user.id]);
+
+  const handleLogout = useCallback(async (reason = 'manual_sign_out') => {
+    await onLogout(reason);
+  }, [onLogout]);
+
   // Load non-clock data on user change
   useEffect(() => {
     loadStudents();
     loadMyEntries();
     loadRecentStudents();
     getSettings().then(s => setSettings(s)).catch(() => {});
-  }, [user]);
+  }, [user, loadMyEntries, loadRecentStudents]);
 
   // Real-time listener for active entry — syncs across devices
   useEffect(() => {
@@ -130,16 +161,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       unmounted = true;
       unsubscribe();
     };
-  }, [user.id, timezone]);
-
-  const loadMyEntries = async () => {
-    try {
-      const entries = await getEmployeeEntries(user.id);
-      setMyEntries(entries);
-    } catch (err) {
-      console.error('Error loading entries:', err);
-    }
-  };
+  }, [user.id, timezone, loadMyEntries]);
 
   useEffect(() => {
     if (activeEntry && !activeEntry.clockOut) return;
@@ -178,7 +200,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         clearTimeout(logoutTimeout);
       };
     }
-  }, [clockActionCompleted, staySignedInTrigger, user]);
+  }, [clockActionCompleted, staySignedInTrigger, user, handleLogout]);
 
   // Targeted auto clock-out timeout — fires at the exact deadline instead of polling
   useEffect(() => {
@@ -209,7 +231,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     }, msUntilAutoClockOut + 1000); // +1s buffer
 
     return () => clearTimeout(timeout);
-  }, [activeEntry, timezone]);
+  }, [activeEntry, timezone, loadMyEntries]);
 
   // Safety net: periodic auto clock-out checks (handles sleep/background throttling)
   useEffect(() => {
@@ -238,7 +260,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       window.removeEventListener('focus', handleVisibility);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [activeEntry, timezone]);
+  }, [activeEntry, timezone, loadMyEntries]);
 
   // Countdown timer when warning is shown
   useEffect(() => {
@@ -263,24 +285,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       setStudents(studentsData);
     } catch (err) {
       console.error('Error loading students:', err);
-    }
-  };
-
-  const loadRecentStudents = async () => {
-    try {
-      const entries = await getEmployeeEntries(user.id);
-      const seen = new Set();
-      const recent = [];
-      for (const entry of entries) {
-        if (entry.type === 'tutoring' && entry.studentId && !seen.has(entry.studentId)) {
-          seen.add(entry.studentId);
-          recent.push(entry.studentId);
-          if (recent.length >= 5) break;
-        }
-      }
-      setRecentStudentIds(recent);
-    } catch (err) {
-      console.error('Error loading recent students:', err);
     }
   };
 
@@ -465,10 +469,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     } catch (err) {
       setError(err.message);
     }
-  };
-
-  const handleLogout = async (reason = 'manual_sign_out') => {
-    await onLogout(reason);
   };
 
   const getElapsedTime = () => {

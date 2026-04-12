@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { format, addDays } from 'date-fns';
 import { getEmployeeEntries, getCurrentPayPeriod } from '../services/timeEntriesService';
 import { getEmployeeRates } from '../services/ratesService';
@@ -16,11 +16,7 @@ const PayPeriodOverview = ({ employeeId }) => {
   const [loading, setLoading] = useState(true);
   const [payPeriod, setPayPeriod] = useState(null);
 
-  useEffect(() => {
-    loadStats();
-  }, [employeeId]);
-
-  const loadStats = async () => {
+  const loadStats = useCallback(async () => {
     setLoading(true);
     try {
       const settings = await getSettings();
@@ -65,7 +61,11 @@ const PayPeriodOverview = ({ employeeId }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId]);
+
+  useEffect(() => {
+    loadStats();
+  }, [employeeId, loadStats]);
 
   const cardStyle = {
     backgroundColor: 'white',

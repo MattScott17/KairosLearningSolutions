@@ -51,7 +51,7 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
 
   // Auto-logout notices section
   const autoLogoutEmployees = Object.entries(employeeData)
-    .filter(([_, data]) => data.entries.some(e => e.isAutoClockOut));
+    .filter(([, data]) => data.entries.some(e => e.isAutoClockOut));
 
   if (autoLogoutEmployees.length > 0) {
     if (yPos > 250) { doc.addPage(); yPos = 20; }
@@ -66,7 +66,7 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
     doc.setFont(undefined, 'normal');
     yPos += 12;
 
-    autoLogoutEmployees.forEach(([_, data]) => {
+    autoLogoutEmployees.forEach(([, data]) => {
       doc.setFontSize(10);
       doc.text(`• ${data.name} - was auto-clocked out after 12 hours or at 11:59 PM (needs review)`, 18, yPos);
       yPos += 6;
@@ -76,7 +76,7 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
   }
 
   // Employee summary table
-  const summaryTableData = Object.entries(employeeData).map(([_, data]) => {
+  const summaryTableData = Object.entries(employeeData).map(([, data]) => {
     const hasAutoLogout = data.entries.some(e => e.isAutoClockOut);
     return [
       data.name,
@@ -216,12 +216,12 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
 
           ${(() => {
             const autoLogoutList = Object.entries(employeeData)
-              .filter(([_, data]) => data.entries.some(e => e.isAutoClockOut));
+              .filter(([, data]) => data.entries.some(e => e.isAutoClockOut));
             if (autoLogoutList.length === 0) return '';
             return `
               <div class="warning">
                 <strong>AUTO-LOGOUT ALERTS:</strong><br/>
-                ${autoLogoutList.map(([_, data]) => `${data.name} was auto-clocked out after 12 hours or at 11:59 PM and needs review`).join('<br/>')}
+                ${autoLogoutList.map(([, data]) => `${data.name} was auto-clocked out after 12 hours or at 11:59 PM and needs review`).join('<br/>')}
               </div>
             `;
           })()}
@@ -236,7 +236,7 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
               <th>Total Hours</th>
             </tr>
             ${Object.entries(employeeData)
-              .map(([_, data]) => `
+              .map(([, data]) => `
                 <tr>
                   <td>${data.name}</td>
                   <td>${data.tutoringHours.toFixed(2)}</td>
