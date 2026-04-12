@@ -130,7 +130,7 @@ export const clockIn = async (
 ) => {
   try {
     const existingEntry = await getActiveEntry(employeeId);
-    if (existingEntry) {
+    if (existingEntry && !existingEntry.clockOut) {
       throw new Error('You are already clocked in. Please clock out first.');
     }
 

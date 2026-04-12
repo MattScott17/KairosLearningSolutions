@@ -560,18 +560,20 @@ exports.autoClockOutTimeEntries = onSchedule(
           return;
         }
 
-        transaction.update(pending.entryDoc.ref, pending.updateData);
-
+        let sessionSnap = null;
         if (pending.entry.employeeId) {
           const sessionRef = getSessionRef(pending.entry.employeeId);
-          const sessionSnap = await transaction.get(sessionRef);
-          if (sessionSnap.exists && sessionSnap.data().activeEntryId === pending.entryDoc.id) {
-            transaction.set(sessionRef, {
-              activeEntryId: null,
-              activeEntryStartedAt: null,
-              lastClockActionAt: pending.appliedAt
-            }, { merge: true });
-          }
+          sessionSnap = await transaction.get(sessionRef);
+        }
+
+        transaction.update(pending.entryDoc.ref, pending.updateData);
+
+        if (sessionSnap?.exists && sessionSnap.data().activeEntryId === pending.entryDoc.id) {
+          transaction.set(sessionSnap.ref, {
+            activeEntryId: null,
+            activeEntryStartedAt: null,
+            lastClockActionAt: pending.appliedAt
+          }, { merge: true });
         }
 
         updates += 1;
