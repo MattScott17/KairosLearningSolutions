@@ -5,6 +5,7 @@ import PINPad from '../components/PINPad';
 import CalendarView from '../components/CalendarView';
 import PayPeriodOverview from '../components/PayPeriodOverview';
 import KairosLogo from '../components/KairosLogo';
+import FloorPlan from '../components/rooms/FloorPlan';
 import {
   clockIn,
   clockOut,
@@ -19,6 +20,9 @@ import {
 import { getActiveStudents, addStudent } from '../services/studentsService';
 import { verifyAdminPin, isAdmin } from '../services/authService';
 import { getSettings } from '../services/settingsService';
+import { getTodayInTimezone, normalizeTimezone, subscribeToRoomData } from '../services/roomsService';
+
+const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 
 const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [activeEntry, setActiveEntry] = useState(null);
@@ -47,6 +51,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [staySignedInTrigger, setStaySignedInTrigger] = useState(0);
   const [studentSearch, setStudentSearch] = useState('');
   const [recentStudentIds, setRecentStudentIds] = useState([]);
+  const [currentView, setCurrentView] = useState('clockIn');
+  const [roomBookings, setRoomBookings] = useState([]);
+  const [roomBlocks, setRoomBlocks] = useState([]);
+  const [roomTimezone, setRoomTimezone] = useState(localTimezone);
   const activeEntryRef = useRef(null);
   const displayedAutoClockOutEntryIdRef = useRef(null);
   const timezone = settings?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -178,6 +186,39 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     return () => clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    if (currentView !== 'floorplan') return undefined;
+
+    let cancelled = false;
+    let unsubscribe = () => {};
+
+    const loadRoomData = async () => {
+      try {
+        const appSettings = await getSettings();
+        if (cancelled) return;
+
+        const resolvedTimezone = normalizeTimezone(appSettings?.timezone || localTimezone);
+        const today = getTodayInTimezone(resolvedTimezone);
+        setRoomTimezone(resolvedTimezone);
+
+        unsubscribe = subscribeToRoomData(today, ({ bookings, blocks }) => {
+          if (cancelled) return;
+          setRoomBookings(bookings);
+          setRoomBlocks(blocks);
+        });
+      } catch (err) {
+        console.error('Failed to load room availability:', err);
+      }
+    };
+
+    loadRoomData();
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [currentView]);
+
   // Auto logout 40 seconds after clock in/out (show warning at 30 seconds)
   // Only triggers after a clock action, not on general inactivity
   // Disabled for admin users
@@ -287,9 +328,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       console.error('Error loading students:', err);
     }
   };
-
-  // View state: 'clockIn' | 'studentSelect' | 'payPeriod' | 'calendar'
-  const [currentView, setCurrentView] = useState('clockIn');
 
   const handleClockInClick = (type) => {
     setClockInType(type);
@@ -621,6 +659,22 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         {/* Quick Actions */}
         {!isMobile && (
           <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <button
+              onClick={() => setCurrentView('floorplan')}
+              style={{
+                width: '100%',
+                padding: '14px 16px',
+                backgroundColor: 'rgba(255,255,255,0.15)',
+                color: 'white',
+                border: '1px solid rgba(255,255,255,0.3)',
+                borderRadius: '12px',
+                fontSize: '15px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              Room Availability
+            </button>
             <button
               onClick={() => setCurrentView('payPeriod')}
               style={{
@@ -1065,6 +1119,18 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                 </button>
                 <CalendarView entries={myEntries} />
               </div>
+            </div>
+          )}
+
+          {currentView === 'floorplan' && (
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+              <FloorPlan
+                bookings={roomBookings}
+                blocks={roomBlocks}
+                todayDate={getTodayInTimezone(roomTimezone)}
+                timezone={roomTimezone}
+                onBack={() => setCurrentView('clockIn')}
+              />
             </div>
           )}
         </div>

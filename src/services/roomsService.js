@@ -2,18 +2,15 @@ import { DateTime } from 'luxon';
 import { functions, db } from '../firebase/config';
 import {
   collection,
-  deleteDoc,
   doc,
-  getDoc,
   getDocs,
   onSnapshot,
   orderBy,
   query,
-  setDoc,
-  writeBatch,
   where
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
+import { getCurrentDeviceId } from './authService';
 
 const ROOM_RESERVATIONS_COLLECTION = 'roomReservations';
 const ROOM_BLOCK_RULES_COLLECTION = 'roomBlockRules';
@@ -67,71 +64,6 @@ const compareByTime = (a, b) => {
   if (a.date !== b.date) return a.date.localeCompare(b.date);
   if (a.startHour !== b.startHour) return a.startHour - b.startHour;
   return (a.roomLabel || a.roomId).localeCompare(b.roomLabel || b.roomId);
-};
-
-const chunkArray = (items, size) => {
-  const chunks = [];
-  for (let index = 0; index < items.length; index += size) {
-    chunks.push(items.slice(index, index + size));
-  }
-  return chunks;
-};
-
-const buildBlockInstancesForRule = (rule, timezone) => {
-  const zone = getZone(timezone);
-  const now = DateTime.now().setZone(zone).startOf('day');
-  const start = DateTime.fromISO(rule.startDate, { zone }).startOf('day');
-  const end = rule.endDate
-    ? DateTime.fromISO(rule.endDate, { zone }).startOf('day')
-    : now.plus({ days: 89 });
-
-  const firstDate = start > now ? start : now;
-  const lastDate = end < now.plus({ days: 89 }) ? end : now.plus({ days: 89 });
-  const instances = [];
-
-  let cursor = firstDate;
-  while (cursor <= lastDate) {
-    const weekday = Number(cursor.toFormat('c')) % 7;
-    const matches = (() => {
-      switch (rule.recurrenceType) {
-        case 'once':
-          return cursor.toFormat('yyyy-MM-dd') === rule.startDate;
-        case 'daily':
-          return true;
-        case 'weekdays':
-          return weekday >= 1 && weekday <= 5;
-        case 'weekends':
-          return weekday === 0 || weekday === 6;
-        case 'weekly': {
-          const startDay = Number(DateTime.fromISO(rule.startDate, { zone }).toFormat('c')) % 7;
-          return weekday === startDay;
-        }
-        case 'custom':
-          return (rule.recurrenceDays || []).includes(weekday);
-        default:
-          return false;
-      }
-    })();
-
-    if (matches) {
-      const date = cursor.toFormat('yyyy-MM-dd');
-      for (let hour = rule.startHour; hour < rule.endHour; hour += 1) {
-        instances.push({
-          id: `${rule.roomId}_${date}_${hour}`,
-          roomId: rule.roomId,
-          date,
-          startHour: hour,
-          endHour: hour + 1,
-          title: rule.title,
-          ruleId: rule.id
-        });
-      }
-    }
-
-    cursor = cursor.plus({ days: 1 });
-  }
-
-  return instances;
 };
 
 const isPastSlot = (dateStr, hour, timezone) => {
@@ -307,69 +239,6 @@ export const createRoomBlockRule = async ({
   currentUser,
   timezone = DEFAULT_TIMEZONE
 }) => {
-  if (currentUser?.role === 'owner') {
-    const ruleRef = doc(collection(db, ROOM_BLOCK_RULES_COLLECTION));
-    const createdAt = new Date().toISOString();
-    const rule = {
-      id: ruleRef.id,
-      roomId,
-      title: String(title || '').trim(),
-      startHour,
-      endHour,
-      recurrenceType,
-      recurrenceDays: recurrenceType === 'custom' ? recurrenceDays : [],
-      startDate,
-      endDate,
-      active: true,
-      createdBy: currentUser.id,
-      createdAt
-    };
-
-    const instances = buildBlockInstancesForRule(rule, timezone);
-    for (const instance of instances) {
-      const [existingBooking, existingBlock] = await Promise.all([
-        getDoc(doc(db, ROOM_RESERVATIONS_COLLECTION, instance.id)),
-        getDoc(doc(db, ROOM_BLOCK_INSTANCES_COLLECTION, instance.id))
-      ]);
-
-      if (existingBooking.exists() || existingBlock.exists()) {
-        throw new Error('One or more room block hours already have a booking or block.');
-      }
-    }
-
-    await setDoc(ruleRef, {
-      roomId: rule.roomId,
-      title: rule.title,
-      startHour: rule.startHour,
-      endHour: rule.endHour,
-      recurrenceType: rule.recurrenceType,
-      recurrenceDays: rule.recurrenceDays,
-      startDate: rule.startDate,
-      endDate: rule.endDate,
-      active: rule.active,
-      createdBy: rule.createdBy,
-      createdAt: rule.createdAt
-    });
-
-    for (const chunk of chunkArray(instances, 400)) {
-      const batch = writeBatch(db);
-      chunk.forEach((instance) => {
-        batch.set(doc(db, ROOM_BLOCK_INSTANCES_COLLECTION, instance.id), {
-          roomId: instance.roomId,
-          date: instance.date,
-          startHour: instance.startHour,
-          endHour: instance.endHour,
-          title: instance.title,
-          ruleId: instance.ruleId,
-          createdAt
-        });
-      });
-      await batch.commit();
-    }
-
-    return { ruleId: ruleRef.id, createdInstances: instances.length };
-  }
-
   const response = await createRoomBlockRuleCallable({
     roomId,
     title,
@@ -379,30 +248,21 @@ export const createRoomBlockRule = async ({
     recurrenceDays,
     startDate,
     endDate,
-    adminPin
+    adminPin,
+    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
   });
 
   return response.data;
 };
 
 export const deleteRoomBlockRule = async ({ ruleId, adminPin, currentUser }) => {
-  if (currentUser?.role === 'owner') {
-    const instancesSnapshot = await getDocs(query(
-      collection(db, ROOM_BLOCK_INSTANCES_COLLECTION),
-      where('ruleId', '==', ruleId)
-    ));
-
-    for (const chunk of chunkArray(instancesSnapshot.docs, 400)) {
-      const batch = writeBatch(db);
-      chunk.forEach((docSnapshot) => batch.delete(docSnapshot.ref));
-      await batch.commit();
-    }
-
-    await deleteDoc(doc(db, ROOM_BLOCK_RULES_COLLECTION, ruleId));
-    return { ruleId };
-  }
-
-  const response = await deleteRoomBlockRuleCallable({ ruleId, adminPin });
+  const response = await deleteRoomBlockRuleCallable({
+    ruleId,
+    adminPin,
+    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+  });
   return response.data;
 };
 

@@ -246,7 +246,6 @@ const AdminRoomsTab = ({
     event.preventDefault();
     setSubmitting(true);
     setError('');
-
     try {
       await createRoomBlockRule({
         roomId: form.roomId,
@@ -593,6 +592,7 @@ const AdminRoomsTab = ({
           </div>
         )}
       </div>
+
     </div>
   );
 };

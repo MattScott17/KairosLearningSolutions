@@ -151,6 +151,47 @@ const getUserByPin = async (pin, { requireOwner = false } = {}) => {
   };
 };
 
+const getActiveOwnerSessionUser = async ({ userId, deviceId } = {}) => {
+  const trimmedUserId = String(userId || '').trim();
+  const trimmedDeviceId = String(deviceId || '').trim();
+
+  if (!trimmedUserId || !trimmedDeviceId) {
+    return null;
+  }
+
+  const [userSnap, sessionSnap] = await Promise.all([
+    db.collection(USERS_COLLECTION).doc(trimmedUserId).get(),
+    getSessionRef(trimmedUserId).get()
+  ]);
+
+  if (!userSnap.exists || !sessionSnap.exists) {
+    return null;
+  }
+
+  const userData = userSnap.data();
+  const sessionData = sessionSnap.data();
+
+  if (
+    !userData?.isActive ||
+    userData?.role !== 'owner' ||
+    sessionData?.status !== 'active' ||
+    sessionData?.activeDeviceId !== trimmedDeviceId
+  ) {
+    return null;
+  }
+
+  return {
+    id: userSnap.id,
+    ...userData
+  };
+};
+
+const getAuthorizedOwner = async ({ adminPin, ownerUserId, deviceId } = {}) => {
+  const sessionOwner = await getActiveOwnerSessionUser({ userId: ownerUserId, deviceId });
+  if (sessionOwner) return sessionOwner;
+  return getUserByPin(adminPin, { requireOwner: true });
+};
+
 const getRuleDateWindow = (rule, timezone) => {
   const now = DateTime.now().setZone(timezone).startOf('day');
   const ruleStart = DateTime.fromISO(rule.startDate, { zone: timezone }).startOf('day');
@@ -348,7 +389,9 @@ exports.createRoomBlockRule = onCall(async (request) => {
     recurrenceDays = [],
     startDate,
     endDate = null,
-    adminPin
+    adminPin,
+    ownerUserId,
+    deviceId
   } = request.data || {};
 
   const timezone = await getAppTimezone();
@@ -363,7 +406,7 @@ exports.createRoomBlockRule = onCall(async (request) => {
     endDate
   }, timezone);
 
-  const adminUser = await getUserByPin(adminPin, { requireOwner: true });
+  const adminUser = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId });
   const ruleRef = db.collection(ROOM_BLOCK_RULES_COLLECTION).doc();
   const createdAt = DateTime.utc().toISO();
   const rule = {
@@ -417,12 +460,12 @@ exports.createRoomBlockRule = onCall(async (request) => {
 });
 
 exports.deleteRoomBlockRule = onCall(async (request) => {
-  const { ruleId, adminPin } = request.data || {};
+  const { ruleId, adminPin, ownerUserId, deviceId } = request.data || {};
   if (!ruleId) {
     throw new HttpsError('invalid-argument', 'Rule ID is required.');
   }
 
-  await getUserByPin(adminPin, { requireOwner: true });
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId });
 
   const ruleRef = db.collection(ROOM_BLOCK_RULES_COLLECTION).doc(ruleId);
   const ruleSnap = await ruleRef.get();
