@@ -49,7 +49,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [recentStudentIds, setRecentStudentIds] = useState([]);
   const activeEntryRef = useRef(null);
   const displayedAutoClockOutEntryIdRef = useRef(null);
-  const timezone = settings?.timezone || 'America/New_York';
+  const timezone = settings?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const showAutoClockOutNotice = (entry) => {
     displayedAutoClockOutEntryIdRef.current = entry.id;

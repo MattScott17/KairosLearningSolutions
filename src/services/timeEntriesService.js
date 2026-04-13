@@ -22,7 +22,7 @@ const SESSIONS_COLLECTION = 'sessions';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
 const DEFAULT_PAY_PERIOD_START = '2025-01-26';
 const DEFAULT_PAY_PERIOD_LENGTH = 14;
-const DEFAULT_TIMEZONE = 'America/New_York';
+const DEFAULT_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const getSessionRef = (employeeId) => doc(db, SESSIONS_COLLECTION, employeeId);
 

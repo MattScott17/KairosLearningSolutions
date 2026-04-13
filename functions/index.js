@@ -569,7 +569,9 @@ exports.autoClockOutTimeEntries = onSchedule(
         transaction.update(pending.entryDoc.ref, pending.updateData);
 
         if (sessionSnap?.exists && sessionSnap.data().activeEntryId === pending.entryDoc.id) {
+          const currentVersion = sessionSnap.data().sessionVersion || 0;
           transaction.set(sessionSnap.ref, {
+            sessionVersion: currentVersion + 1,
             activeEntryId: null,
             activeEntryStartedAt: null,
             lastClockActionAt: pending.appliedAt
