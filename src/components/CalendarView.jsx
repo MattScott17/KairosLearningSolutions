@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isSameMonth, startOfWeek, endOfWeek } from 'date-fns';
+import { DateTime } from 'luxon';
 
-const CalendarView = ({ entries }) => {
+const CalendarView = ({ entries, timezone }) => {
+  const zone = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(new Date());
 
@@ -12,10 +14,13 @@ const CalendarView = ({ entries }) => {
   const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
   const calendarDays = eachDayOfInterval({ start: calendarStart, end: calendarEnd });
 
-  // Group entries by date
+  // Group entries by date — bucketed in the app's configured timezone (the
+  // same one used for clock-in/out day boundaries elsewhere), not the
+  // viewer's browser-local timezone, so an entry doesn't shift to the wrong
+  // calendar day when viewed from a different timezone than the kiosk.
   const entriesByDate = {};
   entries.forEach(entry => {
-    const date = format(new Date(entry.clockIn), 'yyyy-MM-dd');
+    const date = DateTime.fromISO(entry.clockIn, { zone: 'utc' }).setZone(zone).toFormat('yyyy-MM-dd');
     if (!entriesByDate[date]) {
       entriesByDate[date] = [];
     }
@@ -27,19 +32,17 @@ const CalendarView = ({ entries }) => {
     return entriesByDate[dateKey] || [];
   };
 
-  const hasEntries = (day) => {
-    return getDayEntries(day).length > 0;
-  };
-
   const goToPreviousMonth = () => {
     setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1));
+    setSelectedDate(null);
   };
 
   const goToNextMonth = () => {
     setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1));
+    setSelectedDate(null);
   };
 
-  const selectedEntries = getDayEntries(selectedDate);
+  const selectedEntries = selectedDate ? getDayEntries(selectedDate) : [];
   const selectedDateHours = selectedEntries.reduce((sum, entry) => sum + (entry.totalHours || 0), 0);
 
   const weekDays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -131,10 +134,10 @@ const CalendarView = ({ entries }) => {
         }}>
           {calendarDays.map((day, index) => {
             const isToday = isSameDay(day, new Date());
-            const isSelected = isSameDay(day, selectedDate);
+            const isSelected = Boolean(selectedDate) && isSameDay(day, selectedDate);
             const isCurrentMonth = isSameMonth(day, currentDate);
-            const dayHasEntries = hasEntries(day);
             const dayEntries = getDayEntries(day);
+            const dayHasEntries = dayEntries.length > 0;
             const dayHours = dayEntries.reduce((sum, e) => sum + (e.totalHours || 0), 0);
 
             return (
@@ -219,10 +222,10 @@ const CalendarView = ({ entries }) => {
         }}>
           <div>
             <div style={{ fontSize: '11px', color: '#8e8e93', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              {format(selectedDate, 'EEEE')}
+              {selectedDate ? format(selectedDate, 'EEEE') : 'Select a day'}
             </div>
             <div style={{ fontSize: '17px', fontWeight: 600, color: '#000', marginTop: '2px' }}>
-              {format(selectedDate, 'MMM d, yyyy')}
+              {selectedDate ? format(selectedDate, 'MMM d, yyyy') : ' '}
             </div>
           </div>
           {selectedEntries.length > 0 && (
@@ -284,8 +287,8 @@ const CalendarView = ({ entries }) => {
                     )}
                   </div>
                   <div style={{ fontSize: '11px', color: '#8e8e93', marginTop: '2px' }}>
-                    {format(new Date(entry.clockIn), 'h:mm a')}
-                    {entry.clockOut && ` – ${format(new Date(entry.clockOut), 'h:mm a')}`}
+                    {DateTime.fromISO(entry.clockIn, { zone: 'utc' }).setZone(zone).toFormat('h:mm a')}
+                    {entry.clockOut && ` – ${DateTime.fromISO(entry.clockOut, { zone: 'utc' }).setZone(zone).toFormat('h:mm a')}`}
                   </div>
                 </div>
 

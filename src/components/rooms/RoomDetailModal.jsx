@@ -9,7 +9,7 @@ const statusPillStyles = {
   free: { backgroundColor: '#ecfdf5', color: '#166534', border: '1px solid #bbf7d0' },
   booked: { backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' },
   blocked: { backgroundColor: '#f3f4f6', color: '#4b5563', border: '1px solid #d1d5db' },
-  past: { backgroundColor: '#f9fafb', color: '#9ca3af', border: '1px solid #e5e7eb' }
+  past: { backgroundColor: '#f9fafb', color: '#6b7280', border: '1px solid #e5e7eb' }
 };
 
 const RoomDetailModal = ({
@@ -40,7 +40,7 @@ const RoomDetailModal = ({
           const isInteractive = hourStatus.status === 'free' || hourStatus.status === 'booked';
           const statusLabel = (() => {
             if (hourStatus.status === 'free') return 'Free';
-            if (hourStatus.status === 'booked') return `Booked by ${hourStatus.employeeName}`;
+            if (hourStatus.status === 'booked') return `Booked by ${hourStatus.employeeName || 'a tutor'}`;
             if (hourStatus.status === 'blocked') return `Blocked${hourStatus.reason ? `: ${hourStatus.reason}` : ''}`;
             return 'Past';
           })();

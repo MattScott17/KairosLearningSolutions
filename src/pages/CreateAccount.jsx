@@ -11,6 +11,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(new Date());
   const submittingRef = useRef(false);
+  const pendingAdvanceTimeoutRef = useRef(null);
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
   const [windowHeight, setWindowHeight] = useState(window.innerHeight);
 
@@ -38,7 +39,17 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
       setIsPortrait(window.innerHeight > window.innerWidth);
     };
     window.addEventListener('resize', handleOrientationChange);
-    return () => window.removeEventListener('resize', handleOrientationChange);
+    window.addEventListener('orientationchange', handleOrientationChange);
+    if (window.screen?.orientation) {
+      window.screen.orientation.addEventListener('change', handleOrientationChange);
+    }
+    return () => {
+      window.removeEventListener('resize', handleOrientationChange);
+      window.removeEventListener('orientationchange', handleOrientationChange);
+      if (window.screen?.orientation) {
+        window.screen.orientation.removeEventListener('change', handleOrientationChange);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -55,6 +66,14 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
     return () => clearInterval(timer);
   }, []);
 
+  // If the user cancels (or otherwise unmounts this screen) within the 150ms
+  // auto-advance window, this must not fire — otherwise handleSubmit can
+  // still create the account (and call onSuccess on an unmounted screen)
+  // after the user believed they'd backed out.
+  useEffect(() => {
+    return () => clearTimeout(pendingAdvanceTimeoutRef.current);
+  }, []);
+
   const clearErrorSoon = () => {
     setTimeout(() => setError(''), 3000);
   };
@@ -65,13 +84,13 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
       const newPin = pin + num;
       setPin(newPin);
       if (newPin.length === 4) {
-        setTimeout(() => setStep(3), 150);
+        pendingAdvanceTimeoutRef.current = setTimeout(() => setStep(3), 150);
       }
     } else if (step === 3 && confirmPin.length < 4) {
       const newConfirm = confirmPin + num;
       setConfirmPin(newConfirm);
       if (newConfirm.length === 4) {
-        setTimeout(() => handleSubmit(newConfirm), 150);
+        pendingAdvanceTimeoutRef.current = setTimeout(() => handleSubmit(newConfirm), 150);
       }
     }
   };
@@ -104,7 +123,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
     setLoading(true);
     submittingRef.current = true;
     try {
-      const user = await createAccount(name, pin);
+      const user = await createAccount(name.trim(), pin);
       onSuccess(user);
     } catch (err) {
       setError(err.message || 'Failed to create account');
@@ -321,6 +340,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                   <input
                     type="text"
                     value={name}
+                    maxLength={60}
                     onChange={(e) => {
                       // Auto-capitalize first letter of each word
                       const value = e.target.value;
@@ -457,6 +477,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                     <button
                       onClick={handleBackspace}
                       disabled={loading}
+                      aria-label="Delete last digit"
                       style={{
                         width: `${buttonSize}px`,
                         height: `${buttonSize}px`,

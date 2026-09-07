@@ -6,7 +6,7 @@ A simple, efficient time tracking web application for homeschool and tutoring ce
 
 - **Simple PIN-based Authentication** - 4-digit PIN for quick login
 - **Clock In/Out System** - Track time for tutoring (with student) or teaching
-- **Auto Clock-Out** - Automatically clocks out after 8 hours
+- **Auto Clock-Out** - Automatically clocks out after 12 hours (or at 11:59 PM, whichever is sooner)
 - **Student Management** - Any tutor can add students, all can select from the list
 - **Edit with Admin Approval** - All edits require admin PIN and comments
 - **Admin Dashboard** - View all entries, edits, and generate reports
@@ -212,7 +212,7 @@ vercel --prod
 2. **Clock In**: Choose "Tutoring" (select student) or "Teaching"
 3. **Work**: The timer runs automatically
 4. **Clock Out**: Login again and click "Clock Out"
-5. **Auto Clock-Out**: If you forget, system clocks you out after 8 hours
+5. **Auto Clock-Out**: If you forget, system clocks you out after 12 hours (or at 11:59 PM, whichever is sooner)
 6. **Edit Required**: Next login will require you to verify the auto clock-out with admin PIN
 
 ### For Owner/Admin

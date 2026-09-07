@@ -244,8 +244,14 @@ const AdminRoomsTab = ({
 
   const handleCreateRule = async (event) => {
     event.preventDefault();
-    setSubmitting(true);
     setError('');
+
+    if (form.recurrenceType === 'custom' && form.recurrenceDays.length === 0) {
+      setError('Select at least one day for a custom recurrence.');
+      return;
+    }
+
+    setSubmitting(true);
     try {
       await createRoomBlockRule({
         roomId: form.roomId,
@@ -265,6 +271,7 @@ const AdminRoomsTab = ({
         title: '',
         recurrenceType: 'once',
         recurrenceDays: [],
+        startDate: getTodayInTimezone(timezone),
         endDate: ''
       }));
       await loadData();
@@ -276,7 +283,12 @@ const AdminRoomsTab = ({
     }
   };
 
-  const handleDeleteRule = async (ruleId) => {
+  const handleDeleteRule = async (ruleId, rule) => {
+    const label = rule?.title || 'this room block';
+    if (!window.confirm(`Delete "${label}"? This removes it and all its upcoming instances (up to 90 days out). This cannot be undone.`)) {
+      return;
+    }
+
     setError('');
     try {
       await deleteRoomBlockRule({ ruleId, currentUser: user });
@@ -581,7 +593,7 @@ const AdminRoomsTab = ({
 
                   <button
                     type="button"
-                    onClick={() => handleDeleteRule(rule.id)}
+                    onClick={() => handleDeleteRule(rule.id, rule)}
                     style={{ ...secondaryButtonStyle, color: '#b91c1c' }}
                   >
                     Delete

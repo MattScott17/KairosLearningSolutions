@@ -13,7 +13,7 @@ import {
   getAllEntries,
   createManualEntry
 } from '../services/timeEntriesService';
-import { getSettings, updateSettings } from '../services/settingsService';
+import { getSettings, updateSettings, updateResendApiKey } from '../services/settingsService';
 import {
   generatePayPeriodReport,
   generateCSV,
@@ -22,7 +22,7 @@ import {
 import { sendPayPeriodEmailResend } from '../services/resendService';
 import { getAllRates, updateEmployeeRates } from '../services/ratesService';
 import { getAllStudents, archiveStudent, reactivateStudent, getActiveStudents } from '../services/studentsService';
-import { getAllAccounts, deactivateAccount, reactivateAccount } from '../services/authService';
+import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin } from '../services/authService';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
@@ -38,6 +38,7 @@ const AdminPanel = ({ user, onBack }) => {
   const [success, setSuccess] = useState('');
   const [employees, setEmployees] = useState([]);
   const [editingRates, setEditingRates] = useState({});
+  const [originalRates, setOriginalRates] = useState({});
   const [editingEntry, setEditingEntry] = useState(null);
   const [editClockIn, setEditClockIn] = useState('');
   const [editClockOut, setEditClockOut] = useState('');
@@ -122,7 +123,9 @@ const AdminPanel = ({ user, onBack }) => {
       const data = await getSettings();
       setSettings(data);
       setOwnerEmail(data.ownerEmail || '');
-      setResendApiKey(data.resendApiKey || '');
+      // The real key is never sent to the client — this field is
+      // write-only. Left blank means "leave the configured key as-is".
+      setResendApiKey('');
       setPayPeriodStartDate(data.payPeriodStartDate || '2025-01-26');
       setPayPeriodLengthDays(data.payPeriodLengthDays || 14);
     } catch (err) {
@@ -151,6 +154,11 @@ const AdminPanel = ({ user, onBack }) => {
         };
       });
       setEditingRates(editing);
+      // Snapshot of what's actually on the server, so Save can skip any
+      // employee this admin never touched — without this, saving rewrites
+      // every employee's rate from this (possibly stale) snapshot, silently
+      // reverting a concurrent edit another admin made in the meantime.
+      setOriginalRates(editing);
     } catch (err) {
       console.error('Failed to load employees and rates:', err);
     }
@@ -169,12 +177,35 @@ const AdminPanel = ({ user, onBack }) => {
   const handleSaveRates = async () => {
     setLoading(true);
     try {
-      for (const [employeeId, empRates] of Object.entries(editingRates)) {
-        await updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate, empRates.adminRate);
-      }
+      // Only write employees actually edited since the last load — writing
+      // every employee from this (possibly stale) snapshot would silently
+      // revert a rate another admin saved concurrently.
+      const changedEntries = Object.entries(editingRates).filter(([employeeId, empRates]) => {
+        const original = originalRates[employeeId];
+        return !original
+          || String(original.tutoringRate) !== String(empRates.tutoringRate)
+          || String(original.teachingRate) !== String(empRates.teachingRate)
+          || String(original.adminRate) !== String(empRates.adminRate);
+      });
+
+      const results = await Promise.allSettled(
+        changedEntries.map(([employeeId, empRates]) => (
+          updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate, empRates.adminRate)
+        ))
+      );
+
       await loadEmployeesAndRates();
-      setSuccess('Rates updated successfully!');
-      setTimeout(() => setSuccess(''), 3000);
+
+      const failures = results.filter((result) => result.status === 'rejected');
+      if (failures.length > 0) {
+        setError(`Failed to save ${failures.length} of ${changedEntries.length} rate change(s). Please review and retry.`);
+      } else if (changedEntries.length === 0) {
+        setSuccess('No rate changes to save.');
+        setTimeout(() => setSuccess(''), 3000);
+      } else {
+        setSuccess('Rates updated successfully!');
+        setTimeout(() => setSuccess(''), 3000);
+      }
     } catch {
       setError('Failed to save rates');
     } finally {
@@ -192,7 +223,10 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
-  const handleArchiveStudent = async (studentId) => {
+  const handleArchiveStudent = async (studentId, studentName) => {
+    if (!window.confirm(`Archive ${studentName || 'this student'}? They'll be hidden from active pickers until reactivated.`)) {
+      return;
+    }
     try {
       await archiveStudent(studentId);
       await loadAllStudents();
@@ -231,23 +265,40 @@ const AdminPanel = ({ user, onBack }) => {
       return;
     }
     try {
-      await deactivateAccount(accountId);
+      await deactivateAccount(accountId, user);
       await loadAllAccounts();
       setSuccess('Account deactivated successfully!');
       setTimeout(() => setSuccess(''), 3000);
-    } catch {
-      setError('Failed to deactivate account');
+    } catch (err) {
+      setError(err.message || 'Failed to deactivate account');
     }
   };
 
   const handleReactivateAccount = async (accountId) => {
     try {
-      await reactivateAccount(accountId);
+      await reactivateAccount(accountId, user);
       await loadAllAccounts();
       setSuccess('Account reactivated successfully!');
       setTimeout(() => setSuccess(''), 3000);
-    } catch {
-      setError('Failed to reactivate account');
+    } catch (err) {
+      setError(err.message || 'Failed to reactivate account');
+    }
+  };
+
+  const handleResetPin = async (accountId, accountName) => {
+    const newPin = window.prompt(`Enter a new 4-digit PIN for ${accountName || 'this account'}:`);
+    if (newPin === null) return;
+    if (!/^\d{4}$/.test(newPin.trim())) {
+      setError('PIN must be exactly 4 digits.');
+      setTimeout(() => setError(''), 3000);
+      return;
+    }
+    try {
+      await resetUserPin(accountId, newPin.trim(), user);
+      setSuccess(`PIN updated for ${accountName || 'account'}.`);
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to reset PIN');
     }
   };
 
@@ -289,7 +340,7 @@ const AdminPanel = ({ user, onBack }) => {
         updates.clockOut = newClockOut.toISOString();
       }
 
-      await editTimeEntry(editingEntry.id, updates, true, editComment, user.name);
+      await editTimeEntry(editingEntry.id, updates, editComment, user.name, user);
       setEditingEntry(null);
       setEditComment('');
       await loadEntries();
@@ -306,10 +357,16 @@ const AdminPanel = ({ user, onBack }) => {
     if (!window.confirm(`Are you sure you want to permanently delete this time entry for ${entry.employeeName} on ${format(new Date(entry.clockIn), 'MMM d, yyyy')}? This cannot be undone.`)) {
       return;
     }
+    const reason = window.prompt('Reason for deleting this entry (required for the audit log):');
+    if (!reason || !reason.trim()) {
+      setError('A reason is required to delete a time entry');
+      setTimeout(() => setError(''), 3000);
+      return;
+    }
     setLoading(true);
     setError('');
     try {
-      await deleteTimeEntry(entry.id);
+      await deleteTimeEntry(entry.id, reason.trim(), user);
       setEditingEntry(null);
       await loadEntries();
       setSuccess('Time entry deleted successfully!');
@@ -324,14 +381,23 @@ const AdminPanel = ({ user, onBack }) => {
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     try {
+      // resendApiKey is intentionally excluded — it's write-only and goes
+      // through its own owner-gated Cloud Function, never through the
+      // publicly-readable settings doc.
       const newSettings = {
         ...settings,
         ownerEmail,
-        resendApiKey,
         payPeriodStartDate,
         payPeriodLengthDays: Number(payPeriodLengthDays)
       };
       await updateSettings(newSettings);
+
+      if (resendApiKey.trim()) {
+        await updateResendApiKey(resendApiKey.trim(), user);
+        newSettings.hasResendApiKey = true;
+        setResendApiKey('');
+      }
+
       setSettings(newSettings);
       setShowSettingsModal(false);
       setSuccess('Settings saved successfully!');
@@ -348,7 +414,7 @@ const AdminPanel = ({ user, onBack }) => {
       return;
     }
 
-    if (!resendApiKey) {
+    if (!settings?.hasResendApiKey) {
       setError('Please set Resend API key in settings first');
       setShowSettingsModal(true);
       return;
@@ -359,7 +425,7 @@ const AdminPanel = ({ user, onBack }) => {
 
     try {
       const employeeData = generatePayPeriodReport(entries, payPeriod);
-      await sendPayPeriodEmailResend(ownerEmail, employeeData, payPeriod, resendApiKey);
+      await sendPayPeriodEmailResend(ownerEmail, employeeData, payPeriod, user);
       setSuccess('Email sent successfully!');
       setTimeout(() => setSuccess(''), 5000);
     } catch (err) {
@@ -448,6 +514,17 @@ const AdminPanel = ({ user, onBack }) => {
       const clockOutDate = new Date(year, month - 1, day, clockOutHour, clockOutMin, 0, 0);
 
       if (clockOutDate <= clockInDate) {
+        // A clock-out time earlier than clock-in is far more often a typo
+        // (e.g. meant 5pm, typed 5am) than a genuine overnight shift for a
+        // tutoring center, so confirm before silently creating a 12+ hour
+        // entry instead of the couple-hour session the admin likely meant.
+        const proceed = window.confirm(
+          'Clock out time is before clock in time. This will be recorded as an overnight shift ending the next day. Continue?'
+        );
+        if (!proceed) {
+          setLoading(false);
+          return;
+        }
         clockOutDate.setDate(clockOutDate.getDate() + 1);
       }
 
@@ -461,7 +538,7 @@ const AdminPanel = ({ user, onBack }) => {
         clockOut: clockOutDate.toISOString(),
         notes: addEntryForm.notes,
         createdBy: user.name
-      }, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+      }, user);
 
       setShowAddEntryModal(false);
       setAddEntryForm({
@@ -691,12 +768,16 @@ const AdminPanel = ({ user, onBack }) => {
           </div>
           <button
             onClick={() => setShowSettingsModal(true)}
+            aria-label="Admin settings"
             style={{
               background: 'none',
               border: 'none',
               color: 'white',
               cursor: 'pointer',
-              padding: '4px'
+              padding: '12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
             }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -721,8 +802,8 @@ const AdminPanel = ({ user, onBack }) => {
           gap: isMobile ? '10px' : '0'
         }}>
           <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', flexShrink: 0 }}>
-            {['payroll', 'billing', 'students', 'accounts'].map(tab => {
-              const labels = { payroll: isMobile ? 'Hours' : 'Manage Employee Hours', billing: 'Billing', students: 'Students', accounts: 'Accounts' };
+            {['payroll', 'rates', 'billing', 'students', 'accounts'].map(tab => {
+              const labels = { payroll: isMobile ? 'Hours' : 'Manage Employee Hours', rates: 'Rates', billing: 'Billing', students: 'Students', accounts: 'Accounts' };
               return (
                 <button
                   key={tab}
@@ -785,9 +866,9 @@ const AdminPanel = ({ user, onBack }) => {
               CSV
             </button>
             {!isMobile && (
-              <button onClick={() => setShowSettingsModal(true)} style={{
+              <button onClick={() => setShowSettingsModal(true)} aria-label="Admin settings" style={{
                 ...secondaryButtonStyle,
-                padding: '10px 12px'
+                padding: '13px 14px'
               }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ display: 'block' }}>
                   <circle cx="12" cy="12" r="3" />
@@ -1122,8 +1203,8 @@ const AdminPanel = ({ user, onBack }) => {
                             textAlign: 'left'
                           }}
                         >
-                          <div>
-                            <h2 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>{group.name}</h2>
+                          <div style={{ minWidth: 0 }}>
+                            <h2 style={{ fontSize: '18px', fontWeight: 600, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.name}</h2>
                             <p style={{ fontSize: '14px', opacity: 0.8, margin: '4px 0 0' }}>
                               {employeeTotalHours.toFixed(2)} hours ({group.entries.length} entries)
                             </p>
@@ -1374,7 +1455,9 @@ const AdminPanel = ({ user, onBack }) => {
           {activeTab === 'billing' && (
             <CustomerBilling
               ownerEmail={ownerEmail}
-              resendApiKey={resendApiKey}
+              hasResendApiKey={Boolean(settings?.hasResendApiKey)}
+              currentUser={user}
+              timezone={settings?.timezone}
               onError={setError}
               onSuccess={setSuccess}
             />
@@ -1424,7 +1507,7 @@ const AdminPanel = ({ user, onBack }) => {
                         </div>
                       </div>
                       <button
-                        onClick={() => student.isActive ? handleArchiveStudent(student.id) : handleReactivateStudent(student.id)}
+                        onClick={() => student.isActive ? handleArchiveStudent(student.id, student.name) : handleReactivateStudent(student.id)}
                         style={{
                           padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
                           cursor: 'pointer', border: '1px solid',
@@ -1496,20 +1579,32 @@ const AdminPanel = ({ user, onBack }) => {
                           {account.isActive === false && <span style={{ color: '#dc2626', marginLeft: '8px' }}>Inactive</span>}
                         </div>
                       </div>
-                      {account.id !== user.id && (
+                      <div style={{ display: 'flex', gap: '8px' }}>
                         <button
-                          onClick={() => account.isActive !== false ? handleDeactivateAccount(account.id) : handleReactivateAccount(account.id)}
+                          onClick={() => handleResetPin(account.id, account.name)}
                           style={{
                             padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
-                            cursor: 'pointer', border: '1px solid',
-                            borderColor: account.isActive !== false ? '#fecaca' : '#bbf7d0',
-                            backgroundColor: account.isActive !== false ? '#fef2f2' : '#f0fdf4',
-                            color: account.isActive !== false ? '#dc2626' : '#16a34a'
+                            cursor: 'pointer', border: '1px solid #bfdbfe',
+                            backgroundColor: '#eff6ff', color: '#2563eb'
                           }}
                         >
-                          {account.isActive !== false ? 'Deactivate' : 'Reactivate'}
+                          Reset PIN
                         </button>
-                      )}
+                        {account.id !== user.id && (
+                          <button
+                            onClick={() => account.isActive !== false ? handleDeactivateAccount(account.id) : handleReactivateAccount(account.id)}
+                            style={{
+                              padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
+                              cursor: 'pointer', border: '1px solid',
+                              borderColor: account.isActive !== false ? '#fecaca' : '#bbf7d0',
+                              backgroundColor: account.isActive !== false ? '#fef2f2' : '#f0fdf4',
+                              color: account.isActive !== false ? '#dc2626' : '#16a34a'
+                            }}
+                          >
+                            {account.isActive !== false ? 'Deactivate' : 'Reactivate'}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
               </div>
@@ -1558,15 +1653,14 @@ const AdminPanel = ({ user, onBack }) => {
 
             <div>
               <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Resend API Key
+                Resend API Key {settings?.hasResendApiKey && <span style={{ color: '#16a34a', fontWeight: 400 }}>(configured)</span>}
               </label>
               <input
                 type="password"
                 value={resendApiKey}
                 onChange={(e) => setResendApiKey(e.target.value)}
                 style={inputStyle}
-                placeholder="re_..."
-                required
+                placeholder={settings?.hasResendApiKey ? 'Leave blank to keep current key' : 're_...'}
               />
               <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
                 Get your API key from resend.com/api-keys
@@ -1886,6 +1980,7 @@ const AdminPanel = ({ user, onBack }) => {
             <input
               type="date"
               value={addEntryForm.date}
+              max={format(new Date(), 'yyyy-MM-dd')}
               onChange={(e) => handleAddEntryFormChange('date', e.target.value)}
               style={inputStyle}
             />

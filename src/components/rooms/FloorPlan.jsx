@@ -35,7 +35,7 @@ const roomBoxStyle = (backgroundColor, clickable) => ({
 const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack }) => {
   const [selectedRoomId, setSelectedRoomId] = useState(null);
   const [bookingRequest, setBookingRequest] = useState(null);
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -52,7 +52,10 @@ const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack }) => {
       statuses[room.id] = getRoomStatus(room.id, bookings, blocks, todayDate, timezone);
     });
     return statuses;
-  }, [bookings, blocks, todayDate, timezone]);
+    // tick isn't read here but forces a recompute every minute, since
+    // getRoomStatus reads the wall clock internally (green/red/grey can
+    // flip with no prop change at all).
+  }, [bookings, blocks, todayDate, timezone, tick]);
 
   const openRoom = (roomId) => {
     const room = roomLookup[roomId];

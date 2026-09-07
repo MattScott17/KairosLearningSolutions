@@ -2,7 +2,6 @@ import { DateTime } from 'luxon';
 import { functions, db } from '../firebase/config';
 import {
   collection,
-  doc,
   getDocs,
   onSnapshot,
   orderBy,
@@ -180,12 +179,19 @@ export const subscribeToRoomData = (todayDate, callback) => {
 
   let latestBookings = null;
   let latestBlocks = null;
+  // Once a listener errors, the Firestore SDK terminates it permanently (no
+  // auto-retry) — this stays true for the rest of the subscription's
+  // lifetime rather than just the one callback at the moment of failure, so
+  // the "stale" banner doesn't clear on the next update from the OTHER,
+  // still-healthy listener while this one's data is frozen forever.
+  let isStale = false;
 
   const emit = () => {
     if (!latestBookings || !latestBlocks) return;
     callback({
       bookings: latestBookings,
-      blocks: latestBlocks
+      blocks: latestBlocks,
+      stale: isStale
     });
   };
 
@@ -195,6 +201,12 @@ export const subscribeToRoomData = (todayDate, callback) => {
       ...docSnapshot.data()
     }));
     emit();
+  }, (error) => {
+    // A dropped connection stops further updates; the floor plan otherwise
+    // freezes on stale data with no indication anything is wrong.
+    console.error('Room reservations listener error:', error);
+    isStale = true;
+    callback({ bookings: latestBookings || [], blocks: latestBlocks || [], stale: true });
   });
 
   const unsubscribeBlocks = onSnapshot(blocksQuery, (snapshot) => {
@@ -203,6 +215,10 @@ export const subscribeToRoomData = (todayDate, callback) => {
       ...docSnapshot.data()
     }));
     emit();
+  }, (error) => {
+    console.error('Room blocks listener error:', error);
+    isStale = true;
+    callback({ bookings: latestBookings || [], blocks: latestBlocks || [], stale: true });
   });
 
   return () => {
@@ -217,12 +233,12 @@ export const reserveRoomSlot = async ({ roomId, date, startHour, pin }) => {
 };
 
 export const cancelRoomReservation = async ({ bookingId, pin, currentUser }) => {
-  if (currentUser?.role === 'owner') {
-    await deleteDoc(doc(db, ROOM_RESERVATIONS_COLLECTION, bookingId));
-    return { bookingId };
-  }
-
-  const response = await cancelRoomReservationCallable({ bookingId, pin });
+  const response = await cancelRoomReservationCallable({
+    bookingId,
+    pin,
+    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+  });
   return response.data;
 };
 
@@ -236,8 +252,7 @@ export const createRoomBlockRule = async ({
   startDate,
   endDate,
   adminPin,
-  currentUser,
-  timezone = DEFAULT_TIMEZONE
+  currentUser
 }) => {
   const response = await createRoomBlockRuleCallable({
     roomId,
@@ -283,9 +298,12 @@ export const getAllBlockRules = async () => {
   return snapshot.docs
     .map((docSnapshot) => ({ id: docSnapshot.id, ...docSnapshot.data() }))
     .sort((a, b) => {
-      if (a.roomId !== b.roomId) return a.roomId.localeCompare(b.roomId);
-      if (a.startDate !== b.startDate) return a.startDate.localeCompare(b.startDate);
-      return a.startHour - b.startHour;
+      // Defensive against a malformed/manually-edited rule doc missing a
+      // field this sort depends on — a TypeError here would break the
+      // entire admin rules list, not just the one bad row.
+      if ((a.roomId || '') !== (b.roomId || '')) return (a.roomId || '').localeCompare(b.roomId || '');
+      if ((a.startDate || '') !== (b.startDate || '')) return (a.startDate || '').localeCompare(b.startDate || '');
+      return (a.startHour || 0) - (b.startHour || 0);
     });
 };
 
