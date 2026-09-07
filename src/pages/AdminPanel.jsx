@@ -106,7 +106,7 @@ const AdminPanel = ({ user, onBack }) => {
     setLoading(true);
     try {
       const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
-      setEntries(data.filter(entry => entry.clockOut && entry.totalHours > 0));
+      setEntries(data.filter(entry => entry.clockOut));
     } catch {
       setError('Failed to load entries');
     } finally {
@@ -448,7 +448,7 @@ const AdminPanel = ({ user, onBack }) => {
     setError('');
     try {
       const periodEntries = await getAllEntries(period.start, period.end);
-      const completedEntries = periodEntries.filter(entry => entry.clockOut && entry.totalHours > 0);
+      const completedEntries = periodEntries.filter(entry => entry.clockOut);
 
       if (completedEntries.length === 0) {
         setError('No completed entries found for this pay period.');
@@ -794,12 +794,14 @@ const AdminPanel = ({ user, onBack }) => {
         <div style={{
           backgroundColor: 'white',
           borderBottom: '1px solid #e5e7eb',
-          padding: isMobile ? '12px 16px' : '16px 32px',
+          padding: isMobile ? '12px 16px' : '12px 24px',
           display: 'flex',
           flexDirection: isMobile ? 'column' : 'row',
+          flexWrap: 'wrap',
           justifyContent: 'space-between',
           alignItems: isMobile ? 'stretch' : 'center',
-          gap: isMobile ? '10px' : '0'
+          rowGap: '10px',
+          columnGap: '12px'
         }}>
           <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', flexShrink: 0 }}>
             {['payroll', 'rates', 'billing', 'students', 'accounts'].map(tab => {
@@ -809,10 +811,10 @@ const AdminPanel = ({ user, onBack }) => {
                   key={tab}
                   onClick={() => setActiveTab(tab)}
                   style={{
-                    padding: isMobile ? '8px 14px' : '10px 20px',
+                    padding: isMobile ? '8px 14px' : '8px 14px',
                     borderRadius: '8px',
                     border: 'none',
-                    fontSize: isMobile ? '13px' : '14px',
+                    fontSize: isMobile ? '13px' : '13px',
                     fontWeight: 500,
                     cursor: 'pointer',
                     backgroundColor: activeTab === tab ? '#4e6b35' : '#f3f4f6',
@@ -826,7 +828,7 @@ const AdminPanel = ({ user, onBack }) => {
               );
             })}
           </div>
-          <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+          <div style={{ display: 'flex', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
             {activeTab === 'payroll' && (
               <button
                 onClick={() => {
@@ -835,8 +837,8 @@ const AdminPanel = ({ user, onBack }) => {
                 }}
                 style={{
                   ...primaryButtonStyle,
-                  padding: isMobile ? '8px 12px' : '12px 24px',
-                  fontSize: isMobile ? '12px' : '14px',
+                  padding: isMobile ? '8px 12px' : '9px 16px',
+                  fontSize: isMobile ? '12px' : '13px',
                   backgroundColor: '#2563eb',
                   flex: isMobile ? 1 : 'none'
                 }}
@@ -849,18 +851,18 @@ const AdminPanel = ({ user, onBack }) => {
               disabled={loading}
               style={{
                 ...primaryButtonStyle,
-                padding: isMobile ? '8px 12px' : '12px 24px',
-                fontSize: isMobile ? '12px' : '14px',
+                padding: isMobile ? '8px 12px' : '9px 16px',
+                fontSize: isMobile ? '12px' : '13px',
                 opacity: loading ? 0.6 : 1,
                 flex: isMobile ? 1 : 'none'
               }}
             >
-              {isMobile ? 'Email' : 'Send Email Report'}
+              {isMobile ? 'Email' : 'Email Report'}
             </button>
             <button onClick={handleExportCSV} style={{
               ...secondaryButtonStyle,
-              padding: isMobile ? '8px 12px' : '12px 24px',
-              fontSize: isMobile ? '12px' : '14px',
+              padding: isMobile ? '8px 12px' : '9px 16px',
+              fontSize: isMobile ? '12px' : '13px',
               flex: isMobile ? 1 : 'none'
             }}>
               CSV
@@ -868,7 +870,7 @@ const AdminPanel = ({ user, onBack }) => {
             {!isMobile && (
               <button onClick={() => setShowSettingsModal(true)} aria-label="Admin settings" style={{
                 ...secondaryButtonStyle,
-                padding: '13px 14px'
+                padding: '9px 11px'
               }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ display: 'block' }}>
                   <circle cx="12" cy="12" r="3" />
