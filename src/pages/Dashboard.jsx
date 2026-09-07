@@ -585,7 +585,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const getElapsedTime = () => {
     if (!activeEntry || !activeEntry.clockIn) return '00:00:00';
     const start = new Date(activeEntry.clockIn);
-    const diffMs = now - start;
+    // Clamp to 0: right after switching activity types, the new entry's
+    // server clockIn timestamp can be a moment ahead of the client's local
+    // clock, making this briefly negative (rendered as "-1:-1:-1").
+    const diffMs = Math.max(0, now - start);
     const hours = Math.floor(diffMs / 3600000);
     const minutes = Math.floor((diffMs % 3600000) / 60000);
     const seconds = Math.floor((diffMs % 60000) / 1000);
