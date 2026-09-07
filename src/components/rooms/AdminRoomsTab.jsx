@@ -568,6 +568,7 @@ const AdminRoomsTab = ({
           <div style={{ display: 'grid', gap: '12px' }}>
             {rules.map((rule) => {
               const room = ROOMS.find((item) => item.id === rule.roomId);
+              const isExpired = rule.endDate && rule.endDate < getTodayInTimezone(timezone);
               return (
                 <div key={rule.id} style={{
                   border: '1px solid #e5e7eb',
@@ -577,11 +578,26 @@ const AdminRoomsTab = ({
                   justifyContent: 'space-between',
                   alignItems: isMobile ? 'stretch' : 'center',
                   flexDirection: isMobile ? 'column' : 'row',
-                  gap: '12px'
+                  gap: '12px',
+                  opacity: isExpired ? 0.6 : 1
                 }}>
                   <div>
                     <div style={{ fontWeight: 700, color: '#111827' }}>
                       {room?.label || rule.roomId} · {rule.title}
+                      {isExpired && (
+                        <span style={{
+                          marginLeft: '8px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          color: '#b91c1c',
+                          backgroundColor: '#fef2f2',
+                          border: '1px solid #fecaca',
+                          borderRadius: '6px',
+                          padding: '2px 6px'
+                        }}>
+                          EXPIRED {rule.endDate}
+                        </span>
+                      )}
                     </div>
                     <div style={{ marginTop: '4px', color: '#6b7280', fontSize: '14px' }}>
                       {formatHourLabel(rule.startHour).split(' - ')[0]} - {formatHourLabel(rule.endHour - 1).split(' - ')[1]}
