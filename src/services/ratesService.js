@@ -44,9 +44,9 @@ export const updateEmployeeRates = async (employeeId, tutoringRate, teachingRate
 
     const ratesData = {
       employeeId,
-      tutoringRate: parseFloat(tutoringRate) || 0,
-      teachingRate: parseFloat(teachingRate) || 0,
-      adminRate: parseFloat(adminRate) || 0,
+      tutoringRate: Math.max(0, parseFloat(tutoringRate) || 0),
+      teachingRate: Math.max(0, parseFloat(teachingRate) || 0),
+      adminRate: Math.max(0, parseFloat(adminRate) || 0),
       updatedAt: new Date().toISOString()
     };
 
@@ -77,40 +77,3 @@ export const getAllRates = async () => {
   }
 };
 
-/**
- * Calculate pay for time entries
- */
-export const calculatePay = (entries, rates) => {
-  let totalPay = 0;
-  let tutoringPay = 0;
-  let teachingPay = 0;
-  let adminPay = 0;
-
-  entries.forEach(entry => {
-    const employeeRates = rates[entry.employeeId];
-    if (!employeeRates) return;
-
-    const hours = entry.totalHours || 0;
-
-    if (entry.type === 'tutoring') {
-      const pay = hours * employeeRates.tutoringRate;
-      tutoringPay += pay;
-      totalPay += pay;
-    } else if (entry.type === 'teaching') {
-      const pay = hours * employeeRates.teachingRate;
-      teachingPay += pay;
-      totalPay += pay;
-    } else if (entry.type === 'admin') {
-      const pay = hours * (employeeRates.adminRate || 0);
-      adminPay += pay;
-      totalPay += pay;
-    }
-  });
-
-  return {
-    totalPay: parseFloat(totalPay.toFixed(2)),
-    tutoringPay: parseFloat(tutoringPay.toFixed(2)),
-    teachingPay: parseFloat(teachingPay.toFixed(2)),
-    adminPay: parseFloat(adminPay.toFixed(2))
-  };
-};

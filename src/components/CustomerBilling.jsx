@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { format } from 'date-fns';
 import Modal from './Modal';
 import {
@@ -12,7 +12,7 @@ import { getAllEntries } from '../services/timeEntriesService';
 import { getActiveStudents } from '../services/studentsService';
 import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV } from '../services/customerEmailService';
 
-const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
+const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
   const [loading, setLoading] = useState(false);
   const [studentBilling, setStudentBilling] = useState({});
   const [students, setStudents] = useState([]);
@@ -20,7 +20,7 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
   const [editingRates, setEditingRates] = useState({});
   const [totals, setTotals] = useState({ totalHours: 0, totalAmount: 0, totalStudents: 0 });
 
-  const weekRange = getCurrentWeek();
+  const weekRange = useMemo(() => getCurrentWeek(timezone), [timezone]);
 
   const loadBillingData = useCallback(async () => {
     setLoading(true);
@@ -97,7 +97,7 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
       onError('Please set owner email in settings first');
       return;
     }
-    if (!resendApiKey) {
+    if (!hasResendApiKey) {
       onError('Please set Resend API key in settings first');
       return;
     }
@@ -107,7 +107,7 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
         ownerEmail,
         studentBilling,
         weekRange,
-        resendApiKey,
+        currentUser,
         { name: 'Tutoring Center' }
       );
       onSuccess('Customer billing email sent successfully!');
@@ -130,7 +130,8 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
   const handleExportCSV = () => {
     try {
       const csv = generateCustomerBillingCSV(studentBilling);
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      // Prepend a UTF-8 BOM so Excel doesn't mangle accented/non-Latin characters.
+      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
       const link = document.createElement('a');
       const url = URL.createObjectURL(blob);
       link.setAttribute('href', url);
@@ -246,6 +247,20 @@ const CustomerBilling = ({ ownerEmail, resendApiKey, onError, onSuccess }) => {
                 <div style={{ fontSize: '17px', fontWeight: 700 }}>{student.studentName}</div>
                 {student.parentEmail && (
                   <div style={{ fontSize: '13px', opacity: 0.8, marginTop: '2px' }}>{student.parentEmail}</div>
+                )}
+                {!student.rateConfigured && (
+                  <div style={{
+                    marginTop: '4px',
+                    display: 'inline-block',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    backgroundColor: '#fef3c7',
+                    color: '#92400e'
+                  }}>
+                    No rate set — not billed
+                  </div>
                 )}
               </div>
               <div style={{ textAlign: 'right' }}>

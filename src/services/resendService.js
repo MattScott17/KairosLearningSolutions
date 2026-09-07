@@ -1,6 +1,20 @@
 import { format, addDays } from 'date-fns';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { httpsCallable } from 'firebase/functions';
+import { functions } from '../firebase/config';
+import { getCurrentDeviceId } from './authService';
+
+const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
+
+// Employee/student names are free-text and end up interpolated into HTML
+// email bodies below; escape them so a name can't inject markup/attributes.
+const escapeHtml = (value) => String(value)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
 
 /**
  * Generate PDF report for pay period
@@ -67,8 +81,15 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
     yPos += 12;
 
     autoLogoutEmployees.forEach(([, data]) => {
+      // Without this, a period with enough auto-clocked-out employees runs
+      // yPos past the page height and the remaining alerts render off-canvas
+      // — silently dropping payroll-relevant review flags from the PDF.
+      if (yPos > 270) {
+        doc.addPage();
+        yPos = 20;
+      }
       doc.setFontSize(10);
-      doc.text(`• ${data.name} - was auto-clocked out after 12 hours or at 11:59 PM (needs review)`, 18, yPos);
+      doc.text(`• ${data.name} - was auto-clocked out after 12 hours or at 11:59 PM (needs review)`, 18, yPos, { maxWidth: 174 });
       yPos += 6;
     });
 
@@ -113,7 +134,7 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
 /**
  * Send email via Resend API with PDF attachment
  */
-export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod, apiKey) => {
+export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod, currentUser) => {
   try {
     const { start, end } = payPeriod;
     const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(addDays(end, -1), 'MM/dd/yyyy')}`;
@@ -221,7 +242,7 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
             return `
               <div class="warning">
                 <strong>AUTO-LOGOUT ALERTS:</strong><br/>
-                ${autoLogoutList.map(([, data]) => `${data.name} was auto-clocked out after 12 hours or at 11:59 PM and needs review`).join('<br/>')}
+                ${autoLogoutList.map(([, data]) => `${escapeHtml(data.name)} was auto-clocked out after 12 hours or at 11:59 PM and needs review`).join('<br/>')}
               </div>
             `;
           })()}
@@ -238,7 +259,7 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
             ${Object.entries(employeeData)
               .map(([, data]) => `
                 <tr>
-                  <td>${data.name}</td>
+                  <td>${escapeHtml(data.name)}</td>
                   <td>${data.tutoringHours.toFixed(2)}</td>
                   <td>${data.teachingHours.toFixed(2)}</td>
                   <td>${data.adminHours.toFixed(2)}</td>
@@ -254,45 +275,21 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
       </html>
     `;
 
-    // Send via Resend API
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from: 'Time Tracker <onboarding@resend.dev>', // Use your verified domain in production
-        to: [toEmail],
-        subject: `Pay Period Report: ${dateRange}`,
-        html: htmlBody,
-        attachments: [
-          {
-            filename: `pay-period-${format(start, 'yyyy-MM-dd')}.pdf`,
-            content: pdfBase64
-          }
-        ]
-      })
+    // Send via a Cloud Function: Resend's API doesn't support CORS, so it
+    // can never be called directly from the browser.
+    const response = await sendReportEmailCallable({
+      toEmail,
+      subject: `Pay Period Report: ${dateRange}`,
+      htmlBody,
+      pdfBase64,
+      pdfFilename: `pay-period-${format(start, 'yyyy-MM-dd')}.pdf`,
+      ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+      deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
     });
 
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.message || 'Failed to send email');
-    }
-
-    const result = await response.json();
-    return result;
+    return response.data;
   } catch (error) {
     console.error('Error sending email via Resend:', error);
     throw error;
   }
-};
-
-/**
- * Download PDF locally
- */
-export const downloadPayPeriodPDF = (employeeData, payPeriod) => {
-  const pdf = generatePayPeriodPDF(employeeData, payPeriod);
-  const filename = `pay-period-${format(payPeriod.start, 'yyyy-MM-dd')}.pdf`;
-  pdf.save(filename);
 };

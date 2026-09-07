@@ -4,13 +4,15 @@ const PINPad = ({
   onComplete,
   title = "Enter PIN",
   maxLength = 4,
-  variant = 'default'
+  variant = 'default',
+  disabled = false
 }) => {
   const [pin, setPin] = useState('');
   const isKiosk = variant === 'kiosk';
   const isIos = variant === 'ios';
 
   const handleNumberClick = (num) => {
+    if (disabled) return;
     if (pin.length < maxLength) {
       const newPin = pin + num;
       setPin(newPin);
@@ -52,6 +54,7 @@ const PINPad = ({
               <button
                 key={num}
                 onClick={() => handleNumberClick(num.toString())}
+                disabled={disabled}
                 className="w-16 h-16 rounded-full bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-2xl font-medium text-gray-800 transition-colors"
               >
                 {num}
@@ -60,12 +63,15 @@ const PINPad = ({
             <div className="w-16 h-16" /> {/* Empty space */}
             <button
               onClick={() => handleNumberClick('0')}
+              disabled={disabled}
               className="w-16 h-16 rounded-full bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-2xl font-medium text-gray-800 transition-colors"
             >
               0
             </button>
             <button
               onClick={handleBackspace}
+              disabled={disabled}
+              aria-label="Delete last digit"
               className="w-16 h-16 rounded-full hover:bg-gray-100 active:bg-gray-200 text-gray-500 transition-colors flex items-center justify-center"
             >
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -108,6 +114,7 @@ const PINPad = ({
               <button
                 key={num}
                 onClick={() => handleNumberClick(num.toString())}
+                disabled={disabled}
                 className="h-16 w-16 text-2xl font-semibold bg-slate-100 border border-slate-200 rounded-full text-slate-900 shadow-sm active:scale-95 transition"
               >
                 {num}
@@ -115,18 +122,22 @@ const PINPad = ({
             ))}
             <button
               onClick={() => setPin('')}
+              disabled={disabled}
               className="h-12 text-sm font-semibold text-slate-500 bg-transparent rounded-full active:scale-95 transition"
             >
               Clear
             </button>
             <button
               onClick={() => handleNumberClick('0')}
+              disabled={disabled}
               className="h-16 w-16 text-2xl font-semibold bg-slate-100 border border-slate-200 rounded-full text-slate-900 shadow-sm active:scale-95 transition"
             >
               0
             </button>
             <button
               onClick={handleBackspace}
+              disabled={disabled}
+              aria-label="Delete last digit"
               className="h-12 text-sm font-semibold text-slate-500 bg-transparent rounded-full active:scale-95 transition"
             >
               Delete
@@ -166,6 +177,7 @@ const PINPad = ({
           <button
             key={num}
             onClick={() => handleNumberClick(num.toString())}
+            disabled={disabled}
             className="h-16 text-2xl font-semibold bg-white border-2 border-gray-300 rounded-lg hover:bg-kairos-light/20 hover:border-kairos active:bg-kairos-light/30 transition-colors"
           >
             {num}
@@ -173,18 +185,22 @@ const PINPad = ({
         ))}
         <button
           onClick={() => setPin('')}
+          disabled={disabled}
           className="h-16 text-base font-semibold bg-red-50 border-2 border-red-300 rounded-lg hover:bg-red-100 active:bg-red-200 transition-colors"
         >
           Clear
         </button>
         <button
           onClick={() => handleNumberClick('0')}
+          disabled={disabled}
           className="h-16 text-2xl font-semibold bg-white border-2 border-gray-300 rounded-lg hover:bg-kairos-light/20 hover:border-kairos active:bg-kairos-light/30 transition-colors"
         >
           0
         </button>
         <button
           onClick={handleBackspace}
+          disabled={disabled}
+          aria-label="Delete last digit"
           className="h-16 text-base font-semibold bg-gray-100 border-2 border-gray-300 rounded-lg hover:bg-gray-200 active:bg-gray-300 transition-colors"
         >
           ←

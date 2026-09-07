@@ -1,8 +1,6 @@
-import { db } from '../firebase/config';
+import { db, functions } from '../firebase/config';
 import {
-  addDoc,
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -10,21 +8,27 @@ import {
   onSnapshot,
   orderBy,
   query,
-  runTransaction,
-  updateDoc,
   where
 } from 'firebase/firestore';
-import { addMonths, addWeeks, format, isAfter, isBefore } from 'date-fns';
+import { httpsCallable } from 'firebase/functions';
+import { addDays, format, isAfter, isBefore } from 'date-fns';
 import { DateTime } from 'luxon';
+import { getCurrentDeviceId } from './authService';
 
 const TIME_ENTRIES_COLLECTION = 'timeEntries';
-const SESSIONS_COLLECTION = 'sessions';
+const deleteTimeEntryCallable = httpsCallable(functions, 'deleteTimeEntry');
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
 const DEFAULT_PAY_PERIOD_START = '2025-01-26';
 const DEFAULT_PAY_PERIOD_LENGTH = 14;
-const DEFAULT_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const getSessionRef = (employeeId) => doc(db, SESSIONS_COLLECTION, employeeId);
+// A zero/negative length would make the while loops in getPayPeriodStart
+// step away from (or never past) the target date and spin forever.
+const resolvePayPeriodLength = (payPeriodLengthDays) => (
+  Number.isInteger(payPeriodLengthDays) && payPeriodLengthDays > 0
+    ? payPeriodLengthDays
+    : DEFAULT_PAY_PERIOD_LENGTH
+);
+const DEFAULT_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const getAutoClockOutDetails = (clockInISO, timezone = DEFAULT_TIMEZONE) => {
   const tz = timezone || DEFAULT_TIMEZONE;
@@ -66,17 +70,13 @@ const parseLocalDate = (dateStr) => {
   return new Date(y, m - 1, d);
 };
 
-const addPayPeriodLength = (date, lengthDays) => {
-  if (lengthDays === 7) return addWeeks(date, 1);
-  if (lengthDays === 14) return addWeeks(date, 2);
-  return addMonths(date, 1);
-};
+// A plain day-count step works for any payPeriodLengthDays (7, 14, or a
+// genuine custom value) — the previous version only special-cased 7/14 and
+// silently fell back to "one calendar month" for anything else, ignoring
+// the actual configured length entirely.
+const addPayPeriodLength = (date, lengthDays) => addDays(date, lengthDays);
 
-const subtractPayPeriodLength = (date, lengthDays) => {
-  if (lengthDays === 7) return addWeeks(date, -1);
-  if (lengthDays === 14) return addWeeks(date, -2);
-  return addMonths(date, -1);
-};
+const subtractPayPeriodLength = (date, lengthDays) => addDays(date, -lengthDays);
 
 export const roundToNearest15 = (hours) => Math.floor(hours * 4) / 4;
 
@@ -87,36 +87,18 @@ export const roundHours = (hours, type) => {
   return roundToTwoDecimals(hours);
 };
 
-const buildClosedEntryData = (entry, clockOutISO, sessionNotes = null, extraFields = {}) => {
-  const clockInTime = new Date(entry.clockIn);
-  const clockOutTime = new Date(clockOutISO);
-  const rawHours = (clockOutTime - clockInTime) / 3600000;
-  const totalHours = Math.max(0, roundHours(rawHours, entry.type));
-  const updateData = {
-    clockOut: clockOutISO,
-    totalHours,
-    ...extraFields
-  };
-
-  if (sessionNotes != null && sessionNotes.trim() !== '') {
-    updateData.notes = sessionNotes.trim();
-  }
-
-  return updateData;
-};
-
-const clearSessionActiveEntry = (transaction, sessionSnap, entryId, atISO) => {
-  if (!sessionSnap.exists()) return;
-
-  const sessionData = sessionSnap.data();
-  if (sessionData.activeEntryId !== entryId) return;
-
-  transaction.set(sessionSnap.ref, {
-    activeEntryId: null,
-    activeEntryStartedAt: null,
-    lastClockActionAt: atISO
-  }, { merge: true });
-};
+// clockIn/clockOut run server-side (Cloud Functions, Admin SDK) rather than
+// as direct client Firestore writes: timeEntries is the app's payroll data,
+// and a direct client write had no way to verify the caller actually is the
+// employee being clocked in — anyone with the app's public Firebase config
+// could fabricate or alter any employee's paid hours. The Cloud Function
+// verifies the caller's own session (status/activeDeviceId, which are
+// themselves Cloud-Functions-only — see the sessions security fix) before
+// touching timeEntries at all.
+const clockInCallable = httpsCallable(functions, 'clockIn');
+const clockOutCallable = httpsCallable(functions, 'clockOut');
+const createManualEntryCallable = httpsCallable(functions, 'createManualEntry');
+const editTimeEntryCallable = httpsCallable(functions, 'editTimeEntry');
 
 export const clockIn = async (
   employeeId,
@@ -124,169 +106,50 @@ export const clockIn = async (
   type,
   studentId = null,
   studentName = null,
-  notes = '',
-  referenceStartDate = null,
-  payPeriodLengthDays = null
+  notes = ''
 ) => {
-  try {
-    const existingEntry = await getActiveEntry(employeeId);
-    if (existingEntry && !existingEntry.clockOut) {
-      throw new Error('You are already clocked in. Please clock out first.');
-    }
-
-    const now = new Date();
-    const nowISO = now.toISOString();
-    const payPeriodStart = getPayPeriodStart(now, referenceStartDate, payPeriodLengthDays);
-    const entryRef = doc(collection(db, TIME_ENTRIES_COLLECTION));
-    const sessionRef = getSessionRef(employeeId);
-
-    const entry = {
-      employeeId,
-      employeeName,
-      type,
-      studentId: studentId || null,
-      studentName: studentName || null,
-      notes: notes || '',
-      clockIn: nowISO,
-      clockOut: null,
-      totalHours: 0,
-      payPeriodId: payPeriodStart,
-      isAutoClockOut: false,
-      autoClockOutReason: null,
-      autoClockOutDeadline: null,
-      clockOutReason: null,
-      closedBy: null,
-      edits: [],
-      createdAt: nowISO
-    };
-
-    await runTransaction(db, async (transaction) => {
-      const sessionSnap = await transaction.get(sessionRef);
-      const sessionData = sessionSnap.exists() ? sessionSnap.data() : {};
-      const activeEntryId = sessionData.activeEntryId || null;
-
-      if (activeEntryId) {
-        const activeEntryRef = doc(db, TIME_ENTRIES_COLLECTION, activeEntryId);
-        const activeEntrySnap = await transaction.get(activeEntryRef);
-        if (activeEntrySnap.exists() && !activeEntrySnap.data().clockOut) {
-          throw new Error('You are already clocked in. Please clock out first.');
-        }
-      }
-
-      transaction.set(entryRef, entry);
-      transaction.set(sessionRef, {
-        activeEntryId: entryRef.id,
-        activeEntryStartedAt: nowISO,
-        lastClockActionAt: nowISO
-      }, { merge: true });
-    });
-
-    return {
-      id: entryRef.id,
-      ...entry
-    };
-  } catch (error) {
-    console.error('Error clocking in:', error);
-    throw error;
-  }
+  const response = await clockInCallable({
+    employeeId,
+    employeeName,
+    type,
+    studentId,
+    studentName,
+    notes,
+    deviceId: getCurrentDeviceId()
+  });
+  return response.data;
 };
 
 export const clockOut = async (entryId, sessionNotes = null) => {
   try {
-    let closedEntry = null;
-
-    await runTransaction(db, async (transaction) => {
-      const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
-      const entryDoc = await transaction.get(entryRef);
-
-      if (!entryDoc.exists()) {
-        throw new Error('Time entry not found');
-      }
-
-      const entry = entryDoc.data();
-      if (entry.clockOut) {
-        closedEntry = { id: entryId, ...entry };
-        return;
-      }
-
-      const nowISO = new Date().toISOString();
-      const sessionRef = getSessionRef(entry.employeeId);
-      const sessionSnap = await transaction.get(sessionRef);
-      const updateData = buildClosedEntryData(entry, nowISO, sessionNotes, {
-        isAutoClockOut: false,
-        autoClockOutReason: null,
-        autoClockOutDeadline: null,
-        clockOutReason: 'manual_clock_out',
-        closedBy: 'user'
-      });
-
-      transaction.update(entryRef, updateData);
-      clearSessionActiveEntry(transaction, sessionSnap, entryId, nowISO);
-
-      closedEntry = {
-        id: entryId,
-        ...entry,
-        ...updateData
-      };
+    const response = await clockOutCallable({
+      entryId,
+      sessionNotes,
+      deviceId: getCurrentDeviceId()
     });
-
-    return closedEntry;
+    return response.data;
   } catch (error) {
     console.error('Error clocking out:', error);
     throw error;
   }
 };
 
-export const checkAndAutoClockOut = async (entryId, timezone = null) => {
+const checkAndAutoClockOutCallable = httpsCallable(functions, 'checkAndAutoClockOut');
+
+export const checkAndAutoClockOut = async (entryId) => {
   try {
-    let autoClosedEntry = null;
-
-    await runTransaction(db, async (transaction) => {
-      const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
-      const entryDoc = await transaction.get(entryRef);
-
-      if (!entryDoc.exists()) {
-        return;
-      }
-
-      const entry = entryDoc.data();
-      if (entry.clockOut) {
-        return;
-      }
-
-      const autoDetails = getAutoClockOutDetails(entry.clockIn, timezone || DEFAULT_TIMEZONE);
-      if (new Date() < autoDetails.autoClockOutTime) {
-        return;
-      }
-
-      const sessionRef = getSessionRef(entry.employeeId);
-      const sessionSnap = await transaction.get(sessionRef);
-      const updateData = buildClosedEntryData(entry, autoDetails.autoClockOutTime.toISOString(), null, {
-        isAutoClockOut: true,
-        autoClockOutReason: autoDetails.autoClockOutReason,
-        autoClockOutDeadline: autoDetails.autoClockOutDeadline,
-        clockOutReason: autoDetails.autoClockOutReason,
-        closedBy: 'system'
-      });
-
-      transaction.update(entryRef, updateData);
-      clearSessionActiveEntry(transaction, sessionSnap, entryId, autoDetails.autoClockOutDeadline);
-
-      autoClosedEntry = {
-        id: entryId,
-        ...entry,
-        ...updateData
-      };
+    const response = await checkAndAutoClockOutCallable({
+      entryId,
+      deviceId: getCurrentDeviceId()
     });
-
-    return autoClosedEntry;
+    return response.data;
   } catch (error) {
     console.error('Error auto clocking out:', error);
     return null;
   }
 };
 
-export const getActiveEntry = async (employeeId, timezone = null) => {
+export const getActiveEntry = async (employeeId, timezone = null, { throwOnError = false } = {}) => {
   try {
     const q = query(
       collection(db, TIME_ENTRIES_COLLECTION),
@@ -316,20 +179,19 @@ export const getActiveEntry = async (employeeId, timezone = null) => {
     return entry;
   } catch (error) {
     console.error('Error getting active entry:', error);
+    if (throwOnError) throw error;
     return null;
   }
 };
 
+// Throws on a read failure (e.g. offline) instead of returning null, so
+// callers can tell "confirmed gone" apart from "couldn't check" — those need
+// very different handling when this backs an active clock-in/out decision.
 export const getEntryById = async (entryId) => {
-  try {
-    const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
-    const entryDoc = await getDoc(entryRef);
-    if (!entryDoc.exists()) return null;
-    return { id: entryDoc.id, ...entryDoc.data() };
-  } catch (error) {
-    console.error('Error getting entry by ID:', error);
-    return null;
-  }
+  const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
+  const entryDoc = await getDoc(entryRef);
+  if (!entryDoc.exists()) return null;
+  return { id: entryDoc.id, ...entryDoc.data() };
 };
 
 export const subscribeToActiveEntry = (employeeId, callback, timezone = null) => {
@@ -362,108 +224,75 @@ export const subscribeToActiveEntry = (employeeId, callback, timezone = null) =>
     callback({ type: 'active', entry });
   }, (error) => {
     console.error('Active entry listener error:', error);
-    getActiveEntry(employeeId, timezone || DEFAULT_TIMEZONE).then((entry) => {
-      if (entry && entry.isAutoClockOut) {
-        callback({ type: 'autoClockOut', entry });
-      } else if (entry) {
-        callback({ type: 'active', entry });
-      } else {
-        callback({ type: 'empty' });
-      }
-    }).catch(() => callback({ type: 'empty' }));
+    // A snapshot error (commonly a dropped connection) doesn't mean the
+    // entry is gone — only report 'empty' once a direct read confirms that.
+    // Otherwise report 'error' so the caller can leave its current state
+    // alone rather than treating "couldn't check" as "clocked out."
+    getActiveEntry(employeeId, timezone || DEFAULT_TIMEZONE, { throwOnError: true })
+      .then((entry) => {
+        if (entry && entry.isAutoClockOut) {
+          callback({ type: 'autoClockOut', entry });
+        } else if (entry) {
+          callback({ type: 'active', entry });
+        } else {
+          callback({ type: 'empty' });
+        }
+      })
+      .catch(() => callback({ type: 'error' }));
   });
 
   return unsubscribe;
 };
 
-export const deleteTimeEntry = async (entryId) => {
-  const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
-  await deleteDoc(entryRef);
+// Firestore rules deny direct client deletes on timeEntries, so this always
+// goes through the deleteTimeEntry Cloud Function, which requires owner
+// authorization and archives the entry (with who/why) before removing it.
+export const deleteTimeEntry = async (entryId, reason, currentUser) => {
+  const response = await deleteTimeEntryCallable({
+    entryId,
+    reason,
+    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+  });
+  return response.data;
 };
 
-export const editTimeEntry = async (entryId, updates, adminPinVerified, comment, editedBy) => {
-  if (!adminPinVerified) {
-    throw new Error('Admin PIN verification required');
-  }
-
-  if (!comment || comment.trim() === '') {
-    throw new Error('Comment is required for edits');
-  }
-
-  try {
-    const entryRef = doc(db, TIME_ENTRIES_COLLECTION, entryId);
-    const entryDoc = await getDoc(entryRef);
-
-    if (!entryDoc.exists()) {
-      throw new Error('Time entry not found');
-    }
-
-    const entry = entryDoc.data();
-    const effectiveType = updates.type || entry.type;
-    let totalHours = entry.totalHours;
-    if (updates.clockIn || updates.clockOut || updates.type) {
-      const clockInValue = new Date(updates.clockIn || entry.clockIn);
-      const clockOutValue = new Date(updates.clockOut || entry.clockOut);
-      const rawHours = (clockOutValue - clockInValue) / 3600000;
-      totalHours = roundHours(rawHours, effectiveType);
-    }
-
-    const previousValues = {};
-    for (const key of Object.keys(updates)) {
-      if (entry[key] !== undefined) {
-        previousValues[key] = entry[key];
-      }
-    }
-    if (updates.clockIn || updates.clockOut || updates.type) {
-      previousValues.totalHours = entry.totalHours;
-    }
-
-    const edit = {
-      timestamp: new Date().toISOString(),
-      editedBy,
-      comment: comment.trim(),
-      changes: updates,
-      previous: previousValues
-    };
-
-    const edits = entry.edits || [];
-    edits.push(edit);
-
-    await updateDoc(entryRef, {
-      ...updates,
-      totalHours,
-      edits,
-      isAutoClockOut: false,
-      autoClockOutReason: null,
-      autoClockOutDeadline: null,
-      clockOutReason: updates.clockOut || entry.clockOut ? 'admin_edit' : entry.clockOutReason || null,
-      closedBy: updates.clockOut || entry.clockOut ? 'admin' : entry.closedBy || null
-    });
-
-    return {
-      id: entryId,
-      ...entry,
-      ...updates,
-      totalHours,
-      edits,
-      isAutoClockOut: false,
-      autoClockOutReason: null,
-      autoClockOutDeadline: null
-    };
-  } catch (error) {
-    console.error('Error editing time entry:', error);
-    throw error;
-  }
+// currentUser (an owner with an active session) and adminPin (a freshly
+// entered admin PIN, e.g. an employee confirming their own auto-clock-out)
+// are alternate ways to authorize — mirrors getAuthorizedOwner's two paths
+// server-side. Real server-side verification replaces what used to be a
+// bare `adminPinVerified` boolean the caller supplied with no proof at all.
+export const editTimeEntry = async (entryId, updates, comment, editedBy, currentUser = null, adminPin = null) => {
+  const response = await editTimeEntryCallable({
+    entryId,
+    updates,
+    comment,
+    editedBy,
+    adminPin,
+    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+  });
+  return response.data;
 };
+
+const isWithinRange = (entryDate, startDate, endDate) => (
+  !isBefore(entryDate, startDate) && isBefore(entryDate, endDate)
+);
 
 export const getEmployeeEntries = async (employeeId, startDate = null, endDate = null) => {
   try {
-    const q = query(
+    const constraints = [
       collection(db, TIME_ENTRIES_COLLECTION),
-      where('employeeId', '==', employeeId),
-      orderBy('clockIn', 'desc')
-    );
+      where('employeeId', '==', employeeId)
+    ];
 
+    if (startDate && endDate) {
+      constraints.push(where('clockIn', '>=', startDate.toISOString()));
+      constraints.push(where('clockIn', '<', endDate.toISOString()));
+    }
+    constraints.push(orderBy('clockIn', 'desc'));
+
+    const q = query(...constraints);
     const querySnapshot = await getDocs(q);
     let entries = querySnapshot.docs.map((snapshot) => ({
       id: snapshot.id,
@@ -471,10 +300,7 @@ export const getEmployeeEntries = async (employeeId, startDate = null, endDate =
     }));
 
     if (startDate && endDate) {
-      entries = entries.filter((entry) => {
-        const entryDate = new Date(entry.clockIn);
-        return isAfter(entryDate, startDate) && isBefore(entryDate, endDate);
-      });
+      entries = entries.filter((entry) => isWithinRange(new Date(entry.clockIn), startDate, endDate));
     }
 
     return entries;
@@ -486,11 +312,15 @@ export const getEmployeeEntries = async (employeeId, startDate = null, endDate =
 
 export const getAllEntries = async (startDate = null, endDate = null) => {
   try {
-    const q = query(
-      collection(db, TIME_ENTRIES_COLLECTION),
-      orderBy('clockIn', 'desc')
-    );
+    const constraints = [collection(db, TIME_ENTRIES_COLLECTION)];
 
+    if (startDate && endDate) {
+      constraints.push(where('clockIn', '>=', startDate.toISOString()));
+      constraints.push(where('clockIn', '<', endDate.toISOString()));
+    }
+    constraints.push(orderBy('clockIn', 'desc'));
+
+    const q = query(...constraints);
     const querySnapshot = await getDocs(q);
     let entries = querySnapshot.docs.map((snapshot) => ({
       id: snapshot.id,
@@ -498,10 +328,7 @@ export const getAllEntries = async (startDate = null, endDate = null) => {
     }));
 
     if (startDate && endDate) {
-      entries = entries.filter((entry) => {
-        const entryDate = new Date(entry.clockIn);
-        return isAfter(entryDate, startDate) && isBefore(entryDate, endDate);
-      });
+      entries = entries.filter((entry) => isWithinRange(new Date(entry.clockIn), startDate, endDate));
     }
 
     return entries;
@@ -512,11 +339,20 @@ export const getAllEntries = async (startDate = null, endDate = null) => {
 };
 
 export const getPayPeriodStart = (date = new Date(), referenceStartDate = null, payPeriodLengthDays = null) => {
-  const lengthDays = payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH;
+  const lengthDays = resolvePayPeriodLength(payPeriodLengthDays);
   let payPeriodStart = parseLocalDate(referenceStartDate || DEFAULT_PAY_PERIOD_START);
 
   const target = new Date(date);
   target.setHours(0, 0, 0, 0);
+
+  // Without this, a malformed `date` or `referenceStartDate` (e.g. a
+  // corrupted Firestore settings doc, or an invalid clockIn string reaching
+  // this via createManualEntry) produces an Invalid Date whose comparisons
+  // against `payPeriodStart` are always false — the while loops below would
+  // then advance forever and hang the tab/function.
+  if (Number.isNaN(target.getTime()) || Number.isNaN(payPeriodStart.getTime())) {
+    throw new Error('Invalid date provided for pay period calculation.');
+  }
 
   if (isBefore(target, payPeriodStart)) {
     while (isAfter(payPeriodStart, target)) {
@@ -539,7 +375,7 @@ export const getPayPeriodStart = (date = new Date(), referenceStartDate = null, 
 };
 
 export const getCurrentPayPeriod = (referenceStartDate = null, payPeriodLengthDays = null) => {
-  const lengthDays = payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH;
+  const lengthDays = resolvePayPeriodLength(payPeriodLengthDays);
   const now = new Date();
   const start = parseLocalDate(getPayPeriodStart(now, referenceStartDate, lengthDays));
   const end = addPayPeriodLength(start, lengthDays);
@@ -557,7 +393,7 @@ export const getCurrentPayPeriodEntries = async (referenceStartDate = null, payP
 };
 
 export const getAllPayPeriods = (referenceStartDate = null, payPeriodLengthDays = null) => {
-  const lengthDays = payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH;
+  const lengthDays = resolvePayPeriodLength(payPeriodLengthDays);
   const refDate = parseLocalDate(referenceStartDate || DEFAULT_PAY_PERIOD_START);
 
   const now = new Date();
@@ -579,54 +415,19 @@ export const getAllPayPeriods = (referenceStartDate = null, payPeriodLengthDays 
   return periods.reverse();
 };
 
-export const createManualEntry = async (params, referenceStartDate = null, payPeriodLengthDays = null) => {
-  try {
-    const clockInDate = new Date(params.clockIn);
-    const clockOutDate = new Date(params.clockOut);
-
-    if (clockOutDate <= clockInDate) {
-      throw new Error('Clock out time must be after clock in time.');
-    }
-
-    const rawHours = (clockOutDate - clockInDate) / 3600000;
-    const totalHours = roundHours(rawHours, params.type);
-
-    if (totalHours <= 0) {
-      throw new Error('Duration is too short (rounds to 0 hours).');
-    }
-
-    const payPeriodId = getPayPeriodStart(clockInDate, referenceStartDate, payPeriodLengthDays);
-
-    const entry = {
-      employeeId: params.employeeId,
-      employeeName: params.employeeName,
-      type: params.type,
-      studentId: params.studentId || null,
-      studentName: params.studentName || null,
-      notes: params.notes || '',
-      clockIn: clockInDate.toISOString(),
-      clockOut: clockOutDate.toISOString(),
-      totalHours,
-      payPeriodId,
-      isAutoClockOut: false,
-      autoClockOutReason: null,
-      autoClockOutDeadline: null,
-      clockOutReason: 'manual_entry',
-      closedBy: 'admin',
-      isManualEntry: true,
-      manualEntryCreatedBy: params.createdBy,
-      edits: [],
-      createdAt: new Date().toISOString()
-    };
-
-    const docRef = await addDoc(collection(db, TIME_ENTRIES_COLLECTION), entry);
-
-    return {
-      id: docRef.id,
-      ...entry
-    };
-  } catch (error) {
-    console.error('Error creating manual entry:', error);
-    throw error;
-  }
+export const createManualEntry = async (params, currentUser) => {
+  const response = await createManualEntryCallable({
+    employeeId: params.employeeId,
+    employeeName: params.employeeName,
+    type: params.type,
+    studentId: params.studentId,
+    studentName: params.studentName,
+    clockIn: params.clockIn,
+    clockOut: params.clockOut,
+    notes: params.notes,
+    createdBy: params.createdBy,
+    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+  });
+  return response.data;
 };

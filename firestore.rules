@@ -2,30 +2,85 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Users collection - anyone can read to check PINs, anyone can create accounts
+    // Users collection - name/role/isActive are publicly readable (shown
+    // throughout the app: employee pickers, admin account list, live
+    // forced-sign-out subscriptions). PINs are never stored on this
+    // document (see pins/{pin} below), so a public read here can't leak
+    // them. All writes (account creation, deactivate/reactivate) go through
+    // Cloud Functions (createAccount/deactivateAccount/reactivateAccount),
+    // which apply PIN-uniqueness, format validation, and owner authorization
+    // server-side — a direct client write could otherwise self-promote to
+    // owner or reactivate/deactivate any account with no authorization.
     match /users/{userId} {
       allow read: if true;
-      allow create: if true;
-      allow update, delete: if true; // For admin management
+      allow write: if false;
     }
 
-    // Time entries - read/write access for clock in/out
+    // PIN reservations - a pin -> userId index used by loginWithPin/
+    // createAccount to atomically prevent two accounts from claiming the
+    // same PIN. Cloud-Functions-only: a client read here would let anyone
+    // enumerate every valid PIN in the building.
+    match /pins/{pin} {
+      allow read, write: if false;
+    }
+
+    // Time entries - this is the app's payroll data. Reads stay public (the
+    // whole app displays hours), but writes are Cloud-Functions-only
+    // (clockIn/clockOut/createManualEntry/editTimeEntry/deleteTimeEntry) —
+    // an open write here previously let anyone fabricate or alter any
+    // employee's paid hours with no authorization and no audit trail.
     match /timeEntries/{entryId} {
       allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if false; // Prevent accidental deletion
+      allow write: if false;
     }
 
-    // Session records - sync sign in/sign out and active clock state across devices
+    // Audit trail written by the deleteTimeEntry Cloud Function before it
+    // removes a timeEntries document. Client never writes here directly.
+    match /deletedTimeEntries/{entryId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Session records - sync sign in/sign out and active clock state across
+    // devices. `status`/`activeDeviceId`/`forcedReason`/`signedInAt`/
+    // `signedOutAt` are what subscribeToAuthState/restoreSession trust to
+    // decide whether a given browser is an authenticated session for a
+    // user, with NO other check (no PIN re-verification, no Firebase Auth
+    // token). An open write here previously let anyone write
+    // status:'active' plus a self-chosen activeDeviceId onto any account
+    // and be accepted as that employee with zero PIN entry — a full
+    // authentication bypass, not just session-hijacking noise. Those fields
+    // are now Cloud-Functions-only (loginWithPin/createAccount write them
+    // only after verifying a PIN; endSession is the only other writer).
+    // clockIn/clockOut also moved server-side (see timeEntries below), so
+    // activeEntryId/activeEntryStartedAt/sessionVersion/lastClockActionAt
+    // are Cloud-Functions-only too now — the only remaining client write is
+    // restoreSession's lastSeenAt heartbeat, which doesn't affect the
+    // authentication decision above.
     match /sessions/{userId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create: if false;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['lastSeenAt']);
+      allow delete: if false;
     }
 
-    // Settings - readable by all, writable by admins (handled in app)
+    // Settings - readable by all, writable by admins (handled in app).
+    // Only non-secret fields belong here (timezone, ownerEmail,
+    // payPeriodStartDate/Length, hasResendApiKey). The actual Resend API
+    // key lives in secureSettings below — it must never be written here.
     match /settings/{settingId} {
       allow read: if true;
       allow write: if true;
+    }
+
+    // Resend API key. Cloud-Functions-only in both directions: a public
+    // read here would leak the real key to anyone with the app's public
+    // Firebase config (this happened — see updateResendApiKey and the
+    // one-time migration function that moved the key out of the old
+    // publicly-readable settings doc).
+    match /secureSettings/{settingId} {
+      allow read, write: if false;
     }
 
     // Students - full access for management
@@ -46,22 +101,28 @@ service cloud.firestore {
       allow write: if true;
     }
 
-    // Room reservations - reads are public to power the kiosk map, writes go through Cloud Functions
+    // Room reservations - reads are public to power the kiosk map. Writes
+    // always go through Cloud Functions (reserveRoomSlot/cancelRoomReservation),
+    // which verify a PIN or an active owner session server-side, so direct
+    // client writes are denied here.
     match /roomReservations/{bookingId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if false;
     }
 
-    // Room block rules - admin writes go through Cloud Functions
+    // Room block rules - writes always go through Cloud Functions
+    // (createRoomBlockRule/deleteRoomBlockRule), which require admin PIN or
+    // an active owner session server-side.
     match /roomBlockRules/{ruleId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if false;
     }
 
-    // Concrete room block instances for fast kiosk reads
+    // Concrete room block instances for fast kiosk reads. Writes always go
+    // through Cloud Functions (createRoomBlockRule/syncRoomBlockInstances).
     match /roomBlockInstances/{instanceId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if false;
     }
   }
 }

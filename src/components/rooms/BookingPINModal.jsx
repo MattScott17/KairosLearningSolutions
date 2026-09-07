@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Modal from '../Modal';
 import PINPad from '../PINPad';
 import { cancelRoomReservation, formatHourLabel, reserveRoomSlot } from '../../services/roomsService';
@@ -16,14 +16,36 @@ const BookingPINModal = ({
 }) => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [success, setSuccess] = useState('');
+
+  // This modal instance stays mounted across every room/hour selection (only
+  // `isOpen` toggles, no remount). Without this, an in-flight request left
+  // over from a closed/abandoned booking attempt could resolve after the
+  // user has already opened a DIFFERENT booking and apply its result (an
+  // error message, or onSuccess closing the floor plan) to that unrelated
+  // flow. Bumping this on every open/close/target-change invalidates any
+  // still-pending request from a prior open.
+  const requestIdRef = useRef(0);
+  const targetKey = `${isOpen}_${roomId}_${hour}_${mode}`;
+  const [prevTargetKey, setPrevTargetKey] = useState(targetKey);
+  if (targetKey !== prevTargetKey) {
+    setPrevTargetKey(targetKey);
+    setSuccess('');
+  }
+
+  useEffect(() => {
+    requestIdRef.current += 1;
+  }, [targetKey]);
 
   const resetAndClose = () => {
     setError('');
     setLoading(false);
+    setSuccess('');
     onClose();
   };
 
   const handleComplete = async (pin) => {
+    const requestId = requestIdRef.current;
     setLoading(true);
     setError('');
 
@@ -42,10 +64,19 @@ const BookingPINModal = ({
         });
       }
 
+      if (requestIdRef.current !== requestId) return;
       setLoading(false);
       setError('');
-      onSuccess();
+      // Brief visible confirmation before closing — the employee otherwise
+      // gets dropped straight back to the floor plan grid with no
+      // acknowledgment the booking/cancellation actually went through.
+      setSuccess(mode === 'book' ? 'Room booked!' : 'Booking cancelled.');
+      setTimeout(() => {
+        if (requestIdRef.current !== requestId) return;
+        onSuccess();
+      }, 700);
     } catch (err) {
+      if (requestIdRef.current !== requestId) return;
       setLoading(false);
       setError(err.message || 'Unable to complete that action.');
     }
@@ -95,12 +126,28 @@ const BookingPINModal = ({
           </div>
         )}
 
-        <PINPad onComplete={handleComplete} variant="kiosk" />
-
-        {loading && (
-          <div style={{ marginTop: '18px', color: '#6b7280', fontSize: '14px' }}>
-            Processing...
+        {success ? (
+          <div style={{
+            padding: '20px 14px',
+            backgroundColor: '#f0fdf4',
+            color: '#166534',
+            border: '1px solid #bbf7d0',
+            borderRadius: '12px',
+            fontSize: '16px',
+            fontWeight: 600
+          }}>
+            ✓ {success}
           </div>
+        ) : (
+          <>
+            <PINPad onComplete={handleComplete} variant="kiosk" disabled={loading} />
+
+            {loading && (
+              <div style={{ marginTop: '18px', color: '#6b7280', fontSize: '14px' }}>
+                Processing...
+              </div>
+            )}
+          </>
         )}
       </div>
     </Modal>

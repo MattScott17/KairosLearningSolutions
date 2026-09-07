@@ -45,7 +45,17 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
       setIsPortrait(window.innerHeight > window.innerWidth);
     };
     window.addEventListener('resize', handleOrientationChange);
-    return () => window.removeEventListener('resize', handleOrientationChange);
+    window.addEventListener('orientationchange', handleOrientationChange);
+    if (window.screen?.orientation) {
+      window.screen.orientation.addEventListener('change', handleOrientationChange);
+    }
+    return () => {
+      window.removeEventListener('resize', handleOrientationChange);
+      window.removeEventListener('orientationchange', handleOrientationChange);
+      if (window.screen?.orientation) {
+        window.screen.orientation.removeEventListener('change', handleOrientationChange);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -327,7 +337,8 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
                   width: isMobile ? '16px' : isSmallTablet ? '20px' : '28px',
                   height: isMobile ? '16px' : isSmallTablet ? '20px' : '28px',
                   borderRadius: '50%',
-                  border: isMobile ? '2px solid' : '3px solid',
+                  borderWidth: isMobile ? '2px' : '3px',
+                  borderStyle: 'solid',
                   borderColor: i < pin.length ? '#4e6b35' : '#d1d5db',
                   backgroundColor: i < pin.length ? '#4e6b35' : 'white',
                   transition: 'all 0.15s'
@@ -390,6 +401,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
               <button
                 onClick={handleBackspace}
                 disabled={loading}
+                aria-label="Delete last digit"
                 style={{
                   width: `${buttonSize}px`,
                   height: `${buttonSize}px`,

@@ -8,12 +8,22 @@ const db = admin.firestore();
 
 const SETTINGS_COLLECTION = 'settings';
 const SETTINGS_DOC = 'appSettings';
+// The Resend API key lives here, not on the public settings/appSettings doc
+// (which is publicly readable for timezone/payPeriodStartDate/ownerEmail) —
+// a secret stored there would be readable by anyone with the app's public
+// Firebase config. This collection is Cloud-Functions-only.
+const SECURE_SETTINGS_COLLECTION = 'secureSettings';
 const TIME_ENTRIES_COLLECTION = 'timeEntries';
 const SESSIONS_COLLECTION = 'sessions';
 const USERS_COLLECTION = 'users';
+const PINS_COLLECTION = 'pins';
 const ROOM_RESERVATIONS_COLLECTION = 'roomReservations';
 const ROOM_BLOCK_RULES_COLLECTION = 'roomBlockRules';
 const ROOM_BLOCK_INSTANCES_COLLECTION = 'roomBlockInstances';
+const PIN_ATTEMPTS_COLLECTION = 'pinAttempts';
+const MAX_PIN_ATTEMPTS = 8;
+const PIN_LOCKOUT_BASE_MS = 30000;
+const DELETED_TIME_ENTRIES_COLLECTION = 'deletedTimeEntries';
 
 const DEFAULT_TIMEZONE = 'America/New_York';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
@@ -25,13 +35,98 @@ const BOOKABLE_ROOM_IDS = new Set(['room1', 'room2', 'room3', 'room4', 'room5', 
 const roundToNearest15 = (hours) => Math.floor(hours * 4) / 4;
 const roundToTwoDecimals = (hours) => Math.round(hours * 100) / 100;
 
+const DEFAULT_PAY_PERIOD_START = '2025-01-26';
+const DEFAULT_PAY_PERIOD_LENGTH = 14;
+
+// A zero/negative length would make the while loop below step away from (or
+// never past) the target date and spin forever — mirrors the same guard in
+// the client's timeEntriesService.js.
+const resolvePayPeriodLength = (payPeriodLengthDays) => (
+  Number.isInteger(payPeriodLengthDays) && payPeriodLengthDays > 0
+    ? payPeriodLengthDays
+    : DEFAULT_PAY_PERIOD_LENGTH
+);
+
+// Server-side port of timeEntriesService.js's getPayPeriodStart (Luxon
+// instead of date-fns, since that's what's available here) — the pay period
+// a time entry belongs to is computed server-side from the app's own
+// settings, not trusted from the client, so a forged clockIn call can't
+// misattribute hours to an arbitrary period.
+const getPayPeriodStartServer = (targetDateTime, referenceStartDate, payPeriodLengthDays, timezone) => {
+  const lengthDays = resolvePayPeriodLength(payPeriodLengthDays);
+  let periodStart = DateTime.fromISO(referenceStartDate || DEFAULT_PAY_PERIOD_START, { zone: timezone }).startOf('day');
+  const target = targetDateTime.setZone(timezone).startOf('day');
+
+  if (!periodStart.isValid || !target.isValid) {
+    throw new HttpsError('internal', 'Invalid date for pay period calculation.');
+  }
+
+  if (target < periodStart) {
+    while (periodStart > target) {
+      periodStart = periodStart.minus({ days: lengthDays });
+    }
+  } else {
+    for (;;) {
+      const next = periodStart.plus({ days: lengthDays });
+      if (next > target || next.equals(target)) {
+        if (next.equals(target)) periodStart = next;
+        break;
+      }
+      periodStart = next;
+    }
+  }
+
+  return periodStart.toFormat('yyyy-MM-dd');
+};
+
 const roundHours = (hours, type) => {
   if (type === 'tutoring') return roundToNearest15(hours);
   return roundToTwoDecimals(hours);
 };
 
 const getSettingsRef = () => db.collection(SETTINGS_COLLECTION).doc(SETTINGS_DOC);
+const getSecureSettingsRef = () => db.collection(SECURE_SETTINGS_COLLECTION).doc(SETTINGS_DOC);
 const getSessionRef = (userId) => db.collection(SESSIONS_COLLECTION).doc(userId);
+
+// Marks a user's session active on `deviceId`, inside an existing
+// transaction. Called only from loginWithPin/createAccount, i.e. only after
+// a PIN has already been verified (or an account just created) — sessions
+// writes are Cloud-Functions-only (see firestore.rules) specifically so that
+// "activate my session as this device" can never be requested without also
+// proving a valid PIN in the same call. Preserves activeEntryId/
+// activeEntryStartedAt/sessionVersion exactly as the client-side
+// implementation this replaces did.
+// Firestore transactions require ALL reads before ANY writes, so a session
+// activation that shares a transaction with other writes (createAccount)
+// must read the session doc up front, alongside its other reads — this
+// helper builds the write payload from an already-fetched snapshot instead
+// of reading it itself.
+const buildActivatedSessionData = (sessionSnap, deviceId) => {
+  const currentVersion = sessionSnap.exists ? (sessionSnap.data().sessionVersion || 0) : 0;
+  const activeEntryId = sessionSnap.exists ? (sessionSnap.data().activeEntryId || null) : null;
+  const activeEntryStartedAt = sessionSnap.exists ? (sessionSnap.data().activeEntryStartedAt || null) : null;
+  const now = new Date().toISOString();
+
+  return {
+    sessionVersion: currentVersion + 1,
+    status: 'active',
+    activeDeviceId: String(deviceId || '').trim() || null,
+    signedInAt: now,
+    signedOutAt: null,
+    lastSeenAt: now,
+    forcedReason: null,
+    activeEntryId,
+    activeEntryStartedAt
+  };
+};
+
+// For transactions (like loginWithPin's) where the session doc is the ONLY
+// read/write involved, so read-then-write in one call is safe.
+const activateSessionInTransaction = async (transaction, userId, deviceId) => {
+  const sessionRef = getSessionRef(userId);
+  const sessionSnap = await transaction.get(sessionRef);
+  transaction.set(sessionRef, buildActivatedSessionData(sessionSnap, deviceId), { merge: true });
+};
 const getReservationRef = (roomId, date, startHour) => (
   db.collection(ROOM_RESERVATIONS_COLLECTION).doc(`${roomId}_${date}_${startHour}`)
 );
@@ -125,31 +220,112 @@ const assertValidRuleInput = (data, timezone) => {
   return { startDate, endDate };
 };
 
-const getUserByPin = async (pin, { requireOwner = false } = {}) => {
+const sanitizeRateLimitKey = (key) => String(key || 'unknown').replace(/[^a-zA-Z0-9.:_-]/g, '_').slice(0, 200);
+
+// Per-(IP, PIN) lockout is the primary defense: it stops repeated guesses at
+// one PIN without blocking a different employee entering their own correct
+// PIN from behind the same NAT/IP (a shared kiosk network). A looser
+// per-IP "sweep" throttle catches brute-force scanning across many PINs.
+const SWEEP_THRESHOLD = 20;
+const SWEEP_WINDOW_MS = 2 * 60 * 1000;
+const SWEEP_LOCKOUT_MS = 15000;
+const MAX_PIN_LOCKOUT_MS = 5 * 60 * 1000;
+
+const assertPinAttemptsAllowed = async (baseKey, pin) => {
+  const refs = [
+    db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:pin:${pin}`)),
+    db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:sweep`))
+  ];
+  const snaps = await Promise.all(refs.map((ref) => ref.get()));
+
+  for (const snap of snaps) {
+    const state = snap.exists ? snap.data() : { count: 0, lockedUntil: 0 };
+    if (state.lockedUntil && state.lockedUntil > Date.now()) {
+      throw new HttpsError('resource-exhausted', 'Too many attempts. Please wait before trying again.');
+    }
+  }
+};
+
+const recordPinAttemptResult = async (baseKey, pin, succeeded) => {
+  const pinRef = db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:pin:${pin}`));
+
+  await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(pinRef);
+    const state = snap.exists ? snap.data() : { count: 0, lockedUntil: 0 };
+
+    if (succeeded) {
+      transaction.set(pinRef, { count: 0, lockedUntil: 0, updatedAt: Date.now() });
+      return;
+    }
+
+    const count = (state.count || 0) + 1;
+    const lockedUntil = count >= MAX_PIN_ATTEMPTS
+      ? Date.now() + Math.min(MAX_PIN_LOCKOUT_MS, PIN_LOCKOUT_BASE_MS * Math.pow(2, count - MAX_PIN_ATTEMPTS))
+      : 0;
+
+    transaction.set(pinRef, { count, lockedUntil, updatedAt: Date.now() });
+  });
+
+  if (succeeded) return;
+
+  const sweepRef = db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:sweep`));
+  await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(sweepRef);
+    const state = snap.exists ? snap.data() : { count: 0, windowStart: 0, lockedUntil: 0 };
+
+    const windowStart = state.windowStart && Date.now() - state.windowStart < SWEEP_WINDOW_MS
+      ? state.windowStart
+      : Date.now();
+    const count = (windowStart === state.windowStart ? state.count || 0 : 0) + 1;
+    const lockedUntil = count >= SWEEP_THRESHOLD ? Date.now() + SWEEP_LOCKOUT_MS : 0;
+
+    transaction.set(sweepRef, { count, windowStart, lockedUntil, updatedAt: Date.now() });
+  });
+};
+
+// PINs are looked up via the pins/{pin} -> {userId} reverse index rather than
+// a `where('pin', ...)` query against the users collection. The users
+// collection is publicly readable (employee names/roles are shown across the
+// app), so the PIN itself must never live there — the pins collection is
+// Cloud-Functions-only (denied to clients in firestore.rules), keeping PINs
+// out of reach even though usernames/roles stay visible.
+const getUserByPin = async (pin, { requireOwner = false, rateLimitKey = null } = {}) => {
   const trimmedPin = String(pin || '').trim();
   if (!trimmedPin) {
     throw new HttpsError('invalid-argument', 'PIN is required.');
   }
 
-  let usersQuery = db.collection(USERS_COLLECTION)
-    .where('pin', '==', trimmedPin)
-    .where('isActive', '==', true);
-
-  if (requireOwner) {
-    usersQuery = usersQuery.where('role', '==', 'owner');
+  if (rateLimitKey) {
+    await assertPinAttemptsAllowed(rateLimitKey, trimmedPin);
   }
 
-  const snapshot = await usersQuery.limit(1).get();
-  if (snapshot.empty) {
+  const pinSnap = await db.collection(PINS_COLLECTION).doc(trimmedPin).get();
+  const userId = pinSnap.exists ? pinSnap.data().userId : null;
+  const userSnap = userId ? await db.collection(USERS_COLLECTION).doc(userId).get() : null;
+  const userData = userSnap && userSnap.exists ? userSnap.data() : null;
+
+  const isValid = Boolean(
+    userData &&
+    userData.isActive &&
+    (!requireOwner || userData.role === 'owner')
+  );
+
+  if (!isValid) {
+    if (rateLimitKey) await recordPinAttemptResult(rateLimitKey, trimmedPin, false);
     throw new HttpsError('permission-denied', requireOwner ? 'Invalid admin PIN.' : 'Invalid PIN or inactive account.');
   }
 
-  const userDoc = snapshot.docs[0];
+  if (rateLimitKey) await recordPinAttemptResult(rateLimitKey, trimmedPin, true);
+
   return {
-    id: userDoc.id,
-    ...userDoc.data()
+    id: userSnap.id,
+    ...userData
   };
 };
+
+const getRateLimitKeyFromRequest = (request) => (
+  request?.rawRequest?.ip || request?.rawRequest?.headers?.['x-forwarded-for'] || 'unknown'
+);
 
 const getActiveOwnerSessionUser = async ({ userId, deviceId } = {}) => {
   const trimmedUserId = String(userId || '').trim();
@@ -186,10 +362,10 @@ const getActiveOwnerSessionUser = async ({ userId, deviceId } = {}) => {
   };
 };
 
-const getAuthorizedOwner = async ({ adminPin, ownerUserId, deviceId } = {}) => {
+const getAuthorizedOwner = async ({ adminPin, ownerUserId, deviceId, rateLimitKey } = {}) => {
   const sessionOwner = await getActiveOwnerSessionUser({ userId: ownerUserId, deviceId });
   if (sessionOwner) return sessionOwner;
-  return getUserByPin(adminPin, { requireOwner: true });
+  return getUserByPin(adminPin, { requireOwner: true, rateLimitKey });
 };
 
 const getRuleDateWindow = (rule, timezone) => {
@@ -290,12 +466,48 @@ const writeInstancesInBatches = async (instances, transform) => {
   }
 };
 
+// Like writeInstancesInBatches, but re-checks each instance's reservation
+// doc inside the same transaction as its write. ensureInstancesAreAvailable
+// above is a plain (non-transactional) pre-check — it's a fast, friendly
+// fail for the common case of an already-booked slot, but leaves a gap
+// between that check and the eventual batch write where a same-instant
+// reserveRoomSlot call could land unnoticed, producing a live reservation
+// and an admin block instance for the same slot with no warning. This closes
+// that gap per-chunk (each instance's own transaction, not one giant
+// transaction across a whole rule's instances, which could exceed Firestore's
+// per-transaction write limit for a long-running 90-day rule).
+const writeInstancesWithConflictCheck = async (instances, transform) => {
+  const chunks = chunkArray(instances, 200);
+  for (const chunk of chunks) {
+    await db.runTransaction(async (transaction) => {
+      const reservationRefs = chunk.map((instance) => (
+        getReservationRef(instance.roomId, instance.date, instance.startHour)
+      ));
+      const reservationSnaps = await Promise.all(reservationRefs.map((ref) => transaction.get(ref)));
+
+      const conflict = reservationSnaps.find((snap) => snap.exists);
+      if (conflict) {
+        throw new HttpsError('failed-precondition', 'One or more room block hours already have a tutor booking.');
+      }
+
+      chunk.forEach((instance) => transform(transaction, instance));
+    });
+  }
+};
+
 exports.reserveRoomSlot = onCall(async (request) => {
   const { roomId, date, startHour, pin } = request.data || {};
   const timezone = await getAppTimezone();
   const bookingDate = assertValidDate(date, timezone);
   assertValidRoom(roomId);
   assertValidHour(startHour);
+
+  // Canonicalize to yyyy-MM-dd (matching buildBlockInstancesForRule's format)
+  // and use that everywhere below — a Luxon-parseable but non-canonical
+  // client-supplied date string (e.g. a full ISO timestamp) would otherwise
+  // build a reservation doc ID / block-instance lookup key that silently
+  // doesn't match the canonical block-instance doc for the same day.
+  const canonicalDate = bookingDate.toFormat('yyyy-MM-dd');
 
   const slotStart = bookingDate.set({ hour: startHour, minute: 0, second: 0, millisecond: 0 });
   const bookingCutoff = slotStart.plus({ minutes: BOOKING_GRACE_MINUTES });
@@ -304,9 +516,9 @@ exports.reserveRoomSlot = onCall(async (request) => {
     throw new HttpsError('failed-precondition', 'That room can only be booked during its first 30 minutes.');
   }
 
-  const user = await getUserByPin(pin);
-  const reservationRef = getReservationRef(roomId, date, startHour);
-  const blockRef = getBlockInstanceRef(roomId, date, startHour);
+  const user = await getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const reservationRef = getReservationRef(roomId, canonicalDate, startHour);
+  const blockRef = getBlockInstanceRef(roomId, canonicalDate, startHour);
 
   let booking = null;
   await db.runTransaction(async (transaction) => {
@@ -325,7 +537,7 @@ exports.reserveRoomSlot = onCall(async (request) => {
 
     const duplicateEmployeeQuery = db.collection(ROOM_RESERVATIONS_COLLECTION)
       .where('employeeId', '==', user.id)
-      .where('date', '==', date)
+      .where('date', '==', canonicalDate)
       .where('startHour', '==', startHour)
       .limit(1);
 
@@ -337,7 +549,7 @@ exports.reserveRoomSlot = onCall(async (request) => {
     const createdAt = DateTime.utc().toISO();
     booking = {
       roomId,
-      date,
+      date: canonicalDate,
       startHour,
       endHour: startHour + 1,
       employeeId: user.id,
@@ -355,12 +567,13 @@ exports.reserveRoomSlot = onCall(async (request) => {
 });
 
 exports.cancelRoomReservation = onCall(async (request) => {
-  const { bookingId, pin } = request.data || {};
+  const { bookingId, pin, ownerUserId, deviceId } = request.data || {};
   if (!bookingId) {
     throw new HttpsError('invalid-argument', 'Booking ID is required.');
   }
 
-  const user = await getUserByPin(pin);
+  const sessionOwner = await getActiveOwnerSessionUser({ userId: ownerUserId, deviceId });
+  const user = sessionOwner || await getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
   const reservationRef = db.collection(ROOM_RESERVATIONS_COLLECTION).doc(bookingId);
   await db.runTransaction(async (transaction) => {
     const reservationSnap = await transaction.get(reservationRef);
@@ -406,7 +619,7 @@ exports.createRoomBlockRule = onCall(async (request) => {
     endDate
   }, timezone);
 
-  const adminUser = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId });
+  const adminUser = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
   const ruleRef = db.collection(ROOM_BLOCK_RULES_COLLECTION).doc();
   const createdAt = DateTime.utc().toISO();
   const rule = {
@@ -441,8 +654,8 @@ exports.createRoomBlockRule = onCall(async (request) => {
     createdAt: rule.createdAt
   });
 
-  await writeInstancesInBatches(instances, (batch, instance) => {
-    batch.set(getBlockInstanceRef(instance.roomId, instance.date, instance.startHour), {
+  await writeInstancesWithConflictCheck(instances, (writer, instance) => {
+    writer.set(getBlockInstanceRef(instance.roomId, instance.date, instance.startHour), {
       roomId: instance.roomId,
       date: instance.date,
       startHour: instance.startHour,
@@ -465,7 +678,7 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'Rule ID is required.');
   }
 
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId });
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
   const ruleRef = db.collection(ROOM_BLOCK_RULES_COLLECTION).doc(ruleId);
   const ruleSnap = await ruleRef.get();
@@ -489,10 +702,72 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
   };
 });
 
-exports.syncRoomBlockInstances = onCall(async (request) => {
-  await getUserByPin(request.data?.adminPin, { requireOwner: true });
-  const created = await syncRoomBlockInstancesInternal();
-  return { created };
+// The Resend API does not support CORS, so it can never be called directly
+// from a browser (every request is blocked before it reaches Resend). This
+// callable sends the email server-to-server instead, and also keeps the
+// Resend API key out of the client entirely.
+exports.sendReportEmail = onCall(async (request) => {
+  const { toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail, adminPin, ownerUserId, deviceId } = request.data || {};
+
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  if (!toEmail || !subject || !htmlBody) {
+    throw new HttpsError('invalid-argument', 'toEmail, subject, and htmlBody are required.');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(toEmail))) {
+    throw new HttpsError('invalid-argument', 'toEmail does not look like a valid email address.');
+  }
+  // Base64 is ~4/3 the size of the decoded bytes; 7,000,000 chars is
+  // comfortably under both Resend's attachment limit and the callable
+  // payload limit, and fails fast with a clear message instead of an
+  // opaque platform-level rejection partway through the request.
+  if (pdfBase64 && pdfBase64.length > 7_000_000) {
+    throw new HttpsError('invalid-argument', 'PDF attachment is too large to send.');
+  }
+
+  const secureSettingsSnap = await getSecureSettingsRef().get();
+  const resendApiKey = secureSettingsSnap.exists ? secureSettingsSnap.data().resendApiKey : null;
+  if (!resendApiKey) {
+    throw new HttpsError('failed-precondition', 'Resend API key is not configured in Settings.');
+  }
+
+  const body = {
+    from: fromEmail || 'Time Tracker <onboarding@resend.dev>',
+    to: [toEmail],
+    subject,
+    html: htmlBody
+  };
+
+  if (pdfBase64 && pdfFilename) {
+    body.attachments = [{ filename: pdfFilename, content: pdfBase64 }];
+  }
+
+  let response;
+  try {
+    response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    });
+  } catch (error) {
+    // A thrown fetch (DNS failure, connection reset, no response at all)
+    // would otherwise surface to the client as an opaque generic INTERNAL
+    // error with no way to tell "Resend is unreachable" from any other
+    // failure mode.
+    throw new HttpsError('unavailable', `Could not reach Resend: ${error.message || 'network error'}.`);
+  }
+
+  const result = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    const detail = result?.message || `HTTP ${response.status}`;
+    throw new HttpsError('internal', `Failed to send email via Resend (${detail}).`);
+  }
+
+  return result || {};
 });
 
 const syncRoomBlockInstancesInternal = async () => {
@@ -525,8 +800,8 @@ const syncRoomBlockInstancesInternal = async () => {
     if (!missingInstances.length) continue;
 
     createdCount += missingInstances.length;
-    await writeInstancesInBatches(missingInstances, (batch, instance) => {
-      batch.set(getBlockInstanceRef(instance.roomId, instance.date, instance.startHour), {
+    await writeInstancesWithConflictCheck(missingInstances, (writer, instance) => {
+      writer.set(getBlockInstanceRef(instance.roomId, instance.date, instance.startHour), {
         roomId: instance.roomId,
         date: instance.date,
         startHour: instance.startHour,
@@ -632,3 +907,686 @@ exports.autoClockOutTimeEntries = onSchedule(
     }
   }
 );
+
+// Firestore rules deny direct client deletes on timeEntries ("Prevent
+// accidental deletion"), so this is the only way a time entry is ever
+// actually removed. It requires owner authorization (PIN or active owner
+// session, same as other admin-only actions) and a reason, and it archives
+// the entry to `deletedTimeEntries` before deleting it, so a permanent
+// delete still leaves an audit trail of who removed what and why.
+exports.deleteTimeEntry = onCall(async (request) => {
+  const { entryId, reason, adminPin, ownerUserId, deviceId } = request.data || {};
+
+  if (!entryId) {
+    throw new HttpsError('invalid-argument', 'Entry ID is required.');
+  }
+  if (!reason || !String(reason).trim()) {
+    throw new HttpsError('invalid-argument', 'A reason is required to delete a time entry.');
+  }
+
+  const adminUser = await getAuthorizedOwner({
+    adminPin,
+    ownerUserId,
+    deviceId,
+    rateLimitKey: getRateLimitKeyFromRequest(request)
+  });
+
+  const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
+  const entrySnap = await entryRef.get();
+  if (!entrySnap.exists) {
+    throw new HttpsError('not-found', 'Time entry not found.');
+  }
+
+  const archiveRef = db.collection(DELETED_TIME_ENTRIES_COLLECTION).doc(entryId);
+  const now = DateTime.utc().toISO();
+
+  await db.runTransaction(async (transaction) => {
+    transaction.set(archiveRef, {
+      entry: entrySnap.data(),
+      deletedBy: adminUser.name || adminUser.id,
+      deletedByUserId: adminUser.id,
+      reason: String(reason).trim(),
+      deletedAt: now
+    });
+    transaction.delete(entryRef);
+  });
+
+  return { entryId };
+});
+
+// Mirrors timeEntriesService.js's buildClosedEntryData exactly.
+const buildClosedEntryData = (entry, clockOutISO, sessionNotes, extraFields) => {
+  const clockInTime = new Date(entry.clockIn);
+  const clockOutTime = new Date(clockOutISO);
+  const rawHours = (clockOutTime - clockInTime) / 3600000;
+  const totalHours = Math.max(0, roundHours(rawHours, entry.type));
+  const updateData = {
+    clockOut: clockOutISO,
+    totalHours,
+    ...extraFields
+  };
+
+  if (sessionNotes != null && sessionNotes.trim() !== '') {
+    updateData.notes = sessionNotes.trim();
+  }
+
+  return updateData;
+};
+
+// Employee sign-in must already be verified before this trusts a session as
+// "this device is genuinely employeeId" — that's exactly what the sessions
+// security fix (status/activeDeviceId are Cloud-Functions-only) makes safe
+// to check here.
+const assertActiveEmployeeSession = async (employeeId, deviceId) => {
+  const sessionSnap = await getSessionRef(employeeId).get();
+  const sessionData = sessionSnap.exists ? sessionSnap.data() : null;
+  const trimmedDeviceId = String(deviceId || '').trim();
+
+  if (
+    !sessionData ||
+    sessionData.status !== 'active' ||
+    !trimmedDeviceId ||
+    sessionData.activeDeviceId !== trimmedDeviceId
+  ) {
+    throw new HttpsError('permission-denied', 'Not authorized to clock in/out as this employee.');
+  }
+};
+
+const VALID_ENTRY_TYPES = new Set(['tutoring', 'teaching', 'admin']);
+
+exports.clockIn = onCall(async (request) => {
+  const {
+    employeeId, employeeName, type, studentId, studentName, notes, deviceId
+  } = request.data || {};
+
+  if (!employeeId || !employeeName) {
+    throw new HttpsError('invalid-argument', 'employeeId and employeeName are required.');
+  }
+  if (!VALID_ENTRY_TYPES.has(type)) {
+    throw new HttpsError('invalid-argument', 'Invalid entry type.');
+  }
+
+  await assertActiveEmployeeSession(employeeId, deviceId);
+
+  const timezone = await getAppTimezone();
+  const settingsSnap = await getSettingsRef().get();
+  const settingsData = settingsSnap.exists ? settingsSnap.data() : {};
+  const payPeriodStart = getPayPeriodStartServer(
+    DateTime.utc(),
+    settingsData.payPeriodStartDate,
+    settingsData.payPeriodLengthDays,
+    timezone
+  );
+
+  const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc();
+  const sessionRef = getSessionRef(employeeId);
+  const nowISO = DateTime.utc().toISO();
+
+  const entry = {
+    employeeId,
+    employeeName,
+    type,
+    studentId: studentId || null,
+    studentName: studentName || null,
+    notes: notes || '',
+    clockIn: nowISO,
+    clockOut: null,
+    totalHours: 0,
+    payPeriodId: payPeriodStart,
+    isAutoClockOut: false,
+    autoClockOutReason: null,
+    autoClockOutDeadline: null,
+    clockOutReason: null,
+    closedBy: null,
+    edits: [],
+    createdAt: nowISO
+  };
+
+  await db.runTransaction(async (transaction) => {
+    const sessionSnap = await transaction.get(sessionRef);
+    const sessionData = sessionSnap.exists ? sessionSnap.data() : {};
+    const activeEntryId = sessionData.activeEntryId || null;
+
+    if (activeEntryId) {
+      const activeEntryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(activeEntryId);
+      const activeEntrySnap = await transaction.get(activeEntryRef);
+      if (activeEntrySnap.exists && !activeEntrySnap.data().clockOut) {
+        throw new HttpsError('failed-precondition', 'You are already clocked in. Please clock out first.');
+      }
+    }
+
+    transaction.set(entryRef, entry);
+    transaction.set(sessionRef, {
+      activeEntryId: entryRef.id,
+      activeEntryStartedAt: nowISO,
+      lastClockActionAt: nowISO
+    }, { merge: true });
+  });
+
+  return { id: entryRef.id, ...entry };
+});
+
+exports.clockOut = onCall(async (request) => {
+  const { entryId, deviceId, sessionNotes } = request.data || {};
+  if (!entryId) {
+    throw new HttpsError('invalid-argument', 'entryId is required.');
+  }
+
+  const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
+
+  let closedEntry = null;
+  await db.runTransaction(async (transaction) => {
+    const entryDoc = await transaction.get(entryRef);
+    if (!entryDoc.exists) {
+      throw new HttpsError('not-found', 'Time entry not found.');
+    }
+
+    const entry = entryDoc.data();
+    await assertActiveEmployeeSession(entry.employeeId, deviceId);
+
+    if (entry.clockOut) {
+      closedEntry = { id: entryId, ...entry };
+      return;
+    }
+
+    const nowISO = DateTime.utc().toISO();
+    const sessionRef = getSessionRef(entry.employeeId);
+    const sessionSnap = await transaction.get(sessionRef);
+    const updateData = buildClosedEntryData(entry, nowISO, sessionNotes, {
+      isAutoClockOut: false,
+      autoClockOutReason: null,
+      autoClockOutDeadline: null,
+      clockOutReason: 'manual_clock_out',
+      closedBy: 'user'
+    });
+
+    transaction.update(entryRef, updateData);
+
+    const sessionData = sessionSnap.exists ? sessionSnap.data() : null;
+    if (sessionData && sessionData.activeEntryId === entryId) {
+      transaction.set(sessionRef, {
+        activeEntryId: null,
+        activeEntryStartedAt: null,
+        lastClockActionAt: nowISO
+      }, { merge: true });
+    }
+
+    closedEntry = { id: entryId, ...entry, ...updateData };
+  });
+
+  return closedEntry;
+});
+
+// Employee-triggered "close my own entry right at its auto-clock-out
+// deadline" — mirrors autoClockOutTimeEntries' logic exactly (same
+// getAutoClockOutDetails helper, same closed-entry shape) so the app can
+// show an immediate notice instead of waiting for the next 5-minute cron
+// tick. Verifies the caller's own session like clockIn/clockOut do; a
+// deadline that hasn't actually passed yet is a no-op, not an error.
+exports.checkAndAutoClockOut = onCall(async (request) => {
+  const { entryId, deviceId } = request.data || {};
+  if (!entryId) {
+    throw new HttpsError('invalid-argument', 'entryId is required.');
+  }
+
+  const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
+  let closedEntry = null;
+
+  await db.runTransaction(async (transaction) => {
+    const entryDoc = await transaction.get(entryRef);
+    if (!entryDoc.exists) return;
+
+    const entry = entryDoc.data();
+    if (entry.clockOut) return;
+
+    await assertActiveEmployeeSession(entry.employeeId, deviceId);
+
+    const timezone = await getAppTimezone();
+    const autoDetails = getAutoClockOutDetails(entry.clockIn, timezone);
+    if (!autoDetails || DateTime.utc() < autoDetails.autoUtc) return;
+
+    const sessionRef = getSessionRef(entry.employeeId);
+    // Firestore transactions require all reads before any writes, so this
+    // read must happen before the entry update below.
+    const sessionSnap = await transaction.get(sessionRef);
+
+    const clockInUtc = DateTime.fromISO(entry.clockIn, { zone: 'utc' });
+    const rawHours = (autoDetails.autoUtc.toMillis() - clockInUtc.toMillis()) / 3600000;
+    const totalHours = Math.max(0, roundHours(rawHours, entry.type));
+    const updateData = {
+      clockOut: autoDetails.autoUtc.toISO(),
+      totalHours,
+      isAutoClockOut: true,
+      autoClockOutReason: autoDetails.autoClockOutReason,
+      autoClockOutDeadline: autoDetails.autoUtc.toISO(),
+      clockOutReason: autoDetails.autoClockOutReason,
+      closedBy: 'system'
+    };
+
+    transaction.update(entryRef, updateData);
+
+    if (sessionSnap.exists && sessionSnap.data().activeEntryId === entryId) {
+      transaction.set(sessionRef, {
+        activeEntryId: null,
+        activeEntryStartedAt: null,
+        lastClockActionAt: autoDetails.autoUtc.toISO()
+      }, { merge: true });
+    }
+
+    closedEntry = { id: entryId, ...entry, ...updateData };
+  });
+
+  return closedEntry;
+});
+
+exports.createManualEntry = onCall(async (request) => {
+  const {
+    employeeId, employeeName, type, studentId, studentName, notes,
+    clockIn, clockOut, createdBy, adminPin, ownerUserId, deviceId
+  } = request.data || {};
+
+  const adminUser = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  if (!employeeId || !employeeName) {
+    throw new HttpsError('invalid-argument', 'employeeId and employeeName are required.');
+  }
+  if (!VALID_ENTRY_TYPES.has(type)) {
+    throw new HttpsError('invalid-argument', 'Invalid entry type.');
+  }
+
+  const clockInDate = new Date(clockIn);
+  const clockOutDate = new Date(clockOut);
+  if (Number.isNaN(clockInDate.getTime()) || Number.isNaN(clockOutDate.getTime())) {
+    throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
+  }
+  if (clockOutDate <= clockInDate) {
+    throw new HttpsError('invalid-argument', 'Clock out time must be after clock in time.');
+  }
+
+  const rawHours = (clockOutDate - clockInDate) / 3600000;
+  const totalHours = roundHours(rawHours, type);
+  if (totalHours <= 0) {
+    throw new HttpsError('invalid-argument', 'Duration is too short (rounds to 0 hours).');
+  }
+
+  const timezone = await getAppTimezone();
+  const settingsSnap = await getSettingsRef().get();
+  const settingsData = settingsSnap.exists ? settingsSnap.data() : {};
+  const payPeriodId = getPayPeriodStartServer(
+    DateTime.fromJSDate(clockInDate),
+    settingsData.payPeriodStartDate,
+    settingsData.payPeriodLengthDays,
+    timezone
+  );
+
+  const nowISO = DateTime.utc().toISO();
+  const entry = {
+    employeeId,
+    employeeName,
+    type,
+    studentId: studentId || null,
+    studentName: studentName || null,
+    notes: notes || '',
+    clockIn: clockInDate.toISOString(),
+    clockOut: clockOutDate.toISOString(),
+    totalHours,
+    payPeriodId,
+    isAutoClockOut: false,
+    autoClockOutReason: null,
+    autoClockOutDeadline: null,
+    clockOutReason: 'manual_entry',
+    closedBy: 'admin',
+    isManualEntry: true,
+    manualEntryCreatedBy: createdBy || adminUser.name || adminUser.id,
+    edits: [],
+    createdAt: nowISO
+  };
+
+  const docRef = await db.collection(TIME_ENTRIES_COLLECTION).add(entry);
+  return { id: docRef.id, ...entry };
+});
+
+exports.editTimeEntry = onCall(async (request) => {
+  const { entryId, updates = {}, comment, editedBy, adminPin, ownerUserId, deviceId } = request.data || {};
+
+  const adminUser = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  if (!entryId) {
+    throw new HttpsError('invalid-argument', 'entryId is required.');
+  }
+  if (!comment || !String(comment).trim()) {
+    throw new HttpsError('invalid-argument', 'Comment is required for edits.');
+  }
+
+  const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
+  const entryDoc = await entryRef.get();
+  if (!entryDoc.exists) {
+    throw new HttpsError('not-found', 'Time entry not found.');
+  }
+
+  const entry = entryDoc.data();
+  const effectiveType = updates.type || entry.type;
+  const effectiveClockOut = updates.clockOut || entry.clockOut;
+  let totalHours = entry.totalHours;
+
+  if (effectiveClockOut && (updates.clockIn || updates.clockOut || updates.type)) {
+    const clockInValue = new Date(updates.clockIn || entry.clockIn);
+    const clockOutValue = new Date(effectiveClockOut);
+    if (Number.isNaN(clockInValue.getTime()) || Number.isNaN(clockOutValue.getTime())) {
+      throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
+    }
+    if (clockOutValue <= clockInValue) {
+      throw new HttpsError('invalid-argument', 'Clock out time must be after clock in time.');
+    }
+    const rawHours = (clockOutValue - clockInValue) / 3600000;
+    totalHours = roundHours(rawHours, effectiveType);
+  }
+
+  const previousValues = {};
+  for (const key of Object.keys(updates)) {
+    if (entry[key] !== undefined) {
+      previousValues[key] = entry[key];
+    }
+  }
+  if (updates.clockIn || updates.clockOut || updates.type) {
+    previousValues.totalHours = entry.totalHours;
+  }
+
+  const edit = {
+    timestamp: DateTime.utc().toISO(),
+    editedBy: editedBy || adminUser.name || adminUser.id,
+    comment: String(comment).trim(),
+    changes: updates,
+    previous: previousValues
+  };
+
+  const edits = entry.edits || [];
+  edits.push(edit);
+
+  const updateData = {
+    ...updates,
+    totalHours,
+    edits,
+    isAutoClockOut: false,
+    autoClockOutReason: null,
+    autoClockOutDeadline: null,
+    clockOutReason: updates.clockOut || entry.clockOut ? 'admin_edit' : entry.clockOutReason || null,
+    closedBy: updates.clockOut || entry.clockOut ? 'admin' : entry.closedBy || null
+  };
+
+  await entryRef.update(updateData);
+
+  return { id: entryId, ...entry, ...updateData };
+});
+
+const getUserRefFn = (userId) => db.collection(USERS_COLLECTION).doc(userId);
+const getPinRefFn = (pin) => db.collection(PINS_COLLECTION).doc(pin);
+const createDocIdFromName = (name) => name.trim().toLowerCase().replace(/\s+/g, '_');
+
+// Employee sign-in. Runs server-side (Admin SDK) so it can look PINs up via
+// the Cloud-Functions-only pins/{pin} index and apply the same rate-limiting
+// used for the admin PIN elsewhere in this file — previously this ran as a
+// client-side Firestore query, which had no server-side lockout at all.
+exports.loginWithPin = onCall(async (request) => {
+  const { pin, deviceId } = request.data || {};
+  const user = await getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  await db.runTransaction((transaction) => activateSessionInTransaction(transaction, user.id, deviceId));
+
+  return {
+    id: user.id,
+    name: user.name,
+    role: user.role,
+    isActive: user.isActive
+  };
+});
+
+// Admin-panel PIN gate (distinct from getAuthorizedOwner, which authorizes a
+// specific mutation) — just confirms the PIN belongs to an active owner.
+exports.verifyAdminPin = onCall(async (request) => {
+  const { pin } = request.data || {};
+  await getUserByPin(pin, { requireOwner: true, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  return { valid: true };
+});
+
+exports.createAccount = onCall(async (request) => {
+  const { name, pin, deviceId } = request.data || {};
+
+  const trimmedName = String(name || '').trim();
+  if (!trimmedName) {
+    throw new HttpsError('invalid-argument', 'Name is required.');
+  }
+  if (trimmedName.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Name cannot contain "/".');
+  }
+
+  const trimmedPin = String(pin || '').trim();
+  if (!/^\d{4}$/.test(trimmedPin)) {
+    throw new HttpsError('invalid-argument', 'PIN must be exactly 4 digits.');
+  }
+
+  const docId = createDocIdFromName(trimmedName);
+  const userRef = getUserRefFn(docId);
+  const pinRef = getPinRefFn(trimmedPin);
+  const sessionRef = getSessionRef(docId);
+  const existingPinForUserQuery = db.collection(PINS_COLLECTION).where('userId', '==', docId);
+
+  return db.runTransaction(async (transaction) => {
+    // All reads (including the session doc, for activation below) must
+    // happen before any writes in this transaction.
+    const [pinSnap, userSnap, existingPinForUserSnap, sessionSnap] = await Promise.all([
+      transaction.get(pinRef),
+      transaction.get(userRef),
+      transaction.get(existingPinForUserQuery),
+      transaction.get(sessionRef)
+    ]);
+
+    if (pinSnap.exists && pinSnap.data().userId !== docId) {
+      throw new HttpsError('already-exists', 'PIN already exists. Please choose a different PIN.');
+    }
+
+    if (userSnap.exists && userSnap.data().isActive) {
+      throw new HttpsError('already-exists', 'A user with this name already exists.');
+    }
+
+    // If this name is re-registering (e.g. a previously deactivated account
+    // re-signing-up with a new PIN), release whatever PIN it held before so
+    // it isn't left permanently reserved and unusable by anyone.
+    existingPinForUserSnap.docs.forEach((docSnap) => {
+      if (docSnap.id !== trimmedPin) {
+        transaction.delete(docSnap.ref);
+      }
+    });
+
+    const now = new Date().toISOString();
+    transaction.set(pinRef, { userId: docId, createdAt: now });
+    transaction.set(userRef, {
+      name: trimmedName,
+      role: 'employee',
+      isActive: true,
+      createdAt: now
+    });
+    transaction.set(sessionRef, buildActivatedSessionData(sessionSnap, deviceId), { merge: true });
+
+    return { id: docId, name: trimmedName, role: 'employee', isActive: true };
+  });
+});
+
+exports.deactivateAccount = onCall(async (request) => {
+  const { userId, adminPin, ownerUserId, deviceId } = request.data || {};
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+
+  const targetId = String(userId || '').trim();
+  if (!targetId) {
+    throw new HttpsError('invalid-argument', 'userId is required.');
+  }
+  if (targetId === owner.id) {
+    throw new HttpsError('failed-precondition', 'You cannot deactivate your own account.');
+  }
+
+  const userRef = getUserRefFn(targetId);
+  const targetSnap = await userRef.get();
+  if (!targetSnap.exists) {
+    throw new HttpsError('not-found', 'User not found.');
+  }
+
+  // Refuse to deactivate the last active owner — see the matching comment
+  // that used to guard this check on the client in authService.js.
+  if (targetSnap.data().role === 'owner' && targetSnap.data().isActive) {
+    const ownersSnapshot = await db.collection(USERS_COLLECTION)
+      .where('role', '==', 'owner')
+      .where('isActive', '==', true)
+      .get();
+    const remainingOwners = ownersSnapshot.docs.filter((docSnap) => docSnap.id !== targetId);
+    if (remainingOwners.length === 0) {
+      throw new HttpsError('failed-precondition', 'Cannot deactivate the last active owner account.');
+    }
+  }
+
+  const sessionRef = getSessionRef(targetId);
+  const now = new Date().toISOString();
+
+  await db.runTransaction(async (transaction) => {
+    const userSnap = await transaction.get(userRef);
+    if (!userSnap.exists) {
+      throw new HttpsError('not-found', 'User not found.');
+    }
+
+    transaction.update(userRef, { isActive: false });
+    transaction.set(sessionRef, {
+      status: 'signed_out',
+      activeDeviceId: null,
+      signedOutAt: now,
+      lastSeenAt: now,
+      forcedReason: 'account_inactive'
+    }, { merge: true });
+  });
+
+  return { success: true };
+});
+
+exports.reactivateAccount = onCall(async (request) => {
+  const { userId, adminPin, ownerUserId, deviceId } = request.data || {};
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+
+  const targetId = String(userId || '').trim();
+  if (!targetId) {
+    throw new HttpsError('invalid-argument', 'userId is required.');
+  }
+
+  const userRef = getUserRefFn(targetId);
+  const targetSnap = await userRef.get();
+  if (!targetSnap.exists) {
+    throw new HttpsError('not-found', 'User not found.');
+  }
+
+  await userRef.update({ isActive: true });
+  return { success: true };
+});
+
+// Owner-only. Lets an owner assign a fresh PIN to any active account —
+// e.g. an employee forgot their PIN, or (as happened once) a migration
+// left an account's PIN mapping broken. Releases whatever PIN the account
+// held before, same as re-registering during createAccount.
+exports.resetUserPin = onCall(async (request) => {
+  const { userId, newPin, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const targetId = String(userId || '').trim();
+  const trimmedPin = String(newPin || '').trim();
+  if (!targetId) {
+    throw new HttpsError('invalid-argument', 'userId is required.');
+  }
+  if (!/^\d{4}$/.test(trimmedPin)) {
+    throw new HttpsError('invalid-argument', 'PIN must be exactly 4 digits.');
+  }
+
+  const userRef = getUserRefFn(targetId);
+  const newPinRef = getPinRefFn(trimmedPin);
+  const existingPinForUserQuery = db.collection(PINS_COLLECTION).where('userId', '==', targetId);
+
+  return db.runTransaction(async (transaction) => {
+    const [userSnap, newPinSnap, existingPinForUserSnap] = await Promise.all([
+      transaction.get(userRef),
+      transaction.get(newPinRef),
+      transaction.get(existingPinForUserQuery)
+    ]);
+
+    if (!userSnap.exists) {
+      throw new HttpsError('not-found', 'User not found.');
+    }
+    if (newPinSnap.exists && newPinSnap.data().userId !== targetId) {
+      throw new HttpsError('already-exists', 'That PIN is already in use by someone else.');
+    }
+
+    existingPinForUserSnap.docs.forEach((docSnap) => {
+      if (docSnap.id !== trimmedPin) {
+        transaction.delete(docSnap.ref);
+      }
+    });
+
+    transaction.set(newPinRef, { userId: targetId, createdAt: new Date().toISOString() }, { merge: true });
+    return { success: true };
+  });
+});
+
+// Voluntary sign-out. Unauthenticated by design (matches the client-side
+// behavior this replaces — a device walking away from its own session
+// doesn't need to re-prove a PIN), but since sessions/{userId} writes are
+// now Cloud-Functions-only, this is the only way `status`/`activeDeviceId`
+// can be changed at all — closing off the direct-Firestore-write path that
+// previously let anyone set status:'active' + an attacker-chosen
+// activeDeviceId on any account and be accepted as that user with no PIN
+// (see firestore.rules comment on the sessions collection).
+exports.endSession = onCall(async (request) => {
+  const { userId, reason } = request.data || {};
+  const targetId = String(userId || '').trim();
+  if (!targetId) {
+    throw new HttpsError('invalid-argument', 'userId is required.');
+  }
+
+  const sessionRef = getSessionRef(targetId);
+  const now = new Date().toISOString();
+
+  await db.runTransaction(async (transaction) => {
+    const sessionSnap = await transaction.get(sessionRef);
+    const currentVersion = sessionSnap.exists ? (sessionSnap.data().sessionVersion || 0) : 0;
+    const activeEntryId = sessionSnap.exists ? (sessionSnap.data().activeEntryId || null) : null;
+    const activeEntryStartedAt = sessionSnap.exists ? (sessionSnap.data().activeEntryStartedAt || null) : null;
+
+    transaction.set(sessionRef, {
+      sessionVersion: currentVersion + 1,
+      status: 'signed_out',
+      activeDeviceId: null,
+      signedOutAt: now,
+      lastSeenAt: now,
+      forcedReason: typeof reason === 'string' ? reason : 'manual_sign_out',
+      activeEntryId,
+      activeEntryStartedAt
+    }, { merge: true });
+  });
+
+  return { success: true };
+});
+
+// Owner-only. Writes the Resend API key to the Cloud-Functions-only
+// secureSettings collection and sets a plain boolean flag on the public
+// settings doc so the admin UI can show "configured" state without ever
+// reading the secret back over an open document.
+exports.updateResendApiKey = onCall(async (request) => {
+  const { apiKey, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedKey = String(apiKey || '').trim();
+  if (!trimmedKey) {
+    throw new HttpsError('invalid-argument', 'API key is required.');
+  }
+
+  await getSecureSettingsRef().set({ resendApiKey: trimmedKey }, { merge: true });
+  await getSettingsRef().set({ hasResendApiKey: true }, { merge: true });
+
+  return { success: true };
+});
+

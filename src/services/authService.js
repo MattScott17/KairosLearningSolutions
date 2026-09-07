@@ -1,25 +1,33 @@
-import { db } from '../firebase/config';
+import { db, functions } from '../firebase/config';
 import {
-  collection,
   doc,
   getDoc,
   getDocs,
+  collection,
   onSnapshot,
-  query,
-  runTransaction,
-  setDoc,
-  updateDoc,
-  where
+  updateDoc
 } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 
 const USERS_COLLECTION = 'users';
 const SESSIONS_COLLECTION = 'sessions';
 const AUTH_STORAGE_KEY = 'authState';
 const DEVICE_ID_STORAGE_KEY = 'deviceId';
 
-const createDocIdFromName = (name) => {
-  return name.trim().toLowerCase().replace(/\s+/g, '_');
-};
+// PIN verification, account creation, and account activation/deactivation
+// all run server-side (Cloud Functions, Admin SDK) rather than as direct
+// client Firestore reads/writes. PINs live in a Cloud-Functions-only
+// collection (never on the publicly-readable users doc), and these
+// functions apply server-side rate limiting, PIN-format validation, and
+// owner authorization that a direct client write could otherwise bypass
+// entirely (e.g. writing role: 'owner' onto any account).
+const loginWithPinCallable = httpsCallable(functions, 'loginWithPin');
+const verifyAdminPinCallable = httpsCallable(functions, 'verifyAdminPin');
+const createAccountCallable = httpsCallable(functions, 'createAccount');
+const deactivateAccountCallable = httpsCallable(functions, 'deactivateAccount');
+const reactivateAccountCallable = httpsCallable(functions, 'reactivateAccount');
+const resetUserPinCallable = httpsCallable(functions, 'resetUserPin');
+const endSessionCallable = httpsCallable(functions, 'endSession');
 
 const createDeviceId = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -73,113 +81,43 @@ export const clearStoredAuth = () => {
   localStorage.removeItem('currentUser');
 };
 
-const activateSession = async (userId) => {
-  const sessionRef = getSessionRef(userId);
-  const deviceId = getDeviceId();
-  const now = new Date().toISOString();
-
-  await runTransaction(db, async (transaction) => {
-    const sessionSnap = await transaction.get(sessionRef);
-    const currentVersion = sessionSnap.exists() ? (sessionSnap.data().sessionVersion || 0) : 0;
-    const activeEntryId = sessionSnap.exists() ? (sessionSnap.data().activeEntryId || null) : null;
-    const activeEntryStartedAt = sessionSnap.exists() ? (sessionSnap.data().activeEntryStartedAt || null) : null;
-
-    transaction.set(sessionRef, {
-      sessionVersion: currentVersion + 1,
-      status: 'active',
-      activeDeviceId: deviceId,
-      signedInAt: now,
-      signedOutAt: null,
-      lastSeenAt: now,
-      forcedReason: null,
-      activeEntryId,
-      activeEntryStartedAt
-    }, { merge: true });
-  });
-
-  storeAuthState(userId);
-};
-
 export const createAccount = async (name, pin) => {
-  try {
-    const trimmedName = name.trim();
-    const docId = createDocIdFromName(trimmedName);
+  const deviceId = getDeviceId();
+  const response = await createAccountCallable({ name, pin, deviceId });
+  const user = response.data;
 
-    const userDocRef = getUserRef(docId);
-    const existingUser = await getDoc(userDocRef);
+  storeAuthState(user.id);
 
-    if (existingUser.exists()) {
-      throw new Error('A user with this name already exists.');
-    }
-
-    const q = query(collection(db, USERS_COLLECTION), where('pin', '==', pin));
-    const querySnapshot = await getDocs(q);
-
-    if (!querySnapshot.empty) {
-      throw new Error('PIN already exists. Please choose a different PIN.');
-    }
-
-    await setDoc(userDocRef, {
-      name: trimmedName,
-      pin,
-      role: 'employee',
-      isActive: true,
-      createdAt: new Date().toISOString()
-    });
-
-    await activateSession(docId);
-
-    return {
-      id: docId,
-      name: trimmedName,
-      role: 'employee',
-      isActive: true
-    };
-  } catch (error) {
-    console.error('Error creating account:', error);
-    throw error;
-  }
+  return user;
 };
 
 export const loginWithPin = async (pin) => {
-  try {
-    const q = query(
-      collection(db, USERS_COLLECTION),
-      where('pin', '==', pin),
-      where('isActive', '==', true)
-    );
-    const querySnapshot = await getDocs(q);
+  const deviceId = getDeviceId();
+  const response = await loginWithPinCallable({ pin, deviceId });
+  const user = response.data;
 
-    if (querySnapshot.empty) {
-      throw new Error('Invalid PIN or inactive account');
-    }
+  storeAuthState(user.id);
 
-    const userDoc = querySnapshot.docs[0];
-    const user = sanitizeUser(userDoc.id, userDoc.data());
-
-    await activateSession(user.id);
-
-    return user;
-  } catch (error) {
-    console.error('Login error:', error);
-    throw new Error(error.message || 'Unable to sign in');
-  }
+  return user;
 };
 
 export const verifyAdminPin = async (pin) => {
   try {
-    const q = query(
-      collection(db, USERS_COLLECTION),
-      where('pin', '==', pin),
-      where('role', '==', 'owner'),
-      where('isActive', '==', true)
-    );
-    const querySnapshot = await getDocs(q);
-
-    return !querySnapshot.empty;
+    await verifyAdminPinCallable({ pin });
+    return true;
   } catch (error) {
+    if (error.code === 'functions/permission-denied') {
+      return false;
+    }
+
     console.error('Error verifying admin PIN:', error);
-    return false;
+    // Don't tell the admin their correct PIN was wrong when the real cause
+    // was a rate limit or network failure — that's misleading and, for a
+    // network failure, wastes their PIN-attempt budget for no reason.
+    if (error.code === 'functions/resource-exhausted') {
+      throw new Error(error.message || 'Too many attempts. Please wait before trying again.');
+    }
+    throw new Error('Unable to verify PIN right now. Please check your connection and try again.');
   }
 };
 
@@ -280,7 +218,13 @@ export const subscribeToAuthState = (userId, callback) => {
     });
   };
 
-  const unsubscribeUser = onSnapshot(getUserRef(userId), (snapshot) => {
+  // Skip cache-only snapshots: a plain getDoc() moments earlier (e.g. the
+  // duplicate-name/PIN check in createAccount) can seed the SDK's local
+  // cache with a now-stale value, which onSnapshot would otherwise deliver
+  // synchronously before the real, server-confirmed value arrives — showing
+  // a freshly (re)activated account as inactive for a moment.
+  const unsubscribeUser = onSnapshot(getUserRef(userId), { includeMetadataChanges: true }, (snapshot) => {
+    if (snapshot.metadata.fromCache) return;
     latestUser = snapshot;
     userLoaded = true;
     emit();
@@ -289,7 +233,8 @@ export const subscribeToAuthState = (userId, callback) => {
     callback({ status: 'signed_out', reason: 'subscription_error' });
   });
 
-  const unsubscribeSession = onSnapshot(getSessionRef(userId), (snapshot) => {
+  const unsubscribeSession = onSnapshot(getSessionRef(userId), { includeMetadataChanges: true }, (snapshot) => {
+    if (snapshot.metadata.fromCache) return;
     latestSession = snapshot;
     sessionLoaded = true;
     emit();
@@ -305,31 +250,13 @@ export const subscribeToAuthState = (userId, callback) => {
 };
 
 export const logout = async (userId, options = {}) => {
-  const { remote = true, reason = 'manual_sign_out' } = options;
+  const { remote = true, reason: rawReason = 'manual_sign_out' } = options;
+  const reason = typeof rawReason === 'string' ? rawReason : 'manual_sign_out';
   const authState = getStoredAuthState();
 
   try {
     if (remote && userId) {
-      const sessionRef = getSessionRef(userId);
-      const now = new Date().toISOString();
-
-      await runTransaction(db, async (transaction) => {
-        const sessionSnap = await transaction.get(sessionRef);
-        const currentVersion = sessionSnap.exists() ? (sessionSnap.data().sessionVersion || 0) : 0;
-        const activeEntryId = sessionSnap.exists() ? (sessionSnap.data().activeEntryId || null) : null;
-        const activeEntryStartedAt = sessionSnap.exists() ? (sessionSnap.data().activeEntryStartedAt || null) : null;
-
-        transaction.set(sessionRef, {
-          sessionVersion: currentVersion + 1,
-          status: 'signed_out',
-          activeDeviceId: null,
-          signedOutAt: now,
-          lastSeenAt: now,
-          forcedReason: reason,
-          activeEntryId,
-          activeEntryStartedAt
-        }, { merge: true });
-      });
+      await endSessionCallable({ userId, reason });
     }
   } catch (error) {
     console.error('Error ending session:', error);
@@ -338,11 +265,6 @@ export const logout = async (userId, options = {}) => {
       clearStoredAuth();
     }
   }
-};
-
-export const getCurrentUser = () => {
-  const authState = getStoredAuthState();
-  return authState ? { id: authState.userId } : null;
 };
 
 export const getCurrentDeviceId = () => getDeviceId();
@@ -364,32 +286,30 @@ export const getAllAccounts = async () => {
   }
 };
 
-export const deactivateAccount = async (userId) => {
-  try {
-    const userRef = getUserRef(userId);
-    const sessionRef = getSessionRef(userId);
-    const now = new Date().toISOString();
-
-    await updateDoc(userRef, { isActive: false });
-    await setDoc(sessionRef, {
-      status: 'signed_out',
-      activeDeviceId: null,
-      signedOutAt: now,
-      lastSeenAt: now,
-      forcedReason: 'account_inactive'
-    }, { merge: true });
-  } catch (error) {
-    console.error('Error deactivating account:', error);
-    throw error;
-  }
+export const deactivateAccount = async (userId, currentUser) => {
+  const response = await deactivateAccountCallable({
+    userId,
+    ownerUserId: currentUser?.id || null,
+    deviceId: currentUser ? getCurrentDeviceId() : null
+  });
+  return response.data;
 };
 
-export const reactivateAccount = async (userId) => {
-  try {
-    const userRef = getUserRef(userId);
-    await updateDoc(userRef, { isActive: true });
-  } catch (error) {
-    console.error('Error reactivating account:', error);
-    throw error;
-  }
+export const reactivateAccount = async (userId, currentUser) => {
+  const response = await reactivateAccountCallable({
+    userId,
+    ownerUserId: currentUser?.id || null,
+    deviceId: currentUser ? getCurrentDeviceId() : null
+  });
+  return response.data;
+};
+
+export const resetUserPin = async (userId, newPin, currentUser) => {
+  const response = await resetUserPinCallable({
+    userId,
+    newPin,
+    ownerUserId: currentUser?.id || null,
+    deviceId: currentUser ? getCurrentDeviceId() : null
+  });
+  return response.data;
 };

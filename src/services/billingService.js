@@ -1,40 +1,11 @@
 import { db } from '../firebase/config';
-import { collection, getDocs, doc, getDoc, setDoc } from 'firebase/firestore';
-import { startOfWeek, endOfWeek, format } from 'date-fns';
+import { collection, getDocs, doc, setDoc } from 'firebase/firestore';
+import { format } from 'date-fns';
+import { DateTime } from 'luxon';
+
+const DEFAULT_TIMEZONE = 'America/New_York';
 
 const CUSTOMER_RATES_COLLECTION = 'customerRates';
-
-/**
- * Get customer (student) billing rate
- */
-export const getCustomerRate = async (studentId) => {
-  try {
-    const rateRef = doc(db, CUSTOMER_RATES_COLLECTION, studentId);
-    const rateDoc = await getDoc(rateRef);
-
-    if (rateDoc.exists()) {
-      return rateDoc.data();
-    }
-
-    // Return default rate if none set
-    return {
-      studentId,
-      rate: 0,
-      studentName: '',
-      parentEmail: '',
-      updatedAt: new Date().toISOString()
-    };
-  } catch (error) {
-    console.error('Error getting customer rate:', error);
-    return {
-      studentId,
-      rate: 0,
-      studentName: '',
-      parentEmail: '',
-      updatedAt: new Date().toISOString()
-    };
-  }
-};
 
 /**
  * Get all customer rates
@@ -65,7 +36,7 @@ export const updateCustomerRate = async (studentId, studentName, rate, parentEma
     const rateData = {
       studentId,
       studentName,
-      rate: parseFloat(rate) || 0,
+      rate: Math.max(0, parseFloat(rate) || 0),
       parentEmail: parentEmail || '',
       updatedAt: new Date().toISOString()
     };
@@ -81,15 +52,21 @@ export const updateCustomerRate = async (studentId, studentName, rate, parentEma
 /**
  * Get current week range
  */
-export const getCurrentWeek = () => {
-  const now = new Date();
-  const start = startOfWeek(now, { weekStartsOn: 1 }); // Monday
-  const end = endOfWeek(now, { weekStartsOn: 1 }); // Sunday
+export const getCurrentWeek = (timezone) => {
+  const zone = timezone || DEFAULT_TIMEZONE;
+  // Week boundaries computed in the studio's configured timezone, not the
+  // admin's browser-local zone — otherwise a session logged near either edge
+  // of the week can land in the wrong week's billing report (or be missed
+  // entirely) when the two zones differ, the same class of bug already fixed
+  // for pay-period bucketing and the calendar view.
+  const now = DateTime.now().setZone(zone);
+  const start = now.startOf('week'); // Luxon weeks start Monday
+  const end = now.endOf('week');
 
   return {
-    start,
-    end,
-    id: format(start, 'yyyy-MM-dd')
+    start: start.toJSDate(),
+    end: end.toJSDate(),
+    id: format(start.toJSDate(), 'yyyy-MM-dd')
   };
 };
 
@@ -108,14 +85,19 @@ export const generateCustomerBillingReport = (entries, customerRates) => {
     const studentName = entry.studentName;
 
     if (!studentBilling[studentId]) {
-      const customerRate = customerRates[studentId] || { rate: 0, parentEmail: '' };
+      const customerRate = customerRates[studentId];
       studentBilling[studentId] = {
         studentId,
         studentName,
         totalHours: 0,
         sessions: [],
-        rate: customerRate.rate || 0,
-        parentEmail: customerRate.parentEmail || '',
+        rate: customerRate?.rate || 0,
+        parentEmail: customerRate?.parentEmail || '',
+        // No rate doc at all (vs. a rate deliberately set to 0) means this
+        // student was never configured for billing — flag it so a real
+        // customer's hours don't get quietly reported/emailed as a $0.00
+        // invoice with nothing calling out that the rate was never set.
+        rateConfigured: Boolean(customerRate),
         totalAmount: 0
       };
     }
@@ -158,18 +140,3 @@ export const calculateTotalBilling = (studentBilling) => {
   };
 };
 
-/**
- * Format billing data for display
- */
-export const formatBillingData = (studentBilling) => {
-  return Object.values(studentBilling).map(student => ({
-    ...student,
-    totalHours: parseFloat(student.totalHours.toFixed(2)),
-    totalAmount: parseFloat(student.totalAmount.toFixed(2)),
-    sessions: student.sessions.map(session => ({
-      ...session,
-      hours: parseFloat(session.hours.toFixed(2)),
-      dateFormatted: format(new Date(session.date), 'MM/dd/yyyy h:mm a')
-    }))
-  }));
-};

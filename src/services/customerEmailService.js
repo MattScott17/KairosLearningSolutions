@@ -1,6 +1,21 @@
 import { format } from 'date-fns';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { httpsCallable } from 'firebase/functions';
+import { functions } from '../firebase/config';
+import { getCurrentDeviceId } from './authService';
+
+const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
+
+// Student/tutor names and session notes are free-text and end up
+// interpolated into HTML email bodies below; escape them so they can't
+// inject markup/attributes.
+const escapeHtml = (value) => String(value)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
 
 /**
  * Generate customer billing PDF
@@ -107,7 +122,7 @@ export const generateCustomerBillingPDF = (studentBilling, weekRange, centerInfo
 /**
  * Send customer billing email to admin (summary of all students)
  */
-export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling, weekRange, resendApiKey, centerInfo) => {
+export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling, weekRange, currentUser, centerInfo) => {
   try {
     const { start, end } = weekRange;
     const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(end, 'MM/dd/yyyy')}`;
@@ -203,11 +218,11 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
             .map(
               (student) => `
             <div class="student">
-              <h3>${student.studentName}</h3>
+              <h3>${escapeHtml(student.studentName)}</h3>
               <p><strong>Total Hours:</strong> ${student.totalHours.toFixed(2)}</p>
               <p><strong>Rate:</strong> $${student.rate.toFixed(2)}/hour</p>
               <p class="total">Total Amount: $${student.totalAmount.toFixed(2)}</p>
-              ${student.parentEmail ? `<p><strong>Parent Email:</strong> ${student.parentEmail}</p>` : ''}
+              ${student.parentEmail ? `<p><strong>Parent Email:</strong> ${escapeHtml(student.parentEmail)}</p>` : ''}
 
               <table>
                 <tr>
@@ -221,9 +236,9 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
                     (session) => `
                   <tr>
                     <td>${format(new Date(session.date), 'MM/dd/yyyy h:mm a')}</td>
-                    <td>${session.tutor}</td>
+                    <td>${escapeHtml(session.tutor)}</td>
                     <td>${session.hours.toFixed(2)}</td>
-                    <td>${session.notes || '-'}</td>
+                    <td>${session.notes ? escapeHtml(session.notes) : '-'}</td>
                   </tr>
                 `
                   )
@@ -241,34 +256,20 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
       </html>
     `;
 
-    // Send via Resend API
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from: centerInfo?.fromEmail || 'Time Tracker <onboarding@resend.dev>',
-        to: [ownerEmail],
-        subject: `Customer Billing Report: ${dateRange}`,
-        html: htmlBody,
-        attachments: [
-          {
-            filename: `customer-billing-${format(start, 'yyyy-MM-dd')}.pdf`,
-            content: pdfBase64
-          }
-        ]
-      })
+    // Send via a Cloud Function: Resend's API doesn't support CORS, so it
+    // can never be called directly from the browser.
+    const response = await sendReportEmailCallable({
+      toEmail: ownerEmail,
+      subject: `Customer Billing Report: ${dateRange}`,
+      htmlBody,
+      pdfBase64,
+      pdfFilename: `customer-billing-${format(start, 'yyyy-MM-dd')}.pdf`,
+      fromEmail: centerInfo?.fromEmail,
+      ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+      deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
     });
 
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.message || 'Failed to send email');
-    }
-
-    const result = await response.json();
-    return result;
+    return response.data;
   } catch (error) {
     console.error('Error sending customer billing email:', error);
     throw error;
@@ -288,7 +289,7 @@ export const downloadCustomerBillingPDF = (studentBilling, weekRange, centerInfo
  * Generate CSV for customer billing
  */
 export const generateCustomerBillingCSV = (studentBilling) => {
-  const headers = ['Student Name', 'Parent Email', 'Date', 'Time', 'Tutor', 'Hours', 'Rate', 'Amount', 'Notes'];
+  const headers = ['Student Name', 'Parent Email', 'Date', 'Time', 'Tutor', 'Hours', 'Rate', 'Amount', 'Rate Configured', 'Notes'];
   const rows = [headers];
 
   Object.values(studentBilling).forEach(student => {
@@ -302,10 +303,14 @@ export const generateCustomerBillingCSV = (studentBilling) => {
         session.hours.toFixed(2),
         student.rate.toFixed(2),
         (session.hours * student.rate).toFixed(2),
+        // Surfaces students who have no billing rate on file at all (vs. one
+        // deliberately set to $0) — otherwise their hours can be exported as
+        // a silent $0.00 invoice with nothing calling out the missing rate.
+        student.rateConfigured === false ? 'NO' : 'yes',
         session.notes || ''
       ]);
     });
   });
 
-  return rows.map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
+  return rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
 };

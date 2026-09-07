@@ -14,16 +14,22 @@ const PayPeriodOverview = ({ employeeId }) => {
     estimatedPay: 0
   });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [payPeriod, setPayPeriod] = useState(null);
 
   const loadStats = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const settings = await getSettings();
       const pp = getCurrentPayPeriod(settings.payPeriodStartDate || null, settings.payPeriodLengthDays || null);
       setPayPeriod(pp);
 
-      const entries = await getEmployeeEntries(employeeId, pp.start, pp.end);
+      // Exclude still-active (not yet clocked out) entries — matches the
+      // filter AdminPanel.jsx applies for the same period, otherwise a
+      // currently-clocked-in session inflates the "Sessions" count here.
+      const rawEntries = await getEmployeeEntries(employeeId, pp.start, pp.end);
+      const entries = rawEntries.filter((entry) => entry.clockOut && entry.totalHours > 0);
       const rates = await getEmployeeRates(employeeId);
 
       let totalHours = 0;
@@ -54,10 +60,16 @@ const PayPeriodOverview = ({ employeeId }) => {
         teachingHours: parseFloat(teachingHours.toFixed(2)),
         adminHours: parseFloat(adminHours.toFixed(2)),
         totalEntries: entries.length,
-        estimatedPay: parseFloat(estimatedPay.toFixed(2))
+        // Clamp defensively in case a rate was set to a negative value
+        // before validation was added (e.g. edited directly in Firestore).
+        estimatedPay: Math.max(0, parseFloat(estimatedPay.toFixed(2)))
       });
-    } catch (error) {
-      console.error('Error loading pay period stats:', error);
+    } catch (err) {
+      console.error('Error loading pay period stats:', err);
+      // Without this, a Firestore read failure left `stats` at its last
+      // value (all zeros on first load) with no indication anything went
+      // wrong — silently indistinguishable from "genuinely worked 0 hours."
+      setError('Unable to load pay period data. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -74,10 +86,18 @@ const PayPeriodOverview = ({ employeeId }) => {
     boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
   };
 
-  if (loading || !payPeriod) {
+  if (loading || (!payPeriod && !error)) {
     return (
       <div style={{ ...cardStyle, textAlign: 'center', color: '#6b7280', padding: '32px' }}>
         Loading...
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div style={{ ...cardStyle, textAlign: 'center', color: '#b91c1c', padding: '32px' }}>
+        {error}
       </div>
     );
   }

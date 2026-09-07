@@ -1,8 +1,23 @@
-import { db } from '../firebase/config';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { db, functions } from '../firebase/config';
+import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { getCurrentDeviceId } from './authService';
 
 const SETTINGS_DOC = 'appSettings';
 const SETTINGS_COLLECTION = 'settings';
+
+// The Resend API key is never stored on the publicly-readable settings doc
+// (see firestore.rules) — it's written via this Cloud Function into a
+// Cloud-Functions-only collection, and never read back to the client at
+// all. The public settings doc only ever holds a `hasResendApiKey` boolean.
+const updateResendApiKeyCallable = httpsCallable(functions, 'updateResendApiKey');
+
+const DEFAULT_SETTINGS = {
+  ownerEmail: '',
+  payPeriodStartDate: '2025-01-26',
+  payPeriodLengthDays: 14,
+  timezone: 'America/New_York'
+};
 
 /**
  * Get app settings
@@ -16,22 +31,24 @@ export const getSettings = async () => {
       return settingsDoc.data();
     }
 
-    // Return defaults if no settings exist
-    return {
-      ownerEmail: '',
-      payPeriodStartDate: '2025-01-26',
-      payPeriodLengthDays: 14,
-      timezone: 'America/New_York'
-    };
+    return { ...DEFAULT_SETTINGS };
   } catch (error) {
     console.error('Error getting settings:', error);
-    return {
-      ownerEmail: '',
-      payPeriodStartDate: '2025-01-26',
-      payPeriodLengthDays: 14,
-      timezone: 'America/New_York'
-    };
+    return { ...DEFAULT_SETTINGS };
   }
+};
+
+// Live subscription: settings a kiosk keeps open all day (pay period
+// start/length, timezone) must reflect admin edits immediately, not just on
+// next reload — a stale payPeriodStartDate/payPeriodLengthDays would get
+// baked into a clock-in written after an admin changes the pay period.
+export const subscribeToSettings = (callback) => {
+  const settingsRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC);
+  return onSnapshot(settingsRef, (snapshot) => {
+    callback(snapshot.exists() ? snapshot.data() : { ...DEFAULT_SETTINGS });
+  }, (error) => {
+    console.error('Settings subscription error:', error);
+  });
 };
 
 /**
@@ -46,4 +63,12 @@ export const updateSettings = async (settings) => {
     console.error('Error updating settings:', error);
     throw error;
   }
+};
+
+export const updateResendApiKey = async (apiKey, currentUser) => {
+  await updateResendApiKeyCallable({
+    apiKey,
+    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+  });
 };

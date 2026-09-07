@@ -1,5 +1,5 @@
 import { db } from '../firebase/config';
-import { collection, getDocs, query, where, orderBy, updateDoc, doc, setDoc } from 'firebase/firestore';
+import { collection, getDocs, query, where, orderBy, updateDoc, doc, runTransaction, onSnapshot } from 'firebase/firestore';
 
 const STUDENTS_COLLECTION = 'students';
 
@@ -10,18 +10,7 @@ export const addStudent = async (firstName, lastName, addedBy) => {
   try {
     const fullName = `${firstName.trim()} ${lastName.trim()}`;
     const docId = fullName.toLowerCase().replace(/\s+/g, '-');
-
-    // Check if student already exists
-    const q = query(collection(db, STUDENTS_COLLECTION));
-    const querySnapshot = await getDocs(q);
-
-    const exists = querySnapshot.docs.some(
-      doc => doc.data().name.toLowerCase() === fullName.toLowerCase()
-    );
-
-    if (exists) {
-      throw new Error('Student with this name already exists');
-    }
+    const studentRef = doc(db, STUDENTS_COLLECTION, docId);
 
     const student = {
       name: fullName,
@@ -32,7 +21,16 @@ export const addStudent = async (firstName, lastName, addedBy) => {
       createdAt: new Date().toISOString()
     };
 
-    await setDoc(doc(db, STUDENTS_COLLECTION, docId), student);
+    // Atomically check-and-set so two concurrent adds for the same name
+    // can't both succeed (last write silently winning with no error).
+    await runTransaction(db, async (transaction) => {
+      const existingSnap = await transaction.get(studentRef);
+      if (existingSnap.exists() && existingSnap.data().isActive) {
+        throw new Error('Student with this name already exists');
+      }
+
+      transaction.set(studentRef, student);
+    });
 
     return {
       id: docId,
@@ -67,6 +65,23 @@ export const getActiveStudents = async () => {
     // Return empty array if there's an error (like missing index)
     return [];
   }
+};
+
+// Live subscription: a kiosk can stay open for a long shift, and a
+// one-shot-fetched student list would keep a since-archived student
+// selectable (and submittable on a clock-in) until the page remounts.
+export const subscribeToActiveStudents = (callback) => {
+  const q = query(
+    collection(db, STUDENTS_COLLECTION),
+    where('isActive', '==', true),
+    orderBy('name', 'asc')
+  );
+
+  return onSnapshot(q, (snapshot) => {
+    callback(snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })));
+  }, (error) => {
+    console.error('Active students subscription error:', error);
+  });
 };
 
 /**

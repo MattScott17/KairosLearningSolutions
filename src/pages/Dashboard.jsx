@@ -17,9 +17,9 @@ import {
   editTimeEntry,
   getEmployeeEntries,
 } from '../services/timeEntriesService';
-import { getActiveStudents, addStudent } from '../services/studentsService';
+import { subscribeToActiveStudents, addStudent } from '../services/studentsService';
 import { verifyAdminPin, isAdmin } from '../services/authService';
-import { getSettings } from '../services/settingsService';
+import { getSettings, subscribeToSettings } from '../services/settingsService';
 import { getTodayInTimezone, normalizeTimezone, subscribeToRoomData } from '../services/roomsService';
 
 const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
@@ -42,7 +42,12 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
   const [editComment, setEditComment] = useState('');
   const [showAdminPinModal, setShowAdminPinModal] = useState(false);
+  const [adminPinChecking, setAdminPinChecking] = useState(false);
   const [adminPinVerified, setAdminPinVerified] = useState(false);
+  // The actual PIN value, kept only long enough to pass to editTimeEntry's
+  // real server-side verification — adminPinVerified alone is just a local
+  // UI flag, not something the server can check.
+  const [verifiedAdminPin, setVerifiedAdminPin] = useState(null);
   const [clockActionCompleted, setClockActionCompleted] = useState(false);
   const [settings, setSettings] = useState(null);
   const [showLogoutWarning, setShowLogoutWarning] = useState(false);
@@ -53,16 +58,22 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   const [recentStudentIds, setRecentStudentIds] = useState([]);
   const [currentView, setCurrentView] = useState('clockIn');
   const [roomBookings, setRoomBookings] = useState([]);
+  const [roomDataStale, setRoomDataStale] = useState(false);
   const [roomBlocks, setRoomBlocks] = useState([]);
   const [roomTimezone, setRoomTimezone] = useState(localTimezone);
   const activeEntryRef = useRef(null);
   const displayedAutoClockOutEntryIdRef = useRef(null);
+  // Synchronous (not state-based) re-entry guard: a rapid double-tap on a
+  // clock-in button fires two event handlers before React re-renders with
+  // loading=true, so a state check alone can't prevent two active entries.
+  const clockInInFlightRef = useRef(false);
   const timezone = settings?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const showAutoClockOutNotice = (entry) => {
     displayedAutoClockOutEntryIdRef.current = entry.id;
     setActiveEntry(entry);
     setShowEditModal(true);
+    setShowNotesModal(false);
     setError(getAutoClockOutMessage(entry));
   };
 
@@ -116,11 +127,26 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
   // Load non-clock data on user change
   useEffect(() => {
-    loadStudents();
     loadMyEntries();
     loadRecentStudents();
-    getSettings().then(s => setSettings(s)).catch(() => {});
   }, [user, loadMyEntries, loadRecentStudents]);
+
+  // Live student list — this kiosk can stay open for a long shift, and a
+  // one-shot fetch here used to keep a since-archived student selectable
+  // (and submittable on a clock-in) until the page remounted.
+  useEffect(() => {
+    const unsubscribe = subscribeToActiveStudents((list) => setStudents(list));
+    return unsubscribe;
+  }, []);
+
+  // Live settings subscription — this kiosk can stay open across a pay-period
+  // boundary change or timezone edit, and a stale one-shot fetch here used to
+  // get baked into a clock-in's stored pay-period bucket (see clockIn calls
+  // below) until the next reload.
+  useEffect(() => {
+    const unsubscribe = subscribeToSettings((s) => setSettings(s));
+    return unsubscribe;
+  }, []);
 
   // Real-time listener for active entry — syncs across devices
   useEffect(() => {
@@ -147,21 +173,33 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
           pendingAutoClockOutId = null;
           return;
         }
-        activeEntryRef.current = null;
-        // Entry disappeared — check if it was auto-clocked-out on another device
+        // Entry disappeared — check if it was auto-clocked-out on another device.
+        // Don't clear activeEntry until that check actually confirms it's gone:
+        // a network blip here must never make a still-clocked-in employee look
+        // clocked out (that risks a duplicate entry if they clock in again).
         if (previousEntry && previousEntry.id) {
-          const closedEntry = await getEntryById(previousEntry.id);
-          if (unmounted) return;
-          if (closedEntry && closedEntry.isAutoClockOut) {
-            showAutoClockOutNotice(closedEntry);
-          } else {
-            // Normal clock-out (another device or admin) or entry was deleted
-            setActiveEntry(null);
+          try {
+            const closedEntry = await getEntryById(previousEntry.id);
+            if (unmounted) return;
+            activeEntryRef.current = null;
+            if (closedEntry && closedEntry.isAutoClockOut) {
+              showAutoClockOutNotice(closedEntry);
+            } else {
+              // Normal clock-out (another device or admin) or entry was deleted
+              setActiveEntry(null);
+            }
+            loadMyEntries();
+          } catch {
+            if (unmounted) return;
+            setError('Connection issue — unable to confirm your clock-in status. Your session should still be active; please check your connection.');
           }
         } else {
+          activeEntryRef.current = null;
           setActiveEntry(null);
+          loadMyEntries();
         }
-        loadMyEntries();
+      } else if (result.type === 'error') {
+        setError('Connection issue — unable to confirm your clock-in status. Your session should still be active; please check your connection.');
       }
     }, timezone);
 
@@ -191,6 +229,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
     let cancelled = false;
     let unsubscribe = () => {};
+    setRoomDataStale(false);
 
     const loadRoomData = async () => {
       try {
@@ -201,10 +240,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         const today = getTodayInTimezone(resolvedTimezone);
         setRoomTimezone(resolvedTimezone);
 
-        unsubscribe = subscribeToRoomData(today, ({ bookings, blocks }) => {
+        unsubscribe = subscribeToRoomData(today, ({ bookings, blocks, stale }) => {
           if (cancelled) return;
           setRoomBookings(bookings);
           setRoomBlocks(blocks);
+          setRoomDataStale(Boolean(stale));
         });
       } catch (err) {
         console.error('Failed to load room availability:', err);
@@ -320,15 +360,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
     setStaySignedInTrigger(prev => prev + 1);
   };
 
-  const loadStudents = async () => {
-    try {
-      const studentsData = await getActiveStudents();
-      setStudents(studentsData);
-    } catch (err) {
-      console.error('Error loading students:', err);
-    }
-  };
-
   const handleClockInClick = (type) => {
     setClockInType(type);
     if (type === 'tutoring') {
@@ -354,9 +385,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
   const handleNotesSubmit = async () => {
     setShowNotesModal(false);
+    if (!activeEntry) {
+      setError('This session was already closed, so your notes were not saved.');
+      setTimeout(() => setError(''), 4000);
+      setNotes('');
+      return;
+    }
     if (activeEntry) {
       const switchMatch = clockInType?.match(/^switchTo(\w+)$/);
       if (switchMatch) {
+        if (clockInInFlightRef.current) return;
+        clockInInFlightRef.current = true;
         const targetType = switchMatch[1].toLowerCase();
         setLoading(true);
         try {
@@ -367,9 +406,14 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
             setClockInType('tutoring');
             setCurrentView('studentSelect');
           } else {
-            // Switching to teaching/admin - clock out with notes then clock in
+            // Switching to teaching/admin - clock out with notes then clock in.
+            // Clear activeEntry as soon as the clock-out lands: if the
+            // following clockIn then fails (network drop), the UI shouldn't
+            // keep showing a session that Firestore has already closed.
             await clockOut(activeEntry.id, notes);
-            const entry = await clockIn(user.id, user.name, targetType, null, null, null, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+            setActiveEntry(null);
+            await loadMyEntries();
+            const entry = await clockIn(user.id, user.name, targetType, null, null, null);
             setActiveEntry(entry);
             await loadMyEntries();
             setClockInType(null);
@@ -378,6 +422,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
           setError(err.message);
         } finally {
           setLoading(false);
+          clockInInFlightRef.current = false;
         }
       } else {
         // Regular clock out with notes
@@ -388,10 +433,12 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   };
 
   const handleClockIn = async (type, studentId, studentName, sessionNotes) => {
+    if (clockInInFlightRef.current) return;
+    clockInInFlightRef.current = true;
     setLoading(true);
     setError('');
     try {
-      const entry = await clockIn(user.id, user.name, type, studentId, studentName, sessionNotes, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+      const entry = await clockIn(user.id, user.name, type, studentId, studentName, sessionNotes);
       activeEntryRef.current = entry;
       setActiveEntry(entry);
       await loadMyEntries();
@@ -400,6 +447,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       setError(err.message);
     } finally {
       setLoading(false);
+      clockInInFlightRef.current = false;
     }
   };
 
@@ -419,6 +467,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       await clockOut(activeEntry.id, sessionNotes);
       activeEntryRef.current = null;
       setActiveEntry(null);
+      await loadMyEntries();
       setClockActionCompleted(true);
     } catch (err) {
       setError(err.message);
@@ -429,6 +478,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
   const handleSwitchType = async (targetType) => {
     if (!activeEntry) return;
+    if (clockInInFlightRef.current) return;
     setLoading(true);
     setError('');
     try {
@@ -448,14 +498,20 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         return;
       }
       // From non-tutoring to non-tutoring (e.g. teaching→admin or admin→teaching)
+      clockInInFlightRef.current = true;
       await clockOut(activeEntry.id);
-      const entry = await clockIn(user.id, user.name, targetType, null, null, null, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+      // Clear immediately: if the clockIn below then fails, the UI
+      // shouldn't keep showing a session Firestore has already closed.
+      setActiveEntry(null);
+      await loadMyEntries();
+      const entry = await clockIn(user.id, user.name, targetType, null, null, null);
       setActiveEntry(entry);
       await loadMyEntries();
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
+      clockInInFlightRef.current = false;
     }
   };
 
@@ -477,18 +533,33 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
   };
 
   const handleAdminPinSubmit = async (pin) => {
-    const isValid = await verifyAdminPin(pin);
-    if (isValid) {
-      setAdminPinVerified(true);
-      setShowAdminPinModal(false);
-    } else {
-      setError('Invalid admin PIN');
-      setTimeout(() => setError(''), 3000);
+    setAdminPinChecking(true);
+    try {
+      const isValid = await verifyAdminPin(pin);
+      if (isValid) {
+        setAdminPinVerified(true);
+        setVerifiedAdminPin(pin);
+        setShowAdminPinModal(false);
+      } else {
+        setError('Invalid admin PIN');
+        setTimeout(() => setError(''), 3000);
+      }
+    } catch (err) {
+      setError(err.message || 'Invalid admin PIN');
+      setTimeout(() => setError(''), 4000);
+    } finally {
+      setAdminPinChecking(false);
     }
   };
 
   const handleEditSubmit = async (e) => {
     e.preventDefault();
+    if (!activeEntry) {
+      setShowEditModal(false);
+      setError('This entry no longer exists');
+      setTimeout(() => setError(''), 3000);
+      return;
+    }
     if (!adminPinVerified) {
       setShowAdminPinModal(true);
       return;
@@ -498,10 +569,12 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
       return;
     }
     try {
-      await editTimeEntry(activeEntry.id, { isAutoClockOut: false }, adminPinVerified, editComment, user.name);
+      await editTimeEntry(activeEntry.id, { isAutoClockOut: false }, editComment, user.name, user, verifiedAdminPin);
       setShowEditModal(false);
       setEditComment('');
       setAdminPinVerified(false);
+      setVerifiedAdminPin(null);
+      setError('');
       displayedAutoClockOutEntryIdRef.current = activeEntry.id;
       setActiveEntry(null);
     } catch (err) {
@@ -754,8 +827,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
           alignItems: 'center',
           zIndex: 10
         }}>
-          <div>
-            <h1 style={{ fontSize: '20px', fontWeight: 600, color: '#111827', margin: 0 }}>
+          <div style={{ minWidth: 0 }}>
+            <h1 style={{ fontSize: '20px', fontWeight: 600, color: '#111827', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               Hi, {user.name.split(' ')[0]}
             </h1>
             <p style={{ fontSize: '14px', color: '#6b7280', margin: '4px 0 0 0' }}>
@@ -763,7 +836,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
             </p>
           </div>
           <button
-            onClick={handleLogout}
+            onClick={() => handleLogout()}
             style={{
               background: 'none',
               border: 'none',
@@ -937,6 +1010,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                                 <button
                                   key={student.id}
                                   onClick={() => handleStudentSelect(student)}
+                                  disabled={loading}
                                   style={{
                                     width: '100%',
                                     padding: '16px 20px',
@@ -962,6 +1036,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                                 <button
                                   key={student.id}
                                   onClick={() => handleStudentSelect(student)}
+                                  disabled={loading}
                                   style={{
                                     width: '100%',
                                     padding: '16px 20px',
@@ -1071,7 +1146,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
 
           {/* Pay Period View */}
           {currentView === 'payPeriod' && (
-            <div style={{ flex: 1 }}>
+            <div style={{ flex: 1, marginTop: isMobile ? '52px' : '40px' }}>
               <button
                 onClick={() => setCurrentView('clockIn')}
                 style={{
@@ -1117,13 +1192,27 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                 >
                   ← Back to Clock In
                 </button>
-                <CalendarView entries={myEntries} />
+                <CalendarView entries={myEntries} timezone={timezone} />
               </div>
             </div>
           )}
 
           {currentView === 'floorplan' && (
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+              {roomDataStale && (
+                <div style={{
+                  backgroundColor: '#fef3c7',
+                  color: '#92400e',
+                  padding: '10px 16px',
+                  borderRadius: '10px',
+                  marginBottom: '12px',
+                  fontSize: '14px',
+                  fontWeight: 600,
+                  textAlign: 'center'
+                }}>
+                  Connection issue — room availability may be out of date.
+                </div>
+              )}
               <FloorPlan
                 bookings={roomBookings}
                 blocks={roomBlocks}
@@ -1141,8 +1230,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         <form onSubmit={handleAddStudent}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>First Name *</label>
+              <label htmlFor="new-student-first-name" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>First Name *</label>
               <input
+                id="new-student-first-name"
                 type="text"
                 value={newStudentFirstName}
                 onChange={(e) => setNewStudentFirstName(e.target.value)}
@@ -1152,8 +1242,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>Last Name *</label>
+              <label htmlFor="new-student-last-name" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>Last Name *</label>
               <input
+                id="new-student-last-name"
                 type="text"
                 value={newStudentLastName}
                 onChange={(e) => setNewStudentLastName(e.target.value)}
@@ -1191,12 +1282,15 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         />
         <div style={{ display: 'flex', gap: '12px' }}>
           <button
+            disabled={loading}
             onClick={async () => {
               setShowNotesModal(false);
               setNotes('');
               if (activeEntry) {
                 const switchMatch = clockInType?.match(/^switchTo(\w+)$/);
                 if (switchMatch) {
+                  if (clockInInFlightRef.current) return;
+                  clockInInFlightRef.current = true;
                   const targetType = switchMatch[1].toLowerCase();
                   setLoading(true);
                   try {
@@ -1207,7 +1301,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                       setCurrentView('studentSelect');
                     } else {
                       await clockOut(activeEntry.id, null);
-                      const entry = await clockIn(user.id, user.name, targetType, null, null, null, settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+                      // Clear immediately: if clockIn below fails, the UI
+                      // shouldn't keep showing a session Firestore already closed.
+                      setActiveEntry(null);
+                      await loadMyEntries();
+                      const entry = await clockIn(user.id, user.name, targetType, null, null, null);
                       setActiveEntry(entry);
                       await loadMyEntries();
                       setClockInType(null);
@@ -1216,6 +1314,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
                     setError(err.message);
                   } finally {
                     setLoading(false);
+                    clockInInFlightRef.current = false;
                   }
                 } else {
                   // Skip notes but still clock out
@@ -1228,6 +1327,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
             Skip
           </button>
           <button
+            disabled={loading}
             onClick={handleNotesSubmit}
             style={{
               flex: 1,
@@ -1248,12 +1348,15 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
         </div>
       </Modal>
 
-      <Modal isOpen={showEditModal} onClose={() => {}} title="Verify Time Entry" size="md">
+      <Modal isOpen={showEditModal} onClose={() => handleLogout()} title="Verify Time Entry" size="md">
         <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: '#fefce8', border: '1px solid #fde68a', borderRadius: '12px' }}>
           <p style={{ color: '#92400e', fontWeight: 500 }}>
             {activeEntry ? getAutoClockOutMessage(activeEntry) : 'You were automatically clocked out.'}
           </p>
         </div>
+        <p style={{ marginBottom: '16px', fontSize: '13px', color: '#6b7280' }}>
+          No admin available right now? You can sign out and verify this the next time you log in.
+        </p>
         {activeEntry && (
           <div style={{ marginBottom: '24px', fontSize: '14px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6' }}>
@@ -1291,10 +1394,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin }) => {
           />
           <button type="submit" style={{ width: '100%', padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer', fontWeight: 500 }}>Confirm</button>
         </form>
+        <button
+          type="button"
+          onClick={() => handleLogout()}
+          style={{ width: '100%', marginTop: '12px', padding: '12px', border: 'none', background: 'none', color: '#6b7280', cursor: 'pointer', fontWeight: 500 }}
+        >
+          Sign Out
+        </button>
       </Modal>
 
       <Modal isOpen={showAdminPinModal} onClose={() => setShowAdminPinModal(false)} title="Admin PIN Required" size="sm">
-        <PINPad onComplete={handleAdminPinSubmit} variant="kiosk" />
+        <PINPad onComplete={handleAdminPinSubmit} variant="kiosk" disabled={adminPinChecking} />
       </Modal>
 
       {/* Clock Out Confirmation Modal */}
