@@ -1371,6 +1371,20 @@ exports.createAccount = onCall(async (request) => {
   const sessionRef = getSessionRef(docId);
   const existingPinForUserQuery = db.collection(PINS_COLLECTION).where('userId', '==', docId);
 
+  // Older accounts (the original owners) predate the name-slug doc-id
+  // scheme and live under unrelated random ids, so the userRef.exists()
+  // check below can't see them. Without this, typing an exact existing
+  // display name (e.g. an owner's) creates a second, unrelated active
+  // account with the same name instead of being rejected.
+  const normalizedName = trimmedName.toLowerCase();
+  const activeUsersSnap = await db.collection(USERS_COLLECTION).where('isActive', '==', true).get();
+  const nameCollision = activeUsersSnap.docs.find(
+    (doc) => doc.id !== docId && doc.data().name?.trim().toLowerCase() === normalizedName
+  );
+  if (nameCollision) {
+    throw new HttpsError('already-exists', 'A user with this name already exists.');
+  }
+
   return db.runTransaction(async (transaction) => {
     // All reads (including the session doc, for activation below) must
     // happen before any writes in this transaction.
