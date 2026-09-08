@@ -1,5 +1,18 @@
 import { format } from 'date-fns';
 
+// A cell starting with =, +, -, @, tab, or CR is treated as a formula by
+// Excel/Sheets when the CSV is opened — since employee names come from
+// freeform account creation, an unlucky (or malicious) name could otherwise
+// execute as a formula for whoever opens the export. Prefixing with a
+// leading apostrophe forces it to render as literal text.
+const escapeCsvCell = (cell) => {
+  let value = String(cell);
+  if (/^[=+\-@\t\r]/.test(value)) {
+    value = `'${value}`;
+  }
+  return `"${value.replace(/"/g, '""')}"`;
+};
+
 /**
  * Generate pay period summary report
  */
@@ -99,7 +112,7 @@ export const generateCSV = (entries) => {
     ]);
   });
 
-  return rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
+  return rows.map(row => row.map(escapeCsvCell).join(',')).join('\n');
 };
 
 /**
