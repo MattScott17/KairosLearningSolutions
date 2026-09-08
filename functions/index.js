@@ -1179,6 +1179,30 @@ exports.checkAndAutoClockOut = onCall(async (request) => {
   return closedEntry;
 });
 
+// Manual entry creation and edits both let an admin type in arbitrary clock
+// in/out times with no cross-check against that employee's other entries —
+// a fat-fingered time window can silently double-pay a chunk of overlapping
+// time. This looks up that employee's entries and rejects a save whose
+// [start, end) window overlaps any existing entry (an entry still clocked
+// in, with no clockOut, is treated as open-ended).
+const assertNoOverlappingEntry = async (employeeId, startMs, endMs, excludeEntryId = null) => {
+  const existingSnap = await db.collection(TIME_ENTRIES_COLLECTION)
+    .where('employeeId', '==', employeeId)
+    .get();
+
+  const overlap = existingSnap.docs.find((doc) => {
+    if (doc.id === excludeEntryId) return false;
+    const data = doc.data();
+    const existingStart = new Date(data.clockIn).getTime();
+    const existingEnd = data.clockOut ? new Date(data.clockOut).getTime() : Infinity;
+    return existingStart < endMs && existingEnd > startMs;
+  });
+
+  if (overlap) {
+    throw new HttpsError('already-exists', 'This overlaps an existing time entry for this employee.');
+  }
+};
+
 exports.createManualEntry = onCall(async (request) => {
   const {
     employeeId, employeeName, type, studentId, studentName, notes,
@@ -1208,6 +1232,8 @@ exports.createManualEntry = onCall(async (request) => {
   if (totalHours <= 0) {
     throw new HttpsError('invalid-argument', 'Duration is too short (rounds to 0 hours).');
   }
+
+  await assertNoOverlappingEntry(employeeId, clockInDate.getTime(), clockOutDate.getTime());
 
   const timezone = await getAppTimezone();
   const settingsSnap = await getSettingsRef().get();
@@ -1277,6 +1303,9 @@ exports.editTimeEntry = onCall(async (request) => {
     }
     if (clockOutValue <= clockInValue) {
       throw new HttpsError('invalid-argument', 'Clock out time must be after clock in time.');
+    }
+    if (updates.clockIn || updates.clockOut) {
+      await assertNoOverlappingEntry(entry.employeeId, clockInValue.getTime(), clockOutValue.getTime(), entryId);
     }
     const rawHours = (clockOutValue - clockInValue) / 3600000;
     totalHours = roundHours(rawHours, effectiveType);
