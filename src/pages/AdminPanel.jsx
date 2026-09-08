@@ -585,16 +585,10 @@ const AdminPanel = ({ user, onBack }) => {
     employeeGroups[entry.employeeId].entries.push(entry);
   });
 
-  const sortedEmployeeGroups = Object.entries(employeeGroups).sort(([, a], [, b]) => {
-    if (employeeSearch.trim()) {
-      const search = employeeSearch.trim().toLowerCase();
-      const aMatch = a.name.toLowerCase().includes(search);
-      const bMatch = b.name.toLowerCase().includes(search);
-      if (aMatch && !bMatch) return -1;
-      if (!aMatch && bMatch) return 1;
-    }
-    return a.name.localeCompare(b.name);
-  });
+  const employeeSearchTerm = employeeSearch.trim().toLowerCase();
+  const sortedEmployeeGroups = Object.entries(employeeGroups)
+    .filter(([, group]) => !employeeSearchTerm || group.name.toLowerCase().includes(employeeSearchTerm))
+    .sort(([, a], [, b]) => a.name.localeCompare(b.name));
 
   const hour = now.getHours();
   const minute = now.getMinutes().toString().padStart(2, '0');
