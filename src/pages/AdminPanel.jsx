@@ -528,6 +528,19 @@ const AdminPanel = ({ user, onBack }) => {
         clockOutDate.setDate(clockOutDate.getDate() + 1);
       }
 
+      if (clockInDate > new Date()) {
+        // A future-dated entry is almost always a typo'd date rather than a
+        // deliberate pre-credit, so confirm before silently adding hours to
+        // a pay period that hasn't happened yet.
+        const proceed = window.confirm(
+          `This entry is dated in the future (${addEntryForm.date}). Continue?`
+        );
+        if (!proceed) {
+          setLoading(false);
+          return;
+        }
+      }
+
       await createManualEntry({
         employeeId: addEntryForm.employeeId,
         employeeName: selectedEmployee.name,
