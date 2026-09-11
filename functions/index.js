@@ -2029,6 +2029,116 @@ exports.markLeadScheduled = onCall(async (request) => {
   return { success: true };
 });
 
+// Owner-only. Used by the "pick a tutor slot while composing the lead, then
+// confirm with the tutor by phone" flow — distinct from markLeadScheduled
+// above (which stays exactly as-is for the separate, already-shipped
+// standalone Mark Scheduled modal). Claim-then-act: the transaction below
+// contains only Firestore reads/writes, claiming the transition ONLY from
+// an exact-match source status ('new' or 'waiver_sent') — matching
+// sendWaiverEmail's exact-match claim shape, not a weaker "not already
+// scheduled" check, so a stale-open confirm modal can't revive a lead that
+// independently became 'lost' or 'canceled' in the meantime.
+//
+// The two emails after the transaction are handled with genuinely
+// different failure semantics, not a shared catch block: the client email
+// is the primary outcome (the family needs to know they're booked) — if it
+// throws, this function throws too, surfacing a real error since the lead
+// is now 'scheduled' with nobody told. The tutor email is best-effort —
+// its own try/catch never lets a tutor-side failure look like the whole
+// action failed, since the family has already been told and there's
+// nothing to "roll back". The response's tutorNotified flag tells the
+// caller which happened, so this failure mode is never silent.
+exports.confirmLeadScheduling = onCall(async (request) => {
+  const { leadId, scheduledTutor, scheduledTutorEmail, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  const trimmedTutor = String(scheduledTutor || '').trim();
+  const trimmedScheduledAt = String(scheduledAt || '').trim();
+  const trimmedTutorEmail = String(scheduledTutorEmail || '').trim();
+  if (!trimmedLeadId || !trimmedTutor || !trimmedScheduledAt) {
+    throw new HttpsError('invalid-argument', 'leadId, scheduledTutor, and scheduledAt are required.');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+  const now = new Date().toISOString();
+
+  const { claimed, lead } = await db.runTransaction(async (transaction) => {
+    const leadSnap = await transaction.get(leadRef);
+    if (!leadSnap.exists) {
+      throw new HttpsError('not-found', 'Lead not found.');
+    }
+    const leadData = leadSnap.data();
+    if (leadData.status !== 'new' && leadData.status !== 'waiver_sent') {
+      return { claimed: false, lead: leadData };
+    }
+    transaction.update(leadRef, {
+      status: 'scheduled',
+      scheduledTutor: trimmedTutor,
+      scheduledAt: trimmedScheduledAt,
+      confirmedAt: now
+    });
+    return { claimed: true, lead: leadData };
+  });
+
+  if (!claimed) {
+    throw new HttpsError('failed-precondition', 'This lead is no longer in a state that can be confirmed — it may have already been scheduled, lost, or canceled.');
+  }
+
+  const timeChanged = trimmedScheduledAt !== (lead.tentativeAt || '');
+  const tutorChanged = trimmedTutor !== (lead.tentativeTutor || '');
+  const changedNotice = (timeChanged || tutorChanged)
+    ? `<p style="color:#d97706; font-weight:600;">This is a different ${tutorChanged ? 'tutor and/or time' : 'time'} than originally discussed —
+       your session is now with <strong>${escapeHtml(trimmedTutor)}</strong> at <strong>${escapeHtml(trimmedScheduledAt)}</strong>.
+       If this doesn't work, please call the office and we'll find a new time.</p>`
+    : '';
+
+  const clientHtmlBody = `
+    <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+      <p>Hi ${escapeHtml(lead.contactName)},</p>
+      <p>${escapeHtml(lead.studentName)} is booked for tutoring with <strong>${escapeHtml(trimmedTutor)}</strong>
+      at <strong>${escapeHtml(trimmedScheduledAt)}</strong>.</p>
+      ${changedNotice}
+      <p>This is contingent on completing your waiver/enrollment paperwork within 24 hours of this email —
+      if you haven't already, please reply or call us back to get that done.</p>
+    </body></html>
+  `;
+
+  // Primary outcome — if this fails, the function throws and the owner
+  // sees a real error, since the lead is now scheduled with nobody told.
+  await sendEmailViaResend({
+    toEmail: lead.contactEmail,
+    subject: `You're booked: ${lead.studentName} with ${trimmedTutor}`,
+    htmlBody: clientHtmlBody
+  });
+
+  let tutorNotified = false;
+  if (trimmedTutorEmail) {
+    try {
+      const tutorHtmlBody = `
+        <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+          <p>You're confirmed for a tutoring session with ${escapeHtml(lead.studentName)}
+          at <strong>${escapeHtml(trimmedScheduledAt)}</strong>.</p>
+          <p>Subject: ${escapeHtml(lead.subject || 'Not specified')}</p>
+        </body></html>
+      `;
+      await sendEmailViaResend({
+        toEmail: trimmedTutorEmail,
+        subject: `Session confirmed: ${lead.studentName}`,
+        htmlBody: tutorHtmlBody
+      });
+      tutorNotified = true;
+    } catch (error) {
+      // Best-effort — the family has already been told and the lead is
+      // already scheduled, so a tutor-email failure isn't a failure of
+      // this action, just something the caller needs to know about.
+      console.error(`Failed to send tutor confirmation email for lead ${trimmedLeadId}:`, error);
+    }
+  }
+
+  return { success: true, tutorNotified };
+});
+
 // Owner-only. No email side effect, so a plain update is fine — no
 // transaction needed.
 exports.markLeadTourScheduled = onCall(async (request) => {
