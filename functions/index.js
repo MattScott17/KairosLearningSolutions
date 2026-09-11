@@ -1879,11 +1879,14 @@ exports.createLead = onCall(async (request) => {
     reminderCount: 0,
     lastReminderAt: null,
     scheduledTutor: null,
+    scheduledTutorEmail: null,
     scheduledAt: null,
     firstSessionNotifiedAt: null,
     tourAt: null,
     lostAt: null,
     lostReason: null,
+    canceledAt: null,
+    cancelReason: null,
     waiverSigned: false,
     waiverSignedAt: null,
     addedToSystemAt: null,
@@ -2075,6 +2078,7 @@ exports.confirmLeadScheduling = onCall(async (request) => {
     transaction.update(leadRef, {
       status: 'scheduled',
       scheduledTutor: trimmedTutor,
+      scheduledTutorEmail: trimmedTutorEmail || null,
       scheduledAt: trimmedScheduledAt,
       confirmedAt: now
     });
@@ -2353,6 +2357,122 @@ exports.sendLeadWaiverReminders = onSchedule(
           }
           transaction.update(leadRef, { status: 'lost', lostAt: now, lostReason: 'no_waiver_response' });
         });
+      }
+    }
+  }
+);
+
+// A SEPARATE clock from sendLeadWaiverReminders above, for leads that have
+// been tutor-confirmed (via confirmLeadScheduling) but not yet signed.
+// Queries status === 'scheduled', which is mutually exclusive with
+// sendLeadWaiverReminders's status === 'waiver_sent' query by construction
+// (nothing in this codebase ever moves a lead's status backward from
+// 'scheduled' to 'waiver_sent' or 'new') — so a single lead can never be
+// processed by both functions. Cadence is simpler than the waiver-sent
+// reminder's 3-tier one: 24h since confirmedAt -> one reminder; 48h since
+// confirmedAt -> cancel, emailing both the client and (if on file) the
+// tutor. Same claim-then-act-with-rollback-on-email-failure shape as
+// sendLeadWaiverReminders.
+exports.sendConfirmedSessionEscalation = onSchedule(
+  { schedule: 'every 2 hours', timeZone: 'UTC' },
+  async () => {
+    const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'scheduled').get();
+    if (snap.empty) {
+      console.log('Confirmed session escalation: no scheduled leads.');
+      return;
+    }
+
+    const nowUtc = DateTime.utc();
+
+    for (const leadDoc of snap.docs) {
+      const lead = leadDoc.data();
+      if (lead.waiverSigned) continue;
+      if (!lead.confirmedAt) continue;
+
+      const referenceIso = lead.cancelReminderSentAt || lead.confirmedAt;
+      const referenceTime = DateTime.fromISO(referenceIso, { zone: 'utc' });
+      const elapsedHours = nowUtc.diff(referenceTime, 'hours').hours;
+      if (elapsedHours < LEAD_REMINDER_INTERVAL_HOURS) continue;
+
+      const leadRef = leadDoc.ref;
+      const now = nowUtc.toISO();
+
+      if (!lead.cancelReminderSentAt) {
+        const claimed = await db.runTransaction(async (transaction) => {
+          const freshSnap = await transaction.get(leadRef);
+          if (!freshSnap.exists) return false;
+          const freshData = freshSnap.data();
+          if (freshData.status !== 'scheduled' || freshData.waiverSigned || freshData.cancelReminderSentAt) {
+            return false;
+          }
+          transaction.update(leadRef, { cancelReminderSentAt: now });
+          return true;
+        });
+
+        if (claimed) {
+          const htmlBody = `
+            <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+              <p>Hi ${escapeHtml(lead.contactName)},</p>
+              <p>This is a reminder to complete the waiver for ${escapeHtml(lead.studentName)}'s tutoring session
+              with ${escapeHtml(lead.scheduledTutor || 'your tutor')}. If we don't hear back within 24 hours,
+              we'll need to release this time slot.</p>
+            </body></html>
+          `;
+          try {
+            await sendEmailViaResend({
+              toEmail: lead.contactEmail,
+              subject: 'Reminder: please complete your waiver to keep your scheduled session',
+              htmlBody
+            });
+          } catch (error) {
+            console.error(`Confirmed-session reminder email failed for ${leadRef.id}:`, error);
+            await leadRef.update({ cancelReminderSentAt: null }).catch((rollbackError) => {
+              console.error(`Failed to roll back lead ${leadRef.id} after confirmed-session reminder failure:`, rollbackError);
+            });
+          }
+        }
+      } else {
+        const claimed = await db.runTransaction(async (transaction) => {
+          const freshSnap = await transaction.get(leadRef);
+          if (!freshSnap.exists) return false;
+          const freshData = freshSnap.data();
+          if (freshData.status !== 'scheduled' || freshData.waiverSigned || !freshData.cancelReminderSentAt) {
+            return false;
+          }
+          transaction.update(leadRef, { status: 'canceled', canceledAt: now, cancelReason: 'no_signature_after_confirmation' });
+          return true;
+        });
+
+        if (claimed) {
+          const cancelHtmlBody = (recipientLabel) => `
+            <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+              <p>${recipientLabel}</p>
+              <p>The tutoring session for ${escapeHtml(lead.studentName)} scheduled with
+              ${escapeHtml(lead.scheduledTutor || 'the tutor')} at ${escapeHtml(lead.scheduledAt || '')}
+              has been canceled because the waiver/enrollment paperwork was never completed.</p>
+            </body></html>
+          `;
+          try {
+            await sendEmailViaResend({
+              toEmail: lead.contactEmail,
+              subject: `Session canceled: ${lead.studentName}`,
+              htmlBody: cancelHtmlBody(`Hi ${escapeHtml(lead.contactName)},`)
+            });
+          } catch (error) {
+            console.error(`Cancellation email to client failed for ${leadRef.id}:`, error);
+          }
+          if (lead.scheduledTutorEmail) {
+            try {
+              await sendEmailViaResend({
+                toEmail: lead.scheduledTutorEmail,
+                subject: `Session canceled: ${lead.studentName}`,
+                htmlBody: cancelHtmlBody('Hi,')
+              });
+            } catch (error) {
+              console.error(`Cancellation email to tutor failed for ${leadRef.id}:`, error);
+            }
+          }
+        }
       }
     }
   }
