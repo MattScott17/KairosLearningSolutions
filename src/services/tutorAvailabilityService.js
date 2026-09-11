@@ -1,5 +1,5 @@
 import { db, functions } from '../firebase/config';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocs, collection } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { getCurrentDeviceId } from './authService';
 
@@ -36,6 +36,18 @@ export const getTutorAvailability = async (employeeId) => {
   }
 
   return { employeeId, ...DEFAULT_AVAILABILITY };
+};
+
+/**
+ * Get every tutor's availability/subjects in one read, for screens that
+ * need to search/match across the whole tutor roster (e.g. Client Intake's
+ * "Find a Tutor" panel and its Mark Scheduled picker) rather than looking
+ * up one specific tutor. Reads are public (same as getTutorAvailability),
+ * so this is a single collection read, not N per-tutor round trips.
+ */
+export const getAllTutorAvailability = async () => {
+  const snapshot = await getDocs(collection(db, TUTOR_AVAILABILITY_COLLECTION));
+  return snapshot.docs.map((docSnap) => ({ employeeId: docSnap.id, ...docSnap.data() }));
 };
 
 /**
