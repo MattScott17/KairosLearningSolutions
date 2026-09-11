@@ -25,6 +25,7 @@ const MAX_PIN_ATTEMPTS = 8;
 const PIN_LOCKOUT_BASE_MS = 30000;
 const DELETED_TIME_ENTRIES_COLLECTION = 'deletedTimeEntries';
 const LEADS_COLLECTION = 'leads';
+const STUDENTS_COLLECTION = 'students';
 const LEAD_REMINDER_INTERVAL_HOURS = 24;
 const LEAD_MAX_REMINDERS = 2;
 const TUTOR_AVAILABILITY_COLLECTION = 'tutorAvailability';
@@ -1845,7 +1846,11 @@ exports.createLead = onCall(async (request) => {
     firstSessionNotifiedAt: null,
     tourAt: null,
     lostAt: null,
-    lostReason: null
+    lostReason: null,
+    waiverSigned: false,
+    waiverSignedAt: null,
+    addedToSystemAt: null,
+    linkedStudentId: null
   };
 
   const docRef = await db.collection(LEADS_COLLECTION).add(lead);
@@ -2026,6 +2031,85 @@ exports.markLeadLost = onCall(async (request) => {
   return { success: true };
 });
 
+// Owner-only. No email side effect, so a plain update is fine — no
+// transaction needed. No status precondition: a family can sign at any
+// point in the pipeline (e.g. while a tour is scheduled), not only from
+// 'waiver_sent'.
+exports.markWaiverSigned = onCall(async (request) => {
+  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  if (!trimmedLeadId) {
+    throw new HttpsError('invalid-argument', 'leadId is required.');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+  const leadSnap = await leadRef.get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+
+  await leadRef.update({ waiverSigned: true, waiverSignedAt: new Date().toISOString() });
+  return { success: true };
+});
+
+// Owner-only. For a family not ready to book/sign yet: links the child into
+// the existing students roster (so they're trackable) without sending any
+// waiver email. Two chained steps rather than one hybrid transaction:
+// (1) addStudent's own idempotent check-and-set transaction, scoped only to
+// the students collection, reused as-is; (2) a separate plain lead update
+// after it resolves, matching markLeadLost's no-transaction pattern. This
+// avoids a single transaction that spans two collections while only
+// including one of them (students) in its read set — that shape would
+// give the lead write no real compare-and-swap protection despite looking
+// like it does.
+exports.addLeadToSystemOnly = onCall(async (request) => {
+  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
+  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  if (!trimmedLeadId) {
+    throw new HttpsError('invalid-argument', 'leadId is required.');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+  const leadSnap = await leadRef.get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  const lead = leadSnap.data();
+
+  const studentName = String(lead.studentName || '').trim();
+  const lastSpaceIdx = studentName.lastIndexOf(' ');
+  const firstName = lastSpaceIdx === -1 ? studentName : studentName.slice(0, lastSpaceIdx).trim();
+  const lastName = lastSpaceIdx === -1 ? '' : studentName.slice(lastSpaceIdx + 1).trim();
+  // Never a trailing space/dash for a single-word name, unlike a bare
+  // `${firstName} ${lastName}` template would produce.
+  const fullName = lastName ? `${firstName} ${lastName}`.trim() : firstName;
+  const studentDocId = fullName.toLowerCase().replace(/\s+/g, '-');
+  const studentRef = db.collection(STUDENTS_COLLECTION).doc(studentDocId);
+
+  const linkedStudentId = await db.runTransaction(async (transaction) => {
+    const existingSnap = await transaction.get(studentRef);
+    if (existingSnap.exists && existingSnap.data().isActive) {
+      return studentRef.id;
+    }
+    transaction.set(studentRef, {
+      name: fullName,
+      firstName,
+      lastName,
+      addedBy: owner.id,
+      isActive: true,
+      createdAt: new Date().toISOString()
+    });
+    return studentRef.id;
+  });
+
+  await leadRef.update({ addedToSystemAt: new Date().toISOString(), linkedStudentId });
+  return { success: true, linkedStudentId };
+});
+
 // Runs every 2 hours with no user session at all — checks leads sitting in
 // 'waiver_sent' for how long it's been since the last reminder (or the
 // waiver send, for the first check), and sends up to LEAD_MAX_REMINDERS
@@ -2048,6 +2132,7 @@ exports.sendLeadWaiverReminders = onSchedule(
 
     for (const leadDoc of snap.docs) {
       const lead = leadDoc.data();
+      if (lead.waiverSigned) continue;
       const reminderCount = lead.reminderCount || 0;
       const referenceIso = reminderCount === 0 ? lead.waiverSentAt : lead.lastReminderAt;
       if (!referenceIso) continue;
@@ -2065,7 +2150,7 @@ exports.sendLeadWaiverReminders = onSchedule(
           const freshSnap = await transaction.get(leadRef);
           if (!freshSnap.exists) return false;
           const freshData = freshSnap.data();
-          if (freshData.status !== 'waiver_sent' || (freshData.reminderCount || 0) !== reminderCount) {
+          if (freshData.status !== 'waiver_sent' || freshData.waiverSigned || (freshData.reminderCount || 0) !== reminderCount) {
             return false;
           }
           transaction.update(leadRef, { reminderCount: nextReminderCount, lastReminderAt: now });
@@ -2105,7 +2190,7 @@ exports.sendLeadWaiverReminders = onSchedule(
           const freshSnap = await transaction.get(leadRef);
           if (!freshSnap.exists) return;
           const freshData = freshSnap.data();
-          if (freshData.status !== 'waiver_sent' || (freshData.reminderCount || 0) !== reminderCount) {
+          if (freshData.status !== 'waiver_sent' || freshData.waiverSigned || (freshData.reminderCount || 0) !== reminderCount) {
             return;
           }
           transaction.update(leadRef, { status: 'lost', lostAt: now, lostReason: 'no_waiver_response' });
