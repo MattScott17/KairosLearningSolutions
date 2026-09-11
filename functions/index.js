@@ -1644,7 +1644,7 @@ exports.updateTutorAvailability = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'weeklyAvailability is invalid.');
   }
 
-  const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || ['Math', 'Reading', 'Writing', 'Science', 'Test Prep'];
+  const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || ['Math', 'Reading', 'Writing', 'Science', 'Test Prep', 'SAT Prep', 'School Work', 'Executive Functioning', 'Other'];
   if (!isValidSubjects(subjects, allowedSubjects)) {
     throw new HttpsError('invalid-argument', 'subjects is invalid.');
   }

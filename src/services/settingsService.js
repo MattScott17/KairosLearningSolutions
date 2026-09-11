@@ -29,7 +29,7 @@ const DEFAULT_SETTINGS = {
   payPeriodStartDate: '2025-01-26',
   payPeriodLengthDays: 14,
   timezone: 'America/New_York',
-  tutorSubjects: ['Math', 'Reading', 'Writing', 'Science', 'Test Prep']
+  tutorSubjects: ['Math', 'Reading', 'Writing', 'Science', 'Test Prep', 'SAT Prep', 'School Work', 'Executive Functioning', 'Other']
 };
 
 /**
