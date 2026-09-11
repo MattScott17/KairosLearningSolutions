@@ -1,0 +1,311 @@
+import { Fragment, useState, useEffect, useCallback } from 'react';
+import { formatHourLabel } from '../../services/roomsService';
+import { subscribeToSettings } from '../../services/settingsService';
+import { getTutorAvailability, updateTutorAvailability } from '../../services/tutorAvailabilityService';
+
+const DAYS = [
+  { key: 'mon', label: 'Mon' },
+  { key: 'tue', label: 'Tue' },
+  { key: 'wed', label: 'Wed' },
+  { key: 'thu', label: 'Thu' },
+  { key: 'fri', label: 'Fri' },
+  { key: 'sat', label: 'Sat' },
+  { key: 'sun', label: 'Sun' }
+];
+
+const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 8am - 7pm start times, 8pm end
+
+const GRADE_LEVELS = ['Pre-K', 'K', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th', 'College'];
+
+const emptyWeeklyAvailability = () => (
+  DAYS.reduce((acc, { key }) => ({ ...acc, [key]: [] }), {})
+);
+
+// A self-contained responsive check rather than relying on the parent
+// Dashboard's isMobile/isTablet vars, since this component is also mounted
+// (read-only or owner-edit mode) from AdminTutorsTab, which has no such vars.
+const useIsMobile = () => {
+  const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' && window.innerWidth <= 600);
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth <= 600);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+  return isMobile;
+};
+
+/**
+ * Weekly availability grid + subjects/grade-range editor for one tutor.
+ * Used both by a tutor editing their own availability (Dashboard) and by
+ * an owner editing on a tutor's behalf (AdminTutorsTab) — employeeId is
+ * always explicit, never assumed to be the logged-in user.
+ */
+const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) => {
+  const isMobile = useIsMobile();
+  const [weeklyAvailability, setWeeklyAvailability] = useState(emptyWeeklyAvailability());
+  const [subjects, setSubjects] = useState([]);
+  const [tutorSubjects, setTutorSubjects] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  const loadAvailability = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const data = await getTutorAvailability(employeeId);
+      setWeeklyAvailability({ ...emptyWeeklyAvailability(), ...data.weeklyAvailability });
+      setSubjects(data.subjects || []);
+    } catch (err) {
+      // Do NOT fall back to an empty grid here — saving treats
+      // weeklyAvailability/subjects as one merged unit, so silently
+      // showing "no availability" after a failed read would let Save
+      // wipe out a schedule that was never actually loaded.
+      console.error('Error loading tutor availability:', err);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [employeeId]);
+
+  useEffect(() => {
+    loadAvailability();
+  }, [loadAvailability]);
+
+  useEffect(() => {
+    // subscribeToSettings' onSnapshot fires immediately with the current
+    // doc on subscribe, so a separate one-shot getSettings() call here
+    // would just be a redundant read of the same document.
+    const unsubscribe = subscribeToSettings((settings) => setTutorSubjects(settings.tutorSubjects || []));
+    return unsubscribe;
+  }, []);
+
+  const toggleHour = (dayKey, hour) => {
+    if (readOnly) return;
+    setSaved(false);
+    setWeeklyAvailability((prev) => {
+      const hours = prev[dayKey] || [];
+      const nextHours = hours.includes(hour)
+        ? hours.filter((h) => h !== hour)
+        : [...hours, hour].sort((a, b) => a - b);
+      return { ...prev, [dayKey]: nextHours };
+    });
+  };
+
+  const addSubjectRow = () => {
+    if (readOnly) return;
+    setSaved(false);
+    setSubjects((prev) => [...prev, { subject: tutorSubjects[0] || '', gradeMin: 'K', gradeMax: '12th' }]);
+  };
+
+  const updateSubjectRow = (index, field, value) => {
+    if (readOnly) return;
+    setSaved(false);
+    setSubjects((prev) => prev.map((row, i) => (i === index ? { ...row, [field]: value } : row)));
+  };
+
+  const removeSubjectRow = (index) => {
+    if (readOnly) return;
+    setSaved(false);
+    setSubjects((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const isGradeRangeValid = (row) => (
+    GRADE_LEVELS.indexOf(row.gradeMin) <= GRADE_LEVELS.indexOf(row.gradeMax)
+  );
+
+  const handleSave = async () => {
+    setError('');
+    if (subjects.some((row) => !row.subject || !isGradeRangeValid(row))) {
+      setError('Each subject needs a grade range where the starting grade is not after the ending grade.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await updateTutorAvailability(employeeId, { weeklyAvailability, subjects }, currentUser);
+      setSaved(true);
+    } catch (err) {
+      console.error('Error saving tutor availability:', err);
+      setError(err.message || 'Failed to save availability. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return <div style={{ padding: '16px', color: '#6b7280' }}>Loading availability…</div>;
+  }
+
+  if (loadError) {
+    return (
+      <div style={{ padding: '16px', color: '#dc2626' }}>
+        Couldn't load availability. Saving now could overwrite an existing schedule, so editing is disabled.{' '}
+        <button
+          type="button"
+          onClick={loadAvailability}
+          style={{ background: 'none', border: 'none', color: '#2563eb', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      <div>
+        <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '12px' }}>Weekly Availability</h3>
+        <div style={{ overflowX: 'auto', paddingBottom: isMobile ? '8px' : 0 }}>
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: `70px repeat(${DAYS.length}, minmax(48px, 1fr))`,
+            gap: '2px',
+            minWidth: isMobile ? '560px' : 'auto'
+          }}>
+            <div />
+            {DAYS.map((day) => (
+              <div key={day.key} style={{ textAlign: 'center', fontSize: '12px', fontWeight: 600, color: '#374151', padding: '4px 0' }}>
+                {day.label}
+              </div>
+            ))}
+            {HOURS.map((hour) => (
+              <Fragment key={hour}>
+                <div style={{ fontSize: '11px', color: '#6b7280', display: 'flex', alignItems: 'center' }} title={formatHourLabel(hour)}>
+                  {formatHourLabel(hour).split(' - ')[0]}
+                </div>
+                {DAYS.map((day) => {
+                  const isSelected = (weeklyAvailability[day.key] || []).includes(hour);
+                  return (
+                    <button
+                      key={`${day.key}-${hour}`}
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => toggleHour(day.key, hour)}
+                      style={{
+                        height: '28px',
+                        border: '1px solid #e5e7eb',
+                        borderRadius: '4px',
+                        backgroundColor: isSelected ? '#4e6b35' : '#f9fafb',
+                        cursor: readOnly ? 'default' : 'pointer'
+                      }}
+                      aria-label={`${day.label} ${formatHourLabel(hour)}`}
+                    />
+                  );
+                })}
+              </Fragment>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '12px' }}>Subjects & Grade Levels</h3>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {subjects.map((row, index) => (
+            <div key={index} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                value={row.subject}
+                disabled={readOnly}
+                onChange={(e) => updateSubjectRow(index, 'subject', e.target.value)}
+                style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db', minWidth: '140px' }}
+              >
+                {/* If this row's saved subject was since renamed/removed from
+                    the owner-editable list (or settings just hasn't loaded
+                    yet), render it as its own option so the dropdown still
+                    shows the tutor's real saved value instead of silently
+                    falling back to some other subject with no matching option. */}
+                {row.subject && !tutorSubjects.includes(row.subject) && (
+                  <option value={row.subject}>{row.subject}</option>
+                )}
+                {tutorSubjects.map((subject) => (
+                  <option key={subject} value={subject}>{subject}</option>
+                ))}
+              </select>
+              <select
+                value={row.gradeMin}
+                disabled={readOnly}
+                onChange={(e) => updateSubjectRow(index, 'gradeMin', e.target.value)}
+                style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+              >
+                {GRADE_LEVELS.map((grade) => (
+                  <option key={grade} value={grade}>{grade}</option>
+                ))}
+              </select>
+              <span style={{ color: '#6b7280', fontSize: '13px' }}>to</span>
+              <select
+                value={row.gradeMax}
+                disabled={readOnly}
+                onChange={(e) => updateSubjectRow(index, 'gradeMax', e.target.value)}
+                style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+              >
+                {GRADE_LEVELS.map((grade) => (
+                  <option key={grade} value={grade}>{grade}</option>
+                ))}
+              </select>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => removeSubjectRow(index)}
+                  style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          ))}
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={addSubjectRow}
+              style={{
+                alignSelf: 'flex-start',
+                padding: '6px 14px',
+                borderRadius: '6px',
+                border: '1px dashed #9ca3af',
+                backgroundColor: 'transparent',
+                color: '#4e6b35',
+                cursor: 'pointer',
+                fontSize: '13px'
+              }}
+            >
+              + Add Subject
+            </button>
+          )}
+          {subjects.length === 0 && readOnly && (
+            <div style={{ color: '#9ca3af', fontSize: '13px' }}>No subjects set.</div>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div style={{ color: '#dc2626', fontSize: '13px' }}>{error}</div>
+      )}
+
+      {!readOnly && (
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={saving}
+          style={{
+            alignSelf: 'flex-start',
+            padding: '10px 24px',
+            borderRadius: '8px',
+            border: 'none',
+            backgroundColor: '#4e6b35',
+            color: 'white',
+            fontWeight: 600,
+            cursor: saving ? 'default' : 'pointer',
+            opacity: saving ? 0.7 : 1
+          }}
+        >
+          {saving ? 'Saving…' : saved ? 'Saved ✓' : 'Save Availability'}
+        </button>
+      )}
+    </div>
+  );
+};
+
+export default TutorAvailabilityEditor;

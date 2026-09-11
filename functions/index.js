@@ -27,6 +27,7 @@ const DELETED_TIME_ENTRIES_COLLECTION = 'deletedTimeEntries';
 const LEADS_COLLECTION = 'leads';
 const LEAD_REMINDER_INTERVAL_HOURS = 24;
 const LEAD_MAX_REMINDERS = 2;
+const TUTOR_AVAILABILITY_COLLECTION = 'tutorAvailability';
 
 const DEFAULT_TIMEZONE = 'America/New_York';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
@@ -1382,7 +1383,8 @@ exports.loginWithPin = onCall(async (request) => {
     id: user.id,
     name: user.name,
     role: user.role,
-    isActive: user.isActive
+    isActive: user.isActive,
+    isTutor: !!user.isTutor
   };
 });
 
@@ -1542,6 +1544,119 @@ exports.reactivateAccount = onCall(async (request) => {
   }
 
   await userRef.update({ isActive: true });
+  return { success: true };
+});
+
+// Owner-only. Marks/unmarks an employee as a tutor. isTutor is no more
+// sensitive than the existing public role/isActive fields on this doc, so
+// it's written with a plain .update() (never .set()) to avoid disturbing
+// any other field, same as reactivateAccount above.
+exports.setTutorStatus = onCall(async (request) => {
+  const { userId, isTutor, adminPin, ownerUserId, deviceId } = request.data || {};
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+
+  const targetId = String(userId || '').trim();
+  if (!targetId) {
+    throw new HttpsError('invalid-argument', 'userId is required.');
+  }
+
+  const userRef = getUserRefFn(targetId);
+  const targetSnap = await userRef.get();
+  if (!targetSnap.exists) {
+    throw new HttpsError('not-found', 'User not found.');
+  }
+
+  await userRef.update({ isTutor: !!isTutor });
+  return { success: true };
+});
+
+// Self-or-owner. tutorAvailability is Cloud-Functions-only for writes
+// (firestore.rules) because it carries a per-document "only this employee
+// or an owner may write" identity requirement that an open Firestore rule
+// can't enforce — any browser could otherwise overwrite or spoof any
+// tutor's schedule with no identity check. assertActiveEmployeeSession is
+// the same self-identity check clockIn/clockOut/editTimeEntry already rely
+// on; getAuthorizedOwner covers an owner editing on a tutor's behalf.
+const TUTOR_DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const TUTOR_AVAILABILITY_HOURS = { start: 8, end: 20 }; // 8am-8pm, hours 8-19 valid
+const GRADE_LEVELS = ['Pre-K', 'K', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th', 'College'];
+
+const isValidWeeklyAvailability = (weeklyAvailability) => {
+  if (!weeklyAvailability || typeof weeklyAvailability !== 'object') return false;
+  return TUTOR_DAY_KEYS.every((day) => {
+    const hours = weeklyAvailability[day];
+    return Array.isArray(hours) && hours.every((h) => (
+      Number.isInteger(h) && h >= TUTOR_AVAILABILITY_HOURS.start && h < TUTOR_AVAILABILITY_HOURS.end
+    ));
+  });
+};
+
+const isValidSubjects = (subjects, allowedSubjects) => {
+  if (!Array.isArray(subjects)) return false;
+  return subjects.every((entry) => (
+    entry &&
+    allowedSubjects.includes(entry.subject) &&
+    GRADE_LEVELS.includes(entry.gradeMin) &&
+    GRADE_LEVELS.includes(entry.gradeMax) &&
+    GRADE_LEVELS.indexOf(entry.gradeMin) <= GRADE_LEVELS.indexOf(entry.gradeMax)
+  ));
+};
+
+exports.updateTutorAvailability = onCall(async (request) => {
+  const { employeeId, weeklyAvailability, subjects, deviceId, adminPin, ownerUserId } = request.data || {};
+
+  const targetId = String(employeeId || '').trim();
+  if (!targetId) {
+    throw new HttpsError('invalid-argument', 'employeeId is required.');
+  }
+
+  try {
+    await assertActiveEmployeeSession(targetId, deviceId);
+  } catch (err) {
+    // Only fall through to the owner-auth path when assertActiveEmployeeSession
+    // rejected identity (its one and only failure mode, always thrown as
+    // permission-denied) — an unrelated error (e.g. a transient Firestore
+    // read failure) should surface as itself, not get masked behind a
+    // confusing "Invalid admin PIN" from getAuthorizedOwner.
+    if (!(err instanceof HttpsError) || err.code !== 'permission-denied') {
+      throw err;
+    }
+    const rateLimitKey = getRateLimitKeyFromRequest(request);
+    await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+  }
+
+  // assertActiveEmployeeSession only proves identity, not that this employee
+  // was ever marked a tutor — without this check, any signed-in employee
+  // could self-write a tutorAvailability doc by calling this function
+  // directly, bypassing the isTutor-gated UI entirely.
+  // These two reads target unrelated docs (users/{targetId}, settings) and
+  // neither depends on the other's result, so fetch them concurrently.
+  const [targetSnap, settingsSnap] = await Promise.all([
+    getUserRefFn(targetId).get(),
+    getSettingsRef().get()
+  ]);
+  if (!targetSnap.exists || !targetSnap.data().isTutor) {
+    throw new HttpsError('failed-precondition', 'This employee is not marked as a tutor.');
+  }
+
+  if (!isValidWeeklyAvailability(weeklyAvailability)) {
+    throw new HttpsError('invalid-argument', 'weeklyAvailability is invalid.');
+  }
+
+  const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || ['Math', 'Reading', 'Writing', 'Science', 'Test Prep'];
+  if (!isValidSubjects(subjects, allowedSubjects)) {
+    throw new HttpsError('invalid-argument', 'subjects is invalid.');
+  }
+
+  const tutorAvailabilityRef = db.collection(TUTOR_AVAILABILITY_COLLECTION).doc(targetId);
+  await tutorAvailabilityRef.set({
+    employeeId: targetId,
+    weeklyAvailability,
+    subjects,
+    updatedAt: new Date().toISOString()
+  }, { merge: true });
+
   return { success: true };
 });
 

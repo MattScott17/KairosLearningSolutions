@@ -22,7 +22,8 @@ import {
 import { sendPayPeriodEmailResend } from '../services/resendService';
 import { getAllRates, updateEmployeeRates } from '../services/ratesService';
 import { getAllStudents, archiveStudent, reactivateStudent, getActiveStudents } from '../services/studentsService';
-import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin } from '../services/authService';
+import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus } from '../services/authService';
+import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
@@ -284,6 +285,17 @@ const AdminPanel = ({ user, onBack }) => {
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
       setError(err.message || 'Failed to reactivate account');
+    }
+  };
+
+  const handleToggleTutor = async (accountId, currentlyTutor) => {
+    try {
+      await setTutorStatus(accountId, !currentlyTutor, user);
+      await loadAllAccounts();
+      setSuccess(currentlyTutor ? 'Removed tutor status.' : 'Marked as tutor.');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to update tutor status');
     }
   };
 
@@ -814,8 +826,8 @@ const AdminPanel = ({ user, onBack }) => {
           columnGap: '12px'
         }}>
           <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', flexShrink: 0 }}>
-            {['payroll', 'rates', 'billing', 'students', 'accounts'].map(tab => {
-              const labels = { payroll: isMobile ? 'Hours' : 'Manage Employee Hours', rates: 'Rates', billing: 'Billing', students: 'Students', accounts: 'Accounts' };
+            {['payroll', 'rates', 'billing', 'students', 'accounts', 'tutors'].map(tab => {
+              const labels = { payroll: isMobile ? 'Hours' : 'Manage Employee Hours', rates: 'Rates', billing: 'Billing', students: 'Students', accounts: 'Accounts', tutors: 'Tutors' };
               return (
                 <button
                   key={tab}
@@ -1602,6 +1614,20 @@ const AdminPanel = ({ user, onBack }) => {
                         >
                           Reset PIN
                         </button>
+                        {account.role !== 'owner' && account.isActive !== false && (
+                          <button
+                            onClick={() => handleToggleTutor(account.id, account.isTutor)}
+                            style={{
+                              padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
+                              cursor: 'pointer', border: '1px solid',
+                              borderColor: account.isTutor ? '#bbf7d0' : '#d1d5db',
+                              backgroundColor: account.isTutor ? '#f0fdf4' : '#f9fafb',
+                              color: account.isTutor ? '#16a34a' : '#6b7280'
+                            }}
+                          >
+                            {account.isTutor ? 'Tutor ✓' : 'Make Tutor'}
+                          </button>
+                        )}
                         {account.id !== user.id && (
                           <button
                             onClick={() => account.isActive !== false ? handleDeactivateAccount(account.id) : handleReactivateAccount(account.id)}
@@ -1621,6 +1647,11 @@ const AdminPanel = ({ user, onBack }) => {
                   ))}
               </div>
             </div>
+          )}
+
+          {/* Tutors Tab */}
+          {activeTab === 'tutors' && (
+            <AdminTutorsTab allAccounts={allAccounts} user={user} />
           )}
 
           {activeTab === 'rooms' && (

@@ -41,6 +41,18 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Tutor availability/subjects - one doc per employee. Reads are public
+    // (same trust level as rates/students), but writes are Cloud-Functions-
+    // only (updateTutorAvailability), which verifies the caller is either
+    // the tutor themself (assertActiveEmployeeSession, same self-identity
+    // check clockIn/clockOut use) or an owner. An open `allow write: if
+    // true` here would let any browser overwrite or spoof any tutor's
+    // schedule with no identity check at all.
+    match /tutorAvailability/{employeeId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // Session records - sync sign in/sign out and active clock state across
     // devices. `status`/`activeDeviceId`/`forcedReason`/`signedInAt`/
     // `signedOutAt` are what subscribeToAuthState/restoreSession trust to

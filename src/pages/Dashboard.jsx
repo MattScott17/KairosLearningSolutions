@@ -6,6 +6,7 @@ import CalendarView from '../components/CalendarView';
 import PayPeriodOverview from '../components/PayPeriodOverview';
 import KairosLogo from '../components/KairosLogo';
 import FloorPlan from '../components/rooms/FloorPlan';
+import TutorAvailabilityEditor from '../components/tutors/TutorAvailabilityEditor';
 import {
   clockIn,
   clockOut,
@@ -785,6 +786,25 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake }) => {
             >
               View Calendar
             </button>
+            {user.isTutor && (
+              <button
+                onClick={() => setCurrentView('availability')}
+                style={{
+                  width: '100%',
+                  padding: '14px 16px',
+                  backgroundColor: currentView === 'availability' ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.1)',
+                  border: 'none',
+                  borderRadius: '10px',
+                  color: 'white',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  fontSize: '15px',
+                  transition: 'background-color 0.15s'
+                }}
+              >
+                My Availability
+              </button>
+            )}
             {isAdmin(user) && (
               <button
                 onClick={onViewAdmin}
@@ -1218,6 +1238,33 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake }) => {
             </div>
           )}
 
+          {/* Tutor Availability View */}
+          {currentView === 'availability' && user.isTutor && (
+            <div style={{ flex: 1, marginTop: isMobile ? '52px' : '40px' }}>
+              <button
+                onClick={() => setCurrentView('clockIn')}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#6b7280',
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                  marginBottom: '20px',
+                  padding: '4px 0',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}
+              >
+                ← Back to Clock In
+              </button>
+              <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#111827', marginBottom: '24px' }}>
+                My Availability
+              </h2>
+              <TutorAvailabilityEditor employeeId={user.id} currentUser={user} />
+            </div>
+          )}
+
           {currentView === 'floorplan' && (
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
               {roomDataStale && (
@@ -1637,6 +1684,32 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake }) => {
             </svg>
             <span style={{ fontSize: '11px', fontWeight: 500 }}>Calendar</span>
           </button>
+          {user.isTutor && (
+            <button
+              onClick={() => setCurrentView('availability')}
+              style={{
+                flex: 1,
+                background: 'none',
+                border: 'none',
+                padding: '8px 4px',
+                cursor: 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '2px',
+                color: currentView === 'availability' ? '#4e6b35' : '#6b7280'
+              }}
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+                <line x1="8" y1="14" x2="8" y2="14" strokeLinecap="round" />
+                <line x1="12" y1="14" x2="12" y2="14" strokeLinecap="round" />
+                <line x1="16" y1="14" x2="16" y2="14" strokeLinecap="round" />
+              </svg>
+              <span style={{ fontSize: '11px', fontWeight: 500 }}>Availability</span>
+            </button>
+          )}
           {isAdmin(user) && (
             <button
               onClick={onViewAdmin}

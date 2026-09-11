@@ -28,7 +28,8 @@ const DEFAULT_SETTINGS = {
   leadPhoneScript: DEFAULT_LEAD_PHONE_SCRIPT,
   payPeriodStartDate: '2025-01-26',
   payPeriodLengthDays: 14,
-  timezone: 'America/New_York'
+  timezone: 'America/New_York',
+  tutorSubjects: ['Math', 'Reading', 'Writing', 'Science', 'Test Prep']
 };
 
 /**
@@ -40,7 +41,12 @@ export const getSettings = async () => {
     const settingsDoc = await getDoc(settingsRef);
 
     if (settingsDoc.exists()) {
-      return settingsDoc.data();
+      // Merge over DEFAULT_SETTINGS rather than returning the raw doc: every
+      // real deployment already has a settings doc from before a given
+      // field existed (e.g. tutorSubjects), so a field missing from the
+      // stored doc must still fall back to its default instead of coming
+      // back undefined.
+      return { ...DEFAULT_SETTINGS, ...settingsDoc.data() };
     }
 
     return { ...DEFAULT_SETTINGS };
@@ -57,7 +63,7 @@ export const getSettings = async () => {
 export const subscribeToSettings = (callback) => {
   const settingsRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC);
   return onSnapshot(settingsRef, (snapshot) => {
-    callback(snapshot.exists() ? snapshot.data() : { ...DEFAULT_SETTINGS });
+    callback(snapshot.exists() ? { ...DEFAULT_SETTINGS, ...snapshot.data() } : { ...DEFAULT_SETTINGS });
   }, (error) => {
     console.error('Settings subscription error:', error);
   });
