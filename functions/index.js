@@ -2057,13 +2057,20 @@ exports.markWaiverSigned = onCall(async (request) => {
 // Owner-only. For a family not ready to book/sign yet: links the child into
 // the existing students roster (so they're trackable) without sending any
 // waiver email. Two chained steps rather than one hybrid transaction:
-// (1) addStudent's own idempotent check-and-set transaction, scoped only to
-// the students collection, reused as-is; (2) a separate plain lead update
-// after it resolves, matching markLeadLost's no-transaction pattern. This
-// avoids a single transaction that spans two collections while only
-// including one of them (students) in its read set — that shape would
-// give the lead write no real compare-and-swap protection despite looking
-// like it does.
+// (1) an idempotent check-and-set transaction against the students
+// collection, mirroring the SAME slug/shape convention studentsService.js's
+// client-side addStudent uses (functions/ and src/ are separate Node
+// packages — this is a hand-kept-in-sync reimplementation with the Admin
+// SDK, NOT a shared import — keep the slug algorithm and student-doc shape
+// in sync by hand if either changes), scoped only to the students
+// collection; (2) a separate plain lead update after it resolves, matching
+// markLeadLost's no-transaction pattern. This avoids a single transaction
+// that spans two collections while only including one of them (students)
+// in its read set — that shape would give the lead write no real
+// compare-and-swap protection despite looking like it does. Note: unlike
+// addStudent (which throws on an existing active same-name student), this
+// version treats an existing match as success — deliberate, since this
+// action must be safely re-clickable.
 exports.addLeadToSystemOnly = onCall(async (request) => {
   const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
   const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
