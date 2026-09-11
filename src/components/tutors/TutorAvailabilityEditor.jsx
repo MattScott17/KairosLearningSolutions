@@ -2,6 +2,7 @@ import { Fragment, useState, useEffect, useCallback } from 'react';
 import { formatHourLabel } from '../../services/roomsService';
 import { subscribeToSettings } from '../../services/settingsService';
 import { getTutorAvailability, updateTutorAvailability } from '../../services/tutorAvailabilityService';
+import { GRADE_LEVELS } from '../../constants/gradeLevels';
 
 const DAYS = [
   { key: 'mon', label: 'Mon' },
@@ -14,8 +15,6 @@ const DAYS = [
 ];
 
 const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 8am - 7pm start times, 8pm end
-
-const GRADE_LEVELS = ['Pre-K', 'K', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th', 'College'];
 
 const emptyWeeklyAvailability = () => (
   DAYS.reduce((acc, { key }) => ({ ...acc, [key]: [] }), {})
