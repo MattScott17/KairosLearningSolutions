@@ -1770,11 +1770,25 @@ exports.sendWaiverEmail = onCall(async (request) => {
     </body></html>
   `;
 
-  await sendEmailViaResend({
-    toEmail: lead.contactEmail,
-    subject: 'Please complete your waiver to hold your spot',
-    htmlBody
-  });
+  try {
+    await sendEmailViaResend({
+      toEmail: lead.contactEmail,
+      subject: 'Please complete your waiver to hold your spot',
+      htmlBody
+    });
+  } catch (error) {
+    // The claim already committed 'waiver_sent' before the send was
+    // attempted (see the comment above), but a family that never actually
+    // received the email would sit stuck in that stage — and eventually
+    // get a "reminder" for a waiver they were never sent in the first
+    // place. Roll the claim back on a failed send so the lead returns to
+    // 'new' and the owner's error message (from the rethrow below) makes
+    // sense: nothing was sent, so nothing should look sent.
+    await leadRef.update({ status: 'new', waiverSentAt: null, reminderCount: 0, lastReminderAt: null }).catch((rollbackError) => {
+      console.error(`Failed to roll back lead ${trimmedLeadId} after waiver email send failure:`, rollbackError);
+    });
+    throw error;
+  }
 
   return { success: true, emailSent: true };
 });
@@ -1946,8 +1960,16 @@ exports.sendLeadWaiverReminders = onSchedule(
             });
           } catch (error) {
             // One lead's email failure (bad address, Resend hiccup)
-            // shouldn't stop the sweep from checking the rest.
+            // shouldn't stop the sweep from checking the rest — but the
+            // claim above already incremented reminderCount as if the
+            // reminder went out. Roll it back so the next run (2 hours
+            // later) retries this tier instead of silently skipping a
+            // reminder the family never received, which would otherwise
+            // shave a real reminder off their 72-hour window for no reason.
             console.error(`Lead waiver reminder email failed for ${leadRef.id}:`, error);
+            await leadRef.update({ reminderCount, lastReminderAt: lead.lastReminderAt ?? null }).catch((rollbackError) => {
+              console.error(`Failed to roll back lead ${leadRef.id} after reminder email failure:`, rollbackError);
+            });
           }
         }
       } else {
