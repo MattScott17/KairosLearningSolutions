@@ -1398,7 +1398,7 @@ exports.verifyAdminPin = onCall(async (request) => {
 });
 
 exports.createAccount = onCall(async (request) => {
-  const { name, pin, deviceId } = request.data || {};
+  const { name, pin, deviceId, email } = request.data || {};
 
   const trimmedName = String(name || '').trim();
   if (!trimmedName) {
@@ -1411,6 +1411,13 @@ exports.createAccount = onCall(async (request) => {
   const trimmedPin = String(pin || '').trim();
   if (!/^\d{4}$/.test(trimmedPin)) {
     throw new HttpsError('invalid-argument', 'PIN must be exactly 4 digits.');
+  }
+
+  // Optional — most kiosk employee accounts never need one, but a tutor
+  // account needs one on file to receive booking/cancellation emails.
+  const trimmedEmail = String(email || '').trim();
+  if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    throw new HttpsError('invalid-argument', 'email does not look like a valid email address.');
   }
 
   const docId = createDocIdFromName(trimmedName);
@@ -1466,11 +1473,12 @@ exports.createAccount = onCall(async (request) => {
       name: trimmedName,
       role: 'employee',
       isActive: true,
+      email: trimmedEmail || null,
       createdAt: now
     });
     transaction.set(sessionRef, buildActivatedSessionData(sessionSnap, deviceId), { merge: true });
 
-    return { id: docId, name: trimmedName, role: 'employee', isActive: true };
+    return { id: docId, name: trimmedName, role: 'employee', isActive: true, email: trimmedEmail || null };
   });
 });
 
@@ -1569,6 +1577,35 @@ exports.setTutorStatus = onCall(async (request) => {
   }
 
   await userRef.update({ isTutor: !!isTutor });
+  return { success: true };
+});
+
+// Owner-only. No account collects an email at signup except optionally —
+// this lets an owner add/edit one afterward (e.g. for an already-existing
+// tutor), most importantly so booking/cancellation emails have somewhere
+// to go.
+exports.updateAccountEmail = onCall(async (request) => {
+  const { userId, email, adminPin, ownerUserId, deviceId } = request.data || {};
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+
+  const targetId = String(userId || '').trim();
+  if (!targetId) {
+    throw new HttpsError('invalid-argument', 'userId is required.');
+  }
+
+  const trimmedEmail = String(email || '').trim();
+  if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    throw new HttpsError('invalid-argument', 'email does not look like a valid email address.');
+  }
+
+  const userRef = getUserRefFn(targetId);
+  const targetSnap = await userRef.get();
+  if (!targetSnap.exists) {
+    throw new HttpsError('not-found', 'User not found.');
+  }
+
+  await userRef.update({ email: trimmedEmail || null });
   return { success: true };
 });
 

@@ -22,7 +22,7 @@ import {
 import { sendPayPeriodEmailResend } from '../services/resendService';
 import { getAllRates, updateEmployeeRates } from '../services/ratesService';
 import { getAllStudents, archiveStudent, reactivateStudent, getActiveStudents } from '../services/studentsService';
-import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus } from '../services/authService';
+import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus, updateAccountEmail } from '../services/authService';
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -42,6 +42,8 @@ const AdminPanel = ({ user, onBack }) => {
   const [success, setSuccess] = useState('');
   const [employees, setEmployees] = useState([]);
   const [editingRates, setEditingRates] = useState({});
+  const [editingEmailId, setEditingEmailId] = useState(null);
+  const [editingEmailDraft, setEditingEmailDraft] = useState('');
   const [originalRates, setOriginalRates] = useState({});
   const [editingEntry, setEditingEntry] = useState(null);
   const [editClockIn, setEditClockIn] = useState('');
@@ -299,6 +301,18 @@ const AdminPanel = ({ user, onBack }) => {
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
       setError(err.message || 'Failed to update tutor status');
+    }
+  };
+
+  const handleSaveAccountEmail = async (accountId) => {
+    try {
+      await updateAccountEmail(accountId, editingEmailDraft, user);
+      setEditingEmailId(null);
+      await loadAllAccounts();
+      setSuccess('Email updated.');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to update email');
     }
   };
 
@@ -1606,6 +1620,37 @@ const AdminPanel = ({ user, onBack }) => {
                           Created {account.createdAt ? format(new Date(account.createdAt), 'MM/dd/yyyy') : 'N/A'}
                           {account.isActive === false && <span style={{ color: '#dc2626', marginLeft: '8px' }}>Inactive</span>}
                         </div>
+                        {editingEmailId === account.id ? (
+                          <div style={{ display: 'flex', gap: '6px', marginTop: '6px', alignItems: 'center' }}>
+                            <input
+                              type="email"
+                              value={editingEmailDraft}
+                              onChange={(e) => setEditingEmailDraft(e.target.value)}
+                              placeholder="email@example.com"
+                              autoFocus
+                              style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                            />
+                            <button
+                              onClick={() => handleSaveAccountEmail(account.id)}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: 'none', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer' }}
+                            >
+                              Save
+                            </button>
+                            <button
+                              onClick={() => setEditingEmailId(null)}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: 'white', cursor: 'pointer' }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div
+                            onClick={() => { setEditingEmailId(account.id); setEditingEmailDraft(account.email || ''); }}
+                            style={{ fontSize: '12px', color: account.email ? '#374151' : '#9ca3af', marginTop: '4px', cursor: 'pointer' }}
+                          >
+                            {account.email || 'No email — click to add'}
+                          </div>
+                        )}
                       </div>
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <button

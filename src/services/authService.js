@@ -28,6 +28,7 @@ const deactivateAccountCallable = httpsCallable(functions, 'deactivateAccount');
 const reactivateAccountCallable = httpsCallable(functions, 'reactivateAccount');
 const resetUserPinCallable = httpsCallable(functions, 'resetUserPin');
 const setTutorStatusCallable = httpsCallable(functions, 'setTutorStatus');
+const updateAccountEmailCallable = httpsCallable(functions, 'updateAccountEmail');
 const endSessionCallable = httpsCallable(functions, 'endSession');
 
 const createDeviceId = () => {
@@ -83,9 +84,9 @@ export const clearStoredAuth = () => {
   localStorage.removeItem('currentUser');
 };
 
-export const createAccount = async (name, pin) => {
+export const createAccount = async (name, pin, email) => {
   const deviceId = getDeviceId();
-  const response = await createAccountCallable({ name, pin, deviceId });
+  const response = await createAccountCallable({ name, pin, deviceId, email });
   const user = response.data;
 
   storeAuthState(user.id);
@@ -320,6 +321,16 @@ export const setTutorStatus = async (userId, isTutor, currentUser) => {
   const response = await setTutorStatusCallable({
     userId,
     isTutor,
+    ownerUserId: currentUser?.id || null,
+    deviceId: currentUser ? getCurrentDeviceId() : null
+  });
+  return response.data;
+};
+
+export const updateAccountEmail = async (userId, email, currentUser) => {
+  const response = await updateAccountEmailCallable({
+    userId,
+    email,
     ownerUserId: currentUser?.id || null,
     deviceId: currentUser ? getCurrentDeviceId() : null
   });
