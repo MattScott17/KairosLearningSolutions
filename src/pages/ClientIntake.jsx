@@ -12,7 +12,9 @@ import {
   sendWaiverEmail,
   markLeadScheduled,
   markLeadTourScheduled,
-  markLeadLost
+  markLeadLost,
+  markWaiverSigned,
+  addLeadToSystemOnly
 } from '../services/leadsService';
 
 const STATUS_LABELS = {
@@ -280,6 +282,36 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to mark lead lost:', err);
+      setError(err.message || 'Failed to update lead.');
+    } finally {
+      setActionLeadId(null);
+    }
+  };
+
+  const handleAddToSystemOnly = async (lead) => {
+    setActionLeadId(lead.id);
+    setError('');
+    try {
+      await addLeadToSystemOnly(lead.id, user);
+      setSuccess(`${lead.studentName} added to the system — no waiver sent yet.`);
+      await refresh();
+    } catch (err) {
+      console.error('Failed to add lead to system:', err);
+      setError(err.message || 'Failed to add lead to system.');
+    } finally {
+      setActionLeadId(null);
+    }
+  };
+
+  const handleMarkWaiverSigned = async (lead) => {
+    setActionLeadId(lead.id);
+    setError('');
+    try {
+      await markWaiverSigned(lead.id, user);
+      setSuccess(`${lead.contactName}'s waiver marked signed.`);
+      await refresh();
+    } catch (err) {
+      console.error('Failed to mark waiver signed:', err);
       setError(err.message || 'Failed to update lead.');
     } finally {
       setActionLeadId(null);
@@ -660,6 +692,25 @@ const ClientIntake = ({ user, onBack }) => {
                           Reminders sent: {lead.reminderCount || 0}
                         </div>
                       )}
+                      {lead.addedToSystemAt && (
+                        <div style={{ fontSize: '12px', color: '#9ca3af', marginTop: '2px' }}>
+                          Added to system {new Date(lead.addedToSystemAt).toLocaleDateString()}
+                        </div>
+                      )}
+                      {!lead.waiverSigned && (
+                        <div style={{
+                          display: 'inline-block',
+                          marginTop: '6px',
+                          padding: '3px 10px',
+                          borderRadius: '999px',
+                          backgroundColor: '#fef2f2',
+                          color: '#dc2626',
+                          fontSize: '12px',
+                          fontWeight: 700
+                        }}>
+                          ⚠ Waiver Not Signed
+                        </div>
+                      )}
                     </div>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       {status === 'new' && (
@@ -674,6 +725,13 @@ const ClientIntake = ({ user, onBack }) => {
                           <button onClick={() => openTourModal(lead)} style={secondaryButtonStyle}>
                             Schedule Tour
                           </button>
+                          <button
+                            onClick={() => handleAddToSystemOnly(lead)}
+                            disabled={actionLeadId === lead.id || !!lead.addedToSystemAt}
+                            style={secondaryButtonStyle}
+                          >
+                            {lead.addedToSystemAt ? 'Added to System' : 'Add to System Only'}
+                          </button>
                         </>
                       )}
                       {status === 'waiver_sent' && (
@@ -681,6 +739,15 @@ const ClientIntake = ({ user, onBack }) => {
                           <button onClick={() => openScheduleModal(lead)} style={primaryButtonStyle(false)}>
                             Mark Scheduled
                           </button>
+                          {!lead.waiverSigned && (
+                            <button
+                              onClick={() => handleMarkWaiverSigned(lead)}
+                              disabled={actionLeadId === lead.id}
+                              style={secondaryButtonStyle}
+                            >
+                              Mark Waiver Signed
+                            </button>
+                          )}
                           <button
                             onClick={() => handleMarkLost(lead)}
                             disabled={actionLeadId === lead.id}
@@ -695,6 +762,15 @@ const ClientIntake = ({ user, onBack }) => {
                           <button onClick={() => openScheduleModal(lead)} style={primaryButtonStyle(false)}>
                             Mark Scheduled
                           </button>
+                          {!lead.waiverSigned && (
+                            <button
+                              onClick={() => handleMarkWaiverSigned(lead)}
+                              disabled={actionLeadId === lead.id}
+                              style={secondaryButtonStyle}
+                            >
+                              Mark Waiver Signed
+                            </button>
+                          )}
                           <button
                             onClick={() => handleMarkLost(lead)}
                             disabled={actionLeadId === lead.id}
@@ -735,6 +811,20 @@ const ClientIntake = ({ user, onBack }) => {
 
       {/* Mark Scheduled Modal */}
       <Modal isOpen={!!scheduleLead} onClose={() => setScheduleLead(null)} title="Mark Scheduled" size="sm">
+        {scheduleLead && !scheduleLead.waiverSigned && (
+          <div style={{
+            padding: '12px 14px',
+            borderRadius: '8px',
+            backgroundColor: '#fef2f2',
+            border: '2px solid #dc2626',
+            color: '#dc2626',
+            fontSize: '14px',
+            fontWeight: 700,
+            marginBottom: '16px'
+          }}>
+            ⚠ This family's waiver has NOT been marked signed yet.
+          </div>
+        )}
         <form onSubmit={handleMarkScheduled}>
           <div style={{ marginBottom: '14px' }}>
             <label style={labelStyle}>Tutor</label>
