@@ -27,6 +27,7 @@ const createAccountCallable = httpsCallable(functions, 'createAccount');
 const deactivateAccountCallable = httpsCallable(functions, 'deactivateAccount');
 const reactivateAccountCallable = httpsCallable(functions, 'reactivateAccount');
 const resetUserPinCallable = httpsCallable(functions, 'resetUserPin');
+const setTutorStatusCallable = httpsCallable(functions, 'setTutorStatus');
 const endSessionCallable = httpsCallable(functions, 'endSession');
 
 const createDeviceId = () => {
@@ -53,7 +54,8 @@ const sanitizeUser = (userId, data) => ({
   id: userId,
   name: data.name,
   role: data.role,
-  isActive: data.isActive
+  isActive: data.isActive,
+  isTutor: !!data.isTutor
 });
 
 const storeAuthState = (userId) => {
@@ -308,6 +310,16 @@ export const resetUserPin = async (userId, newPin, currentUser) => {
   const response = await resetUserPinCallable({
     userId,
     newPin,
+    ownerUserId: currentUser?.id || null,
+    deviceId: currentUser ? getCurrentDeviceId() : null
+  });
+  return response.data;
+};
+
+export const setTutorStatus = async (userId, isTutor, currentUser) => {
+  const response = await setTutorStatusCallable({
+    userId,
+    isTutor,
     ownerUserId: currentUser?.id || null,
     deviceId: currentUser ? getCurrentDeviceId() : null
   });
