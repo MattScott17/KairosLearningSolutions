@@ -48,6 +48,17 @@ const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 8am - 7pm start ti
 // once the current hour has reached or gone past it (strict "still open"
 // check: now.getHours() < hour), never on an inclusive <= comparison, so the
 // hour currently in progress isn't mistaken for one already passed.
+// Display-only formatting of a datetime-local string. Safe to parse via
+// `new Date(...)` here (unlike the server-side equivalent) because this
+// runs in the same browser that produced the string — no timezone
+// reinterpretation risk.
+const formatDateTimeLabel = (value) => {
+  if (!value) return '';
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return value;
+  return dt.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+
 const getNextWeekdayOccurrence = (dayKey, hour) => {
   const targetIndex = DAYS.findIndex((d) => d.key === dayKey);
   if (targetIndex === -1 || hour === '' || hour === null || hour === undefined) return '';
@@ -302,10 +313,12 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
 
       if (pickedTutorForConfirm && pickedAtForConfirm && newLeadId) {
+        let waiverSent = true;
         try {
           await sendWaiverEmail(newLeadId, user);
         } catch (waiverErr) {
           console.error('Failed to send waiver email for new lead:', waiverErr);
+          waiverSent = false;
         }
         setConfirmLead({
           id: newLeadId,
@@ -318,7 +331,11 @@ const ClientIntake = ({ user, onBack }) => {
         setConfirmAt(pickedAtForConfirm);
         setConfirmEditing(false);
         setConfirmError('');
-        setSuccess(`Lead added and waiver sent — confirm the session with ${pickedTutorForConfirm.name}.`);
+        if (waiverSent) {
+          setSuccess(`Lead added and waiver sent — confirm the session with ${pickedTutorForConfirm.name}.`);
+        } else {
+          setError(`Lead added, but the waiver email failed to send — send it manually, then confirm the session with ${pickedTutorForConfirm.name}.`);
+        }
       } else {
         setSuccess('Lead added.');
       }
@@ -342,7 +359,8 @@ const ClientIntake = ({ user, onBack }) => {
       const result = await confirmLeadScheduling(confirmLead.id, tutor?.name || '', tutor?.email || '', confirmAt, user);
       setConfirmLead(null);
       if (result?.tutorNotified === false) {
-        setSuccess(`Session confirmed with ${tutor?.name || 'the tutor'}, but the tutor could not be emailed — notify them directly.`);
+        const reason = tutor?.email ? 'the tutor email failed to send' : 'this tutor has no email on file';
+        setSuccess(`Session confirmed with ${tutor?.name || 'the tutor'}, but ${reason} — notify them directly.`);
       } else {
         setSuccess(`Session confirmed with ${tutor?.name || 'the tutor'}.`);
       }
@@ -1071,7 +1089,7 @@ const ClientIntake = ({ user, onBack }) => {
           <div>
             <p style={{ fontSize: '14px', color: '#374151', margin: '0 0 16px' }}>
               Call {selectedConfirmTutorOption?.tutor.name || 'the tutor'} to confirm they can take{' '}
-              <strong>{confirmLead.studentName}</strong> at <strong>{confirmAt}</strong>. Once confirmed, press Confirm below —
+              <strong>{confirmLead.studentName}</strong> at <strong>{formatDateTimeLabel(confirmAt)}</strong>. Once confirmed, press Confirm below —
               this emails both {confirmLead.contactName} and the tutor.
             </p>
 
@@ -1116,7 +1134,7 @@ const ClientIntake = ({ user, onBack }) => {
               }}>
                 <div>
                   <div style={{ fontSize: '14px', fontWeight: 600 }}>{selectedConfirmTutorOption?.tutor.name || 'No tutor selected'}</div>
-                  <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>{confirmAt}</div>
+                  <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>{formatDateTimeLabel(confirmAt)}</div>
                 </div>
                 <button type="button" onClick={() => setConfirmEditing(true)} style={secondaryButtonStyle}>
                   Edit

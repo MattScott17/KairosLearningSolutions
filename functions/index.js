@@ -1813,6 +1813,29 @@ const escapeHtml = (value) => String(value)
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&#39;');
 
+// scheduledAt/tentativeAt are naive "YYYY-MM-DDTHH:mm" datetime-local
+// strings with no timezone offset, generated in the staff member's browser
+// to mean their local wall-clock time. Parsing that string with `new
+// Date(...)` here would reinterpret those same digits in the Cloud
+// Functions runtime's default timezone (typically UTC), silently shifting
+// the displayed hour in client/tutor-facing emails. Format directly from
+// the string's literal components instead — this is display-only and never
+// feeds the escalation clock math (which uses real ISO instants from
+// `new Date().toISOString()`), so no timezone conversion is correct here.
+const formatScheduledAtForEmail = (value) => {
+  const trimmed = String(value || '').trim();
+  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!match) return trimmed;
+  const [, year, month, day, hour, minute] = match;
+  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const weekday = dayNames[new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDay()];
+  const hourNum = Number(hour);
+  const period = hourNum >= 12 ? 'PM' : 'AM';
+  const displayHour = ((hourNum + 11) % 12) + 1;
+  return `${weekday}, ${monthNames[Number(month) - 1]} ${Number(day)} at ${displayHour}:${minute} ${period}`;
+};
+
 const getLeadRef = (leadId) => db.collection(LEADS_COLLECTION).doc(leadId);
 
 // Owner-only. leads has no direct client read access (see firestore.rules) —
@@ -2089,11 +2112,12 @@ exports.confirmLeadScheduling = onCall(async (request) => {
     throw new HttpsError('failed-precondition', 'This lead is no longer in a state that can be confirmed — it may have already been scheduled, lost, or canceled.');
   }
 
+  const displayScheduledAt = escapeHtml(formatScheduledAtForEmail(trimmedScheduledAt));
   const timeChanged = trimmedScheduledAt !== (lead.tentativeAt || '');
   const tutorChanged = trimmedTutor !== (lead.tentativeTutor || '');
   const changedNotice = (timeChanged || tutorChanged)
     ? `<p style="color:#d97706; font-weight:600;">This is a different ${tutorChanged ? 'tutor and/or time' : 'time'} than originally discussed —
-       your session is now with <strong>${escapeHtml(trimmedTutor)}</strong> at <strong>${escapeHtml(trimmedScheduledAt)}</strong>.
+       your session is now with <strong>${escapeHtml(trimmedTutor)}</strong> at <strong>${displayScheduledAt}</strong>.
        If this doesn't work, please call the office and we'll find a new time.</p>`
     : '';
 
@@ -2101,7 +2125,7 @@ exports.confirmLeadScheduling = onCall(async (request) => {
     <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
       <p>Hi ${escapeHtml(lead.contactName)},</p>
       <p>${escapeHtml(lead.studentName)} is booked for tutoring with <strong>${escapeHtml(trimmedTutor)}</strong>
-      at <strong>${escapeHtml(trimmedScheduledAt)}</strong>.</p>
+      at <strong>${displayScheduledAt}</strong>.</p>
       ${changedNotice}
       <p>This is contingent on completing your waiver/enrollment paperwork within 24 hours of this email —
       if you haven't already, please reply or call us back to get that done.</p>
@@ -2122,7 +2146,7 @@ exports.confirmLeadScheduling = onCall(async (request) => {
       const tutorHtmlBody = `
         <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
           <p>You're confirmed for a tutoring session with ${escapeHtml(lead.studentName)}
-          at <strong>${escapeHtml(trimmedScheduledAt)}</strong>.</p>
+          at <strong>${displayScheduledAt}</strong>.</p>
           <p>Subject: ${escapeHtml(lead.subject || 'Not specified')}</p>
         </body></html>
       `;
@@ -2448,10 +2472,19 @@ exports.sendConfirmedSessionEscalation = onSchedule(
             <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
               <p>${recipientLabel}</p>
               <p>The tutoring session for ${escapeHtml(lead.studentName)} scheduled with
-              ${escapeHtml(lead.scheduledTutor || 'the tutor')} at ${escapeHtml(lead.scheduledAt || '')}
+              ${escapeHtml(lead.scheduledTutor || 'the tutor')} at ${escapeHtml(formatScheduledAtForEmail(lead.scheduledAt))}
               has been canceled because the waiver/enrollment paperwork was never completed.</p>
             </body></html>
           `;
+          // The client cancellation email is the primary outcome here — if it
+          // fails, roll the 'canceled' claim back to 'scheduled' (matching
+          // the reminder tier's rollback-on-failure above) so the lead stays
+          // in this function's query scope and gets a real retry on the next
+          // run, instead of permanently sticking as "canceled" with the
+          // family never actually told. The tutor email below stays
+          // best-effort and does not roll back, same reasoning as
+          // confirmLeadScheduling's tutorNotified handling.
+          let clientNotified = true;
           try {
             await sendEmailViaResend({
               toEmail: lead.contactEmail,
@@ -2460,8 +2493,12 @@ exports.sendConfirmedSessionEscalation = onSchedule(
             });
           } catch (error) {
             console.error(`Cancellation email to client failed for ${leadRef.id}:`, error);
+            clientNotified = false;
+            await leadRef.update({ status: 'scheduled', canceledAt: null, cancelReason: null }).catch((rollbackError) => {
+              console.error(`Failed to roll back lead ${leadRef.id} after cancellation email failure:`, rollbackError);
+            });
           }
-          if (lead.scheduledTutorEmail) {
+          if (clientNotified && lead.scheduledTutorEmail) {
             try {
               await sendEmailViaResend({
                 toEmail: lead.scheduledTutorEmail,
