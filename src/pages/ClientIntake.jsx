@@ -20,12 +20,28 @@ const STATUS_LABELS = {
 
 const STATUS_ORDER = ['new', 'waiver_sent', 'scheduled', 'tour_scheduled', 'lost'];
 
+const SUBJECT_OPTIONS = [
+  'Math',
+  'Science',
+  'Writing',
+  'Reading',
+  'SAT Prep',
+  'School Work',
+  'Executive Functioning',
+  'Other'
+];
+
+// Subjects where "Math"/"Other" alone doesn't say enough to schedule the
+// right tutor — the exact course (e.g. "Algebra 2", not grade-level math)
+// or the specific need (for "Other") has to go in Notes instead.
+const SUBJECTS_NEEDING_NOTES_DETAIL = ['Math', 'Other'];
+
 const EMPTY_INTAKE_FORM = {
   contactName: '',
   contactPhone: '',
   contactEmail: '',
   studentName: '',
-  studentAge: '',
+  studentDob: '',
   studentGrade: '',
   subject: '',
   reason: '',
@@ -378,28 +394,63 @@ const ClientIntake = ({ user, onBack }) => {
                   <input style={inputStyle} value={intakeForm.studentName} onChange={(e) => handleIntakeChange('studentName', e.target.value)} required />
                 </div>
                 <div>
-                  <label style={labelStyle}>Student Age</label>
-                  <input style={inputStyle} value={intakeForm.studentAge} onChange={(e) => handleIntakeChange('studentAge', e.target.value)} />
+                  <label style={labelStyle}>Date of Birth</label>
+                  <input type="date" style={inputStyle} value={intakeForm.studentDob} onChange={(e) => handleIntakeChange('studentDob', e.target.value)} />
                 </div>
                 <div>
                   <label style={labelStyle}>Student Grade</label>
                   <input style={inputStyle} value={intakeForm.studentGrade} onChange={(e) => handleIntakeChange('studentGrade', e.target.value)} />
                 </div>
-                <div>
+                <div style={{ gridColumn: '1 / -1' }}>
                   <label style={labelStyle}>Subject</label>
-                  <input style={inputStyle} placeholder="Math, Science, History…" value={intakeForm.subject} onChange={(e) => handleIntakeChange('subject', e.target.value)} />
+                  <select style={inputStyle} value={intakeForm.subject} onChange={(e) => handleIntakeChange('subject', e.target.value)}>
+                    <option value="">Select a subject…</option>
+                    {SUBJECT_OPTIONS.map((option) => (
+                      <option key={option} value={option}>{option}</option>
+                    ))}
+                  </select>
+                  {SUBJECTS_NEEDING_NOTES_DETAIL.includes(intakeForm.subject) && (
+                    <p style={{ fontSize: '12px', color: '#d97706', fontWeight: 600, margin: '6px 0 0' }}>
+                      {intakeForm.subject === 'Math'
+                        ? 'If this isn\'t grade-level math, name the exact course (e.g. "Algebra 2", "Pre-Calc") in Notes below.'
+                        : 'Since you selected "Other," specify exactly what\'s needed in Notes below.'}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label style={labelStyle}>Availability</label>
                   <input style={inputStyle} placeholder="Tues/Thurs after 4pm" value={intakeForm.availability} onChange={(e) => handleIntakeChange('availability', e.target.value)} />
                 </div>
-                <div style={{ gridColumn: '1 / -1' }}>
+                <div>
                   <label style={labelStyle}>Reason for Calling</label>
                   <input style={inputStyle} value={intakeForm.reason} onChange={(e) => handleIntakeChange('reason', e.target.value)} />
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={labelStyle}>Notes</label>
-                  <textarea style={{ ...inputStyle, minHeight: '70px', resize: 'vertical' }} value={intakeForm.notes} onChange={(e) => handleIntakeChange('notes', e.target.value)} />
+                  <label style={labelStyle}>
+                    Notes
+                    {SUBJECTS_NEEDING_NOTES_DETAIL.includes(intakeForm.subject) && (
+                      <span style={{ color: '#d97706' }}> — specify the {intakeForm.subject === 'Math' ? 'exact math course' : 'specific subject/need'} here</span>
+                    )}
+                  </label>
+                  <textarea
+                    style={{
+                      ...inputStyle,
+                      minHeight: '70px',
+                      resize: 'vertical',
+                      border: SUBJECTS_NEEDING_NOTES_DETAIL.includes(intakeForm.subject) && !intakeForm.notes.trim()
+                        ? '1px solid #d97706'
+                        : inputStyle.border
+                    }}
+                    value={intakeForm.notes}
+                    onChange={(e) => handleIntakeChange('notes', e.target.value)}
+                    placeholder={
+                      intakeForm.subject === 'Math'
+                        ? 'e.g. "Algebra 2" — leave blank only if this is grade-level math'
+                        : intakeForm.subject === 'Other'
+                          ? 'What does the student need help with?'
+                          : ''
+                    }
+                  />
                 </div>
               </div>
               <button type="submit" disabled={savingIntake} style={{ ...primaryButtonStyle(savingIntake), width: '100%', marginTop: '16px' }}>

@@ -1676,7 +1676,7 @@ exports.listLeads = onCall(async (request) => {
 // below).
 exports.createLead = onCall(async (request) => {
   const {
-    contactName, contactPhone, contactEmail, studentName, studentAge, studentGrade,
+    contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
     subject, reason, availability, notes,
     adminPin, ownerUserId, deviceId
   } = request.data || {};
@@ -1699,7 +1699,7 @@ exports.createLead = onCall(async (request) => {
     contactPhone: String(contactPhone || '').trim(),
     contactEmail: trimmedContactEmail,
     studentName: trimmedStudentName,
-    studentAge: String(studentAge || '').trim(),
+    studentDob: String(studentDob || '').trim(),
     studentGrade: String(studentGrade || '').trim(),
     subject: String(subject || '').trim(),
     reason: String(reason || '').trim(),
