@@ -13,6 +13,7 @@ const markLeadTourScheduledCallable = httpsCallable(functions, 'markLeadTourSche
 const markLeadLostCallable = httpsCallable(functions, 'markLeadLost');
 const markWaiverSignedCallable = httpsCallable(functions, 'markWaiverSigned');
 const addLeadToSystemOnlyCallable = httpsCallable(functions, 'addLeadToSystemOnly');
+const confirmLeadSchedulingCallable = httpsCallable(functions, 'confirmLeadScheduling');
 
 // Matches the ownerUserId/deviceId shape every other owner-gated callable in
 // this app uses (see authService.js's deactivateAccount/reactivateAccount).
@@ -58,5 +59,16 @@ export const markWaiverSigned = async (leadId, currentUser) => {
 
 export const addLeadToSystemOnly = async (leadId, currentUser) => {
   const response = await addLeadToSystemOnlyCallable({ leadId, ...authArgs(currentUser) });
+  return response.data;
+};
+
+export const confirmLeadScheduling = async (leadId, scheduledTutor, scheduledTutorEmail, scheduledAt, currentUser) => {
+  const response = await confirmLeadSchedulingCallable({
+    leadId,
+    scheduledTutor,
+    scheduledTutorEmail,
+    scheduledAt,
+    ...authArgs(currentUser)
+  });
   return response.data;
 };
