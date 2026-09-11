@@ -12,9 +12,20 @@ const SETTINGS_COLLECTION = 'settings';
 // all. The public settings doc only ever holds a `hasResendApiKey` boolean.
 const updateResendApiKeyCallable = httpsCallable(functions, 'updateResendApiKey');
 
+export const DEFAULT_LEAD_PHONE_SCRIPT = [
+  'Greeting: "Thanks for calling [Center Name], this is [Your Name] — how can I help?"',
+  'If asking about tutoring: "What subject is your student looking for help with — math, science, history, or something else?"',
+  'Get the basics: student\'s name, age, and grade.',
+  'Ask the reason for calling: "What brought you to look for tutoring right now?"',
+  'Get availability: "What days and times generally work best for your family?"',
+  'Get contact info: best phone number and email address.',
+  'Set expectations: "I\'ll get you set up in our system, and if you\'re ready, I can find a tutor and get you scheduled today — or if you\'d rather see the space first, I can set up a tour right now."'
+].join('\n');
+
 const DEFAULT_SETTINGS = {
   ownerEmail: '',
   leadNotifyEmail: '',
+  leadPhoneScript: DEFAULT_LEAD_PHONE_SCRIPT,
   payPeriodStartDate: '2025-01-26',
   payPeriodLengthDays: 14,
   timezone: 'America/New_York'
