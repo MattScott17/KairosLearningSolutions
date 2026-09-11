@@ -1808,6 +1808,18 @@ exports.createLead = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
   }
 
+  const trimmedSubject = String(subject || '').trim();
+  if (trimmedSubject) {
+    // Keeps the "one centralized subject list" promise enforced
+    // server-side, not just by the client's dropdown — mirrors the
+    // allowlist check updateTutorAvailability already does.
+    const settingsSnap = await getSettingsRef().get();
+    const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || ['Math', 'Reading', 'Writing', 'Science', 'Test Prep', 'SAT Prep', 'School Work', 'Executive Functioning', 'Other'];
+    if (!allowedSubjects.includes(trimmedSubject)) {
+      throw new HttpsError('invalid-argument', 'subject is not a recognized subject.');
+    }
+  }
+
   const now = new Date().toISOString();
   const lead = {
     contactName: trimmedContactName,
@@ -1816,7 +1828,7 @@ exports.createLead = onCall(async (request) => {
     studentName: trimmedStudentName,
     studentDob: String(studentDob || '').trim(),
     studentGrade: String(studentGrade || '').trim(),
-    subject: String(subject || '').trim(),
+    subject: trimmedSubject,
     reason: String(reason || '').trim(),
     availability: String(availability || '').trim(),
     notes: String(notes || '').trim(),
