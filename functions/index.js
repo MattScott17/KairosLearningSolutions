@@ -702,15 +702,16 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
   };
 });
 
-// The Resend API does not support CORS, so it can never be called directly
-// from a browser (every request is blocked before it reaches Resend). This
-// callable sends the email server-to-server instead, and also keeps the
-// Resend API key out of the client entirely.
-exports.sendReportEmail = onCall(async (request) => {
-  const { toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail, adminPin, ownerUserId, deviceId } = request.data || {};
-
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
-
+// Internal helper — NOT exported/callable. Holds the actual Resend-calling
+// logic so it can be reused by both the client-triggered sendReportEmail
+// callable (below, which stays owner-gated via getAuthorizedOwner) and
+// server-initiated call sites that have no user session at all (the lead
+// waiver/reminder emails, sent from callables that are already
+// owner-gated by other means, and from the scheduled reminder function
+// which runs with no session by design). Do not call this from inside a
+// db.runTransaction callback — transactions are retried on write
+// contention, which would re-send the email on every retry.
+const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail }) => {
   if (!toEmail || !subject || !htmlBody) {
     throw new HttpsError('invalid-argument', 'toEmail, subject, and htmlBody are required.');
   }
@@ -768,6 +769,18 @@ exports.sendReportEmail = onCall(async (request) => {
   }
 
   return result || {};
+};
+
+// The Resend API does not support CORS, so it can never be called directly
+// from a browser (every request is blocked before it reaches Resend). This
+// callable sends the email server-to-server instead, and also keeps the
+// Resend API key out of the client entirely.
+exports.sendReportEmail = onCall(async (request) => {
+  const { toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail, adminPin, ownerUserId, deviceId } = request.data || {};
+
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  return sendEmailViaResend({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail });
 });
 
 const syncRoomBlockInstancesInternal = async () => {
