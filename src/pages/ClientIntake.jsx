@@ -396,6 +396,20 @@ const ClientIntake = ({ user, onBack }) => {
                           </button>
                         </>
                       )}
+                      {status === 'tour_scheduled' && (
+                        <>
+                          <button onClick={() => openScheduleModal(lead)} style={primaryButtonStyle(false)}>
+                            Mark Scheduled
+                          </button>
+                          <button
+                            onClick={() => handleMarkLost(lead)}
+                            disabled={actionLeadId === lead.id}
+                            style={dangerButtonStyle}
+                          >
+                            Mark Lost
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 ))}
