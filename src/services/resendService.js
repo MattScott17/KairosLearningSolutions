@@ -4,17 +4,9 @@ import autoTable from 'jspdf-autotable';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
 import { getCurrentDeviceId } from './authService';
+import { escapeHtml } from './emailUtils';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
-
-// Employee/student names are free-text and end up interpolated into HTML
-// email bodies below; escape them so a name can't inject markup/attributes.
-const escapeHtml = (value) => String(value)
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;')
-  .replace(/'/g, '&#39;');
 
 /**
  * Generate PDF report for pay period
