@@ -1831,7 +1831,7 @@ exports.listLeads = onCall(async (request) => {
 exports.createLead = onCall(async (request) => {
   const {
     contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
-    subject, reason, availability, notes,
+    subject, reason, availability, notes, tentativeTutor, tentativeAt,
     adminPin, ownerUserId, deviceId
   } = request.data || {};
 
@@ -1887,7 +1887,11 @@ exports.createLead = onCall(async (request) => {
     waiverSigned: false,
     waiverSignedAt: null,
     addedToSystemAt: null,
-    linkedStudentId: null
+    linkedStudentId: null,
+    tentativeTutor: String(tentativeTutor || '').trim() || null,
+    tentativeAt: String(tentativeAt || '').trim() || null,
+    confirmedAt: null,
+    cancelReminderSentAt: null
   };
 
   const docRef = await db.collection(LEADS_COLLECTION).add(lead);
