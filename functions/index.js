@@ -1581,6 +1581,7 @@ exports.setTutorStatus = onCall(async (request) => {
 const TUTOR_DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const TUTOR_AVAILABILITY_HOURS = { start: 8, end: 20 }; // 8am-8pm, hours 8-19 valid
 const GRADE_LEVELS = ['Pre-K', 'K', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th', 'College'];
+const DEFAULT_TUTOR_SUBJECTS = ['Math', 'Reading', 'Writing', 'Science', 'Test Prep', 'SAT Prep', 'School Work', 'Executive Functioning', 'Other'];
 
 const isValidWeeklyAvailability = (weeklyAvailability) => {
   if (!weeklyAvailability || typeof weeklyAvailability !== 'object') return false;
@@ -1644,7 +1645,7 @@ exports.updateTutorAvailability = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'weeklyAvailability is invalid.');
   }
 
-  const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || ['Math', 'Reading', 'Writing', 'Science', 'Test Prep', 'SAT Prep', 'School Work', 'Executive Functioning', 'Other'];
+  const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || DEFAULT_TUTOR_SUBJECTS;
   if (!isValidSubjects(subjects, allowedSubjects)) {
     throw new HttpsError('invalid-argument', 'subjects is invalid.');
   }
@@ -1814,7 +1815,7 @@ exports.createLead = onCall(async (request) => {
     // server-side, not just by the client's dropdown — mirrors the
     // allowlist check updateTutorAvailability already does.
     const settingsSnap = await getSettingsRef().get();
-    const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || ['Math', 'Reading', 'Writing', 'Science', 'Test Prep', 'SAT Prep', 'School Work', 'Executive Functioning', 'Other'];
+    const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || DEFAULT_TUTOR_SUBJECTS;
     if (!allowedSubjects.includes(trimmedSubject)) {
       throw new HttpsError('invalid-argument', 'subject is not a recognized subject.');
     }
