@@ -33,6 +33,7 @@ const AdminPanel = ({ user, onBack }) => {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [activeTab, setActiveTab] = useState('payroll');
   const [ownerEmail, setOwnerEmail] = useState('');
+  const [leadNotifyEmail, setLeadNotifyEmail] = useState('');
   const [resendApiKey, setResendApiKey] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -123,6 +124,7 @@ const AdminPanel = ({ user, onBack }) => {
       const data = await getSettings();
       setSettings(data);
       setOwnerEmail(data.ownerEmail || '');
+      setLeadNotifyEmail(data.leadNotifyEmail || '');
       // The real key is never sent to the client — this field is
       // write-only. Left blank means "leave the configured key as-is".
       setResendApiKey('');
@@ -387,6 +389,7 @@ const AdminPanel = ({ user, onBack }) => {
       const newSettings = {
         ...settings,
         ownerEmail,
+        leadNotifyEmail,
         payPeriodStartDate,
         payPeriodLengthDays: Number(payPeriodLengthDays)
       };
@@ -1657,6 +1660,22 @@ const AdminPanel = ({ user, onBack }) => {
               />
               <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
                 Email where pay period reports will be sent
+              </p>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                Lead Notification Email
+              </label>
+              <input
+                type="email"
+                value={leadNotifyEmail}
+                onChange={(e) => setLeadNotifyEmail(e.target.value)}
+                style={inputStyle}
+                placeholder="owner@example.com"
+              />
+              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                Where first-session notifications are sent (defaults to Owner Email if blank)
               </p>
             </div>
 

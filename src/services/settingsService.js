@@ -14,6 +14,7 @@ const updateResendApiKeyCallable = httpsCallable(functions, 'updateResendApiKey'
 
 const DEFAULT_SETTINGS = {
   ownerEmail: '',
+  leadNotifyEmail: '',
   payPeriodStartDate: '2025-01-26',
   payPeriodLengthDays: 14,
   timezone: 'America/New_York'
