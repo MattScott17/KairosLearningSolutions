@@ -36,6 +36,16 @@ const SUBJECT_OPTIONS = [
 // or the specific need (for "Other") has to go in Notes instead.
 const SUBJECTS_NEEDING_NOTES_DETAIL = ['Math', 'Other'];
 
+const OPERATIONS_CHECKLIST = [
+  'Fill out the form with them while you\'re on the phone.',
+  'While still on the phone, check tutor availability for the subject and find the right match.',
+  'Tell the client they\'ll be booked in that slot, conditional on you confirming with the tutor and them filling out the form that gets emailed to them.',
+  'Submit the New Lead form.',
+  'Call the tutor to confirm the time.',
+  'Schedule the student with that tutor.',
+  'If they haven\'t filled out the emailed form after 24 hours, they\'ll get an automatic reminder. If it\'s still not filled out 24 hours after that, they\'ll get one more reminder — and if it\'s still not done, their session is automatically canceled.'
+];
+
 const EMPTY_INTAKE_FORM = {
   contactName: '',
   contactPhone: '',
@@ -338,39 +348,50 @@ const ClientIntake = ({ user, onBack }) => {
           </div>
         )}
 
-        {/* Script (left) + New Lead form (right), side by side so staff can read the
-            script while filling out the form during the call. */}
+        {/* Script + operations checklist (left) + New Lead form (right), side by side so
+            staff can read the script/steps while filling out the form during the call. */}
         <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <div style={{ ...cardStyle, flex: '1 1 380px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0 }}>Phone Script</h3>
-              {!editingScript && (
-                <button onClick={startEditingScript} style={secondaryButtonStyle}>Edit</button>
+          <div style={{ flex: '1 1 380px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div style={cardStyle}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0 }}>Phone Script</h3>
+                {!editingScript && (
+                  <button onClick={startEditingScript} style={secondaryButtonStyle}>Edit</button>
+                )}
+              </div>
+
+              {editingScript ? (
+                <div>
+                  <textarea
+                    style={{ ...inputStyle, minHeight: '260px', resize: 'vertical', fontFamily: 'inherit' }}
+                    value={scriptDraft}
+                    onChange={(e) => setScriptDraft(e.target.value)}
+                  />
+                  <p style={{ fontSize: '12px', color: '#9ca3af', margin: '6px 0 0' }}>One step per line.</p>
+                  <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
+                    <button type="button" onClick={() => setEditingScript(false)} style={secondaryButtonStyle}>Cancel</button>
+                    <button type="button" onClick={handleSaveScript} disabled={savingScript} style={primaryButtonStyle(savingScript)}>
+                      {savingScript ? 'Saving…' : 'Save Script'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <ol style={{ margin: 0, paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {scriptLines.map((line, idx) => (
+                    <li key={idx} style={{ fontSize: '14px', color: '#374151', lineHeight: 1.5 }}>{line}</li>
+                  ))}
+                </ol>
               )}
             </div>
 
-            {editingScript ? (
-              <div>
-                <textarea
-                  style={{ ...inputStyle, minHeight: '260px', resize: 'vertical', fontFamily: 'inherit' }}
-                  value={scriptDraft}
-                  onChange={(e) => setScriptDraft(e.target.value)}
-                />
-                <p style={{ fontSize: '12px', color: '#9ca3af', margin: '6px 0 0' }}>One step per line.</p>
-                <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
-                  <button type="button" onClick={() => setEditingScript(false)} style={secondaryButtonStyle}>Cancel</button>
-                  <button type="button" onClick={handleSaveScript} disabled={savingScript} style={primaryButtonStyle(savingScript)}>
-                    {savingScript ? 'Saving…' : 'Save Script'}
-                  </button>
-                </div>
-              </div>
-            ) : (
+            <div style={cardStyle}>
+              <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 12px' }}>What To Do</h3>
               <ol style={{ margin: 0, paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {scriptLines.map((line, idx) => (
-                  <li key={idx} style={{ fontSize: '14px', color: '#374151', lineHeight: 1.5 }}>{line}</li>
+                {OPERATIONS_CHECKLIST.map((step, idx) => (
+                  <li key={idx} style={{ fontSize: '14px', color: '#374151', lineHeight: 1.5 }}>{step}</li>
                 ))}
               </ol>
-            )}
+            </div>
           </div>
 
           <div style={{ ...cardStyle, flex: '1 1 420px' }}>
