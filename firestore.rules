@@ -89,6 +89,22 @@ service cloud.firestore {
       allow write: if true;
     }
 
+    // Leads - phone-intake pipeline records. This app has no Firebase Auth
+    // (PIN-based custom sessions verified only inside Cloud Functions), so
+    // rules here can't check request.auth at all — a read:true collection
+    // means literally anyone with the app's public web config can read it
+    // with zero authentication. Every other read:true collection in this
+    // file holds only employee-operational data; leads holds a family's
+    // contact info and a child's age/grade, the first real third-party PII
+    // this app stores. So unlike students/rates above, this collection is
+    // fully locked down in both directions — every read and write goes
+    // through an owner-gated Cloud Function (listLeads/createLead/
+    // sendWaiverEmail/markLeadScheduled/markLeadTourScheduled/markLeadLost/
+    // sendLeadWaiverReminders).
+    match /leads/{leadId} {
+      allow read, write: if false;
+    }
+
     // Employee rates - admin access
     match /rates/{rateId} {
       allow read: if true;
