@@ -373,6 +373,60 @@ const getAuthorizedOwner = async ({ adminPin, ownerUserId, deviceId, rateLimitKe
   return getUserByPin(adminPin, { requireOwner: true, rateLimitKey });
 };
 
+// Same shape as getActiveOwnerSessionUser above, minus the role==='owner'
+// restriction — for callables any active staff member (not just an owner)
+// should be able to use without re-entering their PIN, since they're
+// already logged into and looking at the page that triggers the call (the
+// Schedule page). Not the same thing as assertActiveEmployeeSession (used
+// by clockIn/clockOut): that function verifies a client-supplied employeeId
+// against the session, while this one looks up and RETURNS the actual
+// authenticated user — needed here because callers must stamp a
+// server-determined identity (e.g. onto a roomReservations doc), not trust
+// a client-supplied one.
+const getActiveSessionUser = async ({ userId, deviceId } = {}) => {
+  const trimmedUserId = String(userId || '').trim();
+  const trimmedDeviceId = String(deviceId || '').trim();
+
+  if (!trimmedUserId || !trimmedDeviceId) {
+    return null;
+  }
+
+  const [userSnap, sessionSnap] = await Promise.all([
+    db.collection(USERS_COLLECTION).doc(trimmedUserId).get(),
+    getSessionRef(trimmedUserId).get()
+  ]);
+
+  if (!userSnap.exists || !sessionSnap.exists) {
+    return null;
+  }
+
+  const userData = userSnap.data();
+  const sessionData = sessionSnap.data();
+
+  if (
+    !userData?.isActive ||
+    sessionData?.status !== 'active' ||
+    sessionData?.activeDeviceId !== trimmedDeviceId
+  ) {
+    return null;
+  }
+
+  return {
+    id: userSnap.id,
+    ...userData
+  };
+};
+
+// Any active staff member (owner or not) via session, falling back to PIN —
+// for callables like reserveEventRoomSlot/cancelRoomReservation where the
+// caller isn't necessarily an owner, but still needs to be a real,
+// authenticated staff member rather than an anonymous client.
+const getAuthorizedStaff = async ({ userId, deviceId, pin, rateLimitKey } = {}) => {
+  const sessionUser = await getActiveSessionUser({ userId, deviceId });
+  if (sessionUser) return sessionUser;
+  return getUserByPin(pin, { rateLimitKey });
+};
+
 const getRuleDateWindow = (rule, timezone) => {
   const now = DateTime.now().setZone(timezone).startOf('day');
   const ruleStart = DateTime.fromISO(rule.startDate, { zone: timezone }).startOf('day');
@@ -1902,6 +1956,7 @@ exports.createLead = onCall(async (request) => {
     reminderCount: 0,
     lastReminderAt: null,
     scheduledTutor: null,
+    scheduledTutorId: null,
     scheduledTutorEmail: null,
     scheduledAt: null,
     firstSessionNotifiedAt: null,
@@ -1999,11 +2054,12 @@ exports.sendWaiverEmail = onCall(async (request) => {
 // email — sent at most once per lead — is sent only after the transaction
 // resolves, gated on its return value.
 exports.markLeadScheduled = onCall(async (request) => {
-  const { leadId, scheduledTutor, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
+  const { leadId, scheduledTutor, scheduledTutorId, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
   const trimmedLeadId = String(leadId || '').trim();
   const trimmedTutor = String(scheduledTutor || '').trim();
+  const trimmedTutorId = String(scheduledTutorId || '').trim();
   const trimmedScheduledAt = String(scheduledAt || '').trim();
   if (!trimmedLeadId || !trimmedTutor || !trimmedScheduledAt) {
     throw new HttpsError('invalid-argument', 'leadId, scheduledTutor, and scheduledAt are required.');
@@ -2020,6 +2076,7 @@ exports.markLeadScheduled = onCall(async (request) => {
     const updateData = {
       status: 'scheduled',
       scheduledTutor: trimmedTutor,
+      scheduledTutorId: trimmedTutorId || null,
       scheduledAt: trimmedScheduledAt
     };
     const notify = !leadData.firstSessionNotifiedAt;
@@ -2075,11 +2132,12 @@ exports.markLeadScheduled = onCall(async (request) => {
 // nothing to "roll back". The response's tutorNotified flag tells the
 // caller which happened, so this failure mode is never silent.
 exports.confirmLeadScheduling = onCall(async (request) => {
-  const { leadId, scheduledTutor, scheduledTutorEmail, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
+  const { leadId, scheduledTutor, scheduledTutorId, scheduledTutorEmail, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
   const trimmedLeadId = String(leadId || '').trim();
   const trimmedTutor = String(scheduledTutor || '').trim();
+  const trimmedTutorId = String(scheduledTutorId || '').trim();
   const trimmedScheduledAt = String(scheduledAt || '').trim();
   const trimmedTutorEmail = String(scheduledTutorEmail || '').trim();
   if (!trimmedLeadId || !trimmedTutor || !trimmedScheduledAt) {
@@ -2101,6 +2159,7 @@ exports.confirmLeadScheduling = onCall(async (request) => {
     transaction.update(leadRef, {
       status: 'scheduled',
       scheduledTutor: trimmedTutor,
+      scheduledTutorId: trimmedTutorId || null,
       scheduledTutorEmail: trimmedTutorEmail || null,
       scheduledAt: trimmedScheduledAt,
       confirmedAt: now
