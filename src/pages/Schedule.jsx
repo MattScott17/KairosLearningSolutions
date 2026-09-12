@@ -9,10 +9,9 @@ import {
   createCalendarEvent,
   updateCalendarEvent,
   deleteCalendarEvent,
-  reserveEventRoomSlot,
-  cancelEventRoomReservation
+  reserveEventRoomSlot
 } from '../services/calendarService';
-import { ROOMS, OPERATING_HOURS, formatHourLabel } from '../services/roomsService';
+import { ROOMS, OPERATING_HOURS, formatHourLabel, cancelRoomReservation } from '../services/roomsService';
 import { isAdmin } from '../services/authService';
 
 const localizer = luxonLocalizer(DateTime, { firstDayOfWeek: 1 }); // Monday-first, matching this app's DAYS convention elsewhere
@@ -257,7 +256,7 @@ const Schedule = ({ user, onBack }) => {
     setSavingRoom(true);
     setError('');
     try {
-      await Promise.all(selectedEvent.roomReservationIds.map((id) => cancelEventRoomReservation(id, user)));
+      await Promise.all(selectedEvent.roomReservationIds.map((id) => cancelRoomReservation({ bookingId: id, currentUser: user })));
       setSuccess('Room reservation removed.');
       closeDetail();
       await refresh();

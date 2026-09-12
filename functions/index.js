@@ -2152,6 +2152,30 @@ const buildCalendarEventInstancesForSeries = (series, timezone) => {
   });
 };
 
+// Shared shape for a materialized freeform occurrence doc — used by the
+// daily sync, createCalendarEvent's immediate materialization, and
+// updateCalendarEvent's series-wide re-materialization, so a future field
+// addition to this shape needs one edit, not three independently-drifting
+// copies.
+const buildOccurrenceDocData = (instance, { createdBy, createdAt, roomId = null, roomReservationIds = null }) => ({
+  type: 'freeform',
+  title: instance.title,
+  start: instance.startIso,
+  end: instance.endIso,
+  color: instance.color,
+  visibility: 'company',
+  assignedUserId: null,
+  sourceLeadId: null,
+  seriesId: instance.seriesId,
+  isOverride: false,
+  isCanceled: false,
+  roomId,
+  roomReservationIds,
+  createdBy: createdBy || null,
+  createdAt,
+  updatedAt: DateTime.utc().toISO()
+});
+
 // Materializes any occurrence of an active series that doesn't already
 // exist at its deterministic ID — an occurrence that was individually
 // edited (isOverride) or deleted (isCanceled) already exists at that ID,
@@ -2171,24 +2195,10 @@ const syncCalendarEventSeriesInternal = async () => {
       const eventSnap = await eventRef.get();
       if (eventSnap.exists) continue;
 
-      await eventRef.set({
-        type: 'freeform',
-        title: instance.title,
-        start: instance.startIso,
-        end: instance.endIso,
-        color: instance.color,
-        visibility: 'company',
-        assignedUserId: null,
-        sourceLeadId: null,
-        seriesId: instance.seriesId,
-        isOverride: false,
-        isCanceled: false,
-        roomId: null,
-        roomReservationIds: null,
-        createdBy: series.createdBy || null,
-        createdAt: DateTime.utc().toISO(),
-        updatedAt: DateTime.utc().toISO()
-      });
+      await eventRef.set(buildOccurrenceDocData(instance, {
+        createdBy: series.createdBy,
+        createdAt: DateTime.utc().toISO()
+      }));
       created += 1;
     }
   }
@@ -2296,6 +2306,7 @@ exports.createCalendarEvent = onCall(async (request) => {
   try {
     parsedRule = RRule.fromString(rruleString);
   } catch (error) {
+    console.error('Invalid rrule string on createCalendarEvent:', error);
     throw new HttpsError('invalid-argument', 'Invalid recurrence rule.');
   }
   if (!parsedRule.options.dtstart) {
@@ -2321,24 +2332,10 @@ exports.createCalendarEvent = onCall(async (request) => {
     const series = { id: seriesRef.id, title: String(title).trim(), color: trimmedColor, startHour, durationMinutes, rrule: rruleString };
     const instances = buildCalendarEventInstancesForSeries(series, timezone);
     for (const instance of instances) {
-      await getCalendarEventRef(instance.id).set({
-        type: 'freeform',
-        title: instance.title,
-        start: instance.startIso,
-        end: instance.endIso,
-        color: instance.color,
-        visibility: 'company',
-        assignedUserId: null,
-        sourceLeadId: null,
-        seriesId: instance.seriesId,
-        isOverride: false,
-        isCanceled: false,
-        roomId: null,
-        roomReservationIds: null,
+      await getCalendarEventRef(instance.id).set(buildOccurrenceDocData(instance, {
         createdBy: owner.id,
-        createdAt: now,
-        updatedAt: now
-      });
+        createdAt: now
+      }));
     }
     return instances.length;
   })();
@@ -2422,30 +2419,27 @@ exports.updateCalendarEvent = onCall(async (request) => {
   const timezone = await getAppTimezone();
   const instances = buildCalendarEventInstancesForSeries(series, timezone);
 
+  // Each occurrence's read-check-write is wrapped in its own transaction
+  // (not a single transaction across all occurrences, which could exceed
+  // Firestore's per-transaction write limit for a long-running series) —
+  // this closes the gap between checking isOverride and writing, so a
+  // concurrent updateCalendarEvent(scope:'occurrence') call on the same
+  // instance can never be silently clobbered by this series-wide pass.
   let updatedCount = 0;
   for (const instance of instances) {
     const instanceRef = getCalendarEventRef(instance.id);
-    const instanceSnap = await instanceRef.get();
-    if (instanceSnap.exists && instanceSnap.data().isOverride) continue;
-    await instanceRef.set({
-      type: 'freeform',
-      title: instance.title,
-      start: instance.startIso,
-      end: instance.endIso,
-      color: instance.color,
-      visibility: 'company',
-      assignedUserId: null,
-      sourceLeadId: null,
-      seriesId: instance.seriesId,
-      isOverride: false,
-      isCanceled: false,
-      roomId: instanceSnap.exists ? (instanceSnap.data().roomId || null) : null,
-      roomReservationIds: instanceSnap.exists ? (instanceSnap.data().roomReservationIds || null) : null,
-      createdBy: series.createdBy || null,
-      createdAt: instanceSnap.exists ? instanceSnap.data().createdAt : now,
-      updatedAt: now
+    const wasUpdated = await db.runTransaction(async (transaction) => {
+      const instanceSnap = await transaction.get(instanceRef);
+      if (instanceSnap.exists && instanceSnap.data().isOverride) return false;
+      transaction.set(instanceRef, buildOccurrenceDocData(instance, {
+        createdBy: series.createdBy,
+        createdAt: instanceSnap.exists ? instanceSnap.data().createdAt : now,
+        roomId: instanceSnap.exists ? (instanceSnap.data().roomId || null) : null,
+        roomReservationIds: instanceSnap.exists ? (instanceSnap.data().roomReservationIds || null) : null
+      }));
+      return true;
     });
-    updatedCount += 1;
+    if (wasUpdated) updatedCount += 1;
   }
 
   return { seriesId: event.seriesId, scope: 'series', updatedInstances: updatedCount };

@@ -10,7 +10,6 @@ const createCalendarEventCallable = httpsCallable(functions, 'createCalendarEven
 const updateCalendarEventCallable = httpsCallable(functions, 'updateCalendarEvent');
 const deleteCalendarEventCallable = httpsCallable(functions, 'deleteCalendarEvent');
 const reserveEventRoomSlotCallable = httpsCallable(functions, 'reserveEventRoomSlot');
-const cancelRoomReservationCallable = httpsCallable(functions, 'cancelRoomReservation');
 
 // Matches leadsService.js's authArgs shape exactly — any logged-in user
 // (not gated to owner client-side; each callable enforces its own
@@ -45,13 +44,6 @@ export const reserveEventRoomSlot = async ({ eventId, roomId, date, startHour, e
   return response.data;
 };
 
-// Reuses the same Cloud Function roomsService.js's cancelRoomReservation
-// calls — but that wrapper only sends session args for an owner (a
-// leftover from before any-staff sessions were supported there). This one
-// always sends them, so a non-owner staff member canceling their own
-// room reservation from the Schedule page gets the session-auth path
-// (getAuthorizedStaff) instead of being forced through a PIN prompt.
-export const cancelEventRoomReservation = async (bookingId, currentUser) => {
-  const response = await cancelRoomReservationCallable({ bookingId, ...authArgs(currentUser) });
-  return response.data;
-};
+// Canceling a room reservation made from the calendar reuses
+// roomsService.js's cancelRoomReservation directly — the same Cloud
+// Function, same wrapper, no separate binding here.
