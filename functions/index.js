@@ -2016,7 +2016,7 @@ exports.updateResendApiKey = onCall(async (request) => {
 // the key itself here rather than asked for separately, since it's not
 // meaningful on its own without the key.
 exports.updateMailchimpApiKey = onCall(async (request) => {
-  const { apiKey, adminPin, ownerUserId, deviceId } = request.data || {};
+  const { apiKey, audienceId, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
   const trimmedKey = String(apiKey || '').trim();
@@ -2024,8 +2024,16 @@ exports.updateMailchimpApiKey = onCall(async (request) => {
   if (!trimmedKey || !dcMatch) {
     throw new HttpsError('invalid-argument', 'That doesn\'t look like a valid Mailchimp API key (expected it to end in "-<datacenter>", e.g. "-us12").');
   }
+  // Not secret on its own (it's not usable without the API key), but kept
+  // alongside it in secureSettings since every future sync call will need
+  // both read together.
+  const trimmedAudienceId = String(audienceId || '').trim();
 
-  await getSecureSettingsRef().set({ mailchimpApiKey: trimmedKey, mailchimpDatacenter: dcMatch[1] }, { merge: true });
+  await getSecureSettingsRef().set({
+    mailchimpApiKey: trimmedKey,
+    mailchimpDatacenter: dcMatch[1],
+    ...(trimmedAudienceId ? { mailchimpAudienceId: trimmedAudienceId } : {})
+  }, { merge: true });
   await getSettingsRef().set({ hasMailchimpApiKey: true }, { merge: true });
 
   return { success: true };
