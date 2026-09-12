@@ -703,8 +703,15 @@ exports.reserveEventRoomSlot = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'eventId is required.');
   }
   assertValidRoom(roomId);
-  if (!Number.isInteger(startHour) || !Number.isInteger(endHour) || endHour <= startHour) {
-    throw new HttpsError('invalid-argument', 'startHour/endHour must describe a valid range.');
+  // Bounds-check startHour/endHour BEFORE building the `hours` array below —
+  // an out-of-range endHour (e.g. a malicious or buggy caller passing an
+  // enormous value) must never reach the array-building loop, which would
+  // otherwise allocate an unbounded array before ever rejecting the input.
+  if (
+    !Number.isInteger(startHour) || !Number.isInteger(endHour) || endHour <= startHour ||
+    startHour < OPERATING_HOURS.start || endHour > OPERATING_HOURS.end
+  ) {
+    throw new HttpsError('failed-precondition', 'This time is outside the room-booking window (7am-9pm).');
   }
 
   const timezone = await getAppTimezone();
@@ -712,10 +719,6 @@ exports.reserveEventRoomSlot = onCall(async (request) => {
   const canonicalDate = bookingDate.toFormat('yyyy-MM-dd');
   const hours = [];
   for (let hour = startHour; hour < endHour; hour += 1) hours.push(hour);
-
-  if (hours.some((hour) => hour < OPERATING_HOURS.start || hour >= OPERATING_HOURS.end)) {
-    throw new HttpsError('failed-precondition', 'This time is outside the room-booking window (7am-9pm).');
-  }
 
   const now = DateTime.now().setZone(timezone);
   const slotEnd = bookingDate.set({ hour: endHour, minute: 0, second: 0, millisecond: 0 });

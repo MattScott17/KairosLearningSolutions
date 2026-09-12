@@ -224,8 +224,16 @@ const Schedule = ({ user, onBack }) => {
 
   // The event's own hours, rounded up to whole hours, per this feature's
   // "round duration up to whole hours" rule — matches what
-  // reserveEventRoomSlot itself will book.
+  // reserveEventRoomSlot itself will book. Returns null for an event that
+  // crosses midnight (start and end on different calendar days) — hour
+  // arithmetic alone can't represent that correctly, and
+  // reserveEventRoomSlot only accepts a single `date` anyway, so a
+  // midnight-crossing event structurally can't be room-reserved today.
   const eventHourRange = (event) => {
+    const startDay = DateTime.fromJSDate(event.start).toFormat('yyyy-MM-dd');
+    const endDay = DateTime.fromJSDate(event.end).toFormat('yyyy-MM-dd');
+    if (startDay !== endDay) return null;
+
     const startHour = event.start.getHours();
     const endMinutesTotal = event.end.getHours() * 60 + event.end.getMinutes();
     const endHour = Math.ceil(endMinutesTotal / 60);
@@ -234,10 +242,15 @@ const Schedule = ({ user, onBack }) => {
 
   const handleReserveRoom = async () => {
     if (!selectedEvent || !roomId) return;
+    const hourRange = eventHourRange(selectedEvent);
+    if (!hourRange) {
+      setError('This event spans midnight and can\'t be room-reserved.');
+      return;
+    }
     setSavingRoom(true);
     setError('');
     try {
-      const { startHour, endHour } = eventHourRange(selectedEvent);
+      const { startHour, endHour } = hourRange;
       const dateStr = DateTime.fromJSDate(selectedEvent.start).toFormat('yyyy-MM-dd');
       await reserveEventRoomSlot({ eventId: selectedEvent.id, roomId, date: dateStr, startHour, endHour }, user);
       setSuccess('Room reserved.');
@@ -471,6 +484,10 @@ const Schedule = ({ user, onBack }) => {
                     {savingRoom ? 'Removing…' : 'Remove Room'}
                   </button>
                 </div>
+              ) : !eventHourRange(selectedEvent) ? (
+                <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>
+                  This event spans midnight and can't be room-reserved.
+                </p>
               ) : (
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <select style={{ ...inputStyle, flex: '1 1 160px' }} value={roomId} onChange={(e) => setRoomId(e.target.value)}>
