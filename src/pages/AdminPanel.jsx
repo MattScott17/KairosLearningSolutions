@@ -93,6 +93,31 @@ const AdminPanel = ({ user, onBack }) => {
 
   const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
 
+  // Declared here (before the mount effect below references it in a
+  // dependency array) rather than further down with the other student-
+  // management handlers — a dependency array is evaluated eagerly as this
+  // component function runs top-to-bottom, unlike the effect callback
+  // bodies below it, so referencing a `const` declared later in the file
+  // there throws a temporal-dead-zone ReferenceError on every render.
+  const loadAllStudents = useCallback(async () => {
+    try {
+      const students = await getAllStudents();
+      setAllStudents(students);
+
+      // photoVideoConsent lives in the Cloud-Functions-only studentWaivers
+      // collection (never client-readable) — hasSignedWaiver itself is
+      // already on the plain, public student doc above and needs no
+      // callable, but the actual consent answer does.
+      const signedStudentIds = students.filter((s) => s.hasSignedWaiver).map((s) => s.id);
+      if (signedStudentIds.length) {
+        const flags = await getStudentWaiverFlags(signedStudentIds, user);
+        setWaiverFlags(flags);
+      }
+    } catch (err) {
+      console.error('Failed to load students:', err);
+    }
+  }, [user]);
+
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener('resize', handleResize);
@@ -223,26 +248,6 @@ const AdminPanel = ({ user, onBack }) => {
       setLoading(false);
     }
   };
-
-  // Student management
-  const loadAllStudents = useCallback(async () => {
-    try {
-      const students = await getAllStudents();
-      setAllStudents(students);
-
-      // photoVideoConsent lives in the Cloud-Functions-only studentWaivers
-      // collection (never client-readable) — hasSignedWaiver itself is
-      // already on the plain, public student doc above and needs no
-      // callable, but the actual consent answer does.
-      const signedStudentIds = students.filter((s) => s.hasSignedWaiver).map((s) => s.id);
-      if (signedStudentIds.length) {
-        const flags = await getStudentWaiverFlags(signedStudentIds, user);
-        setWaiverFlags(flags);
-      }
-    } catch (err) {
-      console.error('Failed to load students:', err);
-    }
-  }, [user]);
 
   const handleDownloadWaiver = async (studentId, docType) => {
     const key = `${studentId}:${docType}`;
