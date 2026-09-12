@@ -29,6 +29,12 @@ const STUDENTS_COLLECTION = 'students';
 const LEAD_REMINDER_INTERVAL_HOURS = 24;
 const LEAD_MAX_REMINDERS = 2;
 const TUTOR_AVAILABILITY_COLLECTION = 'tutorAvailability';
+const CALENDAR_EVENTS_COLLECTION = 'calendarEvents';
+const CALENDAR_EVENT_SERIES_COLLECTION = 'calendarEventSeries';
+const CALENDAR_EVENT_WINDOW_DAYS_PAST = 31;
+const CALENDAR_EVENT_WINDOW_DAYS_FUTURE = 120;
+const CALENDAR_COLORS = { session: '#4e6b35', tour: '#2563eb', freeform: '#7c3aed' };
+const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
 
 const DEFAULT_TIMEZONE = 'America/New_York';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
@@ -1891,6 +1897,87 @@ const formatScheduledAtForEmail = (value) => {
 };
 
 const getLeadRef = (leadId) => db.collection(LEADS_COLLECTION).doc(leadId);
+const getCalendarEventRef = (eventId) => db.collection(CALENDAR_EVENTS_COLLECTION).doc(eventId);
+
+// scheduledAt/tourAt are naive "YYYY-MM-DDTHH:mm" strings meaning the
+// staff member's local wall-clock time (see formatScheduledAtForEmail's
+// comment above for the same caution) — parsing them with `new Date(...)`
+// would reinterpret those digits in the Cloud Functions runtime's default
+// timezone. For calendarEvents.start/end we need a REAL absolute instant
+// (unlike the email-formatting helper, which is display-only), so this
+// interprets the naive string in the app's configured business timezone
+// before converting to UTC.
+const naiveLocalStringToUtcIso = (value, timezone) => {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return null;
+  const dt = DateTime.fromISO(trimmed, { zone: timezone });
+  return dt.isValid ? dt.toUTC().toISO() : null;
+};
+
+// Best-effort mirror of a lead's current scheduled session/tour into
+// calendarEvents, called AFTER the lead-scheduling function's own primary
+// logic (transaction + emails) has already succeeded. Never throws — a
+// failure here must not fail or roll back the underlying scheduling action,
+// which has already completed successfully by the time this runs.
+const upsertLeadCalendarEvent = async (leadId, lead, type) => {
+  try {
+    const timezone = await getAppTimezone();
+    const startIso = naiveLocalStringToUtcIso(type === 'tour' ? lead.tourAt : lead.scheduledAt, timezone);
+    if (!startIso) return;
+
+    const durationHours = CALENDAR_DEFAULT_SESSION_DURATION_HOURS;
+    const endIso = DateTime.fromISO(startIso).plus({ hours: durationHours }).toISO();
+    const assignedUserId = type === 'session' ? (lead.scheduledTutorId || null) : null;
+
+    await getCalendarEventRef(`lead_${leadId}`).set({
+      type,
+      title: type === 'tour'
+        ? `Tour: ${lead.studentName}`
+        : `${lead.studentName} — ${lead.scheduledTutor || 'Tutor TBD'}`,
+      start: startIso,
+      end: endIso,
+      color: CALENDAR_COLORS[type],
+      visibility: assignedUserId ? 'personal' : 'company',
+      assignedUserId,
+      sourceLeadId: leadId,
+      seriesId: null,
+      isOverride: false,
+      isCanceled: false,
+      roomId: null,
+      roomReservationIds: null,
+      createdBy: null,
+      createdAt: DateTime.utc().toISO(),
+      updatedAt: DateTime.utc().toISO()
+    });
+  } catch (error) {
+    console.error(`Failed to mirror calendar event for lead ${leadId}:`, error);
+  }
+};
+
+// Releases a lead's mirrored calendar event (and any room reservation
+// attached to it) when the lead is removed from the schedule entirely
+// (lost, or auto-canceled). Also best-effort/non-throwing, same reasoning
+// as upsertLeadCalendarEvent above.
+const cancelLeadCalendarEvent = async (leadId) => {
+  try {
+    const eventRef = getCalendarEventRef(`lead_${leadId}`);
+    const eventSnap = await eventRef.get();
+    if (!eventSnap.exists) return;
+
+    const event = eventSnap.data();
+    if (Array.isArray(event.roomReservationIds) && event.roomReservationIds.length) {
+      await Promise.all(event.roomReservationIds.map((reservationId) => (
+        db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
+          console.error(`Failed to release room reservation ${reservationId} for canceled lead ${leadId}:`, error);
+        })
+      )));
+    }
+
+    await eventRef.update({ isCanceled: true, roomId: null, roomReservationIds: null, updatedAt: DateTime.utc().toISO() });
+  } catch (error) {
+    console.error(`Failed to cancel mirrored calendar event for lead ${leadId}:`, error);
+  }
+};
 
 // Owner-only. leads has no direct client read access (see firestore.rules) —
 // this is the only way the Client Intake screen can list leads.
@@ -2109,6 +2196,8 @@ exports.markLeadScheduled = onCall(async (request) => {
     }
   }
 
+  await upsertLeadCalendarEvent(trimmedLeadId, lead, 'session');
+
   return { success: true };
 });
 
@@ -2223,6 +2312,13 @@ exports.confirmLeadScheduling = onCall(async (request) => {
     }
   }
 
+  await upsertLeadCalendarEvent(trimmedLeadId, {
+    ...lead,
+    scheduledTutor: trimmedTutor,
+    scheduledTutorId: trimmedTutorId || null,
+    scheduledAt: trimmedScheduledAt
+  }, 'session');
+
   return { success: true, tutorNotified };
 });
 
@@ -2245,6 +2341,7 @@ exports.markLeadTourScheduled = onCall(async (request) => {
   }
 
   await leadRef.update({ status: 'tour_scheduled', tourAt: trimmedTourAt });
+  await upsertLeadCalendarEvent(trimmedLeadId, { ...leadSnap.data(), tourAt: trimmedTourAt }, 'tour');
   return { success: true };
 });
 
@@ -2266,6 +2363,7 @@ exports.markLeadLost = onCall(async (request) => {
   }
 
   await leadRef.update({ status: 'lost', lostAt: new Date().toISOString(), lostReason: 'manual' });
+  await cancelLeadCalendarEvent(trimmedLeadId);
   return { success: true };
 });
 
@@ -2567,6 +2665,9 @@ exports.sendConfirmedSessionEscalation = onSchedule(
             } catch (error) {
               console.error(`Cancellation email to tutor failed for ${leadRef.id}:`, error);
             }
+          }
+          if (clientNotified) {
+            await cancelLeadCalendarEvent(leadRef.id);
           }
         }
       }
