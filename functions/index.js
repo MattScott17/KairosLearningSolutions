@@ -2,6 +2,7 @@ const admin = require('firebase-admin');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { DateTime } = require('luxon');
+const { RRule } = require('rrule');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -1978,6 +1979,392 @@ const cancelLeadCalendarEvent = async (leadId) => {
     console.error(`Failed to cancel mirrored calendar event for lead ${leadId}:`, error);
   }
 };
+
+const getCalendarEventSeriesRef = (seriesId) => db.collection(CALENDAR_EVENT_SERIES_COLLECTION).doc(seriesId);
+
+// Expands a calendarEventSeries' rrule into concrete occurrence descriptors
+// for the rolling -1 month/+4 months window, mirroring
+// buildBlockInstancesForRule's deterministic-ID shape above (a different
+// implementation because the room-block rule vocabulary is bespoke
+// daily/weekly/custom-days, not RFC5545 — but the same "one deterministic
+// ID per instance" idea, which is what makes both idempotent to re-run).
+// rrule occurrences are treated purely as CALENDAR DATES (via UTC) — the
+// actual time-of-day and duration always come from the series' own
+// startHour/durationMinutes template, applied in the app's timezone, not
+// from any time component rrule itself might produce.
+const buildCalendarEventInstancesForSeries = (series, timezone) => {
+  const now = DateTime.now().setZone(timezone).startOf('day');
+  const windowStart = now.minus({ days: CALENDAR_EVENT_WINDOW_DAYS_PAST });
+  const windowEnd = now.plus({ days: CALENDAR_EVENT_WINDOW_DAYS_FUTURE });
+
+  let rule;
+  try {
+    rule = RRule.fromString(series.rrule);
+  } catch (error) {
+    console.error(`Invalid rrule string for series ${series.id}:`, error);
+    return [];
+  }
+
+  const occurrenceDates = rule.between(windowStart.toJSDate(), windowEnd.toJSDate(), true);
+
+  return occurrenceDates.map((occurrenceDate) => {
+    const occurrenceDateStr = DateTime.fromJSDate(occurrenceDate, { zone: 'utc' }).toFormat('yyyy-MM-dd');
+    const startDt = DateTime.fromFormat(occurrenceDateStr, 'yyyy-MM-dd', { zone: timezone })
+      .set({ hour: series.startHour, minute: 0, second: 0, millisecond: 0 });
+    const endDt = startDt.plus({ minutes: series.durationMinutes });
+
+    return {
+      id: `${series.id}_${occurrenceDateStr}`,
+      seriesId: series.id,
+      occurrenceDate: occurrenceDateStr,
+      title: series.title,
+      color: series.color,
+      startIso: startDt.toUTC().toISO(),
+      endIso: endDt.toUTC().toISO()
+    };
+  });
+};
+
+// Materializes any occurrence of an active series that doesn't already
+// exist at its deterministic ID — an occurrence that was individually
+// edited (isOverride) or deleted (isCanceled) already exists at that ID,
+// so it's simply skipped, exactly like writeInstancesWithConflictCheck's
+// "already exists" skip for room-block instances.
+const syncCalendarEventSeriesInternal = async () => {
+  const timezone = await getAppTimezone();
+  const seriesSnap = await db.collection(CALENDAR_EVENT_SERIES_COLLECTION).where('isActive', '==', true).get();
+  let created = 0;
+
+  for (const seriesDoc of seriesSnap.docs) {
+    const series = { id: seriesDoc.id, ...seriesDoc.data() };
+    const instances = buildCalendarEventInstancesForSeries(series, timezone);
+
+    for (const instance of instances) {
+      const eventRef = getCalendarEventRef(instance.id);
+      const eventSnap = await eventRef.get();
+      if (eventSnap.exists) continue;
+
+      await eventRef.set({
+        type: 'freeform',
+        title: instance.title,
+        start: instance.startIso,
+        end: instance.endIso,
+        color: instance.color,
+        visibility: 'company',
+        assignedUserId: null,
+        sourceLeadId: null,
+        seriesId: instance.seriesId,
+        isOverride: false,
+        isCanceled: false,
+        roomId: null,
+        roomReservationIds: null,
+        createdBy: series.createdBy || null,
+        createdAt: DateTime.utc().toISO(),
+        updatedAt: DateTime.utc().toISO()
+      });
+      created += 1;
+    }
+  }
+
+  return created;
+};
+
+const assertValidCalendarEventTemplate = ({ title, startHour, durationMinutes }) => {
+  if (!String(title || '').trim()) {
+    throw new HttpsError('invalid-argument', 'title is required.');
+  }
+  if (!Number.isInteger(startHour) || startHour < OPERATING_HOURS.start || startHour >= OPERATING_HOURS.end) {
+    throw new HttpsError('invalid-argument', 'startHour must be within operating hours.');
+  }
+  if (!Number.isInteger(durationMinutes) || durationMinutes <= 0 || durationMinutes > 12 * 60) {
+    throw new HttpsError('invalid-argument', 'durationMinutes must be a positive number of minutes.');
+  }
+};
+
+// Owner-only. One-off: writes a single calendarEvents doc directly (no
+// series, no seriesId). Recurring: writes a calendarEventSeries doc, then
+// immediately materializes the current window's occurrences via the same
+// function the daily sync uses, so a newly-created recurring event shows
+// up on the calendar right away rather than waiting for the next 5am sync.
+exports.createCalendarEvent = onCall(async (request) => {
+  const {
+    title, color, startDate, startHour, durationMinutes, rrule: rruleString,
+    adminPin, ownerUserId, deviceId
+  } = request.data || {};
+
+  assertValidCalendarEventTemplate({ title, startHour, durationMinutes });
+  const trimmedStartDate = String(startDate || '').trim();
+  if (!trimmedStartDate) {
+    throw new HttpsError('invalid-argument', 'startDate is required.');
+  }
+
+  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const timezone = await getAppTimezone();
+  const trimmedColor = String(color || '').trim() || CALENDAR_COLORS.freeform;
+
+  if (!rruleString) {
+    const startDt = DateTime.fromFormat(trimmedStartDate, 'yyyy-MM-dd', { zone: timezone })
+      .set({ hour: startHour, minute: 0, second: 0, millisecond: 0 });
+    if (!startDt.isValid) {
+      throw new HttpsError('invalid-argument', 'Invalid startDate.');
+    }
+    const endDt = startDt.plus({ minutes: durationMinutes });
+
+    const eventRef = db.collection(CALENDAR_EVENTS_COLLECTION).doc();
+    const now = DateTime.utc().toISO();
+    await eventRef.set({
+      type: 'freeform',
+      title: String(title).trim(),
+      start: startDt.toUTC().toISO(),
+      end: endDt.toUTC().toISO(),
+      color: trimmedColor,
+      visibility: 'company',
+      assignedUserId: null,
+      sourceLeadId: null,
+      seriesId: null,
+      isOverride: false,
+      isCanceled: false,
+      roomId: null,
+      roomReservationIds: null,
+      createdBy: owner.id,
+      createdAt: now,
+      updatedAt: now
+    });
+
+    return { eventId: eventRef.id };
+  }
+
+  let parsedRule;
+  try {
+    parsedRule = RRule.fromString(rruleString);
+  } catch (error) {
+    throw new HttpsError('invalid-argument', 'Invalid recurrence rule.');
+  }
+  if (!parsedRule.options.dtstart) {
+    throw new HttpsError('invalid-argument', 'Recurrence rule must include a start date.');
+  }
+
+  const seriesRef = db.collection(CALENDAR_EVENT_SERIES_COLLECTION).doc();
+  const now = DateTime.utc().toISO();
+  await seriesRef.set({
+    title: String(title).trim(),
+    color: trimmedColor,
+    startHour,
+    durationMinutes,
+    rrule: rruleString,
+    startDate: trimmedStartDate,
+    endDate: null,
+    isActive: true,
+    createdBy: owner.id,
+    createdAt: now
+  });
+
+  const created = await (async () => {
+    const series = { id: seriesRef.id, title: String(title).trim(), color: trimmedColor, startHour, durationMinutes, rrule: rruleString };
+    const instances = buildCalendarEventInstancesForSeries(series, timezone);
+    for (const instance of instances) {
+      await getCalendarEventRef(instance.id).set({
+        type: 'freeform',
+        title: instance.title,
+        start: instance.startIso,
+        end: instance.endIso,
+        color: instance.color,
+        visibility: 'company',
+        assignedUserId: null,
+        sourceLeadId: null,
+        seriesId: instance.seriesId,
+        isOverride: false,
+        isCanceled: false,
+        roomId: null,
+        roomReservationIds: null,
+        createdBy: owner.id,
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+    return instances.length;
+  })();
+
+  return { seriesId: seriesRef.id, createdInstances: created };
+});
+
+// Owner-only. scope 'occurrence' edits just that calendarEvents doc and
+// marks it isOverride so the daily sync never regenerates over it. scope
+// 'series' updates the calendarEventSeries template and re-materializes —
+// but only occurrences that are still exactly as the sync last generated
+// them (not isOverride) are touched, so an individually-edited occurrence
+// is never silently clobbered by a series-wide edit.
+exports.updateCalendarEvent = onCall(async (request) => {
+  const {
+    eventId, scope, title, color, startHour, durationMinutes,
+    adminPin, ownerUserId, deviceId
+  } = request.data || {};
+
+  const trimmedEventId = String(eventId || '').trim();
+  if (!trimmedEventId || (scope !== 'occurrence' && scope !== 'series')) {
+    throw new HttpsError('invalid-argument', 'eventId and a valid scope are required.');
+  }
+
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const eventRef = getCalendarEventRef(trimmedEventId);
+  const eventSnap = await eventRef.get();
+  if (!eventSnap.exists) {
+    throw new HttpsError('not-found', 'Calendar event not found.');
+  }
+  const event = eventSnap.data();
+  if (event.type !== 'freeform') {
+    throw new HttpsError('failed-precondition', 'Only freeform events can be edited.');
+  }
+
+  const now = DateTime.utc().toISO();
+
+  if (scope === 'occurrence' || !event.seriesId) {
+    const update = { updatedAt: now, isOverride: true };
+    if (title !== undefined) update.title = String(title).trim();
+    if (color !== undefined) update.color = String(color).trim();
+    if (startHour !== undefined || durationMinutes !== undefined) {
+      const timezone = await getAppTimezone();
+      const currentStart = DateTime.fromISO(event.start, { zone: timezone });
+      const newStartHour = startHour !== undefined ? startHour : currentStart.hour;
+      const newDurationMinutes = durationMinutes !== undefined
+        ? durationMinutes
+        : DateTime.fromISO(event.end).diff(DateTime.fromISO(event.start), 'minutes').minutes;
+      assertValidCalendarEventTemplate({ title: title ?? event.title, startHour: newStartHour, durationMinutes: newDurationMinutes });
+      const newStart = currentStart.set({ hour: newStartHour, minute: 0, second: 0, millisecond: 0 });
+      update.start = newStart.toUTC().toISO();
+      update.end = newStart.plus({ minutes: newDurationMinutes }).toUTC().toISO();
+    }
+    await eventRef.update(update);
+    return { eventId: trimmedEventId, scope: 'occurrence' };
+  }
+
+  // scope === 'series'
+  const seriesRef = getCalendarEventSeriesRef(event.seriesId);
+  const existingSeriesSnap = await seriesRef.get();
+  if (!existingSeriesSnap.exists) {
+    throw new HttpsError('not-found', 'Calendar event series not found.');
+  }
+  const existingSeries = existingSeriesSnap.data();
+  assertValidCalendarEventTemplate({
+    title: title ?? existingSeries.title,
+    startHour: startHour !== undefined ? startHour : existingSeries.startHour,
+    durationMinutes: durationMinutes !== undefined ? durationMinutes : existingSeries.durationMinutes
+  });
+
+  const seriesUpdate = { };
+  if (title !== undefined) seriesUpdate.title = String(title).trim();
+  if (color !== undefined) seriesUpdate.color = String(color).trim();
+  if (startHour !== undefined) seriesUpdate.startHour = startHour;
+  if (durationMinutes !== undefined) seriesUpdate.durationMinutes = durationMinutes;
+  await seriesRef.update(seriesUpdate);
+
+  const seriesSnap = await seriesRef.get();
+  const series = { id: seriesRef.id, ...seriesSnap.data() };
+  const timezone = await getAppTimezone();
+  const instances = buildCalendarEventInstancesForSeries(series, timezone);
+
+  let updatedCount = 0;
+  for (const instance of instances) {
+    const instanceRef = getCalendarEventRef(instance.id);
+    const instanceSnap = await instanceRef.get();
+    if (instanceSnap.exists && instanceSnap.data().isOverride) continue;
+    await instanceRef.set({
+      type: 'freeform',
+      title: instance.title,
+      start: instance.startIso,
+      end: instance.endIso,
+      color: instance.color,
+      visibility: 'company',
+      assignedUserId: null,
+      sourceLeadId: null,
+      seriesId: instance.seriesId,
+      isOverride: false,
+      isCanceled: false,
+      roomId: instanceSnap.exists ? (instanceSnap.data().roomId || null) : null,
+      roomReservationIds: instanceSnap.exists ? (instanceSnap.data().roomReservationIds || null) : null,
+      createdBy: series.createdBy || null,
+      createdAt: instanceSnap.exists ? instanceSnap.data().createdAt : now,
+      updatedAt: now
+    });
+    updatedCount += 1;
+  }
+
+  return { seriesId: event.seriesId, scope: 'series', updatedInstances: updatedCount };
+});
+
+// Owner-only. scope 'occurrence' tombstones just that calendarEvents doc
+// (isCanceled: true) so the daily sync doesn't recreate it. scope 'series'
+// marks the whole series inactive and tombstones every future, not-yet-past
+// occurrence the same way. Either scope releases any room reservation the
+// removed occurrence(s) had attached.
+exports.deleteCalendarEvent = onCall(async (request) => {
+  const { eventId, scope, adminPin, ownerUserId, deviceId } = request.data || {};
+  const trimmedEventId = String(eventId || '').trim();
+  if (!trimmedEventId || (scope !== 'occurrence' && scope !== 'series')) {
+    throw new HttpsError('invalid-argument', 'eventId and a valid scope are required.');
+  }
+
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const eventRef = getCalendarEventRef(trimmedEventId);
+  const eventSnap = await eventRef.get();
+  if (!eventSnap.exists) {
+    throw new HttpsError('not-found', 'Calendar event not found.');
+  }
+  const event = eventSnap.data();
+  if (event.type !== 'freeform') {
+    throw new HttpsError('failed-precondition', 'Only freeform events can be deleted.');
+  }
+
+  const releaseRoomForEvent = async (ref, data) => {
+    if (Array.isArray(data.roomReservationIds) && data.roomReservationIds.length) {
+      await Promise.all(data.roomReservationIds.map((reservationId) => (
+        db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
+          console.error(`Failed to release room reservation ${reservationId} for deleted event ${ref.id}:`, error);
+        })
+      )));
+    }
+    await ref.update({ isCanceled: true, roomId: null, roomReservationIds: null, updatedAt: DateTime.utc().toISO() });
+  };
+
+  if (scope === 'occurrence' || !event.seriesId) {
+    await releaseRoomForEvent(eventRef, event);
+    return { eventId: trimmedEventId, scope: 'occurrence' };
+  }
+
+  const seriesRef = getCalendarEventSeriesRef(event.seriesId);
+  await seriesRef.update({ isActive: false });
+
+  // Single-field query (matching this codebase's established convention of
+  // avoiding composite-index-requiring queries for scheduled/occasional
+  // paths, e.g. sendLeadWaiverReminders/sendConfirmedSessionEscalation) —
+  // filter isCanceled/start in memory instead of a 3-field compound query.
+  const nowIso = DateTime.utc().toISO();
+  const seriesOccurrencesSnap = await db.collection(CALENDAR_EVENTS_COLLECTION)
+    .where('seriesId', '==', event.seriesId)
+    .get();
+
+  let canceledCount = 0;
+  for (const occurrenceDoc of seriesOccurrencesSnap.docs) {
+    const occurrenceData = occurrenceDoc.data();
+    if (occurrenceData.isCanceled || occurrenceData.start < nowIso) continue;
+    await releaseRoomForEvent(occurrenceDoc.ref, occurrenceData);
+    canceledCount += 1;
+  }
+
+  return { seriesId: event.seriesId, scope: 'series', canceledInstances: canceledCount };
+});
+
+// Same cadence as syncRoomBlockInstancesDaily — a daily sweep that
+// materializes every active series' occurrences into the rolling window.
+exports.syncCalendarEventSeriesDaily = onSchedule(
+  { schedule: '0 5 * * *', timeZone: 'UTC' },
+  async () => {
+    const created = await syncCalendarEventSeriesInternal();
+    console.log(`Calendar event series sync created ${created} future event instances.`);
+  }
+);
 
 // Owner-only. leads has no direct client read access (see firestore.rules) —
 // this is the only way the Client Intake screen can list leads.
