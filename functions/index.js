@@ -2009,6 +2009,28 @@ exports.updateResendApiKey = onCall(async (request) => {
   return { success: true };
 });
 
+// Owner-only. Same secureSettings/settings split as updateResendApiKey
+// above. A Mailchimp API key always ends in "-<datacenter>" (e.g.
+// "...-us12") — the datacenter segment is required to build the correct
+// API base URL (https://<dc>.api.mailchimp.com/3.0/) and is derived from
+// the key itself here rather than asked for separately, since it's not
+// meaningful on its own without the key.
+exports.updateMailchimpApiKey = onCall(async (request) => {
+  const { apiKey, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedKey = String(apiKey || '').trim();
+  const dcMatch = trimmedKey.match(/-([a-z]+\d+)$/);
+  if (!trimmedKey || !dcMatch) {
+    throw new HttpsError('invalid-argument', 'That doesn\'t look like a valid Mailchimp API key (expected it to end in "-<datacenter>", e.g. "-us12").');
+  }
+
+  await getSecureSettingsRef().set({ mailchimpApiKey: trimmedKey, mailchimpDatacenter: dcMatch[1] }, { merge: true });
+  await getSettingsRef().set({ hasMailchimpApiKey: true }, { merge: true });
+
+  return { success: true };
+});
+
 // functions/ and src/ are separate Node packages in this repo (no shared
 // module resolution), so this can't import the client-side emailUtils.js —
 // same escaping behavior, kept local to this file instead.
