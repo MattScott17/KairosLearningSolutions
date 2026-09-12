@@ -117,6 +117,24 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Calendar events mirror leads data (student names, tutor assignments)
+    // plus owner-created freeform events, and staff-level visibility
+    // (a tutor's own sessions vs. every other tutor's) is enforced by
+    // filtering server-side in listCalendarEvents — not by a Firestore
+    // rule, since this app has no Firebase Auth to key a rule off of.
+    // Locked down the same way leads is, for the same reason: reads and
+    // writes go only through Cloud Functions (listCalendarEvents/
+    // createCalendarEvent/updateCalendarEvent/deleteCalendarEvent/
+    // reserveEventRoomSlot), never a direct client read like
+    // roomReservations below.
+    match /calendarEvents/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /calendarEventSeries/{seriesId} {
+      allow read, write: if false;
+    }
+
     // Employee rates - admin access
     match /rates/{rateId} {
       allow read: if true;

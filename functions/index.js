@@ -638,9 +638,16 @@ exports.cancelRoomReservation = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'Booking ID is required.');
   }
 
+  // Owner session, then any-active-staff session, then PIN — an owner or a
+  // logged-in staff member canceling their own reservation from the
+  // Schedule page never needs to re-enter a PIN; PIN stays as the fallback
+  // for the walk-up BookingPINModal flow, which never had a session at all.
   const sessionOwner = await getActiveOwnerSessionUser({ userId: ownerUserId, deviceId });
-  const user = sessionOwner || await getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const sessionStaff = sessionOwner || await getActiveSessionUser({ userId: ownerUserId, deviceId });
+  const user = sessionStaff || await getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
   const reservationRef = db.collection(ROOM_RESERVATIONS_COLLECTION).doc(bookingId);
+
+  let canceledBooking = null;
   await db.runTransaction(async (transaction) => {
     const reservationSnap = await transaction.get(reservationRef);
     if (!reservationSnap.exists) {
@@ -653,9 +660,129 @@ exports.cancelRoomReservation = onCall(async (request) => {
     }
 
     transaction.delete(reservationRef);
+    canceledBooking = booking;
   });
 
+  if (canceledBooking?.calendarEventId) {
+    const eventRef = getCalendarEventRef(canceledBooking.calendarEventId);
+    await eventRef.get().then(async (eventSnap) => {
+      if (!eventSnap.exists) return;
+      const remainingIds = (eventSnap.data().roomReservationIds || []).filter((id) => id !== bookingId);
+      await eventRef.update({
+        roomReservationIds: remainingIds.length ? remainingIds : null,
+        roomId: remainingIds.length ? eventSnap.data().roomId : null,
+        updatedAt: DateTime.utc().toISO()
+      });
+    }).catch((error) => {
+      console.error(`Failed to clear room fields on calendar event ${canceledBooking.calendarEventId} after cancel:`, error);
+    });
+  }
+
   return { bookingId };
+});
+
+// Any active staff member (session or PIN, via getAuthorizedStaff) can
+// reserve a room for any calendar event — a session, a tour, or a
+// freeform event. Writes into the exact same roomReservations
+// collection/ID scheme as the walk-up reserveRoomSlot above, so every
+// existing room-status UI (FloorPlan.jsx, AdminRoomsTab.jsx, Login.jsx)
+// picks up the hold with zero changes. Deliberately does NOT reuse
+// reserveRoomSlot's 30-minute booking-cutoff (a walk-up-only rule that
+// doesn't apply to an event scheduled in advance) but DOES carry forward
+// its duplicate-employee-per-hour check, and adds its own "the slot
+// hasn't already ended" sanity check plus an explicit OPERATING_HOURS
+// pre-check (friendlier than letting assertValidHour's generic error
+// surface from deep inside the call).
+exports.reserveEventRoomSlot = onCall(async (request) => {
+  const {
+    eventId, roomId, date, startHour, endHour, pin, ownerUserId, deviceId
+  } = request.data || {};
+
+  const trimmedEventId = String(eventId || '').trim();
+  if (!trimmedEventId) {
+    throw new HttpsError('invalid-argument', 'eventId is required.');
+  }
+  assertValidRoom(roomId);
+  if (!Number.isInteger(startHour) || !Number.isInteger(endHour) || endHour <= startHour) {
+    throw new HttpsError('invalid-argument', 'startHour/endHour must describe a valid range.');
+  }
+
+  const timezone = await getAppTimezone();
+  const bookingDate = assertValidDate(date, timezone);
+  const canonicalDate = bookingDate.toFormat('yyyy-MM-dd');
+  const hours = [];
+  for (let hour = startHour; hour < endHour; hour += 1) hours.push(hour);
+
+  if (hours.some((hour) => hour < OPERATING_HOURS.start || hour >= OPERATING_HOURS.end)) {
+    throw new HttpsError('failed-precondition', 'This time is outside the room-booking window (7am-9pm).');
+  }
+
+  const now = DateTime.now().setZone(timezone);
+  const slotEnd = bookingDate.set({ hour: endHour, minute: 0, second: 0, millisecond: 0 });
+  if (slotEnd <= now) {
+    throw new HttpsError('failed-precondition', 'This time has already passed.');
+  }
+
+  const user = await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const eventRef = getCalendarEventRef(trimmedEventId);
+  const eventSnap = await eventRef.get();
+  if (!eventSnap.exists) {
+    throw new HttpsError('not-found', 'Calendar event not found.');
+  }
+
+  const reservationRefs = hours.map((hour) => getReservationRef(roomId, canonicalDate, hour));
+  const blockRefs = hours.map((hour) => getBlockInstanceRef(roomId, canonicalDate, hour));
+
+  const reservationIds = await db.runTransaction(async (transaction) => {
+    const [reservationSnaps, blockSnaps] = await Promise.all([
+      Promise.all(reservationRefs.map((ref) => transaction.get(ref))),
+      Promise.all(blockRefs.map((ref) => transaction.get(ref)))
+    ]);
+
+    if (reservationSnaps.some((snap) => snap.exists)) {
+      throw new HttpsError('already-exists', 'One or more of these hours are already booked.');
+    }
+    if (blockSnaps.some((snap) => snap.exists)) {
+      throw new HttpsError('failed-precondition', 'This room is blocked for one or more of these hours.');
+    }
+
+    // Same duplicate-employee-per-hour guard reserveRoomSlot uses, carried
+    // forward deliberately (see Architecture Decisions in the spec).
+    const duplicateSnaps = await Promise.all(hours.map((hour) => (
+      transaction.get(
+        db.collection(ROOM_RESERVATIONS_COLLECTION)
+          .where('employeeId', '==', user.id)
+          .where('date', '==', canonicalDate)
+          .where('startHour', '==', hour)
+          .limit(1)
+      )
+    )));
+    if (duplicateSnaps.some((snap) => !snap.empty)) {
+      throw new HttpsError('failed-precondition', 'You already have a room booked for one of these hours.');
+    }
+
+    const createdAt = DateTime.utc().toISO();
+    const ids = [];
+    hours.forEach((hour, index) => {
+      transaction.set(reservationRefs[index], {
+        roomId,
+        date: canonicalDate,
+        startHour: hour,
+        endHour: hour + 1,
+        employeeId: user.id,
+        employeeName: user.name,
+        calendarEventId: trimmedEventId,
+        createdAt
+      });
+      ids.push(reservationRefs[index].id);
+    });
+    return ids;
+  });
+
+  await eventRef.update({ roomId, roomReservationIds: reservationIds, updatedAt: DateTime.utc().toISO() });
+
+  return { roomId, roomReservationIds: reservationIds };
 });
 
 exports.createRoomBlockRule = onCall(async (request) => {
@@ -2080,6 +2207,37 @@ const assertValidCalendarEventTemplate = ({ title, startHour, durationMinutes })
     throw new HttpsError('invalid-argument', 'durationMinutes must be a positive number of minutes.');
   }
 };
+
+// Any active staff member (session or PIN). calendarEvents is
+// Cloud-Functions-only (firestore.rules) since it mirrors leads PII — this
+// is the only way any page reads it, and visibility filtering happens HERE,
+// server-side, not in the client after an unfiltered load: an owner gets
+// everything in the window; anyone else gets company-wide events plus only
+// their own assigned sessions.
+exports.listCalendarEvents = onCall(async (request) => {
+  const { pin, ownerUserId, deviceId } = request.data || {};
+  const user = await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const timezone = await getAppTimezone();
+  const windowStart = DateTime.now().setZone(timezone).minus({ days: CALENDAR_EVENT_WINDOW_DAYS_PAST }).toUTC().toISO();
+  const windowEnd = DateTime.now().setZone(timezone).plus({ days: CALENDAR_EVENT_WINDOW_DAYS_FUTURE }).toUTC().toISO();
+
+  // Single-field range query (matching this codebase's established
+  // composite-index-avoidance convention) — filter isCanceled and
+  // visibility/assignment in memory rather than a multi-field query.
+  const snap = await db.collection(CALENDAR_EVENTS_COLLECTION)
+    .where('start', '>=', windowStart)
+    .where('start', '<=', windowEnd)
+    .get();
+
+  const isOwner = user.role === 'owner';
+  const events = snap.docs
+    .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+    .filter((event) => !event.isCanceled)
+    .filter((event) => isOwner || event.visibility === 'company' || event.assignedUserId === user.id);
+
+  return { events };
+});
 
 // Owner-only. One-off: writes a single calendarEvents doc directly (no
 // series, no seriesId). Recurring: writes a calendarEventSeries doc, then
