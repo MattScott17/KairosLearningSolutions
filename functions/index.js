@@ -2985,11 +2985,16 @@ exports.signWaiverByToken = onCall(async (request) => {
       return false;
     }
 
+    // Deliberately NOT clearing waiverSignToken here — getWaiverSigningContext
+    // looks a lead up BY that token, and checks waiverSigned first (before
+    // expiry) to decide whether to show "already signed." Clearing the
+    // token would make that lookup find nothing at all on a revisit,
+    // surfacing a confusing "link isn't valid" instead of "thank you,
+    // already signed." The token can't be used to sign again regardless —
+    // signWaiverByToken's own claim check above rejects on waiverSigned.
     transaction.update(leadRef, {
       waiverSigned: true,
-      waiverSignedAt: nowIso,
-      waiverSignToken: null,
-      waiverSignTokenExpiresAt: null
+      waiverSignedAt: nowIso
     });
     transaction.set(getStudentWaiverRef(studentId), {
       healthInsuranceCompany: trimmedHealthInsuranceCompany,
