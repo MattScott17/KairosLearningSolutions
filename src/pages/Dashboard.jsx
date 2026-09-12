@@ -25,7 +25,7 @@ import { getTodayInTimezone, normalizeTimezone, subscribeToRoomData } from '../s
 
 const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 
-const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake }) => {
+const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSchedule }) => {
   const [activeEntry, setActiveEntry] = useState(null);
   const [students, setStudents] = useState([]);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -785,6 +785,23 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake }) => {
               }}
             >
               View Calendar
+            </button>
+            <button
+              onClick={onViewSchedule}
+              style={{
+                width: '100%',
+                padding: '14px 16px',
+                backgroundColor: 'rgba(255,255,255,0.1)',
+                border: 'none',
+                borderRadius: '10px',
+                color: 'white',
+                textAlign: 'left',
+                cursor: 'pointer',
+                fontSize: '15px',
+                transition: 'background-color 0.15s'
+              }}
+            >
+              Company Schedule
             </button>
             {user.isTutor && (
               <button
@@ -1683,6 +1700,29 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake }) => {
               <line x1="10" y1="4" x2="10" y2="22" />
             </svg>
             <span style={{ fontSize: '11px', fontWeight: 500 }}>Calendar</span>
+          </button>
+          <button
+            onClick={onViewSchedule}
+            style={{
+              flex: 1,
+              background: 'none',
+              border: 'none',
+              padding: '8px 4px',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '2px',
+              color: '#6b7280'
+            }}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+              <circle cx="8" cy="15" r="1.5" />
+              <circle cx="16" cy="15" r="1.5" />
+            </svg>
+            <span style={{ fontSize: '11px', fontWeight: 500 }}>Schedule</span>
           </button>
           {user.isTutor && (
             <button

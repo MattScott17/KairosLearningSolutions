@@ -4,6 +4,7 @@ import CreateAccount from './pages/CreateAccount';
 import Dashboard from './pages/Dashboard';
 import AdminPanel from './pages/AdminPanel';
 import ClientIntake from './pages/ClientIntake';
+import Schedule from './pages/Schedule';
 import { logout, restoreSession, subscribeToAuthState } from './services/authService';
 
 const getSessionNotice = (reason) => {
@@ -124,6 +125,10 @@ function App() {
     setCurrentView('clientIntake');
   };
 
+  const handleViewSchedule = () => {
+    setCurrentView('schedule');
+  };
+
   const handleBackToDashboard = () => {
     setCurrentView('dashboard');
   };
@@ -159,6 +164,7 @@ function App() {
           onLogout={handleLogout}
           onViewAdmin={handleViewAdmin}
           onViewClientIntake={handleViewClientIntake}
+          onViewSchedule={handleViewSchedule}
         />
       )}
 
@@ -171,6 +177,13 @@ function App() {
 
       {currentView === 'clientIntake' && currentUser && (
         <ClientIntake
+          user={currentUser}
+          onBack={handleBackToDashboard}
+        />
+      )}
+
+      {currentView === 'schedule' && currentUser && (
+        <Schedule
           user={currentUser}
           onBack={handleBackToDashboard}
         />
