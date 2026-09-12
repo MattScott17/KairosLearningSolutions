@@ -36,6 +36,9 @@ const CALENDAR_EVENT_WINDOW_DAYS_PAST = 31;
 const CALENDAR_EVENT_WINDOW_DAYS_FUTURE = 120;
 const CALENDAR_COLORS = { session: '#4e6b35', tour: '#2563eb', freeform: '#7c3aed' };
 const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
+const APP_BASE_URL = 'https://kairostimetracker.web.app';
+const WAIVER_SIGN_TOKEN_TTL_DAYS = 15;
+const STUDENTS_WAIVERS_COLLECTION = 'studentWaivers';
 
 const DEFAULT_TIMEZONE = 'America/New_York';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
@@ -2713,6 +2716,15 @@ exports.createLead = onCall(async (request) => {
 // concurrent duplicate call (double-click, two tabs) loses the claim and
 // sends no email, instead of both calls racing to send the real email
 // before either write lands.
+// Sends (or resends) a real e-signature signing link — not just a
+// follow-up email. Claims the 'new' -> 'waiver_sent' transition exactly
+// like before when called from 'new'; when called again from 'waiver_sent'
+// or 'tour_scheduled' (a resend), it doesn't change status at all, it just
+// refreshes the token/expiry and resets the reminder-escalation clock
+// (waiverSentAt/reminderCount/lastReminderAt) so sendLeadWaiverReminders
+// doesn't auto-mark the lead 'lost' while a brand-new, unexpired link is
+// still outstanding. Rejected only if the lead doesn't exist, is already
+// signed, or is in some other status entirely (scheduled/lost/canceled).
 exports.sendWaiverEmail = onCall(async (request) => {
   const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
@@ -2724,6 +2736,9 @@ exports.sendWaiverEmail = onCall(async (request) => {
 
   const leadRef = getLeadRef(trimmedLeadId);
   const now = new Date().toISOString();
+  const resendableStatuses = new Set(['new', 'waiver_sent', 'tour_scheduled']);
+  const waiverSignToken = crypto.randomUUID();
+  const waiverSignTokenExpiresAt = DateTime.utc().plus({ days: WAIVER_SIGN_TOKEN_TTL_DAYS }).toISO();
 
   const { claimed, lead } = await db.runTransaction(async (transaction) => {
     const leadSnap = await transaction.get(leadRef);
@@ -2731,10 +2746,20 @@ exports.sendWaiverEmail = onCall(async (request) => {
       throw new HttpsError('not-found', 'Lead not found.');
     }
     const leadData = leadSnap.data();
-    if (leadData.status !== 'new') {
+    if (leadData.waiverSigned || !resendableStatuses.has(leadData.status)) {
       return { claimed: false, lead: leadData };
     }
-    transaction.update(leadRef, { status: 'waiver_sent', waiverSentAt: now, reminderCount: 0, lastReminderAt: null });
+    const updateData = {
+      waiverSentAt: now,
+      reminderCount: 0,
+      lastReminderAt: null,
+      waiverSignToken,
+      waiverSignTokenExpiresAt
+    };
+    if (leadData.status === 'new') {
+      updateData.status = 'waiver_sent';
+    }
+    transaction.update(leadRef, updateData);
     return { claimed: true, lead: leadData };
   });
 
@@ -2742,13 +2767,13 @@ exports.sendWaiverEmail = onCall(async (request) => {
     return { success: true, emailSent: false };
   }
 
+  const signingUrl = `${APP_BASE_URL}/sign-waiver?token=${waiverSignToken}`;
   const htmlBody = `
     <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
       <p>Hi ${escapeHtml(lead.contactName)},</p>
       <p>Thanks for calling about tutoring for ${escapeHtml(lead.studentName)}! To hold this spot, please
-      reply to this email or call us back within 24 hours so we can get your waiver and enrollment
-      paperwork completed.</p>
-      <p>We'll follow up shortly with the full sign-up details.</p>
+      complete the waiver and consent forms using the secure link below within 15 days:</p>
+      <p><a href="${signingUrl}">${signingUrl}</a></p>
     </body></html>
   `;
 
@@ -2759,16 +2784,16 @@ exports.sendWaiverEmail = onCall(async (request) => {
       htmlBody
     });
   } catch (error) {
-    // The claim already committed 'waiver_sent' before the send was
-    // attempted (see the comment above), but a family that never actually
-    // received the email would sit stuck in that stage — and eventually
-    // get a "reminder" for a waiver they were never sent in the first
-    // place. Roll the claim back on a failed send so the lead returns to
-    // 'new' and the owner's error message (from the rethrow below) makes
-    // sense: nothing was sent, so nothing should look sent.
-    await leadRef.update({ status: 'new', waiverSentAt: null, reminderCount: 0, lastReminderAt: null }).catch((rollbackError) => {
-      console.error(`Failed to roll back lead ${trimmedLeadId} after waiver email send failure:`, rollbackError);
-    });
+    // Only roll back the STATUS transition, not the token — a resend from
+    // an already-'waiver_sent'/'tour_scheduled' lead has no status claim to
+    // undo, and even for a fresh 'new' -> 'waiver_sent' claim, leaving the
+    // freshly-generated token in place is harmless (it just won't have been
+    // emailed) and avoids fighting a legitimate immediate retry.
+    if (lead.status === 'new') {
+      await leadRef.update({ status: 'new', waiverSentAt: null, reminderCount: 0, lastReminderAt: null }).catch((rollbackError) => {
+        console.error(`Failed to roll back lead ${trimmedLeadId} after waiver email send failure:`, rollbackError);
+      });
+    }
     throw error;
   }
 
