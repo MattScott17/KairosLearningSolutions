@@ -907,19 +907,30 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
 // which runs with no session by design). Do not call this from inside a
 // db.runTransaction callback — transactions are retried on write
 // contention, which would re-send the email on every retry.
-const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail }) => {
+const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, attachments, fromEmail }) => {
   if (!toEmail || !subject || !htmlBody) {
     throw new HttpsError('invalid-argument', 'toEmail, subject, and htmlBody are required.');
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(toEmail))) {
     throw new HttpsError('invalid-argument', 'toEmail does not look like a valid email address.');
   }
-  // Base64 is ~4/3 the size of the decoded bytes; 7,000,000 chars is
-  // comfortably under both Resend's attachment limit and the callable
+
+  // `attachments` (an array of { filename, content }) is the general form,
+  // added for callers that need more than one file per email (e.g. the
+  // e-signature flow, which sends both signed PDFs in a single message).
+  // `pdfBase64`/`pdfFilename` (a single file) is the original, still-used-
+  // as-is shape for existing single-attachment callers — normalized into
+  // the same array here rather than duplicating the size-check/attach logic
+  // for two shapes.
+  const resolvedAttachments = attachments || (pdfBase64 && pdfFilename ? [{ filename: pdfFilename, content: pdfBase64 }] : []);
+
+  // Base64 is ~4/3 the size of the decoded bytes; 7,000,000 chars per file
+  // is comfortably under both Resend's attachment limit and the callable
   // payload limit, and fails fast with a clear message instead of an
   // opaque platform-level rejection partway through the request.
-  if (pdfBase64 && pdfBase64.length > 7_000_000) {
-    throw new HttpsError('invalid-argument', 'PDF attachment is too large to send.');
+  const oversizedAttachment = resolvedAttachments.find((a) => a.content && a.content.length > 7_000_000);
+  if (oversizedAttachment) {
+    throw new HttpsError('invalid-argument', 'An attachment is too large to send.');
   }
 
   const secureSettingsSnap = await getSecureSettingsRef().get();
@@ -935,8 +946,8 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
     html: htmlBody
   };
 
-  if (pdfBase64 && pdfFilename) {
-    body.attachments = [{ filename: pdfFilename, content: pdfBase64 }];
+  if (resolvedAttachments.length) {
+    body.attachments = resolvedAttachments;
   }
 
   let response;
