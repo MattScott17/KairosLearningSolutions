@@ -2600,7 +2600,7 @@ const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId }) 
           isActive: true,
           createdAt: new Date().toISOString()
         });
-        return candidateRef.id;
+        return { studentId: candidateRef.id, wasCreated: true };
       }
 
       const candidateData = candidateSnap.data();
@@ -2610,7 +2610,7 @@ const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId }) 
           if (!candidateDob && trimmedDob) {
             transaction.update(candidateRef, { dob: trimmedDob });
           }
-          return candidateRef.id;
+          return { studentId: candidateRef.id, wasCreated: false };
         }
         // Name matches but DOB doesn't — a different child with the same
         // name. Try the next suffixed slug instead of merging.
@@ -2659,7 +2659,7 @@ exports.createLead = onCall(async (request) => {
   // Every lead now always gets a linked student record at creation — the
   // separate "Add to System Only" action is gone, since there's nothing
   // left for it to do.
-  const linkedStudentId = await findOrCreateStudentForLead({
+  const { studentId: linkedStudentId, wasCreated: studentWasCreated } = await findOrCreateStudentForLead({
     studentName: trimmedStudentName,
     studentDob: trimmedStudentDob,
     ownerId: owner.id
@@ -2706,7 +2706,27 @@ exports.createLead = onCall(async (request) => {
     cancelReminderSentAt: null
   };
 
-  const docRef = await db.collection(LEADS_COLLECTION).add(lead);
+  let docRef;
+  try {
+    docRef = await db.collection(LEADS_COLLECTION).add(lead);
+  } catch (error) {
+    // The student record above is already committed by this point (a
+    // separate transaction, not atomic with this write — combining them
+    // would span two collections in one transaction while only reading
+    // one, which gives no real compare-and-swap protection, per this
+    // file's established reasoning elsewhere). If a brand-new student was
+    // just created and the lead itself then failed to write, clean it up
+    // rather than leaving an orphaned PII record with no lead ever
+    // pointing to it. Only ever deletes a student THIS call created —
+    // never one it merely reused.
+    if (studentWasCreated) {
+      await db.collection(STUDENTS_COLLECTION).doc(linkedStudentId).delete().catch((cleanupError) => {
+        console.error(`Failed to clean up orphaned student ${linkedStudentId} after lead creation failure:`, cleanupError);
+      });
+    }
+    throw error;
+  }
+
   return { id: docRef.id, ...lead };
 });
 
@@ -2741,13 +2761,33 @@ exports.sendWaiverEmail = onCall(async (request) => {
   const waiverSignToken = crypto.randomUUID();
   const waiverSignTokenExpiresAt = DateTime.utc().plus({ days: WAIVER_SIGN_TOKEN_TTL_DAYS }).toISO();
 
+  // A resend doesn't change `status`, unlike the original 'new' ->
+  // 'waiver_sent' claim — so status/waiverSigned alone can't distinguish
+  // "I'm the only caller" from "another resend already committed since I
+  // last looked." A pre-read captures the token value as it stood before
+  // this call started; the transaction below only commits if that value
+  // hasn't changed in the meantime, closing the race where two
+  // near-simultaneous "Resend Waiver Link" clicks (double-click, two
+  // staff) would otherwise both send a real email, leaving the first
+  // recipient with an already-dead link the moment the second commits.
+  const preReadSnap = await leadRef.get();
+  if (!preReadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  const preReadData = preReadSnap.data();
+  const previousToken = preReadData.waiverSignToken || null;
+
   const { claimed, lead } = await db.runTransaction(async (transaction) => {
     const leadSnap = await transaction.get(leadRef);
     if (!leadSnap.exists) {
       throw new HttpsError('not-found', 'Lead not found.');
     }
     const leadData = leadSnap.data();
-    if (leadData.waiverSigned || !resendableStatuses.has(leadData.status)) {
+    if (
+      leadData.waiverSigned ||
+      !resendableStatuses.has(leadData.status) ||
+      (leadData.waiverSignToken || null) !== previousToken
+    ) {
       return { claimed: false, lead: leadData };
     }
     const updateData = {

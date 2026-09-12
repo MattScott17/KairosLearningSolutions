@@ -33,6 +33,9 @@ const styles = StyleSheet.create({
 
 const e = React.createElement;
 
+// Shared "Label: value" row, used by both templates below.
+const field = (label, value) => e(View, { style: styles.field }, e(Text, null, e(Text, { style: styles.fieldLabel }, `${label}: `), value || ''));
+
 const buildLiabilityWaiverPdf = async ({
   studentName,
   healthInsuranceCompany,
@@ -46,8 +49,7 @@ const buildLiabilityWaiverPdf = async ({
       e(Text, { style: styles.h1 }, 'Kairos Learning Solutions, LLC'),
       e(Text, { style: styles.h2 }, 'Liability Release Waiver'),
 
-      e(View, { style: styles.field },
-        e(Text, null, e(Text, { style: styles.fieldLabel }, 'Student Name: '), studentName || '')),
+      field('Student Name', studentName),
       e(View, { style: styles.field },
         e(Text, null,
           e(Text, { style: styles.fieldLabel }, 'Health Insurance Company: '), healthInsuranceCompany || '',
@@ -120,12 +122,9 @@ const buildPhotoConsentPdf = async ({
         e(Text, null,
           e(Text, { style: styles.fieldLabel }, 'Full Name: '), studentFullName || '',
           '     ', e(Text, { style: styles.fieldLabel }, 'Date of Birth: '), studentDob || '')),
-      e(View, { style: styles.field },
-        e(Text, null, e(Text, { style: styles.fieldLabel }, 'Parent/Guardian Name: '), parentName || '')),
-      e(View, { style: styles.field },
-        e(Text, null, e(Text, { style: styles.fieldLabel }, 'Contact Email: '), contactEmail || '')),
-      e(View, { style: styles.field },
-        e(Text, null, e(Text, { style: styles.fieldLabel }, 'Contact Phone: '), contactPhone || '')),
+      field('Parent/Guardian Name', parentName),
+      field('Contact Email', contactEmail),
+      field('Contact Phone', contactPhone),
 
       e(Text, { style: [styles.fieldLabel, { marginTop: 8 }] }, 'Consent Agreement:'),
       e(Text, { style: styles.paragraph },
