@@ -2534,6 +2534,80 @@ exports.listLeads = onCall(async (request) => {
 // Owner-only. Plain write — there's no prior lead state to race against, so
 // no transaction is needed here (unlike the status-transition functions
 // below).
+// Finds an existing active student to reuse, or creates a new one — reused
+// unconditionally by createLead below (every lead now always gets a linked
+// student, not just ones staff separately click "Add to System Only" for,
+// which no longer exists as a distinct action). Same slug algorithm as the
+// client-side addStudent (functions/ and src/ are separate Node packages —
+// hand-kept-in-sync, not a shared import; keep both in sync by hand if
+// either changes).
+//
+// Changed based on challenger finding: matching by name-slug alone is safe
+// when it only fires on a discretionary staff click, but running it on
+// EVERY lead risks silently merging two different children who share a
+// name into one student doc — and now that merge would also silently
+// overwrite one family's health-insurance/waiver data with another's. This
+// version also compares studentDob: a name match with a different DOB on
+// file gets a new, separately-suffixed student doc instead of being
+// reused. A name match where either side has no DOB on file is still
+// treated as the same student (preserves today's behavior for leads/
+// students that predate this field) and backfills the DOB once known.
+const MAX_STUDENT_SLUG_ATTEMPTS = 20;
+
+const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId }) => {
+  const trimmedName = String(studentName || '').trim();
+  const trimmedDob = String(studentDob || '').trim();
+  const lastSpaceIdx = trimmedName.lastIndexOf(' ');
+  const firstName = lastSpaceIdx === -1 ? trimmedName : trimmedName.slice(0, lastSpaceIdx).trim();
+  const lastName = lastSpaceIdx === -1 ? '' : trimmedName.slice(lastSpaceIdx + 1).trim();
+  // Never a trailing space/dash for a single-word name, unlike a bare
+  // `${firstName} ${lastName}` template would produce.
+  const fullName = lastName ? `${firstName} ${lastName}`.trim() : firstName;
+  const baseSlug = fullName.toLowerCase().replace(/\s+/g, '-');
+
+  return db.runTransaction(async (transaction) => {
+    for (let suffix = 0; suffix < MAX_STUDENT_SLUG_ATTEMPTS; suffix += 1) {
+      const candidateId = suffix === 0 ? baseSlug : `${baseSlug}-${suffix + 1}`;
+      const candidateRef = db.collection(STUDENTS_COLLECTION).doc(candidateId);
+      // Sequential by design: each iteration's read must resolve before
+      // deciding whether to try the next suffix or write, and all reads
+      // happen before the transaction's one write.
+      const candidateSnap = await transaction.get(candidateRef);
+
+      if (!candidateSnap.exists) {
+        transaction.set(candidateRef, {
+          name: fullName,
+          firstName,
+          lastName,
+          dob: trimmedDob || null,
+          hasSignedWaiver: false,
+          addedBy: ownerId,
+          isActive: true,
+          createdAt: new Date().toISOString()
+        });
+        return candidateRef.id;
+      }
+
+      const candidateData = candidateSnap.data();
+      if (candidateData.isActive) {
+        const candidateDob = String(candidateData.dob || '').trim();
+        if (!candidateDob || !trimmedDob || candidateDob === trimmedDob) {
+          if (!candidateDob && trimmedDob) {
+            transaction.update(candidateRef, { dob: trimmedDob });
+          }
+          return candidateRef.id;
+        }
+        // Name matches but DOB doesn't — a different child with the same
+        // name. Try the next suffixed slug instead of merging.
+      }
+      // Slug taken by an inactive (archived) student, or an active one with
+      // a genuinely different DOB — try the next suffix rather than
+      // reactivating or overwriting someone else's record.
+    }
+    throw new HttpsError('internal', 'Could not find an available student record slot.');
+  });
+};
+
 exports.createLead = onCall(async (request) => {
   const {
     contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
@@ -2565,13 +2639,24 @@ exports.createLead = onCall(async (request) => {
     }
   }
 
+  const trimmedStudentDob = String(studentDob || '').trim();
+
+  // Every lead now always gets a linked student record at creation — the
+  // separate "Add to System Only" action is gone, since there's nothing
+  // left for it to do.
+  const linkedStudentId = await findOrCreateStudentForLead({
+    studentName: trimmedStudentName,
+    studentDob: trimmedStudentDob,
+    ownerId: owner.id
+  });
+
   const now = new Date().toISOString();
   const lead = {
     contactName: trimmedContactName,
     contactPhone: String(contactPhone || '').trim(),
     contactEmail: trimmedContactEmail,
     studentName: trimmedStudentName,
-    studentDob: String(studentDob || '').trim(),
+    studentDob: trimmedStudentDob,
     studentGrade: String(studentGrade || '').trim(),
     subject: trimmedSubject,
     reason: String(reason || '').trim(),
@@ -2596,8 +2681,10 @@ exports.createLead = onCall(async (request) => {
     cancelReason: null,
     waiverSigned: false,
     waiverSignedAt: null,
-    addedToSystemAt: null,
-    linkedStudentId: null,
+    waiverSignToken: null,
+    waiverSignTokenExpiresAt: null,
+    addedToSystemAt: now,
+    linkedStudentId,
     tentativeTutor: String(tentativeTutor || '').trim() || null,
     tentativeAt: String(tentativeAt || '').trim() || null,
     confirmedAt: null,
@@ -2909,91 +2996,13 @@ exports.markLeadLost = onCall(async (request) => {
   return { success: true };
 });
 
-// Owner-only. No email side effect, so a plain update is fine — no
-// transaction needed. No status precondition: a family can sign at any
-// point in the pipeline (e.g. while a tour is scheduled), not only from
-// 'waiver_sent'.
-exports.markWaiverSigned = onCall(async (request) => {
-  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
-
-  const trimmedLeadId = String(leadId || '').trim();
-  if (!trimmedLeadId) {
-    throw new HttpsError('invalid-argument', 'leadId is required.');
-  }
-
-  const leadRef = getLeadRef(trimmedLeadId);
-  const leadSnap = await leadRef.get();
-  if (!leadSnap.exists) {
-    throw new HttpsError('not-found', 'Lead not found.');
-  }
-
-  await leadRef.update({ waiverSigned: true, waiverSignedAt: new Date().toISOString() });
-  return { success: true };
-});
-
-// Owner-only. For a family not ready to book/sign yet: links the child into
-// the existing students roster (so they're trackable) without sending any
-// waiver email. Two chained steps rather than one hybrid transaction:
-// (1) an idempotent check-and-set transaction against the students
-// collection, mirroring the SAME slug/shape convention studentsService.js's
-// client-side addStudent uses (functions/ and src/ are separate Node
-// packages — this is a hand-kept-in-sync reimplementation with the Admin
-// SDK, NOT a shared import — keep the slug algorithm and student-doc shape
-// in sync by hand if either changes), scoped only to the students
-// collection; (2) a separate plain lead update after it resolves, matching
-// markLeadLost's no-transaction pattern. This avoids a single transaction
-// that spans two collections while only including one of them (students)
-// in its read set — that shape would give the lead write no real
-// compare-and-swap protection despite looking like it does. Note: unlike
-// addStudent (which throws on an existing active same-name student), this
-// version treats an existing match as success — deliberate, since this
-// action must be safely re-clickable.
-exports.addLeadToSystemOnly = onCall(async (request) => {
-  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
-  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
-
-  const trimmedLeadId = String(leadId || '').trim();
-  if (!trimmedLeadId) {
-    throw new HttpsError('invalid-argument', 'leadId is required.');
-  }
-
-  const leadRef = getLeadRef(trimmedLeadId);
-  const leadSnap = await leadRef.get();
-  if (!leadSnap.exists) {
-    throw new HttpsError('not-found', 'Lead not found.');
-  }
-  const lead = leadSnap.data();
-
-  const studentName = String(lead.studentName || '').trim();
-  const lastSpaceIdx = studentName.lastIndexOf(' ');
-  const firstName = lastSpaceIdx === -1 ? studentName : studentName.slice(0, lastSpaceIdx).trim();
-  const lastName = lastSpaceIdx === -1 ? '' : studentName.slice(lastSpaceIdx + 1).trim();
-  // Never a trailing space/dash for a single-word name, unlike a bare
-  // `${firstName} ${lastName}` template would produce.
-  const fullName = lastName ? `${firstName} ${lastName}`.trim() : firstName;
-  const studentDocId = fullName.toLowerCase().replace(/\s+/g, '-');
-  const studentRef = db.collection(STUDENTS_COLLECTION).doc(studentDocId);
-
-  const linkedStudentId = await db.runTransaction(async (transaction) => {
-    const existingSnap = await transaction.get(studentRef);
-    if (existingSnap.exists && existingSnap.data().isActive) {
-      return studentRef.id;
-    }
-    transaction.set(studentRef, {
-      name: fullName,
-      firstName,
-      lastName,
-      addedBy: owner.id,
-      isActive: true,
-      createdAt: new Date().toISOString()
-    });
-    return studentRef.id;
-  });
-
-  await leadRef.update({ addedToSystemAt: new Date().toISOString(), linkedStudentId });
-  return { success: true, linkedStudentId };
-});
+// markWaiverSigned and addLeadToSystemOnly have been removed:
+// markWaiverSigned was a manual honor-system toggle, fully replaced by
+// signWaiverByToken actually recording a real signature. addLeadToSystemOnly
+// created a linked student record for a lead that didn't have one yet —
+// every lead now always gets one at creation (see findOrCreateStudentForLead
+// above, called from createLead), so there's nothing left for a separate
+// action to do.
 
 // Runs every 2 hours with no user session at all — checks leads sitting in
 // 'waiver_sent' for how long it's been since the last reminder (or the
