@@ -3,6 +3,7 @@ const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { DateTime } = require('luxon');
 const { RRule } = require('rrule');
+const { buildLiabilityWaiverPdf, buildPhotoConsentPdf } = require('./waiverPdfTemplates');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -2798,6 +2799,276 @@ exports.sendWaiverEmail = onCall(async (request) => {
   }
 
   return { success: true, emailSent: true };
+});
+
+const getStudentWaiverRef = (studentId) => db.collection(STUDENTS_WAIVERS_COLLECTION).doc(studentId);
+
+// PUBLIC — no PIN, no owner/staff session, no auth check of any kind. The
+// token itself is the sole authorization, exactly like the equivalent
+// pattern in the reference e-signature implementation this is modeled on
+// (a random token stored on the record, checked against an expiry on every
+// lookup). This is the first unauthenticated Cloud Function in this app —
+// deliberately returns only what the signing page needs to render (never
+// the full lead document), and a clear status rather than throwing, so an
+// expired/already-signed/bad link renders a friendly page instead of an
+// error screen.
+exports.getWaiverSigningContext = onCall(async (request) => {
+  const { token } = request.data || {};
+  const trimmedToken = String(token || '').trim();
+  if (!trimmedToken) {
+    return { status: 'not_found' };
+  }
+
+  const snap = await db.collection(LEADS_COLLECTION).where('waiverSignToken', '==', trimmedToken).limit(1).get();
+  if (snap.empty) {
+    return { status: 'not_found' };
+  }
+
+  const leadDoc = snap.docs[0];
+  const lead = leadDoc.data();
+
+  if (lead.waiverSigned) {
+    return { status: 'already_signed' };
+  }
+  if (!lead.waiverSignTokenExpiresAt || DateTime.fromISO(lead.waiverSignTokenExpiresAt) <= DateTime.utc()) {
+    return { status: 'expired' };
+  }
+
+  return {
+    status: 'ok',
+    studentName: lead.studentName || '',
+    studentDob: lead.studentDob || '',
+    studentGrade: lead.studentGrade || '',
+    contactName: lead.contactName || '',
+    contactEmail: lead.contactEmail || '',
+    contactPhone: lead.contactPhone || ''
+  };
+});
+
+// PUBLIC — same token-is-the-authorization model as getWaiverSigningContext
+// above; re-validates the token/expiry/not-already-signed itself and never
+// trusts a client claim that it's valid.
+//
+// Sequencing is deliberate: both PDFs must generate and upload successfully
+// BEFORE the signature is considered recorded. If either fails, this throws
+// and writes nothing — a parent sees a clear "something went wrong, please
+// try again" rather than a signature being recorded with a document
+// missing. Only once both PDF paths exist does the actual claim transaction
+// run (re-checking token/expiry/not-signed inside the transaction too, to
+// close the double-submit race), writing studentWaivers + the lead update
+// together. Emailing the PDFs happens only AFTER that transaction commits,
+// as a best-effort step — an email failure is logged loudly but does not
+// undo an already-real signature, matching this app's established
+// claim-then-act convention.
+exports.signWaiverByToken = onCall(async (request) => {
+  const {
+    token, healthInsuranceCompany, healthInsurancePolicyNumber, photoVideoConsent,
+    liabilitySignedName, photoConsentSignedName
+  } = request.data || {};
+
+  const trimmedToken = String(token || '').trim();
+  const trimmedHealthInsuranceCompany = String(healthInsuranceCompany || '').trim();
+  const trimmedPolicyNumber = String(healthInsurancePolicyNumber || '').trim();
+  const trimmedLiabilitySignedName = String(liabilitySignedName || '').trim();
+  const trimmedPhotoConsentSignedName = String(photoConsentSignedName || '').trim();
+  if (
+    !trimmedToken || !trimmedHealthInsuranceCompany || !trimmedPolicyNumber ||
+    !trimmedLiabilitySignedName || !trimmedPhotoConsentSignedName || typeof photoVideoConsent !== 'boolean'
+  ) {
+    throw new HttpsError('invalid-argument', 'All fields and both signatures are required.');
+  }
+
+  const snap = await db.collection(LEADS_COLLECTION).where('waiverSignToken', '==', trimmedToken).limit(1).get();
+  if (snap.empty) {
+    throw new HttpsError('not-found', 'This signing link is no longer valid.');
+  }
+  const leadRef = snap.docs[0].ref;
+  const lead = snap.docs[0].data();
+
+  if (lead.waiverSigned) {
+    throw new HttpsError('failed-precondition', 'This waiver has already been signed.');
+  }
+  if (!lead.waiverSignTokenExpiresAt || DateTime.fromISO(lead.waiverSignTokenExpiresAt) <= DateTime.utc()) {
+    throw new HttpsError('failed-precondition', 'This signing link has expired. Please ask the office to send a new one.');
+  }
+  if (!lead.linkedStudentId) {
+    throw new HttpsError('failed-precondition', 'No student record is linked to this lead.');
+  }
+
+  const now = DateTime.utc();
+  const nowIso = now.toISO();
+  const signedDateDisplay = now.toFormat('MMMM d, yyyy');
+
+  // Both PDFs must succeed before anything is written — a partial failure
+  // here must never leave a "signed" record with a missing document.
+  const [liabilityPdfBuffer, photoConsentPdfBuffer] = await Promise.all([
+    buildLiabilityWaiverPdf({
+      studentName: lead.studentName,
+      healthInsuranceCompany: trimmedHealthInsuranceCompany,
+      healthInsurancePolicyNumber: trimmedPolicyNumber,
+      contactPhone: lead.contactPhone,
+      signedDate: signedDateDisplay,
+      signedByName: trimmedLiabilitySignedName
+    }),
+    buildPhotoConsentPdf({
+      studentFullName: lead.studentName,
+      studentDob: lead.studentDob,
+      parentName: lead.contactName,
+      contactEmail: lead.contactEmail,
+      contactPhone: lead.contactPhone,
+      consentGranted: photoVideoConsent,
+      signedDate: signedDateDisplay,
+      signedByName: trimmedPhotoConsentSignedName
+    })
+  ]);
+
+  const studentId = lead.linkedStudentId;
+  const liabilityPath = `waivers/${studentId}/liability-${now.toMillis()}.pdf`;
+  const photoConsentPath = `waivers/${studentId}/photo-consent-${now.toMillis()}.pdf`;
+  const bucket = admin.storage().bucket();
+
+  await Promise.all([
+    bucket.file(liabilityPath).save(liabilityPdfBuffer, { contentType: 'application/pdf' }),
+    bucket.file(photoConsentPath).save(photoConsentPdfBuffer, { contentType: 'application/pdf' })
+  ]);
+
+  const claimed = await db.runTransaction(async (transaction) => {
+    const freshLeadSnap = await transaction.get(leadRef);
+    if (!freshLeadSnap.exists) return false;
+    const freshLead = freshLeadSnap.data();
+    if (
+      freshLead.waiverSigned ||
+      freshLead.waiverSignToken !== trimmedToken ||
+      !freshLead.waiverSignTokenExpiresAt ||
+      DateTime.fromISO(freshLead.waiverSignTokenExpiresAt) <= DateTime.utc()
+    ) {
+      return false;
+    }
+
+    transaction.update(leadRef, {
+      waiverSigned: true,
+      waiverSignedAt: nowIso,
+      waiverSignToken: null,
+      waiverSignTokenExpiresAt: null
+    });
+    transaction.set(getStudentWaiverRef(studentId), {
+      healthInsuranceCompany: trimmedHealthInsuranceCompany,
+      healthInsurancePolicyNumber: trimmedPolicyNumber,
+      photoVideoConsent,
+      liabilityWaiverPdfPath: liabilityPath,
+      liabilityWaiverSignedAt: nowIso,
+      photoConsentPdfPath: photoConsentPath,
+      photoConsentSignedAt: nowIso
+    }, { merge: true });
+    transaction.update(db.collection(STUDENTS_COLLECTION).doc(studentId), { hasSignedWaiver: true });
+    return true;
+  });
+
+  if (!claimed) {
+    // Another submission with the same token won the race (or the link
+    // expired/was already used between our pre-check and now) — the two
+    // PDFs just uploaded are orphaned, which is an acceptable, harmless
+    // cost for a rare double-submit race on the same single-use token.
+    throw new HttpsError('failed-precondition', 'This waiver has already been signed.');
+  }
+
+  // Best-effort from here — the signature is already real and recorded.
+  try {
+    const liabilityBase64 = liabilityPdfBuffer.toString('base64');
+    const photoConsentBase64 = photoConsentPdfBuffer.toString('base64');
+    const attachments = [
+      { filename: 'Liability-Release-Waiver.pdf', content: liabilityBase64 },
+      { filename: 'Photo-Video-Consent.pdf', content: photoConsentBase64 }
+    ];
+
+    const settingsSnap = await getSettingsRef().get();
+    const settings = settingsSnap.exists ? settingsSnap.data() : {};
+    const ownerEmail = settings.leadNotifyEmail || settings.ownerEmail;
+
+    const emailBody = `
+      <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+        <p>${escapeHtml(lead.studentName)}'s Liability Release Waiver and Photo/Video Consent form have been
+        signed. Both are attached as PDFs.</p>
+      </body></html>
+    `;
+
+    const emailPromises = [
+      sendEmailViaResend({
+        toEmail: lead.contactEmail,
+        subject: `Signed: ${lead.studentName}'s waiver and consent forms`,
+        htmlBody: emailBody,
+        attachments
+      })
+    ];
+    if (ownerEmail) {
+      emailPromises.push(sendEmailViaResend({
+        toEmail: ownerEmail,
+        subject: `Signed: ${lead.studentName}'s waiver and consent forms`,
+        htmlBody: emailBody,
+        attachments
+      }));
+    }
+    await Promise.all(emailPromises);
+  } catch (error) {
+    console.error(`Failed to email signed waiver PDFs for lead ${leadRef.id}:`, error);
+  }
+
+  return { success: true };
+});
+
+// Owner/staff-gated. Never returns or stores a long-lived download URL —
+// mints a fresh, short-lived (10-minute) signed URL on demand each time
+// staff click "Download," per the plan-challenge finding that a stored
+// Firebase Storage download URL bypasses storage.rules entirely once
+// issued. This is the only way a signed waiver PDF is ever reachable.
+exports.getWaiverDownloadUrl = onCall(async (request) => {
+  const { studentId, docType, pin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedStudentId = String(studentId || '').trim();
+  if (!trimmedStudentId || (docType !== 'liability' && docType !== 'photoConsent')) {
+    throw new HttpsError('invalid-argument', 'studentId and a valid docType are required.');
+  }
+
+  const waiverSnap = await getStudentWaiverRef(trimmedStudentId).get();
+  if (!waiverSnap.exists) {
+    throw new HttpsError('not-found', 'No signed waiver found for this student.');
+  }
+  const waiver = waiverSnap.data();
+  const path = docType === 'liability' ? waiver.liabilityWaiverPdfPath : waiver.photoConsentPdfPath;
+  if (!path) {
+    throw new HttpsError('not-found', 'This document has not been signed yet.');
+  }
+
+  const [url] = await admin.storage().bucket().file(path).getSignedUrl({
+    action: 'read',
+    expires: Date.now() + 10 * 60 * 1000
+  });
+
+  return { url };
+});
+
+// Owner/staff-gated. studentWaivers is Cloud-Functions-only, so this is the
+// only way the AdminPanel's Students tab can show a photo/video-consent
+// badge — hasSignedWaiver itself is a plain, non-sensitive field already on
+// the public students doc and needs no callable to read.
+exports.getStudentWaiverFlags = onCall(async (request) => {
+  const { studentIds, pin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const ids = Array.isArray(studentIds) ? studentIds.map((id) => String(id || '').trim()).filter(Boolean) : [];
+  if (!ids.length) {
+    return { flags: {} };
+  }
+
+  const snaps = await Promise.all(ids.map((id) => getStudentWaiverRef(id).get()));
+  const flags = {};
+  snaps.forEach((snap, index) => {
+    if (snap.exists) {
+      flags[ids[index]] = { photoVideoConsent: snap.data().photoVideoConsent ?? null };
+    }
+  });
+  return { flags };
 });
 
 // Owner-only. Same claim-then-act shape as sendWaiverEmail: the transaction
