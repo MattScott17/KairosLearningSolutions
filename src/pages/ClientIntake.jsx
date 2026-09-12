@@ -354,7 +354,7 @@ const ClientIntake = ({ user, onBack }) => {
     setSavingConfirm(true);
     setConfirmError('');
     try {
-      const result = await confirmLeadScheduling(confirmLead.id, tutor?.name || '', tutor?.email || '', confirmAt, user);
+      const result = await confirmLeadScheduling(confirmLead.id, tutor?.name || '', tutor?.id || '', tutor?.email || '', confirmAt, user);
       setConfirmLead(null);
       if (result?.tutorNotified === false) {
         const reason = tutor?.email ? 'the tutor email failed to send' : 'this tutor has no email on file';
@@ -512,7 +512,7 @@ const ClientIntake = ({ user, onBack }) => {
     const tutorName = selectedTutorOption?.tutor.name || '';
     setSavingSchedule(true);
     try {
-      await markLeadScheduled(scheduleLead.id, tutorName, scheduleAt, user);
+      await markLeadScheduled(scheduleLead.id, tutorName, scheduleTutorId, scheduleAt, user);
       setSuccess(`${scheduleLead.contactName} scheduled with ${tutorName}.`);
       setScheduleLead(null);
       await refresh();

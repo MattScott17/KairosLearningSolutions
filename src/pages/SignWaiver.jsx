@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { getWaiverSigningContext, signWaiverByToken } from '../services/waiverService';
+import KairosLogo from '../components/KairosLogo';
 
 const cardStyle = {
   backgroundColor: 'white',
@@ -72,6 +73,7 @@ const SignWaiver = () => {
 
   const [healthInsuranceCompany, setHealthInsuranceCompany] = useState('');
   const [healthInsurancePolicyNumber, setHealthInsurancePolicyNumber] = useState('');
+  const [emergencyPhone, setEmergencyPhone] = useState('');
   const [liabilitySignedName, setLiabilitySignedName] = useState('');
   const [photoVideoConsent, setPhotoVideoConsent] = useState(null);
   const [photoConsentSignedName, setPhotoConsentSignedName] = useState('');
@@ -86,7 +88,10 @@ const SignWaiver = () => {
     getWaiverSigningContext(token)
       .then((result) => {
         setStatus(result.status);
-        if (result.status === 'ok') setContext(result);
+        if (result.status === 'ok') {
+          setContext(result);
+          setEmergencyPhone(result.contactPhone || '');
+        }
       })
       .catch((err) => {
         console.error('Failed to load signing context:', err);
@@ -97,7 +102,7 @@ const SignWaiver = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!healthInsuranceCompany.trim() || !healthInsurancePolicyNumber.trim() || !liabilitySignedName.trim()) {
+    if (!healthInsuranceCompany.trim() || !healthInsurancePolicyNumber.trim() || !emergencyPhone.trim() || !liabilitySignedName.trim()) {
       setError('Please complete the Liability Release Waiver fields and signature.');
       return;
     }
@@ -112,6 +117,7 @@ const SignWaiver = () => {
         token: getTokenFromUrl(),
         healthInsuranceCompany: healthInsuranceCompany.trim(),
         healthInsurancePolicyNumber: healthInsurancePolicyNumber.trim(),
+        emergencyPhone: emergencyPhone.trim(),
         photoVideoConsent,
         liabilitySignedName: liabilitySignedName.trim(),
         photoConsentSignedName: photoConsentSignedName.trim()
@@ -164,6 +170,9 @@ const SignWaiver = () => {
 
         {/* Liability Release Waiver */}
         <div style={cardStyle}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px' }}>
+            <KairosLogo size="sm" />
+          </div>
           <h2 style={{ fontSize: '18px', fontWeight: 700, textAlign: 'center', margin: '0 0 2px' }}>Kairos Learning Solutions, LLC</h2>
           <h3 style={{ fontSize: '15px', fontWeight: 700, textAlign: 'center', margin: '0 0 18px' }}>Liability Release Waiver</h3>
 
@@ -175,7 +184,14 @@ const SignWaiver = () => {
           <label style={labelStyle}>Policy Number *</label>
           <input style={inputStyle} value={healthInsurancePolicyNumber} onChange={(e) => setHealthInsurancePolicyNumber(e.target.value)} required />
 
-          <p style={paragraphStyle}><strong>Best Phone Number (in case of emergency):</strong> {context.contactPhone}</p>
+          <label style={labelStyle}>Best Phone Number (in case of emergency) *</label>
+          <input
+            style={inputStyle}
+            type="tel"
+            value={emergencyPhone}
+            onChange={(e) => setEmergencyPhone(e.target.value)}
+            required
+          />
 
           <p style={paragraphStyle}>
             Thank you for being a part of the Kairos community! We are thrilled to offer your family many
@@ -217,12 +233,15 @@ const SignWaiver = () => {
 
         {/* Photo and Video Consent Form */}
         <div style={cardStyle}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px' }}>
+            <KairosLogo size="sm" />
+          </div>
           <h3 style={{ fontSize: '15px', fontWeight: 700, textAlign: 'center', margin: '0 0 18px' }}>Kairos Learning Solutions - Photo and Video Consent Form</h3>
 
           <p style={paragraphStyle}><strong>Full Name:</strong> {context.studentName} &nbsp;&nbsp; <strong>Date of Birth:</strong> {context.studentDob}</p>
           <p style={paragraphStyle}><strong>Parent/Guardian Name:</strong> {context.contactName}</p>
           <p style={paragraphStyle}><strong>Contact Email:</strong> {context.contactEmail}</p>
-          <p style={paragraphStyle}><strong>Contact Phone:</strong> {context.contactPhone}</p>
+          <p style={paragraphStyle}><strong>Contact Phone:</strong> {emergencyPhone}</p>
 
           <p style={paragraphStyle}>
             I, the undersigned, hereby grant Kairos Learning Solutions permission to use photographs and/or

@@ -2075,7 +2075,29 @@ const upsertLeadCalendarEvent = async (leadId, lead, type) => {
     const endIso = DateTime.fromISO(startIso).plus({ hours: durationHours }).toISO();
     const assignedUserId = type === 'session' ? (lead.scheduledTutorId || null) : null;
 
-    await getCalendarEventRef(`lead_${leadId}`).set({
+    const eventRef = getCalendarEventRef(`lead_${leadId}`);
+
+    // A lead's mirrored event is reused across its lifecycle (tour, then
+    // later a session, or a reschedule) via this same fixed doc ID. The
+    // .set() below always wipes roomId/roomReservationIds, since any prior
+    // reservation was made for the OLD start/end this event is about to
+    // lose — so it must be genuinely released here, not just have its
+    // pointer overwritten, or the room stays permanently blocked with
+    // nothing left able to find and free it (cancelLeadCalendarEvent only
+    // releases whatever roomReservationIds are on the doc AT THAT TIME).
+    const existingSnap = await eventRef.get();
+    if (existingSnap.exists) {
+      const existing = existingSnap.data();
+      if (Array.isArray(existing.roomReservationIds) && existing.roomReservationIds.length) {
+        await Promise.all(existing.roomReservationIds.map((reservationId) => (
+          db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
+            console.error(`Failed to release room reservation ${reservationId} while re-mirroring lead ${leadId}'s calendar event:`, error);
+          })
+        )));
+      }
+    }
+
+    await eventRef.set({
       type,
       title: type === 'tour'
         ? `Tour: ${lead.studentName}`
@@ -2641,6 +2663,14 @@ exports.createLead = onCall(async (request) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedContactEmail)) {
     throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
   }
+  // Same guard createAccount uses on its name field — studentName becomes
+  // part of a Firestore document ID (see findOrCreateStudentForLead's
+  // slug), and the Admin SDK treats "/" in a .doc() argument as a path
+  // separator, silently landing the student record at an unintended nested
+  // path instead of a flat students/{id} doc.
+  if (trimmedStudentName.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Student name cannot contain "/".');
+  }
 
   const trimmedSubject = String(subject || '').trim();
   if (trimmedSubject) {
@@ -2855,14 +2885,26 @@ const getStudentWaiverRef = (studentId) => db.collection(STUDENTS_WAIVERS_COLLEC
 exports.getWaiverSigningContext = onCall(async (request) => {
   const { token } = request.data || {};
   const trimmedToken = String(token || '').trim();
-  if (!trimmedToken) {
+  // No PIN/session on this endpoint means the usual getAuthorizedOwner/Staff
+  // throttle never runs — reuse the same PIN-attempt-lockout primitive
+  // (keyed by caller IP instead of a PIN) so a caller flooding this with
+  // garbage tokens gets locked out after MAX_PIN_ATTEMPTS, same as repeated
+  // wrong PINs elsewhere. Also bound token length before it ever reaches a
+  // Firestore query — a real token is a UUID (36 chars).
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await assertPinAttemptsAllowed(rateLimitKey, 'waiver_context');
+
+  if (!trimmedToken || trimmedToken.length > 100) {
+    await recordPinAttemptResult(rateLimitKey, 'waiver_context', false);
     return { status: 'not_found' };
   }
 
   const snap = await db.collection(LEADS_COLLECTION).where('waiverSignToken', '==', trimmedToken).limit(1).get();
   if (snap.empty) {
+    await recordPinAttemptResult(rateLimitKey, 'waiver_context', false);
     return { status: 'not_found' };
   }
+  await recordPinAttemptResult(rateLimitKey, 'waiver_context', true);
 
   const leadDoc = snap.docs[0];
   const lead = leadDoc.data();
@@ -2902,25 +2944,49 @@ exports.getWaiverSigningContext = onCall(async (request) => {
 // claim-then-act convention.
 exports.signWaiverByToken = onCall(async (request) => {
   const {
-    token, healthInsuranceCompany, healthInsurancePolicyNumber, photoVideoConsent,
+    token, healthInsuranceCompany, healthInsurancePolicyNumber, emergencyPhone, photoVideoConsent,
     liabilitySignedName, photoConsentSignedName
   } = request.data || {};
 
   const trimmedToken = String(token || '').trim();
   const trimmedHealthInsuranceCompany = String(healthInsuranceCompany || '').trim();
   const trimmedPolicyNumber = String(healthInsurancePolicyNumber || '').trim();
+  const trimmedEmergencyPhone = String(emergencyPhone || '').trim();
   const trimmedLiabilitySignedName = String(liabilitySignedName || '').trim();
   const trimmedPhotoConsentSignedName = String(photoConsentSignedName || '').trim();
   if (
-    !trimmedToken || !trimmedHealthInsuranceCompany || !trimmedPolicyNumber ||
+    !trimmedToken || !trimmedHealthInsuranceCompany || !trimmedPolicyNumber || !trimmedEmergencyPhone ||
     !trimmedLiabilitySignedName || !trimmedPhotoConsentSignedName || typeof photoVideoConsent !== 'boolean'
   ) {
     throw new HttpsError('invalid-argument', 'All fields and both signatures are required.');
   }
+  // Bound every free-text field before it flows into a PDF/email — none of
+  // these have a natural max length from the client otherwise, and this is
+  // a public, unauthenticated endpoint.
+  if (
+    trimmedToken.length > 100 || trimmedHealthInsuranceCompany.length > 200 ||
+    trimmedPolicyNumber.length > 200 || trimmedEmergencyPhone.length > 50 ||
+    trimmedLiabilitySignedName.length > 200 || trimmedPhotoConsentSignedName.length > 200
+  ) {
+    throw new HttpsError('invalid-argument', 'One or more fields is too long.');
+  }
 
-  const snap = await db.collection(LEADS_COLLECTION).where('waiverSignToken', '==', trimmedToken).limit(1).get();
-  if (snap.empty) {
-    throw new HttpsError('not-found', 'This signing link is no longer valid.');
+  // No PIN/session on this endpoint means the usual getAuthorizedOwner/Staff
+  // throttle never runs — reuse the same PIN-attempt-lockout primitive
+  // (keyed by caller IP instead of a PIN), matching getWaiverSigningContext
+  // above, so repeated invalid/expired submissions get locked out.
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await assertPinAttemptsAllowed(rateLimitKey, 'waiver_sign');
+
+  let snap;
+  try {
+    snap = await db.collection(LEADS_COLLECTION).where('waiverSignToken', '==', trimmedToken).limit(1).get();
+    if (snap.empty) {
+      throw new HttpsError('not-found', 'This signing link is no longer valid.');
+    }
+  } catch (error) {
+    await recordPinAttemptResult(rateLimitKey, 'waiver_sign', false);
+    throw error;
   }
   const leadRef = snap.docs[0].ref;
   const lead = snap.docs[0].data();
@@ -2946,7 +3012,7 @@ exports.signWaiverByToken = onCall(async (request) => {
       studentName: lead.studentName,
       healthInsuranceCompany: trimmedHealthInsuranceCompany,
       healthInsurancePolicyNumber: trimmedPolicyNumber,
-      contactPhone: lead.contactPhone,
+      contactPhone: trimmedEmergencyPhone,
       signedDate: signedDateDisplay,
       signedByName: trimmedLiabilitySignedName
     }),
@@ -2955,7 +3021,7 @@ exports.signWaiverByToken = onCall(async (request) => {
       studentDob: lead.studentDob,
       parentName: lead.contactName,
       contactEmail: lead.contactEmail,
-      contactPhone: lead.contactPhone,
+      contactPhone: trimmedEmergencyPhone,
       consentGranted: photoVideoConsent,
       signedDate: signedDateDisplay,
       signedByName: trimmedPhotoConsentSignedName
@@ -2994,7 +3060,8 @@ exports.signWaiverByToken = onCall(async (request) => {
     // signWaiverByToken's own claim check above rejects on waiverSigned.
     transaction.update(leadRef, {
       waiverSigned: true,
-      waiverSignedAt: nowIso
+      waiverSignedAt: nowIso,
+      contactPhone: trimmedEmergencyPhone
     });
     transaction.set(getStudentWaiverRef(studentId), {
       healthInsuranceCompany: trimmedHealthInsuranceCompany,
@@ -3016,6 +3083,11 @@ exports.signWaiverByToken = onCall(async (request) => {
     // cost for a rare double-submit race on the same single-use token.
     throw new HttpsError('failed-precondition', 'This waiver has already been signed.');
   }
+  // A real signature was just recorded with a token that genuinely existed
+  // — reset this IP's lockout counter (mirrors every other correct-PIN path
+  // in this file), distinct from the not-found/invalid-token failures
+  // tracked above.
+  await recordPinAttemptResult(rateLimitKey, 'waiver_sign', true);
 
   // Best-effort from here — the signature is already real and recorded.
   try {
@@ -3135,12 +3207,20 @@ exports.markLeadScheduled = onCall(async (request) => {
 
   const leadRef = getLeadRef(trimmedLeadId);
 
-  const { shouldNotify, lead } = await db.runTransaction(async (transaction) => {
+  // Claim-then-act, matching confirmLeadScheduling's exact-match precondition:
+  // the "Mark Scheduled" button is only ever shown for waiver_sent/tour_scheduled
+  // leads, so a stale open modal (the lead independently went 'lost' or
+  // 'canceled' in the meantime, e.g. via the auto-cancel sweep) must not be
+  // able to silently revive it back to 'scheduled'.
+  const { claimed, shouldNotify, lead } = await db.runTransaction(async (transaction) => {
     const leadSnap = await transaction.get(leadRef);
     if (!leadSnap.exists) {
       throw new HttpsError('not-found', 'Lead not found.');
     }
     const leadData = leadSnap.data();
+    if (leadData.status !== 'waiver_sent' && leadData.status !== 'tour_scheduled') {
+      return { claimed: false, shouldNotify: false, lead: leadData };
+    }
     const updateData = {
       status: 'scheduled',
       scheduledTutor: trimmedTutor,
@@ -3152,28 +3232,42 @@ exports.markLeadScheduled = onCall(async (request) => {
       updateData.firstSessionNotifiedAt = new Date().toISOString();
     }
     transaction.update(leadRef, updateData);
-    return { shouldNotify: notify, lead: { ...leadData, ...updateData } };
+    return { claimed: true, shouldNotify: notify, lead: { ...leadData, ...updateData } };
   });
 
+  if (!claimed) {
+    throw new HttpsError('failed-precondition', 'This lead is no longer in a state that can be marked scheduled — it may have already been scheduled, lost, or canceled.');
+  }
+
   if (shouldNotify) {
-    const settingsSnap = await getSettingsRef().get();
-    const settings = settingsSnap.exists ? settingsSnap.data() : {};
-    const notifyEmail = settings.leadNotifyEmail || settings.ownerEmail;
-    if (notifyEmail) {
-      const htmlBody = `
-        <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
-          <p>${escapeHtml(lead.studentName)} (contact: ${escapeHtml(lead.contactName)}, ${escapeHtml(lead.contactPhone)})
-          has been scheduled for their first tutoring session.</p>
-          <p><strong>Tutor:</strong> ${escapeHtml(trimmedTutor)}<br/>
-          <strong>Time:</strong> ${escapeHtml(trimmedScheduledAt)}</p>
-          <p>This is a first-time student — give ${escapeHtml(lead.contactPhone)} a personal call.</p>
-        </body></html>
-      `;
-      await sendEmailViaResend({
-        toEmail: notifyEmail,
-        subject: `First session scheduled: ${lead.studentName}`,
-        htmlBody
-      });
+    // Best-effort — the lead is already committed as 'scheduled' above, so a
+    // failure here (e.g. an unverified Resend sending domain) must never
+    // throw and make this whole action look failed to the caller. It's
+    // logged loudly instead, matching the established pattern for every
+    // other post-commit notification email in this file (e.g.
+    // confirmLeadScheduling's tutor email, signWaiverByToken's PDF emails).
+    try {
+      const settingsSnap = await getSettingsRef().get();
+      const settings = settingsSnap.exists ? settingsSnap.data() : {};
+      const notifyEmail = settings.leadNotifyEmail || settings.ownerEmail;
+      if (notifyEmail) {
+        const htmlBody = `
+          <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+            <p>${escapeHtml(lead.studentName)} (contact: ${escapeHtml(lead.contactName)}, ${escapeHtml(lead.contactPhone)})
+            has been scheduled for their first tutoring session.</p>
+            <p><strong>Tutor:</strong> ${escapeHtml(trimmedTutor)}<br/>
+            <strong>Time:</strong> ${escapeHtml(trimmedScheduledAt)}</p>
+            <p>This is a first-time student — give ${escapeHtml(lead.contactPhone)} a personal call.</p>
+          </body></html>
+        `;
+        await sendEmailViaResend({
+          toEmail: notifyEmail,
+          subject: `First session scheduled: ${lead.studentName}`,
+          htmlBody
+        });
+      }
+    } catch (error) {
+      console.error(`Failed to send first-session notification email for lead ${trimmedLeadId}:`, error);
     }
   }
 
@@ -3316,13 +3410,29 @@ exports.markLeadTourScheduled = onCall(async (request) => {
   }
 
   const leadRef = getLeadRef(trimmedLeadId);
-  const leadSnap = await leadRef.get();
-  if (!leadSnap.exists) {
-    throw new HttpsError('not-found', 'Lead not found.');
+
+  // Claim-then-act — "Schedule Tour" is only ever shown for 'new' leads, so a
+  // stale open modal must not be able to revive a lead that independently
+  // went 'lost'/'canceled'/'scheduled' in the meantime, same reasoning as
+  // markLeadScheduled's precondition above.
+  const { claimed, lead } = await db.runTransaction(async (transaction) => {
+    const leadSnap = await transaction.get(leadRef);
+    if (!leadSnap.exists) {
+      throw new HttpsError('not-found', 'Lead not found.');
+    }
+    const leadData = leadSnap.data();
+    if (leadData.status !== 'new') {
+      return { claimed: false, lead: leadData };
+    }
+    transaction.update(leadRef, { status: 'tour_scheduled', tourAt: trimmedTourAt });
+    return { claimed: true, lead: leadData };
+  });
+
+  if (!claimed) {
+    throw new HttpsError('failed-precondition', 'This lead is no longer in a state that can have a tour scheduled — it may have already moved forward, been lost, or been canceled.');
   }
 
-  await leadRef.update({ status: 'tour_scheduled', tourAt: trimmedTourAt });
-  await upsertLeadCalendarEvent(trimmedLeadId, { ...leadSnap.data(), tourAt: trimmedTourAt }, 'tour');
+  await upsertLeadCalendarEvent(trimmedLeadId, { ...lead, tourAt: trimmedTourAt }, 'tour');
   return { success: true };
 });
 

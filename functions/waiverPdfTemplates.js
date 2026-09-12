@@ -6,7 +6,9 @@
 // PDF layout) — imported into index.js, not deployed as its own function.
 const React = require('react');
 const path = require('path');
-const { Document, Page, Text, View, StyleSheet, Font, renderToBuffer } = require('@react-pdf/renderer');
+const { Document, Page, Text, View, Image, StyleSheet, Font, renderToBuffer } = require('@react-pdf/renderer');
+
+const KAIROS_LOGO_PATH = path.join(__dirname, 'assets/kairos-logo.png');
 
 // Registered once at module load — bundled locally (functions/assets/), no
 // network fetch at request time. The typed name is rendered directly in
@@ -20,6 +22,7 @@ Font.register({
 
 const styles = StyleSheet.create({
   page: { padding: 40, fontSize: 10.5, fontFamily: 'Helvetica', lineHeight: 1.4 },
+  logo: { width: 140, marginBottom: 12, alignSelf: 'center' },
   h1: { fontSize: 16, fontWeight: 700, marginBottom: 2, textAlign: 'center' },
   h2: { fontSize: 12, fontWeight: 700, marginBottom: 14, textAlign: 'center' },
   field: { marginBottom: 8 },
@@ -46,6 +49,7 @@ const buildLiabilityWaiverPdf = async ({
 }) => {
   const doc = e(Document, null,
     e(Page, { size: 'LETTER', style: styles.page },
+      e(Image, { src: KAIROS_LOGO_PATH, style: styles.logo }),
       e(Text, { style: styles.h1 }, 'Kairos Learning Solutions, LLC'),
       e(Text, { style: styles.h2 }, 'Liability Release Waiver'),
 
@@ -115,6 +119,7 @@ const buildPhotoConsentPdf = async ({
 }) => {
   const doc = e(Document, null,
     e(Page, { size: 'LETTER', style: styles.page },
+      e(Image, { src: KAIROS_LOGO_PATH, style: styles.logo }),
       e(Text, { style: styles.h2 }, 'Kairos Learning Solutions - Photo and Video Consent Form'),
 
       e(Text, { style: [styles.fieldLabel, { marginBottom: 6 }] }, 'Student Information'),
@@ -162,7 +167,7 @@ const buildPhotoConsentPdf = async ({
       e(View, { style: styles.signatureBlock },
         e(Text, { style: styles.fieldLabel }, 'Signature:'),
         e(Text, { style: styles.signatureName }, signedByName || ''),
-        e(Text, { style: { marginTop: 4 } }, e(Text, { style: styles.fieldLabel }, 'Date: '), signedDate || ''),
+        e(Text, { style: { marginTop: 20 } }, e(Text, { style: styles.fieldLabel }, 'Date: '), signedDate || ''),
         e(Text, { style: { marginTop: 10 } }, e(Text, { style: styles.fieldLabel }, '(Parent/Guardian) Printed Name: '), signedByName || '')
       )
     )
