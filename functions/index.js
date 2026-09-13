@@ -3,6 +3,7 @@ const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { DateTime } = require('luxon');
 const { RRule } = require('rrule');
+const crypto = require('crypto');
 const { buildLiabilityWaiverPdf, buildPhotoConsentPdf } = require('./waiverPdfTemplates');
 
 admin.initializeApp();
@@ -2009,6 +2010,36 @@ exports.updateResendApiKey = onCall(async (request) => {
   return { success: true };
 });
 
+// Owner-only. Same secureSettings/settings split as updateResendApiKey
+// above. A Mailchimp API key always ends in "-<datacenter>" (e.g.
+// "...-us12") — the datacenter segment is required to build the correct
+// API base URL (https://<dc>.api.mailchimp.com/3.0/) and is derived from
+// the key itself here rather than asked for separately, since it's not
+// meaningful on its own without the key.
+exports.updateMailchimpApiKey = onCall(async (request) => {
+  const { apiKey, audienceId, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedKey = String(apiKey || '').trim();
+  const dcMatch = trimmedKey.match(/-([a-z]+\d+)$/);
+  if (!trimmedKey || !dcMatch) {
+    throw new HttpsError('invalid-argument', 'That doesn\'t look like a valid Mailchimp API key (expected it to end in "-<datacenter>", e.g. "-us12").');
+  }
+  // Not secret on its own (it's not usable without the API key), but kept
+  // alongside it in secureSettings since every future sync call will need
+  // both read together.
+  const trimmedAudienceId = String(audienceId || '').trim();
+
+  await getSecureSettingsRef().set({
+    mailchimpApiKey: trimmedKey,
+    mailchimpDatacenter: dcMatch[1],
+    ...(trimmedAudienceId ? { mailchimpAudienceId: trimmedAudienceId } : {})
+  }, { merge: true });
+  await getSettingsRef().set({ hasMailchimpApiKey: true }, { merge: true });
+
+  return { success: true };
+});
+
 // functions/ and src/ are separate Node packages in this repo (no shared
 // module resolution), so this can't import the client-side emailUtils.js —
 // same escaping behavior, kept local to this file instead.
@@ -2645,6 +2676,77 @@ const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId }) 
   });
 };
 
+const getMailchimpConfig = async () => {
+  const snap = await getSecureSettingsRef().get();
+  const data = snap.exists ? snap.data() : {};
+  if (!data.mailchimpApiKey || !data.mailchimpDatacenter || !data.mailchimpAudienceId) {
+    return null;
+  }
+  return {
+    apiKey: data.mailchimpApiKey,
+    datacenter: data.mailchimpDatacenter,
+    audienceId: data.mailchimpAudienceId
+  };
+};
+
+// Best-effort — called after a lead is already committed, same reasoning
+// as upsertLeadCalendarEvent above (never throws, so a Mailchimp outage or
+// missing config can't fail lead creation itself).
+//
+// Uses PUT (upsert-by-email) rather than POST, keyed on the MD5 hash of the
+// lowercased email address per Mailchimp's API — this ADDS or UPDATES a
+// single member's own fields only. It can never remove, unsubscribe, or
+// otherwise touch any other contact already in the audience; the existing
+// 399 contacts already there are completely unaffected by this.
+//
+// Merge field tags (MMERGE9/MMERGE8) were looked up once via the Mailchimp
+// API for this specific audience and hardcoded here — they map to this
+// audience's existing "Full Name" and "Student Name" columns, matching
+// data already being collected there rather than creating new/duplicate
+// fields. PHONE is Mailchimp's own built-in phone merge field.
+const syncLeadToMailchimp = async (leadId, lead) => {
+  try {
+    const config = await getMailchimpConfig();
+    if (!config) return; // Not configured — leave mailingListStatus as 'not_synced'.
+
+    const emailLower = String(lead.contactEmail || '').trim().toLowerCase();
+    if (!emailLower) return;
+    const subscriberHash = crypto.createHash('md5').update(emailLower).digest('hex');
+
+    const response = await fetch(
+      `https://${config.datacenter}.api.mailchimp.com/3.0/lists/${config.audienceId}/members/${subscriberHash}`,
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`
+        },
+        body: JSON.stringify({
+          email_address: lead.contactEmail,
+          status_if_new: 'subscribed',
+          merge_fields: {
+            MMERGE9: lead.contactName || '',
+            PHONE: lead.contactPhone || '',
+            MMERGE8: lead.studentName || ''
+          }
+        })
+      }
+    );
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`Mailchimp returned ${response.status}: ${errorBody}`);
+    }
+
+    await getLeadRef(leadId).update({ mailingListStatus: 'synced' });
+  } catch (error) {
+    console.error(`Failed to sync lead ${leadId} to Mailchimp:`, error);
+    await getLeadRef(leadId).update({ mailingListStatus: 'failed' }).catch((updateError) => {
+      console.error(`Failed to record Mailchimp sync failure for lead ${leadId}:`, updateError);
+    });
+  }
+};
+
 exports.createLead = onCall(async (request) => {
   const {
     contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
@@ -2756,6 +2858,8 @@ exports.createLead = onCall(async (request) => {
     }
     throw error;
   }
+
+  await syncLeadToMailchimp(docRef.id, lead);
 
   return { id: docRef.id, ...lead };
 });
