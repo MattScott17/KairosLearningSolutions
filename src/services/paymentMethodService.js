@@ -10,6 +10,7 @@ const getPaymentLinkContextCallable = httpsCallable(functions, 'getPaymentLinkCo
 const attachPaymentMethodByTokenCallable = httpsCallable(functions, 'attachPaymentMethodByToken');
 const attachPaymentMethodForLeadCallable = httpsCallable(functions, 'attachPaymentMethodForLead');
 const logAlternatePaymentMethodCallable = httpsCallable(functions, 'logAlternatePaymentMethod');
+const resendPaymentMethodLinkCallable = httpsCallable(functions, 'resendPaymentMethodLink');
 const getFamilyPaymentStatusCallable = httpsCallable(functions, 'getFamilyPaymentStatus');
 
 const authArgs = (currentUser) => ({
@@ -34,6 +35,11 @@ export const attachPaymentMethodForLead = async ({ leadId, intuitToken, paymentT
 
 export const logAlternatePaymentMethod = async (leadId, note, currentUser) => {
   const response = await logAlternatePaymentMethodCallable({ leadId, note, ...authArgs(currentUser) });
+  return response.data;
+};
+
+export const resendPaymentMethodLink = async (leadId, currentUser) => {
+  const response = await resendPaymentMethodLinkCallable({ leadId, ...authArgs(currentUser) });
   return response.data;
 };
 

@@ -2563,6 +2563,53 @@ exports.logAlternatePaymentMethod = onCall(async (request) => {
   return { success: true };
 });
 
+// Owner-only. Force-sends a fresh payment-method link (e.g. after the
+// original one expired) — mirrors sendWaiverEmail's resend behavior:
+// refuses only if a payment method is already on file, otherwise always
+// generates a new token/expiry and re-sends, regardless of the current
+// status.
+exports.resendPaymentMethodLink = onCall(async (request) => {
+  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  if (!trimmedLeadId) {
+    throw new HttpsError('invalid-argument', 'leadId is required.');
+  }
+
+  const leadSnap = await getLeadRef(trimmedLeadId).get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  const lead = leadSnap.data();
+  const email = normalizeFamilyEmail(lead.contactEmail);
+  if (!email) {
+    throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
+  }
+
+  const familyRef = getFamilyRef(email);
+  const familySnap = await familyRef.get();
+  const family = familySnap.exists ? familySnap.data() : {};
+  if (family.paymentMethodStatus === 'completed') {
+    throw new HttpsError('failed-precondition', 'A payment method has already been added for this family.');
+  }
+
+  await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+
+  const paymentLinkToken = crypto.randomUUID();
+  const paymentLinkTokenExpiresAt = DateTime.utc().plus({ days: PAYMENT_LINK_TOKEN_TTL_DAYS }).toISO();
+  await familyRef.set({
+    paymentMethodStatus: 'sent',
+    paymentLinkToken,
+    paymentLinkTokenExpiresAt,
+    contactName: lead.contactName || family.contactName || null
+  }, { merge: true });
+
+  await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+
+  return { success: true };
+});
+
 // Staff-gated batch read, mirroring getStudentWaiverFlags's shape — lets
 // ClientIntake.jsx render a payment-status badge per lead card without one
 // Firestore read per lead.
