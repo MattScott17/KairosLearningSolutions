@@ -130,6 +130,18 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // QuickBooks customer + payment-method-on-file status, one doc per
+    // family (keyed by the lead's normalized contact email, not by
+    // student) — a family with multiple children shares one QuickBooks
+    // customer and one payment method, so this can't live per-student.
+    // Real financial-account references, locked down like studentWaivers
+    // above — reachable only through the owner/staff-gated and
+    // token-gated Cloud Functions in the payment-on-file feature, never a
+    // direct read.
+    match /families/{email} {
+      allow read, write: if false;
+    }
+
     // Calendar events mirror leads data (student names, tutor assignments)
     // plus owner-created freeform events, and staff-level visibility
     // (a tutor's own sessions vs. every other tutor's) is enforced by
