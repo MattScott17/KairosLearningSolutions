@@ -2584,6 +2584,61 @@ exports.getFamilyPaymentStatus = onCall(async (request) => {
   return { statuses };
 });
 
+const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLinkToken) => {
+  const link = `${APP_BASE_URL}/add-payment-method?token=${paymentLinkToken}`;
+  const htmlBody = `
+    <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+      <p>Hi ${escapeHtml(contactName)},</p>
+      <p>To hold your tutoring spot, we ask every family to keep a payment method on file.
+      You can securely add a card or bank account here:</p>
+      <p><a href="${link}">${link}</a></p>
+      <p>If you'd prefer to pay a different way, just let the office know — we just need something on file.</p>
+    </body></html>
+  `;
+  await sendEmailViaResend({
+    toEmail: contactEmail,
+    subject: 'Please add a payment method to hold your spot',
+    htmlBody
+  });
+};
+
+// Best-effort — called from both confirmLeadScheduling and
+// markLeadScheduled right after a lead's booking is committed. Never
+// throws: a QuickBooks/Resend outage must not fail the booking action
+// itself, matching every other post-commit best-effort step in this file
+// (e.g. upsertLeadCalendarEvent). Ensures the family's QuickBooks customer
+// exists, then sends a payment-method link ONLY if this family doesn't
+// already have one on file — a sibling's earlier booking may have already
+// covered this, in which case there's nothing more to do.
+const ensureFamilyPaymentMethodRequested = async (lead) => {
+  try {
+    const email = normalizeFamilyEmail(lead.contactEmail);
+    if (!email) return;
+
+    const familyRef = getFamilyRef(email);
+    await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+
+    const familySnap = await familyRef.get();
+    const family = familySnap.exists ? familySnap.data() : {};
+    if (family.paymentMethodStatus === 'completed') {
+      return;
+    }
+
+    const paymentLinkToken = crypto.randomUUID();
+    const paymentLinkTokenExpiresAt = DateTime.utc().plus({ days: PAYMENT_LINK_TOKEN_TTL_DAYS }).toISO();
+    await familyRef.set({
+      paymentMethodStatus: 'sent',
+      paymentLinkToken,
+      paymentLinkTokenExpiresAt,
+      contactName: lead.contactName || family.contactName || null
+    }, { merge: true });
+
+    await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+  } catch (error) {
+    console.error(`Failed to request a payment method on file for lead contact ${lead.contactEmail}:`, error);
+  }
+};
+
 // functions/ and src/ are separate Node packages in this repo (no shared
 // module resolution), so this can't import the client-side emailUtils.js —
 // same escaping behavior, kept local to this file instead.
@@ -3920,6 +3975,7 @@ exports.markLeadScheduled = onCall(async (request) => {
   }
 
   await upsertLeadCalendarEvent(trimmedLeadId, lead, 'session');
+  await ensureFamilyPaymentMethodRequested(lead);
 
   return { success: true };
 });
@@ -4041,6 +4097,7 @@ exports.confirmLeadScheduling = onCall(async (request) => {
     scheduledTutorId: trimmedTutorId || null,
     scheduledAt: trimmedScheduledAt
   }, 'session');
+  await ensureFamilyPaymentMethodRequested(lead);
 
   return { success: true, tutorNotified };
 });
