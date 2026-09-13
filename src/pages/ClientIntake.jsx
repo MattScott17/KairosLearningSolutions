@@ -15,6 +15,13 @@ import {
   markLeadLost,
   confirmLeadScheduling
 } from '../services/leadsService';
+import {
+  getFamilyPaymentStatus,
+  attachPaymentMethodForLead,
+  logAlternatePaymentMethod,
+  resendPaymentMethodLink
+} from '../services/paymentMethodService';
+import { tokenizeCard, tokenizeBankAccount } from '../services/quickbooksPaymentSdk';
 
 const STATUS_LABELS = {
   new: 'New Lead',
@@ -205,11 +212,43 @@ const ClientIntake = ({ user, onBack }) => {
 
   const [actionLeadId, setActionLeadId] = useState(null);
 
+  const [paymentStatuses, setPaymentStatuses] = useState({});
+
+  const [phoneEntryLead, setPhoneEntryLead] = useState(null);
+  const [phoneEntryType, setPhoneEntryType] = useState('card');
+  const [phoneCardNumber, setPhoneCardNumber] = useState('');
+  const [phoneCardExpMonth, setPhoneCardExpMonth] = useState('');
+  const [phoneCardExpYear, setPhoneCardExpYear] = useState('');
+  const [phoneCardCvc, setPhoneCardCvc] = useState('');
+  const [phoneCardPostalCode, setPhoneCardPostalCode] = useState('');
+  const [phoneBankAccountNumber, setPhoneBankAccountNumber] = useState('');
+  const [phoneBankRoutingNumber, setPhoneBankRoutingNumber] = useState('');
+  const [phoneBankAccountType, setPhoneBankAccountType] = useState('checking');
+  const [phoneBankAccountName, setPhoneBankAccountName] = useState('');
+  const [savingPhoneEntry, setSavingPhoneEntry] = useState(false);
+  const [phoneEntryError, setPhoneEntryError] = useState('');
+
+  const [altPaymentLead, setAltPaymentLead] = useState(null);
+  const [altPaymentNote, setAltPaymentNote] = useState('');
+  const [savingAltPayment, setSavingAltPayment] = useState(false);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
       const data = await listLeads(user);
       setLeads(data);
+
+      // Payment-on-file status lives per-family (keyed by contact email),
+      // not per-lead — a batch lookup mirrors getStudentWaiverFlags's shape
+      // rather than one read per lead card.
+      const scheduledEmails = data
+        .filter((lead) => lead.status === 'scheduled')
+        .map((lead) => lead.contactEmail)
+        .filter(Boolean);
+      if (scheduledEmails.length) {
+        const statuses = await getFamilyPaymentStatus(scheduledEmails, user);
+        setPaymentStatuses(statuses);
+      }
     } catch (err) {
       console.error('Failed to load leads:', err);
       setError('Failed to load leads.');
@@ -413,6 +452,108 @@ const ClientIntake = ({ user, onBack }) => {
       setError(err.message || 'Failed to resend waiver.');
     } finally {
       setActionLeadId(null);
+    }
+  };
+
+  // Payment-on-file status is per-family (keyed by contact email), not
+  // per-lead — two sibling leads under the same email show the same
+  // status, since either one completing it covers the whole family.
+  const getPaymentInfoForLead = (lead) => (
+    paymentStatuses[String(lead.contactEmail || '').trim().toLowerCase()] || { status: 'not_sent', declinedNote: null }
+  );
+
+  const handleResendPaymentLink = async (lead) => {
+    setActionLeadId(lead.id);
+    setError('');
+    try {
+      await resendPaymentMethodLink(lead.id, user);
+      setSuccess(`A payment link was sent to ${lead.contactName}.`);
+      await refresh();
+    } catch (err) {
+      console.error('Failed to resend payment link:', err);
+      setError(err.message || 'Failed to resend payment link.');
+    } finally {
+      setActionLeadId(null);
+    }
+  };
+
+  const openPhoneEntryModal = (lead) => {
+    setPhoneEntryLead(lead);
+    setPhoneEntryType('card');
+    setPhoneCardNumber('');
+    setPhoneCardExpMonth('');
+    setPhoneCardExpYear('');
+    setPhoneCardCvc('');
+    setPhoneCardPostalCode('');
+    setPhoneBankAccountNumber('');
+    setPhoneBankRoutingNumber('');
+    setPhoneBankAccountType('checking');
+    setPhoneBankAccountName(lead.contactName || '');
+    setPhoneEntryError('');
+  };
+
+  const handlePhoneEntrySubmit = async (e) => {
+    e.preventDefault();
+    setPhoneEntryError('');
+
+    if (phoneEntryType === 'card') {
+      if (!phoneCardNumber.trim() || !phoneCardExpMonth.trim() || !phoneCardExpYear.trim() || !phoneCardCvc.trim() || !phoneCardPostalCode.trim()) {
+        setPhoneEntryError('Please complete all card fields.');
+        return;
+      }
+    } else if (!phoneBankAccountNumber.trim() || !phoneBankRoutingNumber.trim() || !phoneBankAccountName.trim()) {
+      setPhoneEntryError('Please complete all bank account fields.');
+      return;
+    }
+
+    setSavingPhoneEntry(true);
+    try {
+      const intuitToken = phoneEntryType === 'card'
+        ? await tokenizeCard({
+          number: phoneCardNumber.trim(),
+          expMonth: phoneCardExpMonth.trim(),
+          expYear: phoneCardExpYear.trim(),
+          cvc: phoneCardCvc.trim(),
+          postalCode: phoneCardPostalCode.trim()
+        })
+        : await tokenizeBankAccount({
+          accountNumber: phoneBankAccountNumber.trim(),
+          routingNumber: phoneBankRoutingNumber.trim(),
+          accountType: phoneBankAccountType,
+          name: phoneBankAccountName.trim()
+        });
+
+      await attachPaymentMethodForLead({ leadId: phoneEntryLead.id, intuitToken, paymentType: phoneEntryType }, user);
+      setSuccess(`Payment method saved for ${phoneEntryLead.contactName}.`);
+      setPhoneEntryLead(null);
+      await refresh();
+    } catch (err) {
+      console.error('Failed to save payment method by phone:', err);
+      setPhoneEntryError(err.message || 'Something went wrong — please double-check the information and try again.');
+    } finally {
+      setSavingPhoneEntry(false);
+    }
+  };
+
+  const openAltPaymentModal = (lead) => {
+    setAltPaymentLead(lead);
+    setAltPaymentNote('');
+  };
+
+  const handleAltPaymentSubmit = async (e) => {
+    e.preventDefault();
+    if (!altPaymentNote.trim()) return;
+    setSavingAltPayment(true);
+    try {
+      await logAlternatePaymentMethod(altPaymentLead.id, altPaymentNote.trim(), user);
+      setSuccess(`Noted alternate payment arrangement for ${altPaymentLead.contactName}.`);
+      setAltPaymentLead(null);
+      await refresh();
+    } catch (err) {
+      console.error('Failed to log alternate payment method:', err);
+      setError(err.message || 'Failed to save note.');
+    } finally {
+      setSavingAltPayment(false);
     }
   };
 
@@ -908,6 +1049,23 @@ const ClientIntake = ({ user, onBack }) => {
                           ⚠ Waiver Not Signed
                         </div>
                       )}
+                      {status === 'scheduled' && getPaymentInfoForLead(lead).status !== 'completed' && (
+                        <div style={{
+                          display: 'inline-block',
+                          marginTop: '6px',
+                          marginLeft: '6px',
+                          padding: '3px 10px',
+                          borderRadius: '999px',
+                          backgroundColor: getPaymentInfoForLead(lead).status === 'declined_note' ? '#f3f4f6' : '#fffbeb',
+                          color: getPaymentInfoForLead(lead).status === 'declined_note' ? '#6b7280' : '#d97706',
+                          fontSize: '12px',
+                          fontWeight: 700
+                        }}>
+                          {getPaymentInfoForLead(lead).status === 'declined_note'
+                            ? `💳 Alternate payment: ${getPaymentInfoForLead(lead).declinedNote || 'noted'}`
+                            : '💳 No Payment Method on File'}
+                        </div>
+                      )}
                     </div>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       {status === 'new' && (
@@ -967,6 +1125,23 @@ const ClientIntake = ({ user, onBack }) => {
                             style={dangerButtonStyle}
                           >
                             Mark Lost
+                          </button>
+                        </>
+                      )}
+                      {status === 'scheduled' && getPaymentInfoForLead(lead).status !== 'completed' && (
+                        <>
+                          <button onClick={() => openPhoneEntryModal(lead)} style={primaryButtonStyle(false)}>
+                            Enter Card by Phone
+                          </button>
+                          <button
+                            onClick={() => handleResendPaymentLink(lead)}
+                            disabled={actionLeadId === lead.id}
+                            style={secondaryButtonStyle}
+                          >
+                            {getPaymentInfoForLead(lead).status === 'sent' ? 'Resend Payment Link' : 'Send Payment Link'}
+                          </button>
+                          <button onClick={() => openAltPaymentModal(lead)} style={secondaryButtonStyle}>
+                            Log Alternate Payment
                           </button>
                         </>
                       )}
@@ -1131,6 +1306,109 @@ const ClientIntake = ({ user, onBack }) => {
               </button>
             </div>
           </div>
+        )}
+      </Modal>
+
+      {/* Phone-Entry Payment Modal — card/bank data is tokenized client-side
+          by Intuit's own script (quickbooksPaymentSdk.js); only the
+          resulting token is ever sent to our backend. */}
+      <Modal isOpen={!!phoneEntryLead} onClose={() => setPhoneEntryLead(null)} title="Enter Card by Phone" size="sm">
+        {phoneEntryLead && (
+          <form onSubmit={handlePhoneEntrySubmit}>
+            {phoneEntryError && (
+              <div style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{phoneEntryError}</div>
+            )}
+            <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '14px' }}>
+              For {phoneEntryLead.contactName} — while on the phone, read back each field before submitting.
+            </p>
+
+            <div style={{ display: 'flex', gap: '10px', marginBottom: '14px' }}>
+              <button
+                type="button"
+                onClick={() => setPhoneEntryType('card')}
+                style={{ ...secondaryButtonStyle, flex: 1, ...(phoneEntryType === 'card' ? { border: '2px solid #4e6b35' } : {}) }}
+              >
+                Card
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhoneEntryType('ach')}
+                style={{ ...secondaryButtonStyle, flex: 1, ...(phoneEntryType === 'ach' ? { border: '2px solid #4e6b35' } : {}) }}
+              >
+                Bank (ACH)
+              </button>
+            </div>
+
+            {phoneEntryType === 'card' ? (
+              <>
+                <label style={labelStyle}>Card Number</label>
+                <input style={inputStyle} value={phoneCardNumber} onChange={(e) => setPhoneCardNumber(e.target.value)} required />
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <div style={{ flex: 1 }}>
+                    <label style={labelStyle}>Exp. Month</label>
+                    <input style={inputStyle} value={phoneCardExpMonth} onChange={(e) => setPhoneCardExpMonth(e.target.value)} placeholder="MM" required />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <label style={labelStyle}>Exp. Year</label>
+                    <input style={inputStyle} value={phoneCardExpYear} onChange={(e) => setPhoneCardExpYear(e.target.value)} placeholder="YYYY" required />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <label style={labelStyle}>CVC</label>
+                    <input style={inputStyle} value={phoneCardCvc} onChange={(e) => setPhoneCardCvc(e.target.value)} required />
+                  </div>
+                </div>
+                <label style={labelStyle}>Billing Zip Code</label>
+                <input style={inputStyle} value={phoneCardPostalCode} onChange={(e) => setPhoneCardPostalCode(e.target.value)} required />
+              </>
+            ) : (
+              <>
+                <label style={labelStyle}>Name on Account</label>
+                <input style={inputStyle} value={phoneBankAccountName} onChange={(e) => setPhoneBankAccountName(e.target.value)} required />
+                <label style={labelStyle}>Routing Number</label>
+                <input style={inputStyle} value={phoneBankRoutingNumber} onChange={(e) => setPhoneBankRoutingNumber(e.target.value)} required />
+                <label style={labelStyle}>Account Number</label>
+                <input style={inputStyle} value={phoneBankAccountNumber} onChange={(e) => setPhoneBankAccountNumber(e.target.value)} required />
+                <label style={labelStyle}>Account Type</label>
+                <select style={inputStyle} value={phoneBankAccountType} onChange={(e) => setPhoneBankAccountType(e.target.value)}>
+                  <option value="checking">Checking</option>
+                  <option value="savings">Savings</option>
+                </select>
+              </>
+            )}
+
+            <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
+              <button type="button" onClick={() => setPhoneEntryLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+              <button type="submit" disabled={savingPhoneEntry} style={{ ...primaryButtonStyle(savingPhoneEntry), flex: 1 }}>
+                {savingPhoneEntry ? 'Saving…' : 'Save Payment Method'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Alternate Payment Note Modal */}
+      <Modal isOpen={!!altPaymentLead} onClose={() => setAltPaymentLead(null)} title="Log Alternate Payment" size="sm">
+        {altPaymentLead && (
+          <form onSubmit={handleAltPaymentSubmit}>
+            <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '14px' }}>
+              For {altPaymentLead.contactName} — a family can pay a different way, but we still note it so
+              staff know something's arranged.
+            </p>
+            <label style={labelStyle}>Note</label>
+            <input
+              style={inputStyle}
+              value={altPaymentNote}
+              onChange={(e) => setAltPaymentNote(e.target.value)}
+              placeholder="e.g. Pays by check"
+              required
+            />
+            <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
+              <button type="button" onClick={() => setAltPaymentLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+              <button type="submit" disabled={savingAltPayment} style={{ ...primaryButtonStyle(savingAltPayment), flex: 1 }}>
+                {savingAltPayment ? 'Saving…' : 'Save Note'}
+              </button>
+            </div>
+          </form>
         )}
       </Modal>
     </div>

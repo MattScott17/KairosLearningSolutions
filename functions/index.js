@@ -2626,7 +2626,11 @@ exports.getFamilyPaymentStatus = onCall(async (request) => {
   const snaps = await Promise.all(uniqueEmails.map((email) => getFamilyRef(email).get()));
   const statuses = {};
   snaps.forEach((snap, index) => {
-    statuses[uniqueEmails[index]] = snap.exists ? (snap.data().paymentMethodStatus || 'not_sent') : 'not_sent';
+    const data = snap.exists ? snap.data() : {};
+    statuses[uniqueEmails[index]] = {
+      status: data.paymentMethodStatus || 'not_sent',
+      declinedNote: data.paymentDeclinedNote || null
+    };
   });
   return { statuses };
 });
