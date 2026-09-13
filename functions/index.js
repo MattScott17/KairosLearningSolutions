@@ -1,6 +1,6 @@
 const admin = require('firebase-admin');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { DateTime } = require('luxon');
 const { RRule } = require('rrule');
 const crypto = require('crypto');
@@ -41,6 +41,15 @@ const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
 const APP_BASE_URL = 'https://kairostimetracker.web.app';
 const WAIVER_SIGN_TOKEN_TTL_DAYS = 15;
 const STUDENTS_WAIVERS_COLLECTION = 'studentWaivers';
+const FAMILIES_COLLECTION = 'families';
+const PAYMENT_LINK_TOKEN_TTL_DAYS = 15;
+const QUICKBOOKS_OAUTH_SCOPE = 'com.intuit.quickbooks.accounting com.intuit.quickbooks.payment';
+const QUICKBOOKS_OAUTH_CALLBACK_URL = 'https://us-central1-kairostimetracker.cloudfunctions.net/quickbooksOAuthCallback';
+const QUICKBOOKS_AUTH_BASE_URL = 'https://appcenter.intuit.com/connect/oauth2';
+const QUICKBOOKS_TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
+const QUICKBOOKS_API_BASE_URL = 'https://quickbooks.api.intuit.com';
+const QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS = 120;
+const QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS = 30;
 
 const DEFAULT_TIMEZONE = 'America/New_York';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
@@ -2066,6 +2075,270 @@ exports.updateQuickbooksCredentials = onCall(async (request) => {
 
   return { success: true };
 });
+
+// Owner-only. Builds the Intuit consent-screen URL and generates a
+// short-lived CSRF `state` value, stored in secureSettings and validated
+// by quickbooksOAuthCallback below before any token exchange — closes the
+// replay/forged-callback window an authorization-code flow would
+// otherwise have.
+exports.getQuickbooksAuthUrl = onCall(async (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const secureSnap = await getSecureSettingsRef().get();
+  const secureData = secureSnap.exists ? secureSnap.data() : {};
+  if (!secureData.quickbooksClientId) {
+    throw new HttpsError('failed-precondition', 'QuickBooks Client ID/Secret haven\'t been configured yet.');
+  }
+
+  const state = crypto.randomUUID();
+  await getSecureSettingsRef().set({ quickbooksOAuthState: state }, { merge: true });
+
+  const params = new URLSearchParams({
+    client_id: secureData.quickbooksClientId,
+    scope: QUICKBOOKS_OAUTH_SCOPE,
+    redirect_uri: QUICKBOOKS_OAUTH_CALLBACK_URL,
+    response_type: 'code',
+    state
+  });
+
+  return { url: `${QUICKBOOKS_AUTH_BASE_URL}?${params.toString()}` };
+});
+
+// PUBLIC — Intuit redirects the owner's browser here via a GET request
+// after they approve (or deny) the consent screen; there is no way for a
+// callable function to receive that, so this must be an onRequest HTTP
+// function, not onCall. The `state` param is the only thing standing in
+// for auth here — validated against the value getQuickbooksAuthUrl stored,
+// then immediately cleared so it can't be replayed. Never throws back to
+// the browser as a raw error; always redirects to the app with a
+// success/failure indicator, since this is a top-level browser navigation,
+// not an API call a frontend can catch.
+exports.quickbooksOAuthCallback = onRequest(async (req, res) => {
+  const { code, realmId, state } = req.query;
+
+  try {
+    const secureSnap = await getSecureSettingsRef().get();
+    const secureData = secureSnap.exists ? secureSnap.data() : {};
+
+    if (!state || !secureData.quickbooksOAuthState || state !== secureData.quickbooksOAuthState) {
+      res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=invalid_state`);
+      return;
+    }
+    // Invalidate immediately, before the token exchange, so this exact
+    // callback URL can't be captured and replayed even once more.
+    await getSecureSettingsRef().set({ quickbooksOAuthState: null }, { merge: true });
+
+    if (!code || !realmId) {
+      res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=missing_code`);
+      return;
+    }
+
+    const basicAuth = Buffer.from(`${secureData.quickbooksClientId}:${secureData.quickbooksClientSecret}`).toString('base64');
+    const tokenResponse = await fetch(QUICKBOOKS_TOKEN_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basicAuth}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json'
+      },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: String(code),
+        redirect_uri: QUICKBOOKS_OAUTH_CALLBACK_URL
+      })
+    });
+
+    if (!tokenResponse.ok) {
+      const errorBody = await tokenResponse.text();
+      console.error('QuickBooks token exchange failed:', errorBody);
+      res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=token_exchange_failed`);
+      return;
+    }
+
+    const tokenData = await tokenResponse.json();
+    const expiresAt = DateTime.utc().plus({ seconds: tokenData.expires_in }).toISO();
+
+    await getSecureSettingsRef().set({
+      quickbooksAccessToken: tokenData.access_token,
+      quickbooksRefreshToken: tokenData.refresh_token,
+      quickbooksRealmId: String(realmId),
+      quickbooksTokenExpiresAt: expiresAt
+    }, { merge: true });
+    await getSettingsRef().set({ hasQuickbooksConnection: true }, { merge: true });
+
+    res.redirect(`${APP_BASE_URL}/?quickbooksConnected=true`);
+  } catch (error) {
+    console.error('QuickBooks OAuth callback failed:', error);
+    res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=internal_error`);
+  }
+});
+
+// Internal helper — every function that talks to QuickBooks routes
+// through this rather than reading secureSettings' access token directly.
+// Fast path: if the stored token isn't near expiry, return it as-is with
+// no network call. Otherwise, refresh via Intuit's token endpoint and
+// persist the new pair — but only inside a transaction that re-checks the
+// stored refresh token still matches what was read before the network
+// call, the same pre-read-then-compare-and-swap pattern sendWaiverEmail
+// uses for its resend race. Intuit rotates the refresh token on every use,
+// so two near-simultaneous callers both refreshing with the same
+// (about-to-be-invalidated) token would otherwise leave one caller's
+// result silently clobbered — this closes that without needing a
+// distributed lock: the loser just uses the winner's already-valid result.
+const getValidQuickbooksAccessToken = async () => {
+  const secureSnap = await getSecureSettingsRef().get();
+  const secureData = secureSnap.exists ? secureSnap.data() : {};
+  if (!secureData.quickbooksAccessToken || !secureData.quickbooksRefreshToken || !secureData.quickbooksRealmId) {
+    throw new HttpsError('failed-precondition', 'QuickBooks is not connected yet.');
+  }
+
+  const expiresAt = secureData.quickbooksTokenExpiresAt ? DateTime.fromISO(secureData.quickbooksTokenExpiresAt) : null;
+  const stillValid = expiresAt && expiresAt.minus({ seconds: QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS }) > DateTime.utc();
+  if (stillValid) {
+    return { accessToken: secureData.quickbooksAccessToken, realmId: secureData.quickbooksRealmId };
+  }
+
+  const previousRefreshToken = secureData.quickbooksRefreshToken;
+  const basicAuth = Buffer.from(`${secureData.quickbooksClientId}:${secureData.quickbooksClientSecret}`).toString('base64');
+  const refreshResponse = await fetch(QUICKBOOKS_TOKEN_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basicAuth}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json'
+    },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: previousRefreshToken
+    })
+  });
+
+  if (!refreshResponse.ok) {
+    const errorBody = await refreshResponse.text();
+    throw new HttpsError('internal', `Failed to refresh QuickBooks access token: ${errorBody}`);
+  }
+  const refreshData = await refreshResponse.json();
+  const newExpiresAt = DateTime.utc().plus({ seconds: refreshData.expires_in }).toISO();
+
+  return db.runTransaction(async (transaction) => {
+    const freshSnap = await transaction.get(getSecureSettingsRef());
+    const freshData = freshSnap.exists ? freshSnap.data() : {};
+    if (freshData.quickbooksRefreshToken !== previousRefreshToken) {
+      // Another caller already refreshed first — their result is already
+      // stored and valid; use it instead of persisting ours.
+      return { accessToken: freshData.quickbooksAccessToken, realmId: freshData.quickbooksRealmId };
+    }
+    transaction.set(getSecureSettingsRef(), {
+      quickbooksAccessToken: refreshData.access_token,
+      quickbooksRefreshToken: refreshData.refresh_token,
+      quickbooksTokenExpiresAt: newExpiresAt
+    }, { merge: true });
+    return { accessToken: refreshData.access_token, realmId: freshData.quickbooksRealmId };
+  });
+};
+
+// A family (one adult, potentially multiple children) is identified by
+// its contact email, trimmed + lowercased — the same durable identity
+// signal this app already uses elsewhere (e.g. Mailchimp sync). Valid as
+// a Firestore document ID since email addresses can't contain "/". Two
+// genuinely different families sharing a contact email (a typo, a shared
+// work email) would incorrectly merge under this model — an accepted,
+// low-likelihood risk consistent with how this app already trusts contact
+// email as an identity signal elsewhere.
+const normalizeFamilyEmail = (email) => String(email || '').trim().toLowerCase();
+const getFamilyRef = (email) => db.collection(FAMILIES_COLLECTION).doc(normalizeFamilyEmail(email));
+
+const createQuickbooksCustomer = async (accessToken, realmId, displayName, contactEmail, contactPhone) => {
+  const response = await fetch(`${QUICKBOOKS_API_BASE_URL}/v3/company/${realmId}/customer?minorversion=65`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    body: JSON.stringify({
+      DisplayName: displayName,
+      PrimaryEmailAddr: contactEmail ? { Address: contactEmail } : undefined,
+      PrimaryPhone: contactPhone ? { FreeFormNumber: contactPhone } : undefined
+    })
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    const isDuplicateName = errorBody.includes('Duplicate Name Exists');
+    const error = new Error(`QuickBooks customer creation failed: ${errorBody}`);
+    error.isDuplicateName = isDuplicateName;
+    throw error;
+  }
+
+  const data = await response.json();
+  return data.Customer.Id;
+};
+
+// Best-effort caller (from the booking paths) never sees a partially-built
+// family doc: this claims intent via a Firestore transaction BEFORE the
+// external QuickBooks API call, not just after. findOrCreateStudentForLead
+// can dedupe two different leads onto the same family via a shared
+// contact email, so two near-simultaneous bookings for that family could
+// otherwise both see "no quickbooksCustomerId yet" and both create a
+// QuickBooks customer, orphaning a duplicate — the same claim-then-act
+// reasoning this app already applies to the waiver double-submit race,
+// bounding this to a rare, self-healing worst case (one duplicate
+// customer, requiring manual cleanup in QuickBooks) instead of leaving it
+// unhandled.
+const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhone) => {
+  const familyRef = getFamilyRef(email);
+
+  const claim = await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(familyRef);
+    const data = snap.exists ? snap.data() : {};
+    if (data.quickbooksCustomerId) {
+      return { done: true, customerId: data.quickbooksCustomerId };
+    }
+    const claimedAt = data.customerCreationClaimedAt ? DateTime.fromISO(data.customerCreationClaimedAt) : null;
+    const claimIsFresh = claimedAt && DateTime.utc().diff(claimedAt, 'seconds').seconds < QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS;
+    if (claimIsFresh) {
+      return { done: false, inFlight: true };
+    }
+    transaction.set(familyRef, { customerCreationClaimedAt: DateTime.utc().toISO() }, { merge: true });
+    return { done: false, inFlight: false };
+  });
+
+  if (claim.done) return claim.customerId;
+
+  if (claim.inFlight) {
+    // Another call is already creating the customer — poll briefly for it
+    // to finish rather than racing to create a second one.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const snap = await familyRef.get();
+      const data = snap.exists ? snap.data() : {};
+      if (data.quickbooksCustomerId) return data.quickbooksCustomerId;
+    }
+    // The other call never finished (crashed, timed out) — fall through
+    // and create one ourselves rather than blocking indefinitely.
+  }
+
+  const { accessToken, realmId } = await getValidQuickbooksAccessToken();
+  const trimmedName = String(contactName || '').trim() || 'Unnamed Contact';
+  let customerId;
+  try {
+    customerId = await createQuickbooksCustomer(accessToken, realmId, trimmedName, email, contactPhone);
+  } catch (error) {
+    if (error.isDuplicateName) {
+      // Two different families can genuinely share a common name — retry
+      // once with the contact email appended to disambiguate.
+      customerId = await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`, email, contactPhone);
+    } else {
+      await familyRef.set({ customerCreationClaimedAt: null }, { merge: true });
+      throw error;
+    }
+  }
+
+  await familyRef.set({ quickbooksCustomerId: customerId, customerCreationClaimedAt: null }, { merge: true });
+  return customerId;
+};
 
 // functions/ and src/ are separate Node packages in this repo (no shared
 // module resolution), so this can't import the client-side emailUtils.js —
