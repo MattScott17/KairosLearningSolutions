@@ -461,7 +461,7 @@ const ClientIntake = ({ user, onBack }) => {
     setError('');
     try {
       await resendPaymentMethodLink(lead.id, user);
-      setSuccess(`A payment link was sent to ${lead.contactName}.`);
+      setSuccess(`A payment method link was sent to ${lead.contactName}.`);
       await refresh();
     } catch (err) {
       console.error('Failed to resend payment link:', err);
@@ -1114,7 +1114,7 @@ const ClientIntake = ({ user, onBack }) => {
                             disabled={actionLeadId === lead.id}
                             style={secondaryButtonStyle}
                           >
-                            {getPaymentInfoForLead(lead).status === 'sent' ? 'Resend Payment Link' : 'Send Payment Link'}
+                            {getPaymentInfoForLead(lead).status === 'sent' ? 'Resend Payment Method Link' : 'Send Payment Method Link'}
                           </button>
                           <button onClick={() => openAltPaymentModal(lead)} style={secondaryButtonStyle}>
                             Log Alternate Payment
@@ -1297,6 +1297,7 @@ const ClientIntake = ({ user, onBack }) => {
             )}
             <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '14px' }}>
               For {phoneEntryLead.contactName} — while on the phone, read back each field before submitting.
+              Let them know this only saves a payment method on file — they will not be charged today.
             </p>
 
             <PaymentMethodFields

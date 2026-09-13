@@ -157,6 +157,10 @@ const AddPaymentMethod = () => {
             booking sent you this link. Your card or bank information is entered directly into our secure
             payment processor's own form below — it is never seen or stored by Kairos.
           </p>
+          <p style={{ ...paragraphStyle, fontWeight: 700 }}>
+            You will not be charged today or automatically billed — this just saves a payment method on
+            file for when it's needed.
+          </p>
 
           <PaymentMethodFields
             paymentType={paymentType}

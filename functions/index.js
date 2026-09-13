@@ -2594,7 +2594,16 @@ exports.resendPaymentMethodLink = onCall(async (request) => {
     throw new HttpsError('failed-precondition', 'A payment method has already been added for this family.');
   }
 
-  await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+  // Same reasoning as ensureFamilyPaymentMethodRequested — pre-creating the
+  // customer here is opportunistic; attachPaymentMethodByToken creates one
+  // lazily at submit time if it's still missing, so a failure here (e.g.
+  // QuickBooks not connected yet) must not block staff from sending the
+  // link itself.
+  try {
+    await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+  } catch (customerError) {
+    console.error(`Could not pre-create a QuickBooks customer for ${email} (will retry when they submit):`, customerError);
+  }
 
   const paymentLinkToken = crypto.randomUUID();
   const paymentLinkTokenExpiresAt = DateTime.utc().plus({ days: PAYMENT_LINK_TOKEN_TTL_DAYS }).toISO();
@@ -2643,6 +2652,8 @@ const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLink
       <p>To hold your tutoring spot, we ask every family to keep a payment method on file.
       You can securely add a card or bank account here:</p>
       <p><a href="${link}">${link}</a></p>
+      <p><strong>You will not be charged today or automatically billed</strong> — this just keeps a
+      payment method on file for when it's needed.</p>
       <p>If you'd prefer to pay a different way, just let the office know — we just need something on file.</p>
     </body></html>
   `;
@@ -2667,7 +2678,19 @@ const ensureFamilyPaymentMethodRequested = async (lead) => {
     if (!email) return;
 
     const familyRef = getFamilyRef(email);
-    await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+    // Pre-creating the QuickBooks customer here is opportunistic, not
+    // required — attachPaymentMethodByToken already creates one lazily
+    // (family.quickbooksCustomerId || await ensureQuickbooksCustomerForFamily(...))
+    // if it's still missing when the family actually submits. A failure
+    // here (most commonly: QuickBooks hasn't been connected yet) must not
+    // block sending the link itself — the whole point of this step is to
+    // get the "add a payment method" ask out to the family; the connection
+    // can be completed anytime before they click it.
+    try {
+      await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+    } catch (customerError) {
+      console.error(`Could not pre-create a QuickBooks customer for ${email} (will retry when they submit):`, customerError);
+    }
 
     const familySnap = await familyRef.get();
     const family = familySnap.exists ? familySnap.data() : {};
