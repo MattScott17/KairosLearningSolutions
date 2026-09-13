@@ -21,7 +21,7 @@ import {
   logAlternatePaymentMethod,
   resendPaymentMethodLink
 } from '../services/paymentMethodService';
-import { tokenizeCard, tokenizeBankAccount } from '../services/quickbooksPaymentSdk';
+import PaymentMethodFields from '../components/PaymentMethodFields';
 
 const STATUS_LABELS = {
   new: 'New Lead',
@@ -216,15 +216,9 @@ const ClientIntake = ({ user, onBack }) => {
 
   const [phoneEntryLead, setPhoneEntryLead] = useState(null);
   const [phoneEntryType, setPhoneEntryType] = useState('card');
-  const [phoneCardNumber, setPhoneCardNumber] = useState('');
-  const [phoneCardExpMonth, setPhoneCardExpMonth] = useState('');
-  const [phoneCardExpYear, setPhoneCardExpYear] = useState('');
-  const [phoneCardCvc, setPhoneCardCvc] = useState('');
-  const [phoneCardPostalCode, setPhoneCardPostalCode] = useState('');
-  const [phoneBankAccountNumber, setPhoneBankAccountNumber] = useState('');
-  const [phoneBankRoutingNumber, setPhoneBankRoutingNumber] = useState('');
-  const [phoneBankAccountType, setPhoneBankAccountType] = useState('checking');
-  const [phoneBankAccountName, setPhoneBankAccountName] = useState('');
+  const [phoneAccountName, setPhoneAccountName] = useState('');
+  const [phoneAccountType, setPhoneAccountType] = useState('checking');
+  const [phoneFieldsHandle, setPhoneFieldsHandle] = useState(null);
   const [savingPhoneEntry, setSavingPhoneEntry] = useState(false);
   const [phoneEntryError, setPhoneEntryError] = useState('');
 
@@ -480,15 +474,9 @@ const ClientIntake = ({ user, onBack }) => {
   const openPhoneEntryModal = (lead) => {
     setPhoneEntryLead(lead);
     setPhoneEntryType('card');
-    setPhoneCardNumber('');
-    setPhoneCardExpMonth('');
-    setPhoneCardExpYear('');
-    setPhoneCardCvc('');
-    setPhoneCardPostalCode('');
-    setPhoneBankAccountNumber('');
-    setPhoneBankRoutingNumber('');
-    setPhoneBankAccountType('checking');
-    setPhoneBankAccountName(lead.contactName || '');
+    setPhoneAccountName(lead.contactName || '');
+    setPhoneAccountType('checking');
+    setPhoneFieldsHandle(null);
     setPhoneEntryError('');
   };
 
@@ -496,32 +484,20 @@ const ClientIntake = ({ user, onBack }) => {
     e.preventDefault();
     setPhoneEntryError('');
 
-    if (phoneEntryType === 'card') {
-      if (!phoneCardNumber.trim() || !phoneCardExpMonth.trim() || !phoneCardExpYear.trim() || !phoneCardCvc.trim() || !phoneCardPostalCode.trim()) {
-        setPhoneEntryError('Please complete all card fields.');
-        return;
-      }
-    } else if (!phoneBankAccountNumber.trim() || !phoneBankRoutingNumber.trim() || !phoneBankAccountName.trim()) {
-      setPhoneEntryError('Please complete all bank account fields.');
+    if (!phoneFieldsHandle) {
+      setPhoneEntryError('The payment form is still loading — please wait a moment and try again.');
+      return;
+    }
+    if (phoneEntryType === 'ach' && !phoneAccountName.trim()) {
+      setPhoneEntryError('Please enter the name on the account.');
       return;
     }
 
     setSavingPhoneEntry(true);
     try {
       const intuitToken = phoneEntryType === 'card'
-        ? await tokenizeCard({
-          number: phoneCardNumber.trim(),
-          expMonth: phoneCardExpMonth.trim(),
-          expYear: phoneCardExpYear.trim(),
-          cvc: phoneCardCvc.trim(),
-          postalCode: phoneCardPostalCode.trim()
-        })
-        : await tokenizeBankAccount({
-          accountNumber: phoneBankAccountNumber.trim(),
-          routingNumber: phoneBankRoutingNumber.trim(),
-          accountType: phoneBankAccountType,
-          name: phoneBankAccountName.trim()
-        });
+        ? await phoneFieldsHandle.tokenize()
+        : await phoneFieldsHandle.tokenize(phoneAccountType, phoneAccountName.trim());
 
       await attachPaymentMethodForLead({ leadId: phoneEntryLead.id, intuitToken, paymentType: phoneEntryType }, user);
       setSuccess(`Payment method saved for ${phoneEntryLead.contactName}.`);
@@ -1309,9 +1285,10 @@ const ClientIntake = ({ user, onBack }) => {
         )}
       </Modal>
 
-      {/* Phone-Entry Payment Modal — card/bank data is tokenized client-side
-          by Intuit's own script (quickbooksPaymentSdk.js); only the
-          resulting token is ever sent to our backend. */}
+      {/* Phone-Entry Payment Modal — card/bank number fields are Intuit's own
+          hosted iframes (via the shared PaymentMethodFields component);
+          this app's state never holds a raw card/bank number, only the
+          token Intuit's SDK hands back after tokenizing. */}
       <Modal isOpen={!!phoneEntryLead} onClose={() => setPhoneEntryLead(null)} title="Enter Card by Phone" size="sm">
         {phoneEntryLead && (
           <form onSubmit={handlePhoneEntrySubmit}>
@@ -1322,59 +1299,16 @@ const ClientIntake = ({ user, onBack }) => {
               For {phoneEntryLead.contactName} — while on the phone, read back each field before submitting.
             </p>
 
-            <div style={{ display: 'flex', gap: '10px', marginBottom: '14px' }}>
-              <button
-                type="button"
-                onClick={() => setPhoneEntryType('card')}
-                style={{ ...secondaryButtonStyle, flex: 1, ...(phoneEntryType === 'card' ? { border: '2px solid #4e6b35' } : {}) }}
-              >
-                Card
-              </button>
-              <button
-                type="button"
-                onClick={() => setPhoneEntryType('ach')}
-                style={{ ...secondaryButtonStyle, flex: 1, ...(phoneEntryType === 'ach' ? { border: '2px solid #4e6b35' } : {}) }}
-              >
-                Bank (ACH)
-              </button>
-            </div>
-
-            {phoneEntryType === 'card' ? (
-              <>
-                <label style={labelStyle}>Card Number</label>
-                <input style={inputStyle} value={phoneCardNumber} onChange={(e) => setPhoneCardNumber(e.target.value)} required />
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <div style={{ flex: 1 }}>
-                    <label style={labelStyle}>Exp. Month</label>
-                    <input style={inputStyle} value={phoneCardExpMonth} onChange={(e) => setPhoneCardExpMonth(e.target.value)} placeholder="MM" required />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <label style={labelStyle}>Exp. Year</label>
-                    <input style={inputStyle} value={phoneCardExpYear} onChange={(e) => setPhoneCardExpYear(e.target.value)} placeholder="YYYY" required />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <label style={labelStyle}>CVC</label>
-                    <input style={inputStyle} value={phoneCardCvc} onChange={(e) => setPhoneCardCvc(e.target.value)} required />
-                  </div>
-                </div>
-                <label style={labelStyle}>Billing Zip Code</label>
-                <input style={inputStyle} value={phoneCardPostalCode} onChange={(e) => setPhoneCardPostalCode(e.target.value)} required />
-              </>
-            ) : (
-              <>
-                <label style={labelStyle}>Name on Account</label>
-                <input style={inputStyle} value={phoneBankAccountName} onChange={(e) => setPhoneBankAccountName(e.target.value)} required />
-                <label style={labelStyle}>Routing Number</label>
-                <input style={inputStyle} value={phoneBankRoutingNumber} onChange={(e) => setPhoneBankRoutingNumber(e.target.value)} required />
-                <label style={labelStyle}>Account Number</label>
-                <input style={inputStyle} value={phoneBankAccountNumber} onChange={(e) => setPhoneBankAccountNumber(e.target.value)} required />
-                <label style={labelStyle}>Account Type</label>
-                <select style={inputStyle} value={phoneBankAccountType} onChange={(e) => setPhoneBankAccountType(e.target.value)}>
-                  <option value="checking">Checking</option>
-                  <option value="savings">Savings</option>
-                </select>
-              </>
-            )}
+            <PaymentMethodFields
+              paymentType={phoneEntryType}
+              onTypeChange={setPhoneEntryType}
+              accountName={phoneAccountName}
+              onAccountNameChange={setPhoneAccountName}
+              accountType={phoneAccountType}
+              onAccountTypeChange={setPhoneAccountType}
+              onReady={setPhoneFieldsHandle}
+              onError={(err) => setPhoneEntryError(err.message || 'Failed to load the payment form.')}
+            />
 
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
               <button type="button" onClick={() => setPhoneEntryLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>

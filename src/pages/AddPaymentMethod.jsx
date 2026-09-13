@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { getPaymentLinkContext, attachPaymentMethodByToken } from '../services/paymentMethodService';
-import { tokenizeCard, tokenizeBankAccount } from '../services/quickbooksPaymentSdk';
+import PaymentMethodFields from '../components/PaymentMethodFields';
 import KairosLogo from '../components/KairosLogo';
 
 const cardStyle = {
@@ -10,25 +10,6 @@ const cardStyle = {
   boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
   maxWidth: '520px',
   margin: '0 auto'
-};
-
-const inputStyle = {
-  width: '100%',
-  padding: '12px 14px',
-  border: '1px solid #d1d5db',
-  borderRadius: '8px',
-  fontSize: '16px',
-  boxSizing: 'border-box',
-  outline: 'none',
-  marginBottom: '14px'
-};
-
-const labelStyle = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 600,
-  color: '#374151',
-  marginBottom: '6px'
 };
 
 const paragraphStyle = { fontSize: '14px', color: '#374151', lineHeight: 1.6, marginBottom: '12px' };
@@ -45,17 +26,6 @@ const primaryButtonStyle = (disabled) => ({
   opacity: disabled ? 0.6 : 1,
   width: '100%',
   minHeight: '52px'
-});
-
-const tabButtonStyle = (active) => ({
-  flex: 1,
-  padding: '10px',
-  borderRadius: '8px',
-  border: active ? '2px solid #4e6b35' : '1px solid #d1d5db',
-  backgroundColor: active ? '#f0f5ec' : 'white',
-  color: '#374151',
-  fontWeight: 600,
-  cursor: 'pointer'
 });
 
 const getTokenFromUrl = () => {
@@ -78,17 +48,9 @@ const AddPaymentMethod = () => {
   const [submitted, setSubmitted] = useState(false);
 
   const [paymentType, setPaymentType] = useState('card');
-
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpMonth, setCardExpMonth] = useState('');
-  const [cardExpYear, setCardExpYear] = useState('');
-  const [cardCvc, setCardCvc] = useState('');
-  const [cardPostalCode, setCardPostalCode] = useState('');
-
-  const [bankAccountNumber, setBankAccountNumber] = useState('');
-  const [bankRoutingNumber, setBankRoutingNumber] = useState('');
-  const [bankAccountType, setBankAccountType] = useState('checking');
-  const [bankAccountName, setBankAccountName] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [accountType, setAccountType] = useState('checking');
+  const [fieldsHandle, setFieldsHandle] = useState(null);
 
   useEffect(() => {
     const token = getTokenFromUrl();
@@ -102,7 +64,7 @@ const AddPaymentMethod = () => {
         setStatus(result.status);
         if (result.status === 'ok') {
           setContext(result);
-          setBankAccountName(result.contactName || '');
+          setAccountName(result.contactName || '');
         }
       })
       .catch((err) => {
@@ -116,32 +78,20 @@ const AddPaymentMethod = () => {
     e.preventDefault();
     setError('');
 
-    if (paymentType === 'card') {
-      if (!cardNumber.trim() || !cardExpMonth.trim() || !cardExpYear.trim() || !cardCvc.trim() || !cardPostalCode.trim()) {
-        setError('Please complete all card fields.');
-        return;
-      }
-    } else if (!bankAccountNumber.trim() || !bankRoutingNumber.trim() || !bankAccountName.trim()) {
-      setError('Please complete all bank account fields.');
+    if (!fieldsHandle) {
+      setError('The payment form is still loading — please wait a moment and try again.');
+      return;
+    }
+    if (paymentType === 'ach' && !accountName.trim()) {
+      setError('Please enter the name on the account.');
       return;
     }
 
     setSubmitting(true);
     try {
       const intuitToken = paymentType === 'card'
-        ? await tokenizeCard({
-          number: cardNumber.trim(),
-          expMonth: cardExpMonth.trim(),
-          expYear: cardExpYear.trim(),
-          cvc: cardCvc.trim(),
-          postalCode: cardPostalCode.trim()
-        })
-        : await tokenizeBankAccount({
-          accountNumber: bankAccountNumber.trim(),
-          routingNumber: bankRoutingNumber.trim(),
-          accountType: bankAccountType,
-          name: bankAccountName.trim()
-        });
+        ? await fieldsHandle.tokenize()
+        : await fieldsHandle.tokenize(accountType, accountName.trim());
 
       await attachPaymentMethodByToken({
         token: getTokenFromUrl(),
@@ -204,60 +154,20 @@ const AddPaymentMethod = () => {
           <p style={paragraphStyle}>
             Hi {context.contactName || 'there'} — to hold your family's tutoring spot, we ask every family
             to keep a payment method on file. This covers all of your children, not just the one whose
-            booking sent you this link. Your card or bank information is sent directly and securely to our
-            payment processor — it is never seen or stored by Kairos.
+            booking sent you this link. Your card or bank information is entered directly into our secure
+            payment processor's own form below — it is never seen or stored by Kairos.
           </p>
 
-          <div style={{ display: 'flex', gap: '10px', marginBottom: '18px' }}>
-            <button type="button" style={tabButtonStyle(paymentType === 'card')} onClick={() => setPaymentType('card')}>
-              Credit / Debit Card
-            </button>
-            <button type="button" style={tabButtonStyle(paymentType === 'ach')} onClick={() => setPaymentType('ach')}>
-              Bank Account (ACH)
-            </button>
-          </div>
-
-          {paymentType === 'card' ? (
-            <>
-              <label style={labelStyle}>Card Number *</label>
-              <input style={inputStyle} value={cardNumber} onChange={(e) => setCardNumber(e.target.value)} inputMode="numeric" required />
-
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <div style={{ flex: 1 }}>
-                  <label style={labelStyle}>Exp. Month *</label>
-                  <input style={inputStyle} value={cardExpMonth} onChange={(e) => setCardExpMonth(e.target.value)} placeholder="MM" inputMode="numeric" required />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <label style={labelStyle}>Exp. Year *</label>
-                  <input style={inputStyle} value={cardExpYear} onChange={(e) => setCardExpYear(e.target.value)} placeholder="YYYY" inputMode="numeric" required />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <label style={labelStyle}>CVC *</label>
-                  <input style={inputStyle} value={cardCvc} onChange={(e) => setCardCvc(e.target.value)} inputMode="numeric" required />
-                </div>
-              </div>
-
-              <label style={labelStyle}>Billing Zip Code *</label>
-              <input style={inputStyle} value={cardPostalCode} onChange={(e) => setCardPostalCode(e.target.value)} inputMode="numeric" required />
-            </>
-          ) : (
-            <>
-              <label style={labelStyle}>Name on Account *</label>
-              <input style={inputStyle} value={bankAccountName} onChange={(e) => setBankAccountName(e.target.value)} required />
-
-              <label style={labelStyle}>Routing Number *</label>
-              <input style={inputStyle} value={bankRoutingNumber} onChange={(e) => setBankRoutingNumber(e.target.value)} inputMode="numeric" required />
-
-              <label style={labelStyle}>Account Number *</label>
-              <input style={inputStyle} value={bankAccountNumber} onChange={(e) => setBankAccountNumber(e.target.value)} inputMode="numeric" required />
-
-              <label style={labelStyle}>Account Type</label>
-              <select style={inputStyle} value={bankAccountType} onChange={(e) => setBankAccountType(e.target.value)}>
-                <option value="checking">Checking</option>
-                <option value="savings">Savings</option>
-              </select>
-            </>
-          )}
+          <PaymentMethodFields
+            paymentType={paymentType}
+            onTypeChange={setPaymentType}
+            accountName={accountName}
+            onAccountNameChange={setAccountName}
+            accountType={accountType}
+            onAccountTypeChange={setAccountType}
+            onReady={setFieldsHandle}
+            onError={(err) => setError(err.message || 'Failed to load the payment form.')}
+          />
         </div>
 
         <div style={cardStyle}>

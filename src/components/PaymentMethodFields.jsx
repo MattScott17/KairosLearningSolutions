@@ -1,0 +1,155 @@
+import { useEffect, useRef } from 'react';
+import { mountCardFields, mountBankFields } from '../services/quickbooksPaymentSdk';
+
+// Shared by the public /add-payment-method page and the staff phone-entry
+// modal — one form, one mount lifecycle, instead of two hand-copied
+// duplicates. Card/bank number fields render as Intuit-hosted iframes
+// mounted into the container divs below; this component's own state only
+// ever holds the non-sensitive fields (account type, name on account) —
+// never a card number, CVC, or bank account/routing number.
+let mountCounter = 0;
+
+const inputStyle = {
+  width: '100%',
+  padding: '12px 14px',
+  border: '1px solid #d1d5db',
+  borderRadius: '8px',
+  fontSize: '16px',
+  boxSizing: 'border-box',
+  outline: 'none',
+  marginBottom: '14px'
+};
+
+const labelStyle = {
+  display: 'block',
+  fontSize: '13px',
+  fontWeight: 600,
+  color: '#374151',
+  marginBottom: '6px'
+};
+
+const tabButtonStyle = (active) => ({
+  flex: 1,
+  padding: '10px',
+  borderRadius: '8px',
+  border: active ? '2px solid #4e6b35' : '1px solid #d1d5db',
+  backgroundColor: active ? '#f0f5ec' : 'white',
+  color: '#374151',
+  fontWeight: 600,
+  cursor: 'pointer'
+});
+
+// Intuit's hosted iframe renders inside this container to whatever size it
+// needs — the fixed height/border here is just a placeholder frame so the
+// form doesn't jump once the SDK mounts into it.
+const hostedFieldContainerStyle = {
+  ...inputStyle,
+  padding: 0,
+  minHeight: '44px'
+};
+
+const PaymentMethodFields = ({
+  paymentType,
+  onTypeChange,
+  accountName,
+  onAccountNameChange,
+  accountType,
+  onAccountTypeChange,
+  onReady,
+  onError
+}) => {
+  const idPrefixRef = useRef(null);
+  if (!idPrefixRef.current) {
+    mountCounter += 1;
+    idPrefixRef.current = `pm-${mountCounter}`;
+  }
+  const idPrefix = idPrefixRef.current;
+  const handleRef = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const mount = async () => {
+      try {
+        handleRef.current?.destroy();
+        const handle = paymentType === 'card'
+          ? await mountCardFields({
+            number: `${idPrefix}-card-number`,
+            expiry: `${idPrefix}-card-expiry`,
+            cvc: `${idPrefix}-card-cvc`,
+            postalCode: `${idPrefix}-card-postal`
+          })
+          : await mountBankFields({
+            accountNumber: `${idPrefix}-bank-account`,
+            routingNumber: `${idPrefix}-bank-routing`
+          });
+        if (cancelled) return;
+        handleRef.current = handle;
+        onReady(handle);
+      } catch (err) {
+        if (!cancelled) onError(err);
+      }
+    };
+    mount();
+
+    return () => {
+      cancelled = true;
+      handleRef.current?.destroy();
+      handleRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentType, idPrefix]);
+
+  return (
+    <>
+      <div style={{ display: 'flex', gap: '10px', marginBottom: '14px' }}>
+        <button type="button" style={tabButtonStyle(paymentType === 'card')} onClick={() => onTypeChange('card')}>
+          Credit / Debit Card
+        </button>
+        <button type="button" style={tabButtonStyle(paymentType === 'ach')} onClick={() => onTypeChange('ach')}>
+          Bank Account (ACH)
+        </button>
+      </div>
+
+      {paymentType === 'card' ? (
+        <>
+          <label style={labelStyle}>Card Number *</label>
+          <div id={`${idPrefix}-card-number`} style={hostedFieldContainerStyle} />
+
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <div style={{ flex: 1 }}>
+              <label style={labelStyle}>Expiration *</label>
+              <div id={`${idPrefix}-card-expiry`} style={hostedFieldContainerStyle} />
+            </div>
+            <div style={{ flex: 1 }}>
+              <label style={labelStyle}>CVC *</label>
+              <div id={`${idPrefix}-card-cvc`} style={hostedFieldContainerStyle} />
+            </div>
+          </div>
+
+          <label style={labelStyle}>Billing Zip Code *</label>
+          <div id={`${idPrefix}-card-postal`} style={hostedFieldContainerStyle} />
+        </>
+      ) : (
+        <>
+          <label style={labelStyle}>Name on Account *</label>
+          <input style={inputStyle} value={accountName} onChange={(e) => onAccountNameChange(e.target.value)} required />
+
+          <label style={labelStyle}>Routing Number *</label>
+          <div id={`${idPrefix}-bank-routing`} style={hostedFieldContainerStyle} />
+
+          <label style={labelStyle}>Account Number *</label>
+          <div id={`${idPrefix}-bank-account`} style={hostedFieldContainerStyle} />
+
+          <label style={labelStyle}>Account Type</label>
+          <select style={inputStyle} value={accountType} onChange={(e) => onAccountTypeChange(e.target.value)}>
+            <option value="checking">Checking</option>
+            <option value="savings">Savings</option>
+          </select>
+        </>
+      )}
+    </>
+  );
+};
+
+export default PaymentMethodFields;

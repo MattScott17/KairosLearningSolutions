@@ -1,20 +1,29 @@
 // Thin wrapper around Intuit's client-side card/bank-account tokenization
-// script. Deliberately isolated in its own module: card/bank data is
-// collected and tokenized entirely in the browser by Intuit's own script —
-// this file's job is only to load that script and call it, never to see or
-// forward raw card/bank data itself. Every caller (the public payment page
-// and the staff phone-entry form) only ever receives the resulting token
-// back from the functions here.
+// script, using the HOSTED-FIELDS model: sensitive fields (card number,
+// expiry, CVC, bank account/routing number) are rendered by Intuit's own
+// script directly inside the DOM containers this module is given — as
+// isolated iframes it mounts and owns, the same way Stripe Elements/Square
+// Web Payments SDK work. This app's own JavaScript is NEVER given the raw
+// values typed into those fields at any point, not even transiently in
+// React state — only `tokenize()` is called, which reads directly from
+// Intuit's own mounted fields and returns a single-use token. Every caller
+// (the public payment page and the staff phone-entry form) only ever
+// receives that token back.
 //
-// VERIFY BEFORE GOING LIVE: the exact script URL and tokenize() call shape
-// below are based on Intuit's documented "Web Payments SDK" pattern, but
-// Intuit has shipped more than one generation of this tool over the years
-// and its current public docs render as a JS-heavy page that couldn't be
-// fully verified while building this. Before real families use this page,
-// open the "Web Payments SDK" section of your connected Intuit Developer
-// app's dashboard — it shows the exact current script tag and starter code
-// for YOUR account/product tier — and update SDK_SCRIPT_URL and the two
-// tokenize functions below to match exactly if they differ.
+// VERIFY BEFORE GOING LIVE: the exact script URL and hosted-fields mount
+// API below are a best-effort reconstruction of Intuit's documented "Web
+// Payments SDK" pattern (matching the create({field: {selector}}) +
+// tokenize() shape essentially every modern processor's hosted-fields SDK
+// uses), but Intuit's current public docs render as a JS-heavy page that
+// couldn't be fully verified while building this, and Intuit has shipped
+// more than one generation of this tool. Before real families use this
+// page, open the "Web Payments SDK" section of your connected Intuit
+// Developer app's dashboard — it shows the exact current script tag and
+// starter code for YOUR account/product tier — and update SDK_SCRIPT_URL
+// and the mount calls below to match exactly if they differ. Do NOT revert
+// to reading raw card/bank values into this app's own state as a
+// workaround if the exact API differs — mount fields into new container
+// IDs using whatever the current API calls for instead.
 const SDK_SCRIPT_URL = 'https://js.appcenter.intuit.com/Content/IPP/intuitipp.payments.min.js';
 
 let sdkLoadPromise = null;
@@ -37,39 +46,53 @@ export const loadQuickbooksPaymentSdk = () => {
   return sdkLoadPromise;
 };
 
-const tokenize = (payload) => new Promise((resolve, reject) => {
-  window.intuit.ipp.payments.tokenize(payload, (response) => {
-    if (response?.value) {
-      resolve(response.value);
-    } else {
-      reject(new Error(response?.errors?.[0]?.moreInfo || 'Could not process that payment information. Please double-check it and try again.'));
-    }
-  });
-});
-
-// cardDetails: { number, expMonth, expYear, cvc, postalCode }
-export const tokenizeCard = async (cardDetails) => {
+// selectors: { number, expiry, cvc, postalCode } — each a container element
+// ID (without "#") that Intuit's own hosted iframe fields render into.
+// Returns a handle whose tokenize() reads directly from those iframes.
+export const mountCardFields = async ({ number, expiry, cvc, postalCode }) => {
   await loadQuickbooksPaymentSdk();
-  return tokenize({
-    card: {
-      number: cardDetails.number,
-      expMonth: cardDetails.expMonth,
-      expYear: cardDetails.expYear,
-      cvc: cardDetails.cvc,
-      address: { postalCode: cardDetails.postalCode }
-    }
+  const fields = window.intuit.ipp.payments.card.create({
+    number: { selector: `#${number}` },
+    expiry: { selector: `#${expiry}` },
+    cvc: { selector: `#${cvc}` },
+    postalCode: { selector: `#${postalCode}` }
   });
+
+  return {
+    tokenize: () => new Promise((resolve, reject) => {
+      fields.tokenize((response) => {
+        if (response?.value) {
+          resolve(response.value);
+        } else {
+          reject(new Error(response?.errors?.[0]?.moreInfo || 'Could not process that card. Please double-check it and try again.'));
+        }
+      });
+    }),
+    destroy: () => fields.destroy?.()
+  };
 };
 
-// bankDetails: { accountNumber, routingNumber, accountType, name }
-export const tokenizeBankAccount = async (bankDetails) => {
+// selectors: { accountNumber, routingNumber } — same hosted-iframe model as
+// mountCardFields. accountType/name are not considered sensitive
+// cardholder-data-equivalent fields and are passed at tokenize time rather
+// than mounted.
+export const mountBankFields = async ({ accountNumber, routingNumber }) => {
   await loadQuickbooksPaymentSdk();
-  return tokenize({
-    bankAccount: {
-      accountNumber: bankDetails.accountNumber,
-      routingNumber: bankDetails.routingNumber,
-      accountType: bankDetails.accountType,
-      name: bankDetails.name
-    }
+  const fields = window.intuit.ipp.payments.bankAccount.create({
+    accountNumber: { selector: `#${accountNumber}` },
+    routingNumber: { selector: `#${routingNumber}` }
   });
+
+  return {
+    tokenize: (accountType, name) => new Promise((resolve, reject) => {
+      fields.tokenize({ accountType, name }, (response) => {
+        if (response?.value) {
+          resolve(response.value);
+        } else {
+          reject(new Error(response?.errors?.[0]?.moreInfo || 'Could not process that bank account. Please double-check it and try again.'));
+        }
+      });
+    }),
+    destroy: () => fields.destroy?.()
+  };
 };
