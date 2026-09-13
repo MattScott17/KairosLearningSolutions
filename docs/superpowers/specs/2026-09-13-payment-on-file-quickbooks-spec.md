@@ -26,12 +26,13 @@ When a new client is booked for their first tutoring session, Kairos needs a pay
 
 - **QuickBooks OAuth tokens live in `secureSettings`**, the same Cloud-Functions-only collection already storing the Resend, Mailchimp, and QuickBooks client credentials. New fields: `quickbooksAccessToken`, `quickbooksRefreshToken`, `quickbooksRealmId`, `quickbooksTokenExpiresAt`.
 - **The OAuth callback must be an `onRequest` HTTP function, not `onCall`** — Intuit redirects the user's browser via a GET request with `code`, `realmId`, and `state` query params; there's no way for a callable function to receive that. This is the app's second unauthenticated-by-necessity endpoint (after the waiver-signing pair) — protected by validating the `state` parameter against a value generated and stored (short-lived, in `secureSettings`) when the flow was initiated, closing the CSRF window that a bare authorization-code callback would otherwise have.
-- **A token-refresh helper (`getValidQuickbooksAccessToken`)** runs before every QuickBooks API call — checks `quickbooksTokenExpiresAt`, and if expired or near-expiry, calls Intuit's token-refresh endpoint first, updating the stored access token (and refresh token, which Intuit rotates on each refresh) before proceeding. Every function that talks to QuickBooks routes through this rather than reading the stored access token directly.
-- **QuickBooks Customer ID lives on the `students` collection**, not `leads` — mirrors the existing `hasSignedWaiver` field placement reasoning: students persist across a family's whole relationship with Kairos, leads are single point-in-time intake records that get archived/lost. A lead's payment flow looks up its linked student's `quickbooksCustomerId`, creating one if absent.
+- **A token-refresh helper (`getValidQuickbooksAccessToken`)** runs before every QuickBooks API call — checks `quickbooksTokenExpiresAt`, and if still valid, returns the stored access token directly (the fast path, no network call). If expired/near-expiry, it captures the currently-stored `quickbooksRefreshToken` value first, calls Intuit's token-refresh endpoint with it, then persists the new access/refresh token pair **only inside a transaction that re-checks the stored refresh token still matches the captured value** — the exact same pre-read-then-compare-and-swap pattern `sendWaiverEmail` already uses to close its resend race. **Changed based on challenger finding:** the original design had no guard against two near-simultaneous callers both refreshing with the same (about-to-be-rotated) refresh token, which could leave the connection broken until manual reconnection. If the compare-and-swap loses (another caller already refreshed first), this caller discards its own refresh result and re-reads the now-current, already-valid tokens instead of persisting a stale pair — the other caller's successful refresh is still good to use.
+- **QuickBooks Customer ID lives in a new locked-down `studentPayments/{studentId}` collection** (Cloud-Functions-only, `allow read, write: if false` — same shape as `studentWaivers`), NOT on the open `students` collection. **Changed based on challenger finding:** `students` has `allow read: if true; allow write: if true;` in firestore.rules — any client can write any field there with no Cloud Function involved. `hasSignedWaiver` is deliberately left there only because it's non-sensitive; a live pointer used to attach real payment methods to a specific QuickBooks customer is exactly the kind of field this app's own established convention (see `studentWaivers`) says belongs in a locked-down collection instead. A lead's payment flow looks up its linked student's `studentPayments` doc, creating one (and a QuickBooks customer) if absent.
 - **The public payment-method link reuses the exact token model already proven for waiver signing**: a `crypto.randomUUID()` token stored on the lead (`paymentLinkToken`/`paymentLinkTokenExpiresAt`), looked up by exact match, checked for expiry, with the same IP-based rate limiting (`assertPinAttemptsAllowed`/`recordPinAttemptResult`) added to `signWaiverByToken` this session applied here too — this is the app's third and fourth unauthenticated endpoints (`getPaymentLinkContext`, `attachPaymentMethodByToken`), so the same hardening is mandatory, not optional.
 - **Card/bank data never reaches our backend in any form.** Both the public link page and the staff phone-entry page load Intuit's Web Payments SDK client-side and call it directly from the browser; our Cloud Functions only ever receive the short-lived, single-use token Intuit's SDK returns — never a card number, CVV, or bank account/routing number. This is a hard constraint, not a preference: violating it puts Kairos in PCI-DSS scope, which this app must never do.
 - **Automatic triggering lives in the backend, not the frontend** — `sendPaymentMethodLink`-equivalent logic is called from inside both `confirmLeadScheduling` and `markLeadScheduled` (mirroring exactly how `upsertLeadCalendarEvent` is already called from both), as a best-effort step that can't fail the booking action itself. This guarantees the payment link goes out regardless of which of the two existing booking UI paths was used, instead of requiring the frontend to remember to trigger it from two different places.
 - **No gating.** Booking, scheduling, and session status are completely unaffected by payment-method status, matching the existing waiver-signing precedent exactly.
+- **`ensureQuickbooksCustomerForStudent` claims intent before making the external API call**, not just after. **Changed based on challenger finding:** `findOrCreateStudentForLead` can dedupe two different leads onto the same student, so two near-simultaneous bookings for that student could both see "no `quickbooksCustomerId` yet" and both create a QuickBooks customer, orphaning a duplicate. The helper now: (1) in a transaction, reads the `studentPayments/{studentId}` doc — if `quickbooksCustomerId` already exists, return it immediately; if a `customerCreationClaimedAt` timestamp exists and is less than 30 seconds old, another call is already in flight; otherwise claim it by writing `customerCreationClaimedAt: now`. (2) A caller that finds an in-flight claim polls the doc a few times over ~3 seconds waiting for `quickbooksCustomerId` to appear; if it never does (the other call failed), it clears the stale claim and proceeds to create one itself. This bounds the race to a rare, self-healing worst case (one duplicate customer, requiring manual cleanup in QuickBooks) rather than leaving it unhandled — the same class of accepted, documented tradeoff this app already makes for the waiver double-submit race.
 
 ### Data Model Changes
 
@@ -41,8 +42,9 @@ When a new client is booked for their first tutoring session, Kairos needs a pay
 - `paymentLinkTokenExpiresAt`: ISO string | null
 - `paymentDeclinedNote`: string | null (free text, set when staff logs an alternate payment arrangement)
 
-**`students`** — new field:
+**`studentPayments/{studentId}`** (new collection, Cloud-Functions-only — `allow read, write: if false`, same shape as `studentWaivers`):
 - `quickbooksCustomerId`: string | null
+- `customerCreationClaimedAt`: ISO string | null (transient claim-then-act marker, cleared once `quickbooksCustomerId` is set)
 
 **`secureSettings`** (Cloud-Functions-only, already exists) — new fields:
 - `quickbooksAccessToken`, `quickbooksRefreshToken`, `quickbooksRealmId`, `quickbooksTokenExpiresAt`
@@ -53,14 +55,14 @@ When a new client is booked for their first tutoring session, Kairos needs a pay
 
 ### API Changes
 
-New Cloud Functions in `functions/index.js`://
+New Cloud Functions in `functions/index.js`:
 - `getQuickbooksAuthUrl` (owner-gated, `onCall`) — builds and returns the Intuit consent-screen URL, generating and storing a CSRF `state` value.
 - `quickbooksOAuthCallback` (`onRequest`, public — Intuit redirects here) — validates `state`, exchanges the `code` for tokens, stores them, redirects back to the Admin Panel with a success/failure indicator in the query string.
 - `getPaymentLinkContext` (public `onCall`, no auth — token is the authorization) — mirrors `getWaiverSigningContext`: looks up the lead by `paymentLinkToken`, returns prefill context or a status (`not_found`/`expired`/`already_completed`).
 - `attachPaymentMethodByToken` (public `onCall`, no auth — token is the authorization) — mirrors `signWaiverByToken`'s structure: re-validates the token/expiry, ensures a QuickBooks customer exists for the linked student, calls the QuickBooks Payments API to attach the Intuit-issued payment token as a payment method on that customer, marks the lead `paymentMethodStatus: 'completed'`.
 - `attachPaymentMethodForLead` (owner/staff-gated `onCall`) — the phone-entry equivalent of the above; same underlying attach logic, gated by PIN/session instead of a link token.
 - `logAlternatePaymentMethod` (owner-gated `onCall`) — sets `paymentDeclinedNote` and `paymentMethodStatus: 'declined_note'`.
-- Internal (not exported) shared helpers: `getValidQuickbooksAccessToken()`, `ensureQuickbooksCustomerForStudent(studentId)`, `attachPaymentMethodToQuickbooksCustomer(customerId, intuitToken, type)` — used by both the public and staff-gated attach functions, so the actual QuickBooks API interaction exists in exactly one place.
+- Internal (not exported) shared helpers: `getValidQuickbooksAccessToken()` (with the compare-and-swap refresh guard described above), `ensureQuickbooksCustomerForStudent(studentId)` (with the claim-then-act guard described above), `attachPaymentMethodToQuickbooksCustomer(customerId, intuitToken, type)` — used by both the public and staff-gated attach functions, so the actual QuickBooks API interaction exists in exactly one place.
 
 ### UI Changes
 
@@ -101,39 +103,44 @@ Existing code that MUST be used — do not recreate:
 
 ## Implementation Plan
 
-### Step 1: QuickBooks OAuth connect flow
+### Step 1: firestore.rules — lock down the new `studentPayments` collection
+- **Files:** Modify `firestore.rules`
+- **Add:** `match /studentPayments/{studentId} { allow read, write: if false; }`, placed alongside the existing `studentWaivers` block.
+- **Watch out:** deploy rules before deploying any function that writes to this collection, or the first live write attempt fails — same ordering this app already follows for `studentWaivers`.
+
+### Step 2: QuickBooks OAuth connect flow
 - **Files:** Modify `functions/index.js`
-- **Add:** `getQuickbooksAuthUrl` (owner-gated `onCall`), `quickbooksOAuthCallback` (`onRequest`), `getValidQuickbooksAccessToken()` (internal helper with refresh logic)
-- **Reuse:** `getSecureSettingsRef()`, `getAuthorizedOwner`
+- **Add:** `getQuickbooksAuthUrl` (owner-gated `onCall`), `quickbooksOAuthCallback` (`onRequest`), `getValidQuickbooksAccessToken()` (internal helper with the compare-and-swap refresh guard described in Architecture Decisions)
+- **Reuse:** `getSecureSettingsRef()`, `getAuthorizedOwner`, the pre-read-then-compare-and-swap transaction pattern from `sendWaiverEmail`
 - **Watch out:** The redirect URI used in the auth URL must EXACTLY match one registered in the Intuit Developer app's "Redirect URIs" list, or the OAuth flow fails outright — confirm the deployed callback URL (`https://us-central1-kairostimetracker.cloudfunctions.net/quickbooksOAuthCallback`) is registered there before testing live.
 
-### Step 2: QuickBooks Customer creation helper
+### Step 3: QuickBooks Customer creation helper
 - **Files:** Modify `functions/index.js`
-- **Add:** `ensureQuickbooksCustomerForStudent(studentId)` internal helper — reads the student doc, reuses `quickbooksCustomerId` if already set, otherwise calls QuickBooks's Customer API to create one and persists the ID back onto the student doc.
-- **Reuse:** `getValidQuickbooksAccessToken()` from Step 1.
+- **Add:** `ensureQuickbooksCustomerForStudent(studentId)` internal helper — reads `studentPayments/{studentId}` (with the claim-then-act guard described in Architecture Decisions), reuses `quickbooksCustomerId` if already set, otherwise calls QuickBooks's Customer API to create one and persists the ID.
+- **Reuse:** `getValidQuickbooksAccessToken()` from Step 2.
 - **Watch out:** QuickBooks's Customer API requires at least a `DisplayName`; duplicate `DisplayName`s are rejected by QuickBooks itself — if a genuine duplicate name collision occurs, handle that error explicitly rather than letting it surface as an opaque failure.
 
-### Step 3: Payment-method attach helper + public/staff Cloud Functions
+### Step 4: Payment-method attach helper + public/staff Cloud Functions
 - **Files:** Modify `functions/index.js`
 - **Add:** `attachPaymentMethodToQuickbooksCustomer(customerId, intuitToken, type)` internal helper; `getPaymentLinkContext`, `attachPaymentMethodByToken` (public), `attachPaymentMethodForLead` (staff-gated), `logAlternatePaymentMethod` (owner-gated)
 - **Reuse:** the exact token-lookup/expiry-check/rate-limit pattern from `getWaiverSigningContext`/`signWaiverByToken`
 - **Watch out:** apply the same IP-based rate limiting and field-length bounds to these new public endpoints that were added to the waiver endpoints this session — do not ship these without it.
 
-### Step 4: Hook automatic link-sending into the two booking paths
+### Step 5: Hook automatic link-sending into the two booking paths
 - **Files:** Modify `functions/index.js` (`confirmLeadScheduling`, `markLeadScheduled`)
 - **Reuse:** the exact best-effort, never-throws call pattern already used for `upsertLeadCalendarEvent` in both functions.
 - **Watch out:** this must not throw and must not block the booking action itself if QuickBooks/Resend is unreachable — wrap in try/catch like every other best-effort post-commit step in this file.
 
-### Step 5: Public payment-method page
+### Step 6: Public payment-method page
 - **Files:** New `src/pages/AddPaymentMethod.jsx`; modify `src/App.jsx`, new `src/services/paymentMethodService.js`
 - **Reuse:** `SignWaiver.jsx`'s structure and state machine directly; the `/sign-waiver` route-splitting pattern in `App.jsx`.
 - **Watch out:** the Intuit Web Payments SDK script tag needs to load before the SDK is invoked — mirror how this app already gates on a loading state before rendering the interactive form.
 
-### Step 6: Staff phone-entry UI + ClientIntake wiring
+### Step 7: Staff phone-entry UI + ClientIntake wiring
 - **Files:** Modify `src/pages/ClientIntake.jsx`; new phone-entry modal component
 - **Reuse:** the existing waiver badge/button UI pattern in `ClientIntake.jsx` as the direct template.
 
-### Step 7: Admin Panel "Connect to QuickBooks" UI
+### Step 8: Admin Panel "Connect to QuickBooks" UI
 - **Files:** Modify `src/pages/AdminPanel.jsx`
 - **Reuse:** existing settings-area button patterns already in this file.
 
@@ -150,7 +157,9 @@ Existing code that MUST be used — do not recreate:
 - [ ] QuickBooks access/refresh tokens are stored only in `secureSettings`, never in the public `settings` doc or any client-readable collection.
 - [ ] `quickbooksOAuthCallback`'s `state` parameter is validated against a server-stored value before any token exchange occurs (CSRF protection).
 - [ ] The payment-link-sending step in both `confirmLeadScheduling` and `markLeadScheduled` is wrapped in try/catch and cannot fail the booking action itself.
-- [ ] `ensureQuickbooksCustomerForStudent` reuses an existing `quickbooksCustomerId` on the student doc rather than creating a duplicate QuickBooks customer on repeated calls.
+- [ ] `ensureQuickbooksCustomerForStudent` reuses an existing `quickbooksCustomerId` from `studentPayments/{studentId}` rather than creating a duplicate QuickBooks customer on repeated (or concurrent) calls, via the claim-then-act guard described in Architecture Decisions.
+- [ ] `quickbooksCustomerId` and `customerCreationClaimedAt` live in the locked-down `studentPayments` collection (`allow read, write: if false` in firestore.rules) — never as a field on the open `students` collection.
+- [ ] `getValidQuickbooksAccessToken`'s refresh path uses a pre-read-then-compare-and-swap transaction before persisting new tokens, so two near-simultaneous callers can't both refresh with the same rotating refresh token and break the connection.
 - [ ] No new helper, utility, or component duplicates functionality that already exists in the codebase — every item from the Reuse Inventory above is imported, not recreated.
 - [ ] Every new exported Cloud Function has at least one caller (grep-verifiable) — no dead code shipped.
 - [ ] Booking/scheduling flows are completely unaffected by payment-method status — no gating logic added anywhere.
