@@ -13,7 +13,7 @@ import {
   getAllEntries,
   createManualEntry
 } from '../services/timeEntriesService';
-import { getSettings, updateSettings, updateResendApiKey } from '../services/settingsService';
+import { getSettings, updateSettings, updateResendApiKey, updateQuickbooksCredentials, getQuickbooksAuthUrl } from '../services/settingsService';
 import {
   generatePayPeriodReport,
   generateCSV,
@@ -39,6 +39,9 @@ const AdminPanel = ({ user, onBack }) => {
   const [tutorSubjects, setTutorSubjects] = useState([]);
   const [newSubject, setNewSubject] = useState('');
   const [resendApiKey, setResendApiKey] = useState('');
+  const [quickbooksClientId, setQuickbooksClientId] = useState('');
+  const [quickbooksClientSecret, setQuickbooksClientSecret] = useState('');
+  const [connectingQuickbooks, setConnectingQuickbooks] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [employees, setEmployees] = useState([]);
@@ -127,6 +130,25 @@ const AdminPanel = ({ user, onBack }) => {
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
+  }, []);
+
+  // quickbooksOAuthCallback redirects the browser back here with a query
+  // param after the owner approves (or denies) the consent screen — this is
+  // a top-level navigation, not something the connect button's own
+  // try/catch can observe. Read it once, then strip it from the URL so a
+  // page refresh doesn't re-show the same message.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const quickbooksConnected = params.get('quickbooksConnected');
+    if (quickbooksConnected === 'true') {
+      setSuccess('QuickBooks connected successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } else if (quickbooksConnected === 'false') {
+      setError(`Failed to connect to QuickBooks (${params.get('reason') || 'unknown error'}).`);
+    }
+    if (quickbooksConnected !== null) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
   }, []);
 
   useEffect(() => {
@@ -463,12 +485,32 @@ const AdminPanel = ({ user, onBack }) => {
         setResendApiKey('');
       }
 
+      if (quickbooksClientId.trim() && quickbooksClientSecret.trim()) {
+        await updateQuickbooksCredentials(quickbooksClientId.trim(), quickbooksClientSecret.trim(), user);
+        newSettings.hasQuickbooksCredentials = true;
+        setQuickbooksClientId('');
+        setQuickbooksClientSecret('');
+      }
+
       setSettings(newSettings);
       setShowSettingsModal(false);
       setSuccess('Settings saved successfully!');
       setTimeout(() => setSuccess(''), 3000);
     } catch {
       setError('Failed to save settings');
+    }
+  };
+
+  const handleConnectQuickbooks = async () => {
+    setConnectingQuickbooks(true);
+    setError('');
+    try {
+      const url = await getQuickbooksAuthUrl(user);
+      window.location.href = url;
+    } catch (err) {
+      console.error('Failed to start QuickBooks connection:', err);
+      setError(err.message || 'Failed to start QuickBooks connection.');
+      setConnectingQuickbooks(false);
     }
   };
 
@@ -1915,6 +1957,42 @@ const AdminPanel = ({ user, onBack }) => {
               <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
                 Get your API key from resend.com/api-keys
               </p>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                QuickBooks Client ID {settings?.hasQuickbooksCredentials && <span style={{ color: '#16a34a', fontWeight: 400 }}>(configured)</span>}
+              </label>
+              <input
+                type="password"
+                value={quickbooksClientId}
+                onChange={(e) => setQuickbooksClientId(e.target.value)}
+                style={inputStyle}
+                placeholder={settings?.hasQuickbooksCredentials ? 'Leave blank to keep current' : 'Client ID from the Intuit Developer dashboard'}
+              />
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px', marginTop: '10px' }}>
+                QuickBooks Client Secret
+              </label>
+              <input
+                type="password"
+                value={quickbooksClientSecret}
+                onChange={(e) => setQuickbooksClientSecret(e.target.value)}
+                style={inputStyle}
+                placeholder={settings?.hasQuickbooksCredentials ? 'Leave blank to keep current' : 'Client Secret from the Intuit Developer dashboard'}
+              />
+              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px', marginBottom: '10px' }}>
+                Get these from developer.intuit.com under your app's Keys and credentials. Save settings
+                after entering both, then use the button below to connect.
+              </p>
+              <button
+                type="button"
+                onClick={handleConnectQuickbooks}
+                disabled={connectingQuickbooks || !settings?.hasQuickbooksCredentials}
+                style={{ ...secondaryButtonStyle, opacity: (connectingQuickbooks || !settings?.hasQuickbooksCredentials) ? 0.6 : 1 }}
+              >
+                {settings?.hasQuickbooksConnection ? 'Reconnect to QuickBooks' : 'Connect to QuickBooks'}
+                {settings?.hasQuickbooksConnection && <span style={{ color: '#16a34a', fontWeight: 400 }}> (connected)</span>}
+              </button>
             </div>
 
             <div>
