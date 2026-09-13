@@ -34,6 +34,9 @@ const AdminPanel = ({ user, onBack }) => {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [activeTab, setActiveTab] = useState('payroll');
   const [ownerEmail, setOwnerEmail] = useState('');
+  const [leadNotifyEmail, setLeadNotifyEmail] = useState('');
+  const [tutorSubjects, setTutorSubjects] = useState([]);
+  const [newSubject, setNewSubject] = useState('');
   const [resendApiKey, setResendApiKey] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -124,6 +127,8 @@ const AdminPanel = ({ user, onBack }) => {
       const data = await getSettings();
       setSettings(data);
       setOwnerEmail(data.ownerEmail || '');
+      setLeadNotifyEmail(data.leadNotifyEmail || '');
+      setTutorSubjects(data.tutorSubjects || []);
       // The real key is never sent to the client — this field is
       // write-only. Left blank means "leave the configured key as-is".
       setResendApiKey('');
@@ -399,6 +404,8 @@ const AdminPanel = ({ user, onBack }) => {
       const newSettings = {
         ...settings,
         ownerEmail,
+        leadNotifyEmail,
+        tutorSubjects,
         payPeriodStartDate,
         payPeriodLengthDays: Number(payPeriodLengthDays)
       };
@@ -1688,6 +1695,93 @@ const AdminPanel = ({ user, onBack }) => {
               />
               <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
                 Email where pay period reports will be sent
+              </p>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                Lead Notification Email
+              </label>
+              <input
+                type="email"
+                value={leadNotifyEmail}
+                onChange={(e) => setLeadNotifyEmail(e.target.value)}
+                style={inputStyle}
+                placeholder="owner@example.com"
+              />
+              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                Where first-session notifications are sent (defaults to Owner Email if blank)
+              </p>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                Manage Subjects
+              </label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                {tutorSubjects.map((subject) => (
+                  <span
+                    key={subject}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      backgroundColor: '#f0fdf4',
+                      color: '#16a34a',
+                      fontSize: '13px',
+                      fontWeight: 600
+                    }}
+                  >
+                    {subject}
+                    <button
+                      type="button"
+                      onClick={() => setTutorSubjects((prev) => prev.filter((s) => s !== subject))}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#16a34a', fontWeight: 700, padding: 0, lineHeight: 1 }}
+                      aria-label={`Remove ${subject}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <input
+                  type="text"
+                  value={newSubject}
+                  onChange={(e) => setNewSubject(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    const trimmed = newSubject.trim();
+                    if (trimmed && !tutorSubjects.includes(trimmed)) {
+                      setTutorSubjects((prev) => [...prev, trimmed]);
+                    }
+                    setNewSubject('');
+                  }}
+                  style={inputStyle}
+                  placeholder="Add a subject…"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const trimmed = newSubject.trim();
+                    if (trimmed && !tutorSubjects.includes(trimmed)) {
+                      setTutorSubjects((prev) => [...prev, trimmed]);
+                    }
+                    setNewSubject('');
+                  }}
+                  style={{
+                    padding: '10px 16px', borderRadius: '8px', border: 'none', fontSize: '14px', fontWeight: 600,
+                    cursor: 'pointer', backgroundColor: '#4e6b35', color: 'white', whiteSpace: 'nowrap'
+                  }}
+                >
+                  Add
+                </button>
+              </div>
+              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                Shared by tutor availability and the Client Intake subject dropdown
               </p>
             </div>
 

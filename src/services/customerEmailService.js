@@ -4,31 +4,9 @@ import autoTable from 'jspdf-autotable';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
 import { getCurrentDeviceId } from './authService';
+import { escapeHtml, escapeCsvCell } from './emailUtils';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
-
-// Student/tutor names and session notes are free-text and end up
-// interpolated into HTML email bodies below; escape them so they can't
-// inject markup/attributes.
-const escapeHtml = (value) => String(value)
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;')
-  .replace(/'/g, '&#39;');
-
-// A cell starting with =, +, -, @, tab, or CR is treated as a formula by
-// Excel/Sheets when the CSV is opened — since student/parent/tutor names
-// come from freeform text, an unlucky (or malicious) one could otherwise
-// execute as a formula for whoever opens the export. Prefixing with a
-// leading apostrophe forces it to render as literal text.
-const escapeCsvCell = (cell) => {
-  let value = String(cell);
-  if (/^[=+\-@\t\r]/.test(value)) {
-    value = `'${value}`;
-  }
-  return `"${value.replace(/"/g, '""')}"`;
-};
 
 /**
  * Generate customer billing PDF

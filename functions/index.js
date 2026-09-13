@@ -24,6 +24,9 @@ const PIN_ATTEMPTS_COLLECTION = 'pinAttempts';
 const MAX_PIN_ATTEMPTS = 8;
 const PIN_LOCKOUT_BASE_MS = 30000;
 const DELETED_TIME_ENTRIES_COLLECTION = 'deletedTimeEntries';
+const LEADS_COLLECTION = 'leads';
+const LEAD_REMINDER_INTERVAL_HOURS = 24;
+const LEAD_MAX_REMINDERS = 2;
 const TUTOR_AVAILABILITY_COLLECTION = 'tutorAvailability';
 
 const DEFAULT_TIMEZONE = 'America/New_York';
@@ -703,15 +706,16 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
   };
 });
 
-// The Resend API does not support CORS, so it can never be called directly
-// from a browser (every request is blocked before it reaches Resend). This
-// callable sends the email server-to-server instead, and also keeps the
-// Resend API key out of the client entirely.
-exports.sendReportEmail = onCall(async (request) => {
-  const { toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail, adminPin, ownerUserId, deviceId } = request.data || {};
-
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
-
+// Internal helper — NOT exported/callable. Holds the actual Resend-calling
+// logic so it can be reused by both the client-triggered sendReportEmail
+// callable (below, which stays owner-gated via getAuthorizedOwner) and
+// server-initiated call sites that have no user session at all (the lead
+// waiver/reminder emails, sent from callables that are already
+// owner-gated by other means, and from the scheduled reminder function
+// which runs with no session by design). Do not call this from inside a
+// db.runTransaction callback — transactions are retried on write
+// contention, which would re-send the email on every retry.
+const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail }) => {
   if (!toEmail || !subject || !htmlBody) {
     throw new HttpsError('invalid-argument', 'toEmail, subject, and htmlBody are required.');
   }
@@ -769,6 +773,18 @@ exports.sendReportEmail = onCall(async (request) => {
   }
 
   return result || {};
+};
+
+// The Resend API does not support CORS, so it can never be called directly
+// from a browser (every request is blocked before it reaches Resend). This
+// callable sends the email server-to-server instead, and also keeps the
+// Resend API key out of the client entirely.
+exports.sendReportEmail = onCall(async (request) => {
+  const { toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail, adminPin, ownerUserId, deviceId } = request.data || {};
+
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  return sendEmailViaResend({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail });
 });
 
 const syncRoomBlockInstancesInternal = async () => {
@@ -1565,6 +1581,7 @@ exports.setTutorStatus = onCall(async (request) => {
 const TUTOR_DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const TUTOR_AVAILABILITY_HOURS = { start: 8, end: 20 }; // 8am-8pm, hours 8-19 valid
 const GRADE_LEVELS = ['Pre-K', 'K', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th', 'College'];
+const DEFAULT_TUTOR_SUBJECTS = ['Math', 'Reading', 'Writing', 'Science', 'Test Prep', 'SAT Prep', 'School Work', 'Executive Functioning', 'Other'];
 
 const isValidWeeklyAvailability = (weeklyAvailability) => {
   if (!weeklyAvailability || typeof weeklyAvailability !== 'object') return false;
@@ -1628,7 +1645,7 @@ exports.updateTutorAvailability = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'weeklyAvailability is invalid.');
   }
 
-  const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || ['Math', 'Reading', 'Writing', 'Science', 'Test Prep'];
+  const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || DEFAULT_TUTOR_SUBJECTS;
   if (!isValidSubjects(subjects, allowedSubjects)) {
     throw new HttpsError('invalid-argument', 'subjects is invalid.');
   }
@@ -1747,4 +1764,354 @@ exports.updateResendApiKey = onCall(async (request) => {
 
   return { success: true };
 });
+
+// functions/ and src/ are separate Node packages in this repo (no shared
+// module resolution), so this can't import the client-side emailUtils.js —
+// same escaping behavior, kept local to this file instead.
+const escapeHtml = (value) => String(value)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
+const getLeadRef = (leadId) => db.collection(LEADS_COLLECTION).doc(leadId);
+
+// Owner-only. leads has no direct client read access (see firestore.rules) —
+// this is the only way the Client Intake screen can list leads.
+exports.listLeads = onCall(async (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const snap = await db.collection(LEADS_COLLECTION).orderBy('createdAt', 'desc').get();
+  return { leads: snap.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })) };
+});
+
+// Owner-only. Plain write — there's no prior lead state to race against, so
+// no transaction is needed here (unlike the status-transition functions
+// below).
+exports.createLead = onCall(async (request) => {
+  const {
+    contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
+    subject, reason, availability, notes,
+    adminPin, ownerUserId, deviceId
+  } = request.data || {};
+
+  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedContactName = String(contactName || '').trim();
+  const trimmedContactEmail = String(contactEmail || '').trim();
+  const trimmedStudentName = String(studentName || '').trim();
+  if (!trimmedContactName || !trimmedContactEmail || !trimmedStudentName) {
+    throw new HttpsError('invalid-argument', 'contactName, contactEmail, and studentName are required.');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedContactEmail)) {
+    throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
+  }
+
+  const trimmedSubject = String(subject || '').trim();
+  if (trimmedSubject) {
+    // Keeps the "one centralized subject list" promise enforced
+    // server-side, not just by the client's dropdown — mirrors the
+    // allowlist check updateTutorAvailability already does.
+    const settingsSnap = await getSettingsRef().get();
+    const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || DEFAULT_TUTOR_SUBJECTS;
+    if (!allowedSubjects.includes(trimmedSubject)) {
+      throw new HttpsError('invalid-argument', 'subject is not a recognized subject.');
+    }
+  }
+
+  const now = new Date().toISOString();
+  const lead = {
+    contactName: trimmedContactName,
+    contactPhone: String(contactPhone || '').trim(),
+    contactEmail: trimmedContactEmail,
+    studentName: trimmedStudentName,
+    studentDob: String(studentDob || '').trim(),
+    studentGrade: String(studentGrade || '').trim(),
+    subject: trimmedSubject,
+    reason: String(reason || '').trim(),
+    availability: String(availability || '').trim(),
+    notes: String(notes || '').trim(),
+    status: 'new',
+    mailingListStatus: 'not_synced',
+    createdAt: now,
+    createdBy: owner.id,
+    waiverSentAt: null,
+    reminderCount: 0,
+    lastReminderAt: null,
+    scheduledTutor: null,
+    scheduledAt: null,
+    firstSessionNotifiedAt: null,
+    tourAt: null,
+    lostAt: null,
+    lostReason: null
+  };
+
+  const docRef = await db.collection(LEADS_COLLECTION).add(lead);
+  return { id: docRef.id, ...lead };
+});
+
+// Owner-only. Claim-then-act: the transaction below contains only Firestore
+// reads/writes (no network call), and only claims the 'new' -> 'waiver_sent'
+// transition if it's still available. The email is sent AFTER the
+// transaction resolves, and only if this call actually won the claim — a
+// concurrent duplicate call (double-click, two tabs) loses the claim and
+// sends no email, instead of both calls racing to send the real email
+// before either write lands.
+exports.sendWaiverEmail = onCall(async (request) => {
+  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  if (!trimmedLeadId) {
+    throw new HttpsError('invalid-argument', 'leadId is required.');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+  const now = new Date().toISOString();
+
+  const { claimed, lead } = await db.runTransaction(async (transaction) => {
+    const leadSnap = await transaction.get(leadRef);
+    if (!leadSnap.exists) {
+      throw new HttpsError('not-found', 'Lead not found.');
+    }
+    const leadData = leadSnap.data();
+    if (leadData.status !== 'new') {
+      return { claimed: false, lead: leadData };
+    }
+    transaction.update(leadRef, { status: 'waiver_sent', waiverSentAt: now, reminderCount: 0, lastReminderAt: null });
+    return { claimed: true, lead: leadData };
+  });
+
+  if (!claimed) {
+    return { success: true, emailSent: false };
+  }
+
+  const htmlBody = `
+    <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+      <p>Hi ${escapeHtml(lead.contactName)},</p>
+      <p>Thanks for calling about tutoring for ${escapeHtml(lead.studentName)}! To hold this spot, please
+      reply to this email or call us back within 24 hours so we can get your waiver and enrollment
+      paperwork completed.</p>
+      <p>We'll follow up shortly with the full sign-up details.</p>
+    </body></html>
+  `;
+
+  try {
+    await sendEmailViaResend({
+      toEmail: lead.contactEmail,
+      subject: 'Please complete your waiver to hold your spot',
+      htmlBody
+    });
+  } catch (error) {
+    // The claim already committed 'waiver_sent' before the send was
+    // attempted (see the comment above), but a family that never actually
+    // received the email would sit stuck in that stage — and eventually
+    // get a "reminder" for a waiver they were never sent in the first
+    // place. Roll the claim back on a failed send so the lead returns to
+    // 'new' and the owner's error message (from the rethrow below) makes
+    // sense: nothing was sent, so nothing should look sent.
+    await leadRef.update({ status: 'new', waiverSentAt: null, reminderCount: 0, lastReminderAt: null }).catch((rollbackError) => {
+      console.error(`Failed to roll back lead ${trimmedLeadId} after waiver email send failure:`, rollbackError);
+    });
+    throw error;
+  }
+
+  return { success: true, emailSent: true };
+});
+
+// Owner-only. Same claim-then-act shape as sendWaiverEmail: the transaction
+// (Firestore reads/writes only, no network call) atomically decides
+// shouldNotify by checking firstSessionNotifiedAt, and the notification
+// email — sent at most once per lead — is sent only after the transaction
+// resolves, gated on its return value.
+exports.markLeadScheduled = onCall(async (request) => {
+  const { leadId, scheduledTutor, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  const trimmedTutor = String(scheduledTutor || '').trim();
+  const trimmedScheduledAt = String(scheduledAt || '').trim();
+  if (!trimmedLeadId || !trimmedTutor || !trimmedScheduledAt) {
+    throw new HttpsError('invalid-argument', 'leadId, scheduledTutor, and scheduledAt are required.');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+
+  const { shouldNotify, lead } = await db.runTransaction(async (transaction) => {
+    const leadSnap = await transaction.get(leadRef);
+    if (!leadSnap.exists) {
+      throw new HttpsError('not-found', 'Lead not found.');
+    }
+    const leadData = leadSnap.data();
+    const updateData = {
+      status: 'scheduled',
+      scheduledTutor: trimmedTutor,
+      scheduledAt: trimmedScheduledAt
+    };
+    const notify = !leadData.firstSessionNotifiedAt;
+    if (notify) {
+      updateData.firstSessionNotifiedAt = new Date().toISOString();
+    }
+    transaction.update(leadRef, updateData);
+    return { shouldNotify: notify, lead: { ...leadData, ...updateData } };
+  });
+
+  if (shouldNotify) {
+    const settingsSnap = await getSettingsRef().get();
+    const settings = settingsSnap.exists ? settingsSnap.data() : {};
+    const notifyEmail = settings.leadNotifyEmail || settings.ownerEmail;
+    if (notifyEmail) {
+      const htmlBody = `
+        <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+          <p>${escapeHtml(lead.studentName)} (contact: ${escapeHtml(lead.contactName)}, ${escapeHtml(lead.contactPhone)})
+          has been scheduled for their first tutoring session.</p>
+          <p><strong>Tutor:</strong> ${escapeHtml(trimmedTutor)}<br/>
+          <strong>Time:</strong> ${escapeHtml(trimmedScheduledAt)}</p>
+          <p>This is a first-time student — give ${escapeHtml(lead.contactPhone)} a personal call.</p>
+        </body></html>
+      `;
+      await sendEmailViaResend({
+        toEmail: notifyEmail,
+        subject: `First session scheduled: ${lead.studentName}`,
+        htmlBody
+      });
+    }
+  }
+
+  return { success: true };
+});
+
+// Owner-only. No email side effect, so a plain update is fine — no
+// transaction needed.
+exports.markLeadTourScheduled = onCall(async (request) => {
+  const { leadId, tourAt, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  const trimmedTourAt = String(tourAt || '').trim();
+  if (!trimmedLeadId || !trimmedTourAt) {
+    throw new HttpsError('invalid-argument', 'leadId and tourAt are required.');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+  const leadSnap = await leadRef.get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+
+  await leadRef.update({ status: 'tour_scheduled', tourAt: trimmedTourAt });
+  return { success: true };
+});
+
+// Owner-only. No email side effect, so a plain update is fine — no
+// transaction needed.
+exports.markLeadLost = onCall(async (request) => {
+  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  if (!trimmedLeadId) {
+    throw new HttpsError('invalid-argument', 'leadId is required.');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+  const leadSnap = await leadRef.get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+
+  await leadRef.update({ status: 'lost', lostAt: new Date().toISOString(), lostReason: 'manual' });
+  return { success: true };
+});
+
+// Runs every 2 hours with no user session at all — checks leads sitting in
+// 'waiver_sent' for how long it's been since the last reminder (or the
+// waiver send, for the first check), and sends up to LEAD_MAX_REMINDERS
+// reminder emails spaced LEAD_REMINDER_INTERVAL_HOURS apart before moving a
+// still-unanswered lead to 'lost'. Same claim-then-act shape as the callables
+// above: each tier's transaction (Firestore reads/writes only) re-checks
+// status/reminderCount before writing, so a concurrent owner action
+// (markLeadScheduled/markLeadLost) on the same lead wins the race cleanly —
+// the losing side here sends no email and makes no write.
+exports.sendLeadWaiverReminders = onSchedule(
+  { schedule: 'every 2 hours', timeZone: 'UTC' },
+  async () => {
+    const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'waiver_sent').get();
+    if (snap.empty) {
+      console.log('Lead waiver reminders: no leads awaiting a waiver.');
+      return;
+    }
+
+    const nowUtc = DateTime.utc();
+
+    for (const leadDoc of snap.docs) {
+      const lead = leadDoc.data();
+      const reminderCount = lead.reminderCount || 0;
+      const referenceIso = reminderCount === 0 ? lead.waiverSentAt : lead.lastReminderAt;
+      if (!referenceIso) continue;
+
+      const referenceTime = DateTime.fromISO(referenceIso, { zone: 'utc' });
+      const elapsedHours = nowUtc.diff(referenceTime, 'hours').hours;
+      if (elapsedHours < LEAD_REMINDER_INTERVAL_HOURS) continue;
+
+      const leadRef = leadDoc.ref;
+      const now = nowUtc.toISO();
+
+      if (reminderCount < LEAD_MAX_REMINDERS) {
+        const nextReminderCount = reminderCount + 1;
+        const claimed = await db.runTransaction(async (transaction) => {
+          const freshSnap = await transaction.get(leadRef);
+          if (!freshSnap.exists) return false;
+          const freshData = freshSnap.data();
+          if (freshData.status !== 'waiver_sent' || (freshData.reminderCount || 0) !== reminderCount) {
+            return false;
+          }
+          transaction.update(leadRef, { reminderCount: nextReminderCount, lastReminderAt: now });
+          return true;
+        });
+
+        if (claimed) {
+          const htmlBody = `
+            <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+              <p>Hi ${escapeHtml(lead.contactName)},</p>
+              <p>This is a reminder to complete the waiver for ${escapeHtml(lead.studentName)} so we can
+              save their tutoring spot. Please reply to this email or give us a call back.</p>
+            </body></html>
+          `;
+          try {
+            await sendEmailViaResend({
+              toEmail: lead.contactEmail,
+              subject: 'Reminder: please complete your waiver to save your spot',
+              htmlBody
+            });
+          } catch (error) {
+            // One lead's email failure (bad address, Resend hiccup)
+            // shouldn't stop the sweep from checking the rest — but the
+            // claim above already incremented reminderCount as if the
+            // reminder went out. Roll it back so the next run (2 hours
+            // later) retries this tier instead of silently skipping a
+            // reminder the family never received, which would otherwise
+            // shave a real reminder off their 72-hour window for no reason.
+            console.error(`Lead waiver reminder email failed for ${leadRef.id}:`, error);
+            await leadRef.update({ reminderCount, lastReminderAt: lead.lastReminderAt ?? null }).catch((rollbackError) => {
+              console.error(`Failed to roll back lead ${leadRef.id} after reminder email failure:`, rollbackError);
+            });
+          }
+        }
+      } else {
+        await db.runTransaction(async (transaction) => {
+          const freshSnap = await transaction.get(leadRef);
+          if (!freshSnap.exists) return;
+          const freshData = freshSnap.data();
+          if (freshData.status !== 'waiver_sent' || (freshData.reminderCount || 0) !== reminderCount) {
+            return;
+          }
+          transaction.update(leadRef, { status: 'lost', lostAt: now, lostReason: 'no_waiver_response' });
+        });
+      }
+    }
+  }
+);
 

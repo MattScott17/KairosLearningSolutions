@@ -3,6 +3,7 @@ import Login from './pages/Login';
 import CreateAccount from './pages/CreateAccount';
 import Dashboard from './pages/Dashboard';
 import AdminPanel from './pages/AdminPanel';
+import ClientIntake from './pages/ClientIntake';
 import { logout, restoreSession, subscribeToAuthState } from './services/authService';
 
 const getSessionNotice = (reason) => {
@@ -57,7 +58,7 @@ function App() {
 
     return subscribeToAuthState(currentUser.id, ({ status, user, reason }) => {
       if (status === 'active' && user) {
-        if (currentView === 'admin' && user.role !== 'owner') {
+        if ((currentView === 'admin' || currentView === 'clientIntake') && user.role !== 'owner') {
           setCurrentView('dashboard');
         }
         setCurrentUser((previous) => {
@@ -119,6 +120,10 @@ function App() {
     setCurrentView('admin');
   };
 
+  const handleViewClientIntake = () => {
+    setCurrentView('clientIntake');
+  };
+
   const handleBackToDashboard = () => {
     setCurrentView('dashboard');
   };
@@ -153,11 +158,19 @@ function App() {
           user={currentUser}
           onLogout={handleLogout}
           onViewAdmin={handleViewAdmin}
+          onViewClientIntake={handleViewClientIntake}
         />
       )}
 
       {currentView === 'admin' && currentUser && (
         <AdminPanel
+          user={currentUser}
+          onBack={handleBackToDashboard}
+        />
+      )}
+
+      {currentView === 'clientIntake' && currentUser && (
+        <ClientIntake
           user={currentUser}
           onBack={handleBackToDashboard}
         />
