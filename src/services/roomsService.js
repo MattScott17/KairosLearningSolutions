@@ -232,12 +232,18 @@ export const reserveRoomSlot = async ({ roomId, date, startHour, pin }) => {
   return response.data;
 };
 
+// currentUser's session args are sent regardless of role — the Cloud
+// Function itself (getActiveOwnerSessionUser -> getActiveSessionUser -> PIN
+// fallback chain) determines what a session actually authorizes; gating it
+// to owners here would just force every non-owner staff member back onto
+// the PIN fallback even when they're already in an active session (e.g.
+// canceling their own room reservation from the Schedule page).
 export const cancelRoomReservation = async ({ bookingId, pin, currentUser }) => {
   const response = await cancelRoomReservationCallable({
     bookingId,
     pin,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ownerUserId: currentUser?.id || null,
+    deviceId: currentUser ? getCurrentDeviceId() : null
   });
   return response.data;
 };

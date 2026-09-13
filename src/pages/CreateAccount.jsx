@@ -4,6 +4,7 @@ import { createAccount } from '../services/authService';
 
 const CreateAccount = ({ onSuccess, onCancel }) => {
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [step, setStep] = useState(1);
@@ -123,7 +124,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
     setLoading(true);
     submittingRef.current = true;
     try {
-      const user = await createAccount(name.trim(), pin);
+      const user = await createAccount(name.trim(), pin, email.trim());
       onSuccess(user);
     } catch (err) {
       setError(err.message || 'Failed to create account');
@@ -135,7 +136,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
       setLoading(false);
       submittingRef.current = false;
     }
-  }, [confirmPin, loading, name, onSuccess, pin]);
+  }, [confirmPin, loading, name, email, onSuccess, pin]);
 
   const handleNameSubmit = (e) => {
     e.preventDefault();
@@ -353,6 +354,22 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                       width: '100%',
                       padding: isMobile ? '14px' : isSmallTablet ? '16px' : '20px',
                       fontSize: isMobile ? '18px' : isSmallTablet ? '22px' : '24px',
+                      border: '2px solid #d1d5db',
+                      borderRadius: '16px',
+                      marginBottom: isMobile ? '12px' : isSmallTablet ? '16px' : '20px',
+                      textAlign: 'center',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email (optional — needed for tutors)"
+                    style={{
+                      width: '100%',
+                      padding: isMobile ? '14px' : isSmallTablet ? '16px' : '20px',
+                      fontSize: isMobile ? '16px' : isSmallTablet ? '18px' : '20px',
                       border: '2px solid #d1d5db',
                       borderRadius: '16px',
                       marginBottom: isMobile ? '20px' : isSmallTablet ? '24px' : '32px',

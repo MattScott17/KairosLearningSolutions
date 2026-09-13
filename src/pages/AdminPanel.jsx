@@ -22,7 +22,8 @@ import {
 import { sendPayPeriodEmailResend } from '../services/resendService';
 import { getAllRates, updateEmployeeRates } from '../services/ratesService';
 import { getAllStudents, archiveStudent, reactivateStudent, getActiveStudents } from '../services/studentsService';
-import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus } from '../services/authService';
+import { getStudentWaiverFlags, getWaiverDownloadUrl } from '../services/waiverService';
+import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus, updateAccountEmail } from '../services/authService';
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -42,6 +43,8 @@ const AdminPanel = ({ user, onBack }) => {
   const [success, setSuccess] = useState('');
   const [employees, setEmployees] = useState([]);
   const [editingRates, setEditingRates] = useState({});
+  const [editingEmailId, setEditingEmailId] = useState(null);
+  const [editingEmailDraft, setEditingEmailDraft] = useState('');
   const [originalRates, setOriginalRates] = useState({});
   const [editingEntry, setEditingEntry] = useState(null);
   const [editClockIn, setEditClockIn] = useState('');
@@ -61,6 +64,8 @@ const AdminPanel = ({ user, onBack }) => {
 
   // Student management state
   const [allStudents, setAllStudents] = useState([]);
+  const [waiverFlags, setWaiverFlags] = useState({});
+  const [downloadingWaiverKey, setDownloadingWaiverKey] = useState(null);
   const [studentFilter, setStudentFilter] = useState('all');
 
   // Account management state
@@ -88,6 +93,31 @@ const AdminPanel = ({ user, onBack }) => {
 
   const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
 
+  // Declared here (before the mount effect below references it in a
+  // dependency array) rather than further down with the other student-
+  // management handlers — a dependency array is evaluated eagerly as this
+  // component function runs top-to-bottom, unlike the effect callback
+  // bodies below it, so referencing a `const` declared later in the file
+  // there throws a temporal-dead-zone ReferenceError on every render.
+  const loadAllStudents = useCallback(async () => {
+    try {
+      const students = await getAllStudents();
+      setAllStudents(students);
+
+      // photoVideoConsent lives in the Cloud-Functions-only studentWaivers
+      // collection (never client-readable) — hasSignedWaiver itself is
+      // already on the plain, public student doc above and needs no
+      // callable, but the actual consent answer does.
+      const signedStudentIds = students.filter((s) => s.hasSignedWaiver).map((s) => s.id);
+      if (signedStudentIds.length) {
+        const flags = await getStudentWaiverFlags(signedStudentIds, user);
+        setWaiverFlags(flags);
+      }
+    } catch (err) {
+      console.error('Failed to load students:', err);
+    }
+  }, [user]);
+
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener('resize', handleResize);
@@ -104,7 +134,7 @@ const AdminPanel = ({ user, onBack }) => {
     loadEmployeesAndRates();
     loadAllStudents();
     loadAllAccounts();
-  }, []);
+  }, [loadAllStudents]);
 
   const loadEntries = useCallback(async () => {
     setLoading(true);
@@ -219,13 +249,17 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
-  // Student management
-  const loadAllStudents = async () => {
+  const handleDownloadWaiver = async (studentId, docType) => {
+    const key = `${studentId}:${docType}`;
+    setDownloadingWaiverKey(key);
     try {
-      const students = await getAllStudents();
-      setAllStudents(students);
+      const { url } = await getWaiverDownloadUrl(studentId, docType, user);
+      window.open(url, '_blank', 'noopener,noreferrer');
     } catch (err) {
-      console.error('Failed to load students:', err);
+      console.error('Failed to get waiver download link:', err);
+      setError(err.message || 'Failed to get download link.');
+    } finally {
+      setDownloadingWaiverKey(null);
     }
   };
 
@@ -299,6 +333,18 @@ const AdminPanel = ({ user, onBack }) => {
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
       setError(err.message || 'Failed to update tutor status');
+    }
+  };
+
+  const handleSaveAccountEmail = async (accountId) => {
+    try {
+      await updateAccountEmail(accountId, editingEmailDraft, user);
+      setEditingEmailId(null);
+      await loadAllAccounts();
+      setSuccess('Email updated.');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to update email');
     }
   };
 
@@ -1532,20 +1578,59 @@ const AdminPanel = ({ user, onBack }) => {
                         <div style={{ fontSize: '12px', color: '#6b7280' }}>
                           Added {student.createdAt ? format(new Date(student.createdAt), 'MM/dd/yyyy') : 'N/A'}
                           {!student.isActive && <span style={{ color: '#dc2626', marginLeft: '8px' }}>Archived</span>}
+                          {student.hasSignedWaiver && waiverFlags[student.id]?.photoVideoConsent === false && (
+                            <span style={{
+                              marginLeft: '8px',
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              backgroundColor: '#fef2f2',
+                              color: '#dc2626',
+                              fontSize: '11px',
+                              fontWeight: 700
+                            }}>
+                              📷 No Photo/Video Consent
+                            </span>
+                          )}
                         </div>
                       </div>
-                      <button
-                        onClick={() => student.isActive ? handleArchiveStudent(student.id, student.name) : handleReactivateStudent(student.id)}
-                        style={{
-                          padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
-                          cursor: 'pointer', border: '1px solid',
-                          borderColor: student.isActive ? '#fecaca' : '#bbf7d0',
-                          backgroundColor: student.isActive ? '#fef2f2' : '#f0fdf4',
-                          color: student.isActive ? '#dc2626' : '#16a34a'
-                        }}
-                      >
-                        {student.isActive ? 'Archive' : 'Reactivate'}
-                      </button>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        {student.hasSignedWaiver && (
+                          <>
+                            <button
+                              onClick={() => handleDownloadWaiver(student.id, 'liability')}
+                              disabled={downloadingWaiverKey === `${student.id}:liability`}
+                              style={{
+                                padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 500,
+                                cursor: 'pointer', border: '1px solid #d1d5db', backgroundColor: 'white', color: '#374151'
+                              }}
+                            >
+                              {downloadingWaiverKey === `${student.id}:liability` ? 'Opening…' : 'Download Waiver'}
+                            </button>
+                            <button
+                              onClick={() => handleDownloadWaiver(student.id, 'photoConsent')}
+                              disabled={downloadingWaiverKey === `${student.id}:photoConsent`}
+                              style={{
+                                padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 500,
+                                cursor: 'pointer', border: '1px solid #d1d5db', backgroundColor: 'white', color: '#374151'
+                              }}
+                            >
+                              {downloadingWaiverKey === `${student.id}:photoConsent` ? 'Opening…' : 'Download Photo Consent'}
+                            </button>
+                          </>
+                        )}
+                        <button
+                          onClick={() => student.isActive ? handleArchiveStudent(student.id, student.name) : handleReactivateStudent(student.id)}
+                          style={{
+                            padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
+                            cursor: 'pointer', border: '1px solid',
+                            borderColor: student.isActive ? '#fecaca' : '#bbf7d0',
+                            backgroundColor: student.isActive ? '#fef2f2' : '#f0fdf4',
+                            color: student.isActive ? '#dc2626' : '#16a34a'
+                          }}
+                        >
+                          {student.isActive ? 'Archive' : 'Reactivate'}
+                        </button>
+                      </div>
                     </div>
                   ))}
                 {allStudents.filter(s => studentFilter === 'all' ? true : studentFilter === 'active' ? s.isActive : !s.isActive).length === 0 && (
@@ -1606,6 +1691,37 @@ const AdminPanel = ({ user, onBack }) => {
                           Created {account.createdAt ? format(new Date(account.createdAt), 'MM/dd/yyyy') : 'N/A'}
                           {account.isActive === false && <span style={{ color: '#dc2626', marginLeft: '8px' }}>Inactive</span>}
                         </div>
+                        {editingEmailId === account.id ? (
+                          <div style={{ display: 'flex', gap: '6px', marginTop: '6px', alignItems: 'center' }}>
+                            <input
+                              type="email"
+                              value={editingEmailDraft}
+                              onChange={(e) => setEditingEmailDraft(e.target.value)}
+                              placeholder="email@example.com"
+                              autoFocus
+                              style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                            />
+                            <button
+                              onClick={() => handleSaveAccountEmail(account.id)}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: 'none', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer' }}
+                            >
+                              Save
+                            </button>
+                            <button
+                              onClick={() => setEditingEmailId(null)}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: 'white', cursor: 'pointer' }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div
+                            onClick={() => { setEditingEmailId(account.id); setEditingEmailDraft(account.email || ''); }}
+                            style={{ fontSize: '12px', color: account.email ? '#374151' : '#9ca3af', marginTop: '4px', cursor: 'pointer' }}
+                          >
+                            {account.email || 'No email — click to add'}
+                          </div>
+                        )}
                       </div>
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <button

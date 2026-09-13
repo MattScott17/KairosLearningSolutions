@@ -12,7 +12,8 @@ import {
   sendWaiverEmail,
   markLeadScheduled,
   markLeadTourScheduled,
-  markLeadLost
+  markLeadLost,
+  confirmLeadScheduling
 } from '../services/leadsService';
 
 const STATUS_LABELS = {
@@ -20,10 +21,11 @@ const STATUS_LABELS = {
   waiver_sent: 'Waiver Sent',
   scheduled: 'Scheduled',
   tour_scheduled: 'Tour Scheduled',
-  lost: 'Lost'
+  lost: 'Lost',
+  canceled: 'Canceled'
 };
 
-const STATUS_ORDER = ['new', 'waiver_sent', 'scheduled', 'tour_scheduled', 'lost'];
+const STATUS_ORDER = ['new', 'waiver_sent', 'scheduled', 'tour_scheduled', 'lost', 'canceled'];
 
 const DAYS = [
   { key: 'mon', label: 'Mon' },
@@ -36,6 +38,44 @@ const DAYS = [
 ];
 
 const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 8am - 7pm start times
+
+// Same Mon-first day remap `scheduleAtDayHour` uses (getDay(): 0=Sun), applied
+// in reverse: given a day-of-week key and an hour, find the next upcoming
+// occurrence and format it as a datetime-local string. If that day/hour is
+// still ahead of now today, use today — the hour is only considered "passed"
+// once the current hour has reached or gone past it (strict "still open"
+// check: now.getHours() < hour), never on an inclusive <= comparison, so the
+// hour currently in progress isn't mistaken for one already passed.
+// Display-only formatting of a datetime-local string. Safe to parse via
+// `new Date(...)` here (unlike the server-side equivalent) because this
+// runs in the same browser that produced the string — no timezone
+// reinterpretation risk.
+const formatDateTimeLabel = (value) => {
+  if (!value) return '';
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return value;
+  return dt.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+
+const getNextWeekdayOccurrence = (dayKey, hour) => {
+  const targetIndex = DAYS.findIndex((d) => d.key === dayKey);
+  if (targetIndex === -1 || hour === '' || hour === null || hour === undefined) return '';
+
+  const now = new Date();
+  const nowIndex = (now.getDay() + 6) % 7;
+  const targetHour = Number(hour);
+  let daysUntil = (targetIndex - nowIndex + 7) % 7;
+  if (daysUntil === 0 && !(now.getHours() < targetHour)) {
+    daysUntil = 7;
+  }
+
+  const result = new Date(now);
+  result.setDate(now.getDate() + daysUntil);
+  result.setHours(targetHour, 0, 0, 0);
+
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${result.getFullYear()}-${pad(result.getMonth() + 1)}-${pad(result.getDate())}T${pad(result.getHours())}:00`;
+};
 
 // Subjects where "Math"/"Other" alone doesn't say enough to schedule the
 // right tutor — the exact course (e.g. "Algebra 2", not grade-level math)
@@ -151,9 +191,17 @@ const ClientIntake = ({ user, onBack }) => {
   const [scheduleAt, setScheduleAt] = useState('');
   const [savingSchedule, setSavingSchedule] = useState(false);
 
-  const [findSubject, setFindSubject] = useState('');
-  const [findDay, setFindDay] = useState('');
-  const [findHour, setFindHour] = useState('');
+  const [availabilityDay, setAvailabilityDay] = useState('');
+  const [availabilityHour, setAvailabilityHour] = useState('');
+  const [pickedTutor, setPickedTutor] = useState(null);
+  const [pickedAt, setPickedAt] = useState('');
+
+  const [confirmLead, setConfirmLead] = useState(null);
+  const [confirmTutorId, setConfirmTutorId] = useState('');
+  const [confirmAt, setConfirmAt] = useState('');
+  const [confirmEditing, setConfirmEditing] = useState(false);
+  const [savingConfirm, setSavingConfirm] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
 
   const [actionLeadId, setActionLeadId] = useState(null);
 
@@ -244,15 +292,82 @@ const ClientIntake = ({ user, onBack }) => {
     }
     setSavingIntake(true);
     try {
-      await createLead(intakeForm, user);
+      const fields = { ...intakeForm };
+      if (pickedTutor && pickedAt) {
+        fields.tentativeTutor = pickedTutor.name;
+        fields.tentativeAt = pickedAt;
+      }
+
+      const createdLead = await createLead(fields, user);
+      const newLeadId = createdLead?.id;
+      const pickedTutorForConfirm = pickedTutor;
+      const pickedAtForConfirm = pickedAt;
+
       setIntakeForm(EMPTY_INTAKE_FORM);
-      setSuccess('Lead added.');
+      setAvailabilityDay('');
+      setAvailabilityHour('');
+      setPickedTutor(null);
+      setPickedAt('');
       await refresh();
+
+      if (pickedTutorForConfirm && pickedAtForConfirm && newLeadId) {
+        let waiverSent = true;
+        try {
+          await sendWaiverEmail(newLeadId, user);
+        } catch (waiverErr) {
+          console.error('Failed to send waiver email for new lead:', waiverErr);
+          waiverSent = false;
+        }
+        setConfirmLead({
+          id: newLeadId,
+          contactName: fields.contactName,
+          contactEmail: fields.contactEmail,
+          studentName: fields.studentName,
+          subject: fields.subject
+        });
+        setConfirmTutorId(pickedTutorForConfirm.id);
+        setConfirmAt(pickedAtForConfirm);
+        setConfirmEditing(false);
+        setConfirmError('');
+        if (waiverSent) {
+          setSuccess(`Lead added and waiver sent — confirm the session with ${pickedTutorForConfirm.name}.`);
+        } else {
+          setError(`Lead added, but the waiver email failed to send — send it manually, then confirm the session with ${pickedTutorForConfirm.name}.`);
+        }
+      } else {
+        setSuccess('Lead added.');
+      }
     } catch (err) {
       console.error('Failed to create lead:', err);
       setError(err.message || 'Failed to create lead.');
     } finally {
       setSavingIntake(false);
+    }
+  };
+
+  const handleConfirmScheduling = async () => {
+    if (!confirmTutorId || !confirmAt) {
+      setConfirmError('Tutor and session date/time are required.');
+      return;
+    }
+    const tutor = activeTutors.find((t) => t.id === confirmTutorId);
+    setSavingConfirm(true);
+    setConfirmError('');
+    try {
+      const result = await confirmLeadScheduling(confirmLead.id, tutor?.name || '', tutor?.id || '', tutor?.email || '', confirmAt, user);
+      setConfirmLead(null);
+      if (result?.tutorNotified === false) {
+        const reason = tutor?.email ? 'the tutor email failed to send' : 'this tutor has no email on file';
+        setSuccess(`Session confirmed with ${tutor?.name || 'the tutor'}, but ${reason} — notify them directly.`);
+      } else {
+        setSuccess(`Session confirmed with ${tutor?.name || 'the tutor'}.`);
+      }
+      await refresh();
+    } catch (err) {
+      console.error('Failed to confirm lead scheduling:', err);
+      setConfirmError(err.message || 'Failed to confirm scheduling. You can retry.');
+    } finally {
+      setSavingConfirm(false);
     }
   };
 
@@ -281,6 +396,21 @@ const ClientIntake = ({ user, onBack }) => {
     } catch (err) {
       console.error('Failed to mark lead lost:', err);
       setError(err.message || 'Failed to update lead.');
+    } finally {
+      setActionLeadId(null);
+    }
+  };
+
+  const handleResendWaiver = async (lead) => {
+    setActionLeadId(lead.id);
+    setError('');
+    try {
+      await sendWaiverEmail(lead.id, user);
+      setSuccess(`A new signing link was sent to ${lead.contactName}.`);
+      await refresh();
+    } catch (err) {
+      console.error('Failed to resend waiver:', err);
+      setError(err.message || 'Failed to resend waiver.');
     } finally {
       setActionLeadId(null);
     }
@@ -345,6 +475,34 @@ const ClientIntake = ({ user, onBack }) => {
   const selectedTutorOption = sortedTutorOptions.find((opt) => opt.tutor.id === scheduleTutorId);
   const scheduleTimeWarning = scheduleTutorId && scheduleAt && selectedTutorOption && !selectedTutorOption.match.timeMatch;
 
+  // Same day/hour derivation as scheduleAtDayHour, applied to the confirm
+  // modal's (possibly edited) date/time instead of the standalone Mark
+  // Scheduled modal's.
+  const confirmAtDayHour = useMemo(() => {
+    if (!confirmAt) return { day: '', hour: null };
+    const dt = new Date(confirmAt);
+    if (Number.isNaN(dt.getTime())) return { day: '', hour: null };
+    const dayKey = DAYS[(dt.getDay() + 6) % 7].key;
+    return { day: dayKey, hour: dt.getHours() };
+  }, [confirmAt]);
+
+  const confirmTutorOptions = useMemo(() => {
+    const withMatch = activeTutors.map((tutor) => {
+      const availability = tutorAvailability.find((a) => a.employeeId === tutor.id);
+      const match = matchesTutor({
+        availability,
+        subject: confirmLead?.subject || '',
+        gradeLevel: '',
+        day: confirmAtDayHour.day,
+        hour: confirmAtDayHour.hour
+      });
+      return { tutor, availability, match };
+    });
+    return withMatch.sort((a, b) => (b.match.isMatch ? 1 : 0) - (a.match.isMatch ? 1 : 0));
+  }, [activeTutors, tutorAvailability, confirmLead, confirmAtDayHour]);
+
+  const selectedConfirmTutorOption = confirmTutorOptions.find((opt) => opt.tutor.id === confirmTutorId);
+
   const handleMarkScheduled = async (e) => {
     e.preventDefault();
     if (!scheduleTutorId || !scheduleAt) {
@@ -354,7 +512,7 @@ const ClientIntake = ({ user, onBack }) => {
     const tutorName = selectedTutorOption?.tutor.name || '';
     setSavingSchedule(true);
     try {
-      await markLeadScheduled(scheduleLead.id, tutorName, scheduleAt, user);
+      await markLeadScheduled(scheduleLead.id, tutorName, scheduleTutorId, scheduleAt, user);
       setSuccess(`${scheduleLead.contactName} scheduled with ${tutorName}.`);
       setScheduleLead(null);
       await refresh();
@@ -367,21 +525,29 @@ const ClientIntake = ({ user, onBack }) => {
   };
 
   const findTutorResults = useMemo(() => {
-    if (!findSubject && !findDay) return [];
+    if (!intakeForm.subject && !availabilityDay) return [];
     return activeTutors
       .map((tutor) => {
         const availability = tutorAvailability.find((a) => a.employeeId === tutor.id);
         const match = matchesTutor({
           availability,
-          subject: findSubject,
-          gradeLevel: '',
-          day: findDay,
-          hour: findHour === '' ? null : Number(findHour)
+          subject: intakeForm.subject,
+          gradeLevel: intakeForm.studentGrade,
+          day: availabilityDay,
+          hour: availabilityHour === '' ? null : Number(availabilityHour)
         });
         return { tutor, availability, match };
       })
       .filter((entry) => entry.match.isMatch);
-  }, [activeTutors, tutorAvailability, findSubject, findDay, findHour]);
+  }, [activeTutors, tutorAvailability, intakeForm.subject, intakeForm.studentGrade, availabilityDay, availabilityHour]);
+
+  const canPickSlot = !!(availabilityDay && availabilityHour !== '');
+
+  const handlePickTutorSlot = (tutor) => {
+    if (!canPickSlot) return;
+    setPickedTutor({ id: tutor.id, name: tutor.name });
+    setPickedAt(getNextWeekdayOccurrence(availabilityDay, availabilityHour));
+  };
 
   const leadsByStatus = STATUS_ORDER.reduce((acc, status) => {
     acc[status] = leads.filter((lead) => lead.status === status);
@@ -471,46 +637,6 @@ const ClientIntake = ({ user, onBack }) => {
                 ))}
               </ol>
             </div>
-
-            <div style={cardStyle}>
-              <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 12px' }}>Find a Tutor</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '12px' }}>
-                <select style={inputStyle} value={findSubject} onChange={(e) => setFindSubject(e.target.value)}>
-                  <option value="">Any subject</option>
-                  {tutorSubjects.map((option) => (
-                    <option key={option} value={option}>{option}</option>
-                  ))}
-                </select>
-                <select style={inputStyle} value={findDay} onChange={(e) => setFindDay(e.target.value)}>
-                  <option value="">Any day</option>
-                  {DAYS.map((d) => (
-                    <option key={d.key} value={d.key}>{d.label}</option>
-                  ))}
-                </select>
-                <select style={{ ...inputStyle, gridColumn: '1 / -1' }} value={findHour} onChange={(e) => setFindHour(e.target.value)}>
-                  <option value="">Any time</option>
-                  {HOURS.map((h) => (
-                    <option key={h} value={h}>{formatHourLabel(h)}</option>
-                  ))}
-                </select>
-              </div>
-              {!findSubject && !findDay ? (
-                <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>Pick a subject or day to search.</p>
-              ) : findTutorResults.length === 0 ? (
-                <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>No tutors match. Try broadening the search.</p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {findTutorResults.map(({ tutor, availability }) => (
-                    <div key={tutor.id} style={{ border: '1px solid #e5e7eb', borderRadius: '8px', padding: '10px 12px' }}>
-                      <div style={{ fontSize: '14px', fontWeight: 600 }}>{tutor.name}</div>
-                      <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>
-                        {(availability?.subjects || []).map((row) => `${row.subject} (${row.gradeMin}–${row.gradeMax})`).join(', ') || 'No subjects set'}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
 
           <div style={{ ...cardStyle, flex: '1 1 420px' }}>
@@ -570,7 +696,44 @@ const ClientIntake = ({ user, onBack }) => {
                 </div>
                 <div>
                   <label style={labelStyle}>Availability</label>
-                  <input style={inputStyle} placeholder="Tues/Thurs after 4pm" value={intakeForm.availability} onChange={(e) => handleIntakeChange('availability', e.target.value)} />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    <select
+                      style={inputStyle}
+                      value={availabilityDay}
+                      onChange={(e) => {
+                        const day = e.target.value;
+                        setAvailabilityDay(day);
+                        const label = DAYS.find((d) => d.key === day)?.label || '';
+                        const hourLabel = availabilityHour !== '' ? formatHourLabel(Number(availabilityHour)) : '';
+                        handleIntakeChange('availability', [label, hourLabel].filter(Boolean).join(' '));
+                        setPickedTutor(null);
+                        setPickedAt('');
+                      }}
+                    >
+                      <option value="">Any day</option>
+                      {DAYS.map((d) => (
+                        <option key={d.key} value={d.key}>{d.label}</option>
+                      ))}
+                    </select>
+                    <select
+                      style={inputStyle}
+                      value={availabilityHour}
+                      onChange={(e) => {
+                        const hour = e.target.value;
+                        setAvailabilityHour(hour);
+                        const label = DAYS.find((d) => d.key === availabilityDay)?.label || '';
+                        const hourLabel = hour !== '' ? formatHourLabel(Number(hour)) : '';
+                        handleIntakeChange('availability', [label, hourLabel].filter(Boolean).join(' '));
+                        setPickedTutor(null);
+                        setPickedAt('');
+                      }}
+                    >
+                      <option value="">Any time</option>
+                      {HOURS.map((h) => (
+                        <option key={h} value={h}>{formatHourLabel(h)}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <div>
                   <label style={labelStyle}>Reason for Calling</label>
@@ -604,11 +767,77 @@ const ClientIntake = ({ user, onBack }) => {
                   />
                 </div>
               </div>
+              {pickedTutor && (
+                <div style={{
+                  marginTop: '14px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: '#f0fdf4',
+                  border: '1px solid #16a34a',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
+                  flexWrap: 'wrap'
+                }}>
+                  <span style={{ fontSize: '13px', color: '#166534', fontWeight: 600 }}>
+                    Will tentatively book with {pickedTutor.name} — {DAYS.find((d) => d.key === availabilityDay)?.label} {formatHourLabel(Number(availabilityHour))}
+                  </span>
+                  <button type="button" onClick={() => { setPickedTutor(null); setPickedAt(''); }} style={secondaryButtonStyle}>
+                    Clear
+                  </button>
+                </div>
+              )}
               <button type="submit" disabled={savingIntake} style={{ ...primaryButtonStyle(savingIntake), width: '100%', marginTop: '16px' }}>
-                {savingIntake ? 'Saving…' : 'Add Lead'}
+                {savingIntake ? 'Saving…' : pickedTutor ? `Add Lead & Send Waiver (${pickedTutor.name})` : 'Add Lead'}
               </button>
             </form>
           </div>
+        </div>
+
+        <div style={cardStyle}>
+          <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 4px' }}>Find a Tutor</h3>
+          <p style={{ fontSize: '13px', color: '#6b7280', margin: '0 0 12px' }}>
+            Updates live as you fill in the form's Subject and Availability above.
+          </p>
+          {!intakeForm.subject && !availabilityDay ? (
+            <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>Pick a subject or availability above to search.</p>
+          ) : findTutorResults.length === 0 ? (
+            <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>No tutors match. Try broadening the search.</p>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '10px' }}>
+              {findTutorResults.map(({ tutor, availability }) => {
+                const isPicked = pickedTutor?.id === tutor.id;
+                return (
+                  <div
+                    key={tutor.id}
+                    onClick={() => handlePickTutorSlot(tutor)}
+                    style={{
+                      border: isPicked ? '2px solid #16a34a' : '1px solid #e5e7eb',
+                      borderRadius: '8px',
+                      padding: '10px 12px',
+                      cursor: canPickSlot ? 'pointer' : 'default',
+                      backgroundColor: isPicked ? '#f0fdf4' : 'white'
+                    }}
+                  >
+                    <div style={{ fontSize: '14px', fontWeight: 600 }}>{tutor.name}</div>
+                    <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>
+                      {(availability?.subjects || []).map((row) => `${row.subject} (${row.gradeMin}–${row.gradeMax})`).join(', ') || 'No subjects set'}
+                    </div>
+                    {canPickSlot ? (
+                      <div style={{ fontSize: '12px', color: isPicked ? '#16a34a' : '#4e6b35', marginTop: '6px', fontWeight: 600 }}>
+                        {isPicked ? '✓ Picked for this slot' : `Click to book ${DAYS.find((d) => d.key === availabilityDay)?.label} ${formatHourLabel(Number(availabilityHour))}`}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: '12px', color: '#9ca3af', marginTop: '6px' }}>
+                        Pick a day &amp; time above to book this tutor
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div>
@@ -660,6 +889,25 @@ const ClientIntake = ({ user, onBack }) => {
                           Reminders sent: {lead.reminderCount || 0}
                         </div>
                       )}
+                      {status === 'canceled' && (
+                        <div style={{ fontSize: '12px', color: '#dc2626', marginTop: '4px', fontWeight: 600 }}>
+                          Canceled{lead.canceledAt ? ` ${new Date(lead.canceledAt).toLocaleDateString()}` : ''} — {lead.cancelReason || 'waiver not signed in time'}
+                        </div>
+                      )}
+                      {!lead.waiverSigned && (
+                        <div style={{
+                          display: 'inline-block',
+                          marginTop: '6px',
+                          padding: '3px 10px',
+                          borderRadius: '999px',
+                          backgroundColor: '#fef2f2',
+                          color: '#dc2626',
+                          fontSize: '12px',
+                          fontWeight: 700
+                        }}>
+                          ⚠ Waiver Not Signed
+                        </div>
+                      )}
                     </div>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       {status === 'new' && (
@@ -681,6 +929,15 @@ const ClientIntake = ({ user, onBack }) => {
                           <button onClick={() => openScheduleModal(lead)} style={primaryButtonStyle(false)}>
                             Mark Scheduled
                           </button>
+                          {!lead.waiverSigned && (
+                            <button
+                              onClick={() => handleResendWaiver(lead)}
+                              disabled={actionLeadId === lead.id}
+                              style={secondaryButtonStyle}
+                            >
+                              Resend Waiver Link
+                            </button>
+                          )}
                           <button
                             onClick={() => handleMarkLost(lead)}
                             disabled={actionLeadId === lead.id}
@@ -695,6 +952,15 @@ const ClientIntake = ({ user, onBack }) => {
                           <button onClick={() => openScheduleModal(lead)} style={primaryButtonStyle(false)}>
                             Mark Scheduled
                           </button>
+                          {!lead.waiverSigned && (
+                            <button
+                              onClick={() => handleResendWaiver(lead)}
+                              disabled={actionLeadId === lead.id}
+                              style={secondaryButtonStyle}
+                            >
+                              Resend Waiver Link
+                            </button>
+                          )}
                           <button
                             onClick={() => handleMarkLost(lead)}
                             disabled={actionLeadId === lead.id}
@@ -735,6 +1001,20 @@ const ClientIntake = ({ user, onBack }) => {
 
       {/* Mark Scheduled Modal */}
       <Modal isOpen={!!scheduleLead} onClose={() => setScheduleLead(null)} title="Mark Scheduled" size="sm">
+        {scheduleLead && !scheduleLead.waiverSigned && (
+          <div style={{
+            padding: '12px 14px',
+            borderRadius: '8px',
+            backgroundColor: '#fef2f2',
+            border: '2px solid #dc2626',
+            color: '#dc2626',
+            fontSize: '14px',
+            fontWeight: 700,
+            marginBottom: '16px'
+          }}>
+            ⚠ This family's waiver has NOT been marked signed yet.
+          </div>
+        )}
         <form onSubmit={handleMarkScheduled}>
           <div style={{ marginBottom: '14px' }}>
             <label style={labelStyle}>Tutor</label>
@@ -769,6 +1049,89 @@ const ClientIntake = ({ user, onBack }) => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Confirm With Tutor Modal — shown right after a picked-tutor lead is
+          created. Loops on Edit until the owner confirms the tutor actually
+          agreed to the slot; only then does confirmLeadScheduling fire the
+          client/tutor emails. */}
+      <Modal isOpen={!!confirmLead} onClose={() => setConfirmLead(null)} title="Confirm Session With Tutor" size="sm">
+        {confirmLead && (
+          <div>
+            <p style={{ fontSize: '14px', color: '#374151', margin: '0 0 16px' }}>
+              Call {selectedConfirmTutorOption?.tutor.name || 'the tutor'} to confirm they can take{' '}
+              <strong>{confirmLead.studentName}</strong> at <strong>{formatDateTimeLabel(confirmAt)}</strong>. Once confirmed, press Confirm below —
+              this emails both {confirmLead.contactName} and the tutor.
+            </p>
+
+            {confirmEditing ? (
+              <div>
+                <div style={{ marginBottom: '14px' }}>
+                  <label style={labelStyle}>Tutor</label>
+                  <select style={inputStyle} value={confirmTutorId} onChange={(e) => setConfirmTutorId(e.target.value)}>
+                    <option value="">Select a tutor…</option>
+                    {confirmTutorOptions.map(({ tutor, match }) => (
+                      <option key={tutor.id} value={tutor.id}>
+                        {match.isMatch ? '✓ ' : ''}{tutor.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={labelStyle}>Session Date &amp; Time</label>
+                  <input
+                    type="datetime-local"
+                    style={inputStyle}
+                    value={confirmAt}
+                    onChange={(e) => setConfirmAt(e.target.value)}
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
+                  <button type="button" onClick={() => setConfirmEditing(false)} style={{ ...secondaryButtonStyle, flex: 1 }}>
+                    Done Editing
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div style={{
+                border: '1px solid #e5e7eb',
+                borderRadius: '8px',
+                padding: '12px 14px',
+                marginBottom: '4px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px'
+              }}>
+                <div>
+                  <div style={{ fontSize: '14px', fontWeight: 600 }}>{selectedConfirmTutorOption?.tutor.name || 'No tutor selected'}</div>
+                  <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>{formatDateTimeLabel(confirmAt)}</div>
+                </div>
+                <button type="button" onClick={() => setConfirmEditing(true)} style={secondaryButtonStyle}>
+                  Edit
+                </button>
+              </div>
+            )}
+
+            {confirmError && (
+              <p style={{ fontSize: '13px', color: '#dc2626', fontWeight: 600, margin: '12px 0 0' }}>{confirmError}</p>
+            )}
+
+            <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
+              <button type="button" onClick={() => setConfirmLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>
+                Close (leave unconfirmed)
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmScheduling}
+                disabled={savingConfirm || confirmEditing}
+                style={{ ...primaryButtonStyle(savingConfirm || confirmEditing), flex: 1 }}
+              >
+                {savingConfirm ? 'Confirming…' : 'Confirm'}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

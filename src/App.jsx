@@ -4,6 +4,8 @@ import CreateAccount from './pages/CreateAccount';
 import Dashboard from './pages/Dashboard';
 import AdminPanel from './pages/AdminPanel';
 import ClientIntake from './pages/ClientIntake';
+import Schedule from './pages/Schedule';
+import SignWaiver from './pages/SignWaiver';
 import { logout, restoreSession, subscribeToAuthState } from './services/authService';
 
 const getSessionNotice = (reason) => {
@@ -21,7 +23,22 @@ const getSessionNotice = (reason) => {
   }
 };
 
+// Public, unauthenticated route — checked once, at module load, before
+// React even renders the normal App component below. This page has no
+// currentUser, no login, no relationship to the session/PIN state machine;
+// it's reached by a parent clicking an emailed link, not by navigating the
+// app, so it must never depend on any of that machinery running first.
+const isSignWaiverRoute = window.location.pathname === '/sign-waiver';
+
 function App() {
+  if (isSignWaiverRoute) {
+    return <SignWaiver />;
+  }
+
+  return <AuthenticatedApp />;
+}
+
+function AuthenticatedApp() {
   const [currentUser, setCurrentUser] = useState(null);
   const [currentView, setCurrentView] = useState('login');
   const [loading, setLoading] = useState(true);
@@ -124,6 +141,10 @@ function App() {
     setCurrentView('clientIntake');
   };
 
+  const handleViewSchedule = () => {
+    setCurrentView('schedule');
+  };
+
   const handleBackToDashboard = () => {
     setCurrentView('dashboard');
   };
@@ -159,6 +180,7 @@ function App() {
           onLogout={handleLogout}
           onViewAdmin={handleViewAdmin}
           onViewClientIntake={handleViewClientIntake}
+          onViewSchedule={handleViewSchedule}
         />
       )}
 
@@ -171,6 +193,13 @@ function App() {
 
       {currentView === 'clientIntake' && currentUser && (
         <ClientIntake
+          user={currentUser}
+          onBack={handleBackToDashboard}
+        />
+      )}
+
+      {currentView === 'schedule' && currentUser && (
+        <Schedule
           user={currentUser}
           onBack={handleBackToDashboard}
         />
