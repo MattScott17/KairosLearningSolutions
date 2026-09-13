@@ -2040,6 +2040,33 @@ exports.updateMailchimpApiKey = onCall(async (request) => {
   return { success: true };
 });
 
+// Owner-only. Same secureSettings/settings split as updateResendApiKey and
+// updateMailchimpApiKey above. This only stores the app's own OAuth client
+// credentials (from the Intuit Developer dashboard) — it does NOT connect
+// the app to a QuickBooks company. That's a separate, not-yet-built OAuth
+// authorization-code flow (redirect the owner to Intuit's consent screen,
+// handle the callback, exchange the code for an access/refresh token pair
+// scoped to one specific company/realm) that these credentials are a
+// prerequisite for, not a substitute for.
+exports.updateQuickbooksCredentials = onCall(async (request) => {
+  const { clientId, clientSecret, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedClientId = String(clientId || '').trim();
+  const trimmedClientSecret = String(clientSecret || '').trim();
+  if (!trimmedClientId || !trimmedClientSecret) {
+    throw new HttpsError('invalid-argument', 'Client ID and Client Secret are both required.');
+  }
+
+  await getSecureSettingsRef().set({
+    quickbooksClientId: trimmedClientId,
+    quickbooksClientSecret: trimmedClientSecret
+  }, { merge: true });
+  await getSettingsRef().set({ hasQuickbooksCredentials: true }, { merge: true });
+
+  return { success: true };
+});
+
 // functions/ and src/ are separate Node packages in this repo (no shared
 // module resolution), so this can't import the client-side emailUtils.js —
 // same escaping behavior, kept local to this file instead.
