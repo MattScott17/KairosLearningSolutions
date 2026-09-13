@@ -2340,6 +2340,250 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
   return customerId;
 };
 
+const QUICKBOOKS_PAYMENTS_API_BASE_URL = 'https://api.intuit.com';
+
+// Attaches an already-tokenized card or bank account (from Intuit's Web
+// Payments SDK, run client-side on either the public payment page or the
+// staff phone-entry page) to a QuickBooks customer as a payment method on
+// file. `intuitToken` is a short-lived, single-use token Intuit's own SDK
+// produced — never a raw card number, CVV, or bank routing/account number;
+// this function (and every caller of it) must never receive or handle
+// those directly, only this token.
+const attachPaymentMethodToQuickbooksCustomer = async (customerId, intuitToken, type) => {
+  const { accessToken } = await getValidQuickbooksAccessToken();
+  const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
+
+  const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'Request-Id': crypto.randomUUID()
+    },
+    body: JSON.stringify({ token: intuitToken })
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Failed to attach payment method to QuickBooks customer: ${errorBody}`);
+  }
+
+  return response.json();
+};
+
+const getFamilyByPaymentLinkToken = async (token) => {
+  const snap = await db.collection(FAMILIES_COLLECTION).where('paymentLinkToken', '==', token).limit(1).get();
+  return snap.empty ? null : snap.docs[0];
+};
+
+// PUBLIC — same token-is-the-authorization model as getWaiverSigningContext.
+// Rate-limited by IP the same way, since this is one of this app's few
+// unauthenticated endpoints.
+exports.getPaymentLinkContext = onCall(async (request) => {
+  const { token } = request.data || {};
+  const trimmedToken = String(token || '').trim();
+
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await assertPinAttemptsAllowed(rateLimitKey, 'payment_link_context');
+
+  if (!trimmedToken || trimmedToken.length > 100) {
+    await recordPinAttemptResult(rateLimitKey, 'payment_link_context', false);
+    return { status: 'not_found' };
+  }
+
+  const familyDoc = await getFamilyByPaymentLinkToken(trimmedToken);
+  if (!familyDoc) {
+    await recordPinAttemptResult(rateLimitKey, 'payment_link_context', false);
+    return { status: 'not_found' };
+  }
+  await recordPinAttemptResult(rateLimitKey, 'payment_link_context', true);
+
+  const family = familyDoc.data();
+  if (family.paymentMethodStatus === 'completed') {
+    return { status: 'already_completed' };
+  }
+  if (!family.paymentLinkTokenExpiresAt || DateTime.fromISO(family.paymentLinkTokenExpiresAt) <= DateTime.utc()) {
+    return { status: 'expired' };
+  }
+
+  return {
+    status: 'ok',
+    contactName: family.contactName || '',
+    contactEmail: familyDoc.id
+  };
+});
+
+// PUBLIC — same token-is-the-authorization model as signWaiverByToken,
+// including the claim-then-act transition (via a transient 'attaching'
+// status) to close the double-submit race, and the same IP-based rate
+// limiting/field-length bounds.
+exports.attachPaymentMethodByToken = onCall(async (request) => {
+  const { token, intuitToken, paymentType } = request.data || {};
+
+  const trimmedToken = String(token || '').trim();
+  const trimmedIntuitToken = String(intuitToken || '').trim();
+  const trimmedPaymentType = String(paymentType || '').trim();
+  if (
+    !trimmedToken || !trimmedIntuitToken ||
+    (trimmedPaymentType !== 'card' && trimmedPaymentType !== 'ach')
+  ) {
+    throw new HttpsError('invalid-argument', 'A valid token, payment token, and payment type are required.');
+  }
+  if (trimmedToken.length > 100 || trimmedIntuitToken.length > 500) {
+    throw new HttpsError('invalid-argument', 'One or more fields is too long.');
+  }
+
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await assertPinAttemptsAllowed(rateLimitKey, 'payment_attach');
+
+  const familyDoc = await getFamilyByPaymentLinkToken(trimmedToken);
+  if (!familyDoc) {
+    await recordPinAttemptResult(rateLimitKey, 'payment_attach', false);
+    throw new HttpsError('not-found', 'This payment link is no longer valid.');
+  }
+  const family = familyDoc.data();
+  const email = familyDoc.id;
+  const familyRef = getFamilyRef(email);
+
+  if (family.paymentMethodStatus === 'completed') {
+    throw new HttpsError('failed-precondition', 'A payment method has already been added.');
+  }
+  if (!family.paymentLinkTokenExpiresAt || DateTime.fromISO(family.paymentLinkTokenExpiresAt) <= DateTime.utc()) {
+    throw new HttpsError('failed-precondition', 'This payment link has expired. Please ask the office to send a new one.');
+  }
+
+  const claimed = await db.runTransaction(async (transaction) => {
+    const freshSnap = await transaction.get(familyRef);
+    const freshData = freshSnap.exists ? freshSnap.data() : {};
+    if (freshData.paymentMethodStatus === 'completed' || freshData.paymentLinkToken !== trimmedToken) {
+      return false;
+    }
+    transaction.update(familyRef, { paymentMethodStatus: 'attaching' });
+    return true;
+  });
+  if (!claimed) {
+    await recordPinAttemptResult(rateLimitKey, 'payment_attach', false);
+    throw new HttpsError('failed-precondition', 'A payment method has already been added, or this link is no longer valid.');
+  }
+
+  try {
+    const customerId = family.quickbooksCustomerId
+      || await ensureQuickbooksCustomerForFamily(email, family.contactName, family.contactPhone);
+    await attachPaymentMethodToQuickbooksCustomer(customerId, trimmedIntuitToken, trimmedPaymentType);
+  } catch (error) {
+    // Roll the transient claim back so a retry (or a fresh resend) isn't
+    // permanently blocked by a status that never resolved.
+    await familyRef.set({ paymentMethodStatus: 'sent' }, { merge: true }).catch((rollbackError) => {
+      console.error(`Failed to roll back payment status for family ${email} after attach failure:`, rollbackError);
+    });
+    await recordPinAttemptResult(rateLimitKey, 'payment_attach', false);
+    throw error;
+  }
+
+  await recordPinAttemptResult(rateLimitKey, 'payment_attach', true);
+  await familyRef.set({ paymentMethodStatus: 'completed' }, { merge: true });
+
+  return { success: true };
+});
+
+// Staff-gated phone-entry equivalent of attachPaymentMethodByToken — same
+// underlying attach logic and the same hard constraint that only an
+// Intuit-issued token (never raw card/bank data) ever reaches this
+// function, just authenticated by PIN/session instead of a link token.
+exports.attachPaymentMethodForLead = onCall(async (request) => {
+  const { leadId, intuitToken, paymentType, pin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  const trimmedIntuitToken = String(intuitToken || '').trim();
+  const trimmedPaymentType = String(paymentType || '').trim();
+  if (
+    !trimmedLeadId || !trimmedIntuitToken ||
+    (trimmedPaymentType !== 'card' && trimmedPaymentType !== 'ach')
+  ) {
+    throw new HttpsError('invalid-argument', 'A valid leadId, payment token, and payment type are required.');
+  }
+
+  const leadSnap = await getLeadRef(trimmedLeadId).get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  const lead = leadSnap.data();
+  const email = normalizeFamilyEmail(lead.contactEmail);
+  if (!email) {
+    throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
+  }
+
+  const familyRef = getFamilyRef(email);
+  const familySnap = await familyRef.get();
+  const family = familySnap.exists ? familySnap.data() : {};
+
+  const customerId = family.quickbooksCustomerId
+    || await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+  await attachPaymentMethodToQuickbooksCustomer(customerId, trimmedIntuitToken, trimmedPaymentType);
+  await familyRef.set({
+    paymentMethodStatus: 'completed',
+    contactName: lead.contactName || family.contactName || null
+  }, { merge: true });
+
+  return { success: true };
+});
+
+// Owner-only. Logs a free-text note when a family wants to pay a
+// different way — purely informational, no QuickBooks payment method
+// involved.
+exports.logAlternatePaymentMethod = onCall(async (request) => {
+  const { leadId, note, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  const trimmedNote = String(note || '').trim();
+  if (!trimmedLeadId || !trimmedNote) {
+    throw new HttpsError('invalid-argument', 'leadId and note are required.');
+  }
+  if (trimmedNote.length > 500) {
+    throw new HttpsError('invalid-argument', 'Note is too long.');
+  }
+
+  const leadSnap = await getLeadRef(trimmedLeadId).get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  const email = normalizeFamilyEmail(leadSnap.data().contactEmail);
+  if (!email) {
+    throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
+  }
+
+  await getFamilyRef(email).set({
+    paymentMethodStatus: 'declined_note',
+    paymentDeclinedNote: trimmedNote
+  }, { merge: true });
+
+  return { success: true };
+});
+
+// Staff-gated batch read, mirroring getStudentWaiverFlags's shape — lets
+// ClientIntake.jsx render a payment-status badge per lead card without one
+// Firestore read per lead.
+exports.getFamilyPaymentStatus = onCall(async (request) => {
+  const { emails, pin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const emailList = Array.isArray(emails) ? emails.map(normalizeFamilyEmail).filter(Boolean) : [];
+  const uniqueEmails = [...new Set(emailList)];
+  if (!uniqueEmails.length) {
+    return { statuses: {} };
+  }
+
+  const snaps = await Promise.all(uniqueEmails.map((email) => getFamilyRef(email).get()));
+  const statuses = {};
+  snaps.forEach((snap, index) => {
+    statuses[uniqueEmails[index]] = snap.exists ? (snap.data().paymentMethodStatus || 'not_sent') : 'not_sent';
+  });
+  return { statuses };
+});
+
 // functions/ and src/ are separate Node packages in this repo (no shared
 // module resolution), so this can't import the client-side emailUtils.js —
 // same escaping behavior, kept local to this file instead.
