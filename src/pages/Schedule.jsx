@@ -1,0 +1,667 @@
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Calendar, luxonLocalizer, Views } from 'react-big-calendar';
+import 'react-big-calendar/lib/css/react-big-calendar.css';
+import { DateTime } from 'luxon';
+import { RRule } from 'rrule';
+import Modal from '../components/Modal';
+import {
+  listCalendarEvents,
+  createCalendarEvent,
+  updateCalendarEvent,
+  deleteCalendarEvent,
+  reserveEventRoomSlot
+} from '../services/calendarService';
+import { ROOMS, OPERATING_HOURS, formatHourLabel, cancelRoomReservation } from '../services/roomsService';
+import { isAdmin } from '../services/authService';
+
+const localizer = luxonLocalizer(DateTime, { firstDayOfWeek: 1 }); // Monday-first, matching this app's DAYS convention elsewhere
+
+const EVENT_TYPE_LABELS = { session: 'Tutoring Session', tour: 'Tour', freeform: 'Event' };
+
+const RECURRENCE_OPTIONS = [
+  { value: '', label: 'Does not repeat' },
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'custom', label: 'Custom days' }
+];
+
+const WEEKDAY_OPTIONS = [
+  { key: 'MO', label: 'Mon', rrule: RRule.MO },
+  { key: 'TU', label: 'Tue', rrule: RRule.TU },
+  { key: 'WE', label: 'Wed', rrule: RRule.WE },
+  { key: 'TH', label: 'Thu', rrule: RRule.TH },
+  { key: 'FR', label: 'Fri', rrule: RRule.FR },
+  { key: 'SA', label: 'Sat', rrule: RRule.SA },
+  { key: 'SU', label: 'Sun', rrule: RRule.SU }
+];
+
+const HOURS = Array.from(
+  { length: OPERATING_HOURS.end - OPERATING_HOURS.start },
+  (_, i) => OPERATING_HOURS.start + i
+);
+
+const EVENT_COLORS = [
+  { value: '#4e6b35', label: 'Green' },
+  { value: '#2563eb', label: 'Blue' },
+  { value: '#7c3aed', label: 'Purple' },
+  { value: '#d97706', label: 'Orange' },
+  { value: '#dc2626', label: 'Red' }
+];
+
+const cardStyle = {
+  backgroundColor: 'white',
+  borderRadius: '12px',
+  padding: '20px',
+  boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+};
+
+const inputStyle = {
+  width: '100%',
+  padding: '12px 14px',
+  border: '1px solid #d1d5db',
+  borderRadius: '8px',
+  fontSize: '16px',
+  boxSizing: 'border-box',
+  outline: 'none'
+};
+
+const labelStyle = {
+  display: 'block',
+  fontSize: '13px',
+  fontWeight: 600,
+  color: '#374151',
+  marginBottom: '6px'
+};
+
+const primaryButtonStyle = (disabled) => ({
+  padding: '14px 18px',
+  borderRadius: '10px',
+  border: 'none',
+  fontSize: '15px',
+  fontWeight: 600,
+  cursor: disabled ? 'default' : 'pointer',
+  backgroundColor: '#4e6b35',
+  color: 'white',
+  opacity: disabled ? 0.6 : 1,
+  minHeight: '48px'
+});
+
+const secondaryButtonStyle = {
+  padding: '12px 16px',
+  borderRadius: '10px',
+  border: '1px solid #d1d5db',
+  background: 'white',
+  fontSize: '14px',
+  fontWeight: 600,
+  cursor: 'pointer',
+  color: '#374151',
+  minHeight: '48px'
+};
+
+const dangerButtonStyle = {
+  ...secondaryButtonStyle,
+  border: 'none',
+  background: '#dc2626',
+  color: 'white'
+};
+
+const EMPTY_FORM = {
+  title: '',
+  color: EVENT_COLORS[0].value,
+  startDate: DateTime.now().toFormat('yyyy-MM-dd'),
+  startHour: OPERATING_HOURS.start,
+  durationMinutes: 60,
+  recurrenceType: '',
+  recurrenceDays: [],
+  endDate: ''
+};
+
+// Builds an RFC5545 rrule string (with DTSTART embedded) from the create
+// form's fields — the server only ever reads calendar DATES out of this
+// (see functions/index.js's buildCalendarEventInstancesForSeries comment),
+// applying its own startHour/durationMinutes template, so the exact
+// UTC-midnight anchor here just needs to land on the right calendar day.
+const buildRruleString = (form) => {
+  const [year, month, day] = form.startDate.split('-').map(Number);
+  const dtstart = new Date(Date.UTC(year, month - 1, day));
+  const until = form.endDate
+    ? (() => {
+      const [y, m, d] = form.endDate.split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1, d, 23, 59, 59));
+    })()
+    : undefined;
+
+  if (form.recurrenceType === 'daily') {
+    return new RRule({ freq: RRule.DAILY, dtstart, until }).toString();
+  }
+  if (form.recurrenceType === 'weekly') {
+    const weekday = WEEKDAY_OPTIONS[(dtstart.getUTCDay() + 6) % 7].rrule;
+    return new RRule({ freq: RRule.WEEKLY, dtstart, until, byweekday: [weekday] }).toString();
+  }
+  if (form.recurrenceType === 'custom') {
+    const byweekday = WEEKDAY_OPTIONS.filter((d) => form.recurrenceDays.includes(d.key)).map((d) => d.rrule);
+    return new RRule({ freq: RRule.WEEKLY, dtstart, until, byweekday }).toString();
+  }
+  return null;
+};
+
+const Schedule = ({ user, onBack }) => {
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [view, setView] = useState(Views.WEEK);
+  const [date, setDate] = useState(new Date());
+
+  const [selectedEvent, setSelectedEvent] = useState(null);
+  const [editingOccurrence, setEditingOccurrence] = useState(false);
+  const [pendingSeriesAction, setPendingSeriesAction] = useState(null); // { action: 'edit' | 'delete' }
+
+  const [roomId, setRoomId] = useState('');
+  const [savingRoom, setSavingRoom] = useState(false);
+
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createForm, setCreateForm] = useState(EMPTY_FORM);
+  const [editForm, setEditForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+
+  const owner = isAdmin(user);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await listCalendarEvents(user);
+      setEvents(data);
+    } catch (err) {
+      console.error('Failed to load calendar events:', err);
+      setError('Failed to load the schedule.');
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!success && !error) return undefined;
+    const timeout = setTimeout(() => {
+      setSuccess('');
+      setError('');
+    }, 4000);
+    return () => clearTimeout(timeout);
+  }, [success, error]);
+
+  const calendarEvents = useMemo(() => events.map((event) => ({
+    ...event,
+    start: new Date(event.start),
+    end: new Date(event.end)
+  })), [events]);
+
+  const eventPropGetter = useCallback((event) => ({
+    style: {
+      backgroundColor: event.color || '#4e6b35',
+      borderRadius: '6px',
+      border: 'none',
+      color: 'white'
+    }
+  }), []);
+
+  const closeDetail = () => {
+    setSelectedEvent(null);
+    setEditingOccurrence(false);
+    setPendingSeriesAction(null);
+    setRoomId('');
+  };
+
+  const openDetail = (event) => {
+    setSelectedEvent(event);
+    setRoomId(event.roomId || '');
+    setEditingOccurrence(false);
+    setPendingSeriesAction(null);
+  };
+
+  // The event's own hours, rounded up to whole hours, per this feature's
+  // "round duration up to whole hours" rule — matches what
+  // reserveEventRoomSlot itself will book. Returns null for an event that
+  // crosses midnight (start and end on different calendar days) — hour
+  // arithmetic alone can't represent that correctly, and
+  // reserveEventRoomSlot only accepts a single `date` anyway, so a
+  // midnight-crossing event structurally can't be room-reserved today.
+  const eventHourRange = (event) => {
+    const startDay = DateTime.fromJSDate(event.start).toFormat('yyyy-MM-dd');
+    const endDay = DateTime.fromJSDate(event.end).toFormat('yyyy-MM-dd');
+    if (startDay !== endDay) return null;
+
+    const startHour = event.start.getHours();
+    const endMinutesTotal = event.end.getHours() * 60 + event.end.getMinutes();
+    const endHour = Math.ceil(endMinutesTotal / 60);
+    return { startHour, endHour: Math.max(endHour, startHour + 1) };
+  };
+
+  const handleReserveRoom = async () => {
+    if (!selectedEvent || !roomId) return;
+    const hourRange = eventHourRange(selectedEvent);
+    if (!hourRange) {
+      setError('This event spans midnight and can\'t be room-reserved.');
+      return;
+    }
+    setSavingRoom(true);
+    setError('');
+    try {
+      const { startHour, endHour } = hourRange;
+      const dateStr = DateTime.fromJSDate(selectedEvent.start).toFormat('yyyy-MM-dd');
+      await reserveEventRoomSlot({ eventId: selectedEvent.id, roomId, date: dateStr, startHour, endHour }, user);
+      setSuccess('Room reserved.');
+      closeDetail();
+      await refresh();
+    } catch (err) {
+      console.error('Failed to reserve room:', err);
+      setError(err.message || 'Failed to reserve room.');
+    } finally {
+      setSavingRoom(false);
+    }
+  };
+
+  const handleRemoveRoom = async () => {
+    if (!selectedEvent?.roomReservationIds?.length) return;
+    setSavingRoom(true);
+    setError('');
+    try {
+      await Promise.all(selectedEvent.roomReservationIds.map((id) => cancelRoomReservation({ bookingId: id, currentUser: user })));
+      setSuccess('Room reservation removed.');
+      closeDetail();
+      await refresh();
+    } catch (err) {
+      console.error('Failed to remove room reservation:', err);
+      setError(err.message || 'Failed to remove room reservation.');
+    } finally {
+      setSavingRoom(false);
+    }
+  };
+
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
+    if (!createForm.title.trim()) {
+      setError('Title is required.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const rruleString = buildRruleString(createForm);
+      await createCalendarEvent({
+        title: createForm.title.trim(),
+        color: createForm.color,
+        startDate: createForm.startDate,
+        startHour: Number(createForm.startHour),
+        durationMinutes: Number(createForm.durationMinutes),
+        rrule: rruleString || undefined
+      }, user);
+      setShowCreateModal(false);
+      setCreateForm(EMPTY_FORM);
+      setSuccess('Event created.');
+      await refresh();
+    } catch (err) {
+      console.error('Failed to create event:', err);
+      setError(err.message || 'Failed to create event.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const startEditingOccurrence = () => {
+    if (!selectedEvent) return;
+    setEditForm({
+      ...EMPTY_FORM,
+      title: selectedEvent.title,
+      color: selectedEvent.color,
+      startHour: selectedEvent.start.getHours(),
+      durationMinutes: Math.round((selectedEvent.end - selectedEvent.start) / 60000)
+    });
+    setEditingOccurrence(true);
+  };
+
+  const submitEdit = async (scope) => {
+    if (!selectedEvent) return;
+    setSaving(true);
+    setError('');
+    try {
+      await updateCalendarEvent(selectedEvent.id, scope, {
+        title: editForm.title.trim(),
+        color: editForm.color,
+        startHour: Number(editForm.startHour),
+        durationMinutes: Number(editForm.durationMinutes)
+      }, user);
+      setSuccess('Event updated.');
+      closeDetail();
+      await refresh();
+    } catch (err) {
+      console.error('Failed to update event:', err);
+      setError(err.message || 'Failed to update event.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // If this occurrence belongs to a series, submitting prompts for
+  // occurrence-vs-series scope instead of saving immediately — the actual
+  // save happens via the two explicit scope buttons rendered below, not
+  // by resubmitting this form.
+  const handleEditSubmit = async (e) => {
+    e.preventDefault();
+    if (pendingSeriesAction) return;
+    if (selectedEvent.seriesId) {
+      setPendingSeriesAction({ action: 'edit' });
+      return;
+    }
+    await submitEdit('occurrence');
+  };
+
+  const handleDeleteClick = () => {
+    if (selectedEvent.seriesId) {
+      setPendingSeriesAction({ action: 'delete' });
+      return;
+    }
+    submitDelete('occurrence');
+  };
+
+  const submitDelete = async (scope) => {
+    setSaving(true);
+    setError('');
+    try {
+      await deleteCalendarEvent(selectedEvent.id, scope, user);
+      setSuccess('Event deleted.');
+      closeDetail();
+      await refresh();
+    } catch (err) {
+      console.error('Failed to delete event:', err);
+      setError(err.message || 'Failed to delete event.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', padding: '24px' }}>
+      <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+
+        <div style={{
+          backgroundColor: '#4e6b35',
+          color: 'white',
+          padding: '20px 24px',
+          borderRadius: '12px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '12px'
+        }}>
+          <div>
+            <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 4px' }}>Company Schedule</h2>
+            <p style={{ fontSize: '14px', opacity: 0.85, margin: 0 }}>
+              {owner ? 'Every tutoring session, tour, and company event.' : 'Your sessions and every company-wide event.'}
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            {owner && (
+              <button
+                onClick={() => setShowCreateModal(true)}
+                style={{ ...secondaryButtonStyle, backgroundColor: 'white', color: '#4e6b35' }}
+              >
+                + New Event
+              </button>
+            )}
+            <button onClick={onBack} style={{ ...secondaryButtonStyle, backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: 'none' }}>
+              Back to Dashboard
+            </button>
+          </div>
+        </div>
+
+        {(error || success) && (
+          <div style={{
+            padding: '12px 16px',
+            borderRadius: '8px',
+            backgroundColor: error ? '#fef2f2' : '#f0fdf4',
+            color: error ? '#dc2626' : '#16a34a',
+            fontSize: '14px',
+            fontWeight: 600
+          }}>
+            {error || success}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '13px', color: '#6b7280' }}>
+          <span><span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#4e6b35', marginRight: '6px' }} />Tutoring Sessions</span>
+          <span><span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#2563eb', marginRight: '6px' }} />Tours</span>
+          <span><span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#7c3aed', marginRight: '6px' }} />Company Events</span>
+        </div>
+
+        <div style={{ ...cardStyle, height: '75vh', minHeight: '500px' }}>
+          {loading ? (
+            <p style={{ textAlign: 'center', color: '#9ca3af' }}>Loading schedule…</p>
+          ) : (
+            <Calendar
+              localizer={localizer}
+              events={calendarEvents}
+              startAccessor="start"
+              endAccessor="end"
+              titleAccessor="title"
+              views={[Views.MONTH, Views.WEEK, Views.DAY, Views.AGENDA]}
+              view={view}
+              onView={setView}
+              date={date}
+              onNavigate={setDate}
+              onSelectEvent={openDetail}
+              eventPropGetter={eventPropGetter}
+              style={{ height: '100%' }}
+              popup
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Event Detail Modal — read-only for staff except the Reserve/Change/
+          Remove Room control; owners additionally get Edit/Delete on
+          freeform events. */}
+      <Modal isOpen={!!selectedEvent} onClose={closeDetail} title={selectedEvent ? EVENT_TYPE_LABELS[selectedEvent.type] : ''} size="sm">
+        {selectedEvent && !editingOccurrence && (
+          <div>
+            <h4 style={{ fontSize: '17px', fontWeight: 700, margin: '0 0 6px' }}>{selectedEvent.title}</h4>
+            <p style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 16px' }}>
+              {DateTime.fromJSDate(selectedEvent.start).toLocaleString(DateTime.DATETIME_MED)} – {DateTime.fromJSDate(selectedEvent.end).toLocaleString(DateTime.TIME_SIMPLE)}
+            </p>
+
+            <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '16px', marginBottom: '16px' }}>
+              <label style={labelStyle}>Room</label>
+              {selectedEvent.roomId ? (
+                <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '14px', fontWeight: 600 }}>
+                    {ROOMS.find((r) => r.id === selectedEvent.roomId)?.label || selectedEvent.roomId}
+                  </span>
+                  <button onClick={handleRemoveRoom} disabled={savingRoom} style={dangerButtonStyle}>
+                    {savingRoom ? 'Removing…' : 'Remove Room'}
+                  </button>
+                </div>
+              ) : !eventHourRange(selectedEvent) ? (
+                <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>
+                  This event spans midnight and can't be room-reserved.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                  <select style={{ ...inputStyle, flex: '1 1 160px' }} value={roomId} onChange={(e) => setRoomId(e.target.value)}>
+                    <option value="">Select a room…</option>
+                    {ROOMS.filter((r) => r.bookable).map((r) => (
+                      <option key={r.id} value={r.id}>{r.label}</option>
+                    ))}
+                  </select>
+                  <button onClick={handleReserveRoom} disabled={savingRoom || !roomId} style={primaryButtonStyle(savingRoom || !roomId)}>
+                    {savingRoom ? 'Reserving…' : 'Reserve Room'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {owner && selectedEvent.type === 'freeform' && (
+              <div style={{ display: 'flex', gap: '10px', borderTop: '1px solid #e5e7eb', paddingTop: '16px' }}>
+                <button onClick={startEditingOccurrence} style={{ ...secondaryButtonStyle, flex: 1 }}>Edit</button>
+                <button onClick={handleDeleteClick} disabled={saving} style={{ ...dangerButtonStyle, flex: 1 }}>
+                  {saving ? 'Deleting…' : 'Delete'}
+                </button>
+              </div>
+            )}
+
+            {pendingSeriesAction?.action === 'delete' && (
+              <div style={{ marginTop: '16px', padding: '14px', borderRadius: '8px', backgroundColor: '#fef2f2' }}>
+                <p style={{ fontSize: '13px', color: '#374151', margin: '0 0 10px', fontWeight: 600 }}>
+                  This is part of a recurring series. Delete just this occurrence, or the whole series?
+                </p>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button onClick={() => submitDelete('occurrence')} disabled={saving} style={{ ...secondaryButtonStyle, flex: 1 }}>Just this one</button>
+                  <button onClick={() => submitDelete('series')} disabled={saving} style={{ ...dangerButtonStyle, flex: 1 }}>Whole series</button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {selectedEvent && editingOccurrence && (
+          <form onSubmit={handleEditSubmit}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div>
+                <label style={labelStyle}>Title</label>
+                <input style={inputStyle} value={editForm.title} onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))} required />
+              </div>
+              <div>
+                <label style={labelStyle}>Color</label>
+                <select style={inputStyle} value={editForm.color} onChange={(e) => setEditForm((p) => ({ ...p, color: e.target.value }))}>
+                  {EVENT_COLORS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                </select>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={labelStyle}>Start Time</label>
+                  <select style={inputStyle} value={editForm.startHour} onChange={(e) => setEditForm((p) => ({ ...p, startHour: e.target.value }))}>
+                    {HOURS.map((h) => <option key={h} value={h}>{formatHourLabel(h)}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label style={labelStyle}>Duration (minutes)</label>
+                  <input type="number" min="15" step="15" style={inputStyle} value={editForm.durationMinutes} onChange={(e) => setEditForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
+                </div>
+              </div>
+            </div>
+
+            {pendingSeriesAction?.action === 'edit' && (
+              <div style={{ marginTop: '16px', padding: '14px', borderRadius: '8px', backgroundColor: '#fffbeb' }}>
+                <p style={{ fontSize: '13px', color: '#374151', margin: '0 0 10px', fontWeight: 600 }}>
+                  This is part of a recurring series. Save just this occurrence, or the whole series?
+                </p>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button type="button" onClick={() => submitEdit('occurrence')} disabled={saving} style={{ ...secondaryButtonStyle, flex: 1 }}>Just this one</button>
+                  <button type="button" onClick={() => submitEdit('series')} disabled={saving} style={{ ...primaryButtonStyle(saving), flex: 1 }}>Whole series</button>
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+              <button type="button" onClick={() => { setEditingOccurrence(false); setPendingSeriesAction(null); }} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+              {!pendingSeriesAction && (
+                <button type="submit" disabled={saving} style={{ ...primaryButtonStyle(saving), flex: 1 }}>
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Create Event Modal — owner only */}
+      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="New Event" size="sm">
+        <form onSubmit={handleCreateSubmit}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div>
+              <label style={labelStyle}>Title *</label>
+              <input style={inputStyle} value={createForm.title} onChange={(e) => setCreateForm((p) => ({ ...p, title: e.target.value }))} required />
+            </div>
+            <div>
+              <label style={labelStyle}>Color</label>
+              <select style={inputStyle} value={createForm.color} onChange={(e) => setCreateForm((p) => ({ ...p, color: e.target.value }))}>
+                {EVENT_COLORS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={labelStyle}>Start Date</label>
+              <input type="date" style={inputStyle} value={createForm.startDate} onChange={(e) => setCreateForm((p) => ({ ...p, startDate: e.target.value }))} required />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div>
+                <label style={labelStyle}>Start Time</label>
+                <select style={inputStyle} value={createForm.startHour} onChange={(e) => setCreateForm((p) => ({ ...p, startHour: e.target.value }))}>
+                  {HOURS.map((h) => <option key={h} value={h}>{formatHourLabel(h)}</option>)}
+                </select>
+              </div>
+              <div>
+                <label style={labelStyle}>Duration (minutes)</label>
+                <input type="number" min="15" step="15" style={inputStyle} value={createForm.durationMinutes} onChange={(e) => setCreateForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
+              </div>
+            </div>
+            <div>
+              <label style={labelStyle}>Repeats</label>
+              <select style={inputStyle} value={createForm.recurrenceType} onChange={(e) => setCreateForm((p) => ({ ...p, recurrenceType: e.target.value, recurrenceDays: [] }))}>
+                {RECURRENCE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </div>
+            {createForm.recurrenceType === 'custom' && (
+              <div>
+                <label style={labelStyle}>Days</label>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {WEEKDAY_OPTIONS.map((d) => {
+                    const active = createForm.recurrenceDays.includes(d.key);
+                    return (
+                      <button
+                        type="button"
+                        key={d.key}
+                        onClick={() => setCreateForm((p) => ({
+                          ...p,
+                          recurrenceDays: active ? p.recurrenceDays.filter((k) => k !== d.key) : [...p.recurrenceDays, d.key]
+                        }))}
+                        style={{
+                          padding: '10px 14px',
+                          borderRadius: '8px',
+                          border: active ? '2px solid #4e6b35' : '1px solid #d1d5db',
+                          backgroundColor: active ? '#f0fdf4' : 'white',
+                          color: active ? '#166534' : '#374151',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          minHeight: '44px'
+                        }}
+                      >
+                        {d.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {createForm.recurrenceType && (
+              <div>
+                <label style={labelStyle}>Ends (optional)</label>
+                <input type="date" style={inputStyle} value={createForm.endDate} onChange={(e) => setCreateForm((p) => ({ ...p, endDate: e.target.value }))} />
+              </div>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+            <button type="button" onClick={() => setShowCreateModal(false)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+            <button type="submit" disabled={saving} style={{ ...primaryButtonStyle(saving), flex: 1 }}>
+              {saving ? 'Creating…' : 'Create Event'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
+
+export default Schedule;

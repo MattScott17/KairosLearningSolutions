@@ -11,8 +11,6 @@ const sendWaiverEmailCallable = httpsCallable(functions, 'sendWaiverEmail');
 const markLeadScheduledCallable = httpsCallable(functions, 'markLeadScheduled');
 const markLeadTourScheduledCallable = httpsCallable(functions, 'markLeadTourScheduled');
 const markLeadLostCallable = httpsCallable(functions, 'markLeadLost');
-const markWaiverSignedCallable = httpsCallable(functions, 'markWaiverSigned');
-const addLeadToSystemOnlyCallable = httpsCallable(functions, 'addLeadToSystemOnly');
 const confirmLeadSchedulingCallable = httpsCallable(functions, 'confirmLeadScheduling');
 
 // Matches the ownerUserId/deviceId shape every other owner-gated callable in
@@ -37,8 +35,8 @@ export const sendWaiverEmail = async (leadId, currentUser) => {
   return response.data;
 };
 
-export const markLeadScheduled = async (leadId, scheduledTutor, scheduledAt, currentUser) => {
-  const response = await markLeadScheduledCallable({ leadId, scheduledTutor, scheduledAt, ...authArgs(currentUser) });
+export const markLeadScheduled = async (leadId, scheduledTutor, scheduledTutorId, scheduledAt, currentUser) => {
+  const response = await markLeadScheduledCallable({ leadId, scheduledTutor, scheduledTutorId, scheduledAt, ...authArgs(currentUser) });
   return response.data;
 };
 
@@ -52,20 +50,11 @@ export const markLeadLost = async (leadId, currentUser) => {
   return response.data;
 };
 
-export const markWaiverSigned = async (leadId, currentUser) => {
-  const response = await markWaiverSignedCallable({ leadId, ...authArgs(currentUser) });
-  return response.data;
-};
-
-export const addLeadToSystemOnly = async (leadId, currentUser) => {
-  const response = await addLeadToSystemOnlyCallable({ leadId, ...authArgs(currentUser) });
-  return response.data;
-};
-
-export const confirmLeadScheduling = async (leadId, scheduledTutor, scheduledTutorEmail, scheduledAt, currentUser) => {
+export const confirmLeadScheduling = async (leadId, scheduledTutor, scheduledTutorId, scheduledTutorEmail, scheduledAt, currentUser) => {
   const response = await confirmLeadSchedulingCallable({
     leadId,
     scheduledTutor,
+    scheduledTutorId,
     scheduledTutorEmail,
     scheduledAt,
     ...authArgs(currentUser)

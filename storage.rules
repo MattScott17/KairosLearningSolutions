@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// Signed waiver PDFs (Liability Release + Photo/Video Consent) — real PII for
+// a minor. All reads and writes go through Cloud Functions (admin.storage(),
+// which bypasses these rules) using the app's own PIN/token-based
+// authorization: getWaiverDownloadUrl (owner/staff-gated, mints a short-lived
+// signed URL on demand) and signWaiverByToken (public, token-gated, writes
+// the PDFs at signing time). Never readable or writable directly by a client
+// SDK call, matching how `leads`/`studentWaivers` are locked down in
+// firestore.rules for the same reason.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /waivers/{studentId}/{fileName} {
+      allow read, write: if false;
+    }
+  }
+}

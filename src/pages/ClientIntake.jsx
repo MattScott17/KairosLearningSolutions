@@ -13,8 +13,6 @@ import {
   markLeadScheduled,
   markLeadTourScheduled,
   markLeadLost,
-  markWaiverSigned,
-  addLeadToSystemOnly,
   confirmLeadScheduling
 } from '../services/leadsService';
 
@@ -356,7 +354,7 @@ const ClientIntake = ({ user, onBack }) => {
     setSavingConfirm(true);
     setConfirmError('');
     try {
-      const result = await confirmLeadScheduling(confirmLead.id, tutor?.name || '', tutor?.email || '', confirmAt, user);
+      const result = await confirmLeadScheduling(confirmLead.id, tutor?.name || '', tutor?.id || '', tutor?.email || '', confirmAt, user);
       setConfirmLead(null);
       if (result?.tutorNotified === false) {
         const reason = tutor?.email ? 'the tutor email failed to send' : 'this tutor has no email on file';
@@ -403,31 +401,16 @@ const ClientIntake = ({ user, onBack }) => {
     }
   };
 
-  const handleAddToSystemOnly = async (lead) => {
+  const handleResendWaiver = async (lead) => {
     setActionLeadId(lead.id);
     setError('');
     try {
-      await addLeadToSystemOnly(lead.id, user);
-      setSuccess(`${lead.studentName} added to the system — no waiver sent yet.`);
+      await sendWaiverEmail(lead.id, user);
+      setSuccess(`A new signing link was sent to ${lead.contactName}.`);
       await refresh();
     } catch (err) {
-      console.error('Failed to add lead to system:', err);
-      setError(err.message || 'Failed to add lead to system.');
-    } finally {
-      setActionLeadId(null);
-    }
-  };
-
-  const handleMarkWaiverSigned = async (lead) => {
-    setActionLeadId(lead.id);
-    setError('');
-    try {
-      await markWaiverSigned(lead.id, user);
-      setSuccess(`${lead.contactName}'s waiver marked signed.`);
-      await refresh();
-    } catch (err) {
-      console.error('Failed to mark waiver signed:', err);
-      setError(err.message || 'Failed to update lead.');
+      console.error('Failed to resend waiver:', err);
+      setError(err.message || 'Failed to resend waiver.');
     } finally {
       setActionLeadId(null);
     }
@@ -529,7 +512,7 @@ const ClientIntake = ({ user, onBack }) => {
     const tutorName = selectedTutorOption?.tutor.name || '';
     setSavingSchedule(true);
     try {
-      await markLeadScheduled(scheduleLead.id, tutorName, scheduleAt, user);
+      await markLeadScheduled(scheduleLead.id, tutorName, scheduleTutorId, scheduleAt, user);
       setSuccess(`${scheduleLead.contactName} scheduled with ${tutorName}.`);
       setScheduleLead(null);
       await refresh();
@@ -911,11 +894,6 @@ const ClientIntake = ({ user, onBack }) => {
                           Canceled{lead.canceledAt ? ` ${new Date(lead.canceledAt).toLocaleDateString()}` : ''} — {lead.cancelReason || 'waiver not signed in time'}
                         </div>
                       )}
-                      {lead.addedToSystemAt && (
-                        <div style={{ fontSize: '12px', color: '#9ca3af', marginTop: '2px' }}>
-                          Added to system {new Date(lead.addedToSystemAt).toLocaleDateString()}
-                        </div>
-                      )}
                       {!lead.waiverSigned && (
                         <div style={{
                           display: 'inline-block',
@@ -944,13 +922,6 @@ const ClientIntake = ({ user, onBack }) => {
                           <button onClick={() => openTourModal(lead)} style={secondaryButtonStyle}>
                             Schedule Tour
                           </button>
-                          <button
-                            onClick={() => handleAddToSystemOnly(lead)}
-                            disabled={actionLeadId === lead.id || !!lead.addedToSystemAt}
-                            style={secondaryButtonStyle}
-                          >
-                            {lead.addedToSystemAt ? 'Added to System' : 'Add to System Only'}
-                          </button>
                         </>
                       )}
                       {status === 'waiver_sent' && (
@@ -960,11 +931,11 @@ const ClientIntake = ({ user, onBack }) => {
                           </button>
                           {!lead.waiverSigned && (
                             <button
-                              onClick={() => handleMarkWaiverSigned(lead)}
+                              onClick={() => handleResendWaiver(lead)}
                               disabled={actionLeadId === lead.id}
                               style={secondaryButtonStyle}
                             >
-                              Mark Waiver Signed
+                              Resend Waiver Link
                             </button>
                           )}
                           <button
@@ -983,11 +954,11 @@ const ClientIntake = ({ user, onBack }) => {
                           </button>
                           {!lead.waiverSigned && (
                             <button
-                              onClick={() => handleMarkWaiverSigned(lead)}
+                              onClick={() => handleResendWaiver(lead)}
                               disabled={actionLeadId === lead.id}
                               style={secondaryButtonStyle}
                             >
-                              Mark Waiver Signed
+                              Resend Waiver Link
                             </button>
                           )}
                           <button

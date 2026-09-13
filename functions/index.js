@@ -2,6 +2,8 @@ const admin = require('firebase-admin');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { DateTime } = require('luxon');
+const { RRule } = require('rrule');
+const { buildLiabilityWaiverPdf, buildPhotoConsentPdf } = require('./waiverPdfTemplates');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -29,6 +31,15 @@ const STUDENTS_COLLECTION = 'students';
 const LEAD_REMINDER_INTERVAL_HOURS = 24;
 const LEAD_MAX_REMINDERS = 2;
 const TUTOR_AVAILABILITY_COLLECTION = 'tutorAvailability';
+const CALENDAR_EVENTS_COLLECTION = 'calendarEvents';
+const CALENDAR_EVENT_SERIES_COLLECTION = 'calendarEventSeries';
+const CALENDAR_EVENT_WINDOW_DAYS_PAST = 31;
+const CALENDAR_EVENT_WINDOW_DAYS_FUTURE = 120;
+const CALENDAR_COLORS = { session: '#4e6b35', tour: '#2563eb', freeform: '#7c3aed' };
+const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
+const APP_BASE_URL = 'https://kairostimetracker.web.app';
+const WAIVER_SIGN_TOKEN_TTL_DAYS = 15;
+const STUDENTS_WAIVERS_COLLECTION = 'studentWaivers';
 
 const DEFAULT_TIMEZONE = 'America/New_York';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
@@ -373,6 +384,60 @@ const getAuthorizedOwner = async ({ adminPin, ownerUserId, deviceId, rateLimitKe
   return getUserByPin(adminPin, { requireOwner: true, rateLimitKey });
 };
 
+// Same shape as getActiveOwnerSessionUser above, minus the role==='owner'
+// restriction — for callables any active staff member (not just an owner)
+// should be able to use without re-entering their PIN, since they're
+// already logged into and looking at the page that triggers the call (the
+// Schedule page). Not the same thing as assertActiveEmployeeSession (used
+// by clockIn/clockOut): that function verifies a client-supplied employeeId
+// against the session, while this one looks up and RETURNS the actual
+// authenticated user — needed here because callers must stamp a
+// server-determined identity (e.g. onto a roomReservations doc), not trust
+// a client-supplied one.
+const getActiveSessionUser = async ({ userId, deviceId } = {}) => {
+  const trimmedUserId = String(userId || '').trim();
+  const trimmedDeviceId = String(deviceId || '').trim();
+
+  if (!trimmedUserId || !trimmedDeviceId) {
+    return null;
+  }
+
+  const [userSnap, sessionSnap] = await Promise.all([
+    db.collection(USERS_COLLECTION).doc(trimmedUserId).get(),
+    getSessionRef(trimmedUserId).get()
+  ]);
+
+  if (!userSnap.exists || !sessionSnap.exists) {
+    return null;
+  }
+
+  const userData = userSnap.data();
+  const sessionData = sessionSnap.data();
+
+  if (
+    !userData?.isActive ||
+    sessionData?.status !== 'active' ||
+    sessionData?.activeDeviceId !== trimmedDeviceId
+  ) {
+    return null;
+  }
+
+  return {
+    id: userSnap.id,
+    ...userData
+  };
+};
+
+// Any active staff member (owner or not) via session, falling back to PIN —
+// for callables like reserveEventRoomSlot/cancelRoomReservation where the
+// caller isn't necessarily an owner, but still needs to be a real,
+// authenticated staff member rather than an anonymous client.
+const getAuthorizedStaff = async ({ userId, deviceId, pin, rateLimitKey } = {}) => {
+  const sessionUser = await getActiveSessionUser({ userId, deviceId });
+  if (sessionUser) return sessionUser;
+  return getUserByPin(pin, { rateLimitKey });
+};
+
 const getRuleDateWindow = (rule, timezone) => {
   const now = DateTime.now().setZone(timezone).startOf('day');
   const ruleStart = DateTime.fromISO(rule.startDate, { zone: timezone }).startOf('day');
@@ -577,9 +642,16 @@ exports.cancelRoomReservation = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'Booking ID is required.');
   }
 
+  // Owner session, then any-active-staff session, then PIN — an owner or a
+  // logged-in staff member canceling their own reservation from the
+  // Schedule page never needs to re-enter a PIN; PIN stays as the fallback
+  // for the walk-up BookingPINModal flow, which never had a session at all.
   const sessionOwner = await getActiveOwnerSessionUser({ userId: ownerUserId, deviceId });
-  const user = sessionOwner || await getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const sessionStaff = sessionOwner || await getActiveSessionUser({ userId: ownerUserId, deviceId });
+  const user = sessionStaff || await getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
   const reservationRef = db.collection(ROOM_RESERVATIONS_COLLECTION).doc(bookingId);
+
+  let canceledBooking = null;
   await db.runTransaction(async (transaction) => {
     const reservationSnap = await transaction.get(reservationRef);
     if (!reservationSnap.exists) {
@@ -592,9 +664,132 @@ exports.cancelRoomReservation = onCall(async (request) => {
     }
 
     transaction.delete(reservationRef);
+    canceledBooking = booking;
   });
 
+  if (canceledBooking?.calendarEventId) {
+    const eventRef = getCalendarEventRef(canceledBooking.calendarEventId);
+    await eventRef.get().then(async (eventSnap) => {
+      if (!eventSnap.exists) return;
+      const remainingIds = (eventSnap.data().roomReservationIds || []).filter((id) => id !== bookingId);
+      await eventRef.update({
+        roomReservationIds: remainingIds.length ? remainingIds : null,
+        roomId: remainingIds.length ? eventSnap.data().roomId : null,
+        updatedAt: DateTime.utc().toISO()
+      });
+    }).catch((error) => {
+      console.error(`Failed to clear room fields on calendar event ${canceledBooking.calendarEventId} after cancel:`, error);
+    });
+  }
+
   return { bookingId };
+});
+
+// Any active staff member (session or PIN, via getAuthorizedStaff) can
+// reserve a room for any calendar event — a session, a tour, or a
+// freeform event. Writes into the exact same roomReservations
+// collection/ID scheme as the walk-up reserveRoomSlot above, so every
+// existing room-status UI (FloorPlan.jsx, AdminRoomsTab.jsx, Login.jsx)
+// picks up the hold with zero changes. Deliberately does NOT reuse
+// reserveRoomSlot's 30-minute booking-cutoff (a walk-up-only rule that
+// doesn't apply to an event scheduled in advance) but DOES carry forward
+// its duplicate-employee-per-hour check, and adds its own "the slot
+// hasn't already ended" sanity check plus an explicit OPERATING_HOURS
+// pre-check (friendlier than letting assertValidHour's generic error
+// surface from deep inside the call).
+exports.reserveEventRoomSlot = onCall(async (request) => {
+  const {
+    eventId, roomId, date, startHour, endHour, pin, ownerUserId, deviceId
+  } = request.data || {};
+
+  const trimmedEventId = String(eventId || '').trim();
+  if (!trimmedEventId) {
+    throw new HttpsError('invalid-argument', 'eventId is required.');
+  }
+  assertValidRoom(roomId);
+  // Bounds-check startHour/endHour BEFORE building the `hours` array below —
+  // an out-of-range endHour (e.g. a malicious or buggy caller passing an
+  // enormous value) must never reach the array-building loop, which would
+  // otherwise allocate an unbounded array before ever rejecting the input.
+  if (
+    !Number.isInteger(startHour) || !Number.isInteger(endHour) || endHour <= startHour ||
+    startHour < OPERATING_HOURS.start || endHour > OPERATING_HOURS.end
+  ) {
+    throw new HttpsError('failed-precondition', 'This time is outside the room-booking window (7am-9pm).');
+  }
+
+  const timezone = await getAppTimezone();
+  const bookingDate = assertValidDate(date, timezone);
+  const canonicalDate = bookingDate.toFormat('yyyy-MM-dd');
+  const hours = [];
+  for (let hour = startHour; hour < endHour; hour += 1) hours.push(hour);
+
+  const now = DateTime.now().setZone(timezone);
+  const slotEnd = bookingDate.set({ hour: endHour, minute: 0, second: 0, millisecond: 0 });
+  if (slotEnd <= now) {
+    throw new HttpsError('failed-precondition', 'This time has already passed.');
+  }
+
+  const user = await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const eventRef = getCalendarEventRef(trimmedEventId);
+  const eventSnap = await eventRef.get();
+  if (!eventSnap.exists) {
+    throw new HttpsError('not-found', 'Calendar event not found.');
+  }
+
+  const reservationRefs = hours.map((hour) => getReservationRef(roomId, canonicalDate, hour));
+  const blockRefs = hours.map((hour) => getBlockInstanceRef(roomId, canonicalDate, hour));
+
+  const reservationIds = await db.runTransaction(async (transaction) => {
+    const [reservationSnaps, blockSnaps] = await Promise.all([
+      Promise.all(reservationRefs.map((ref) => transaction.get(ref))),
+      Promise.all(blockRefs.map((ref) => transaction.get(ref)))
+    ]);
+
+    if (reservationSnaps.some((snap) => snap.exists)) {
+      throw new HttpsError('already-exists', 'One or more of these hours are already booked.');
+    }
+    if (blockSnaps.some((snap) => snap.exists)) {
+      throw new HttpsError('failed-precondition', 'This room is blocked for one or more of these hours.');
+    }
+
+    // Same duplicate-employee-per-hour guard reserveRoomSlot uses, carried
+    // forward deliberately (see Architecture Decisions in the spec).
+    const duplicateSnaps = await Promise.all(hours.map((hour) => (
+      transaction.get(
+        db.collection(ROOM_RESERVATIONS_COLLECTION)
+          .where('employeeId', '==', user.id)
+          .where('date', '==', canonicalDate)
+          .where('startHour', '==', hour)
+          .limit(1)
+      )
+    )));
+    if (duplicateSnaps.some((snap) => !snap.empty)) {
+      throw new HttpsError('failed-precondition', 'You already have a room booked for one of these hours.');
+    }
+
+    const createdAt = DateTime.utc().toISO();
+    const ids = [];
+    hours.forEach((hour, index) => {
+      transaction.set(reservationRefs[index], {
+        roomId,
+        date: canonicalDate,
+        startHour: hour,
+        endHour: hour + 1,
+        employeeId: user.id,
+        employeeName: user.name,
+        calendarEventId: trimmedEventId,
+        createdAt
+      });
+      ids.push(reservationRefs[index].id);
+    });
+    return ids;
+  });
+
+  await eventRef.update({ roomId, roomReservationIds: reservationIds, updatedAt: DateTime.utc().toISO() });
+
+  return { roomId, roomReservationIds: reservationIds };
 });
 
 exports.createRoomBlockRule = onCall(async (request) => {
@@ -716,19 +911,30 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
 // which runs with no session by design). Do not call this from inside a
 // db.runTransaction callback — transactions are retried on write
 // contention, which would re-send the email on every retry.
-const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail }) => {
+const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, attachments, fromEmail }) => {
   if (!toEmail || !subject || !htmlBody) {
     throw new HttpsError('invalid-argument', 'toEmail, subject, and htmlBody are required.');
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(toEmail))) {
     throw new HttpsError('invalid-argument', 'toEmail does not look like a valid email address.');
   }
-  // Base64 is ~4/3 the size of the decoded bytes; 7,000,000 chars is
-  // comfortably under both Resend's attachment limit and the callable
+
+  // `attachments` (an array of { filename, content }) is the general form,
+  // added for callers that need more than one file per email (e.g. the
+  // e-signature flow, which sends both signed PDFs in a single message).
+  // `pdfBase64`/`pdfFilename` (a single file) is the original, still-used-
+  // as-is shape for existing single-attachment callers — normalized into
+  // the same array here rather than duplicating the size-check/attach logic
+  // for two shapes.
+  const resolvedAttachments = attachments || (pdfBase64 && pdfFilename ? [{ filename: pdfFilename, content: pdfBase64 }] : []);
+
+  // Base64 is ~4/3 the size of the decoded bytes; 7,000,000 chars per file
+  // is comfortably under both Resend's attachment limit and the callable
   // payload limit, and fails fast with a clear message instead of an
   // opaque platform-level rejection partway through the request.
-  if (pdfBase64 && pdfBase64.length > 7_000_000) {
-    throw new HttpsError('invalid-argument', 'PDF attachment is too large to send.');
+  const oversizedAttachment = resolvedAttachments.find((a) => a.content && a.content.length > 7_000_000);
+  if (oversizedAttachment) {
+    throw new HttpsError('invalid-argument', 'An attachment is too large to send.');
   }
 
   const secureSettingsSnap = await getSecureSettingsRef().get();
@@ -744,8 +950,8 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
     html: htmlBody
   };
 
-  if (pdfBase64 && pdfFilename) {
-    body.attachments = [{ filename: pdfFilename, content: pdfBase64 }];
+  if (resolvedAttachments.length) {
+    body.attachments = resolvedAttachments;
   }
 
   let response;
@@ -1837,6 +2043,520 @@ const formatScheduledAtForEmail = (value) => {
 };
 
 const getLeadRef = (leadId) => db.collection(LEADS_COLLECTION).doc(leadId);
+const getCalendarEventRef = (eventId) => db.collection(CALENDAR_EVENTS_COLLECTION).doc(eventId);
+
+// scheduledAt/tourAt are naive "YYYY-MM-DDTHH:mm" strings meaning the
+// staff member's local wall-clock time (see formatScheduledAtForEmail's
+// comment above for the same caution) — parsing them with `new Date(...)`
+// would reinterpret those digits in the Cloud Functions runtime's default
+// timezone. For calendarEvents.start/end we need a REAL absolute instant
+// (unlike the email-formatting helper, which is display-only), so this
+// interprets the naive string in the app's configured business timezone
+// before converting to UTC.
+const naiveLocalStringToUtcIso = (value, timezone) => {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return null;
+  const dt = DateTime.fromISO(trimmed, { zone: timezone });
+  return dt.isValid ? dt.toUTC().toISO() : null;
+};
+
+// Best-effort mirror of a lead's current scheduled session/tour into
+// calendarEvents, called AFTER the lead-scheduling function's own primary
+// logic (transaction + emails) has already succeeded. Never throws — a
+// failure here must not fail or roll back the underlying scheduling action,
+// which has already completed successfully by the time this runs.
+const upsertLeadCalendarEvent = async (leadId, lead, type) => {
+  try {
+    const timezone = await getAppTimezone();
+    const startIso = naiveLocalStringToUtcIso(type === 'tour' ? lead.tourAt : lead.scheduledAt, timezone);
+    if (!startIso) return;
+
+    const durationHours = CALENDAR_DEFAULT_SESSION_DURATION_HOURS;
+    const endIso = DateTime.fromISO(startIso).plus({ hours: durationHours }).toISO();
+    const assignedUserId = type === 'session' ? (lead.scheduledTutorId || null) : null;
+
+    const eventRef = getCalendarEventRef(`lead_${leadId}`);
+
+    // A lead's mirrored event is reused across its lifecycle (tour, then
+    // later a session, or a reschedule) via this same fixed doc ID. The
+    // .set() below always wipes roomId/roomReservationIds, since any prior
+    // reservation was made for the OLD start/end this event is about to
+    // lose — so it must be genuinely released here, not just have its
+    // pointer overwritten, or the room stays permanently blocked with
+    // nothing left able to find and free it (cancelLeadCalendarEvent only
+    // releases whatever roomReservationIds are on the doc AT THAT TIME).
+    const existingSnap = await eventRef.get();
+    if (existingSnap.exists) {
+      const existing = existingSnap.data();
+      if (Array.isArray(existing.roomReservationIds) && existing.roomReservationIds.length) {
+        await Promise.all(existing.roomReservationIds.map((reservationId) => (
+          db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
+            console.error(`Failed to release room reservation ${reservationId} while re-mirroring lead ${leadId}'s calendar event:`, error);
+          })
+        )));
+      }
+    }
+
+    await eventRef.set({
+      type,
+      title: type === 'tour'
+        ? `Tour: ${lead.studentName}`
+        : `${lead.studentName} — ${lead.scheduledTutor || 'Tutor TBD'}`,
+      start: startIso,
+      end: endIso,
+      color: CALENDAR_COLORS[type],
+      visibility: assignedUserId ? 'personal' : 'company',
+      assignedUserId,
+      sourceLeadId: leadId,
+      seriesId: null,
+      isOverride: false,
+      isCanceled: false,
+      roomId: null,
+      roomReservationIds: null,
+      createdBy: null,
+      createdAt: DateTime.utc().toISO(),
+      updatedAt: DateTime.utc().toISO()
+    });
+  } catch (error) {
+    console.error(`Failed to mirror calendar event for lead ${leadId}:`, error);
+  }
+};
+
+// Releases a lead's mirrored calendar event (and any room reservation
+// attached to it) when the lead is removed from the schedule entirely
+// (lost, or auto-canceled). Also best-effort/non-throwing, same reasoning
+// as upsertLeadCalendarEvent above.
+const cancelLeadCalendarEvent = async (leadId) => {
+  try {
+    const eventRef = getCalendarEventRef(`lead_${leadId}`);
+    const eventSnap = await eventRef.get();
+    if (!eventSnap.exists) return;
+
+    const event = eventSnap.data();
+    if (Array.isArray(event.roomReservationIds) && event.roomReservationIds.length) {
+      await Promise.all(event.roomReservationIds.map((reservationId) => (
+        db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
+          console.error(`Failed to release room reservation ${reservationId} for canceled lead ${leadId}:`, error);
+        })
+      )));
+    }
+
+    await eventRef.update({ isCanceled: true, roomId: null, roomReservationIds: null, updatedAt: DateTime.utc().toISO() });
+  } catch (error) {
+    console.error(`Failed to cancel mirrored calendar event for lead ${leadId}:`, error);
+  }
+};
+
+const getCalendarEventSeriesRef = (seriesId) => db.collection(CALENDAR_EVENT_SERIES_COLLECTION).doc(seriesId);
+
+// Expands a calendarEventSeries' rrule into concrete occurrence descriptors
+// for the rolling -1 month/+4 months window, mirroring
+// buildBlockInstancesForRule's deterministic-ID shape above (a different
+// implementation because the room-block rule vocabulary is bespoke
+// daily/weekly/custom-days, not RFC5545 — but the same "one deterministic
+// ID per instance" idea, which is what makes both idempotent to re-run).
+// rrule occurrences are treated purely as CALENDAR DATES (via UTC) — the
+// actual time-of-day and duration always come from the series' own
+// startHour/durationMinutes template, applied in the app's timezone, not
+// from any time component rrule itself might produce.
+const buildCalendarEventInstancesForSeries = (series, timezone) => {
+  const now = DateTime.now().setZone(timezone).startOf('day');
+  const windowStart = now.minus({ days: CALENDAR_EVENT_WINDOW_DAYS_PAST });
+  const windowEnd = now.plus({ days: CALENDAR_EVENT_WINDOW_DAYS_FUTURE });
+
+  let rule;
+  try {
+    rule = RRule.fromString(series.rrule);
+  } catch (error) {
+    console.error(`Invalid rrule string for series ${series.id}:`, error);
+    return [];
+  }
+
+  const occurrenceDates = rule.between(windowStart.toJSDate(), windowEnd.toJSDate(), true);
+
+  return occurrenceDates.map((occurrenceDate) => {
+    const occurrenceDateStr = DateTime.fromJSDate(occurrenceDate, { zone: 'utc' }).toFormat('yyyy-MM-dd');
+    const startDt = DateTime.fromFormat(occurrenceDateStr, 'yyyy-MM-dd', { zone: timezone })
+      .set({ hour: series.startHour, minute: 0, second: 0, millisecond: 0 });
+    const endDt = startDt.plus({ minutes: series.durationMinutes });
+
+    return {
+      id: `${series.id}_${occurrenceDateStr}`,
+      seriesId: series.id,
+      occurrenceDate: occurrenceDateStr,
+      title: series.title,
+      color: series.color,
+      startIso: startDt.toUTC().toISO(),
+      endIso: endDt.toUTC().toISO()
+    };
+  });
+};
+
+// Shared shape for a materialized freeform occurrence doc — used by the
+// daily sync, createCalendarEvent's immediate materialization, and
+// updateCalendarEvent's series-wide re-materialization, so a future field
+// addition to this shape needs one edit, not three independently-drifting
+// copies.
+const buildOccurrenceDocData = (instance, { createdBy, createdAt, roomId = null, roomReservationIds = null }) => ({
+  type: 'freeform',
+  title: instance.title,
+  start: instance.startIso,
+  end: instance.endIso,
+  color: instance.color,
+  visibility: 'company',
+  assignedUserId: null,
+  sourceLeadId: null,
+  seriesId: instance.seriesId,
+  isOverride: false,
+  isCanceled: false,
+  roomId,
+  roomReservationIds,
+  createdBy: createdBy || null,
+  createdAt,
+  updatedAt: DateTime.utc().toISO()
+});
+
+// Materializes any occurrence of an active series that doesn't already
+// exist at its deterministic ID — an occurrence that was individually
+// edited (isOverride) or deleted (isCanceled) already exists at that ID,
+// so it's simply skipped, exactly like writeInstancesWithConflictCheck's
+// "already exists" skip for room-block instances.
+const syncCalendarEventSeriesInternal = async () => {
+  const timezone = await getAppTimezone();
+  const seriesSnap = await db.collection(CALENDAR_EVENT_SERIES_COLLECTION).where('isActive', '==', true).get();
+  let created = 0;
+
+  for (const seriesDoc of seriesSnap.docs) {
+    const series = { id: seriesDoc.id, ...seriesDoc.data() };
+    const instances = buildCalendarEventInstancesForSeries(series, timezone);
+
+    for (const instance of instances) {
+      const eventRef = getCalendarEventRef(instance.id);
+      const eventSnap = await eventRef.get();
+      if (eventSnap.exists) continue;
+
+      await eventRef.set(buildOccurrenceDocData(instance, {
+        createdBy: series.createdBy,
+        createdAt: DateTime.utc().toISO()
+      }));
+      created += 1;
+    }
+  }
+
+  return created;
+};
+
+const assertValidCalendarEventTemplate = ({ title, startHour, durationMinutes }) => {
+  if (!String(title || '').trim()) {
+    throw new HttpsError('invalid-argument', 'title is required.');
+  }
+  if (!Number.isInteger(startHour) || startHour < OPERATING_HOURS.start || startHour >= OPERATING_HOURS.end) {
+    throw new HttpsError('invalid-argument', 'startHour must be within operating hours.');
+  }
+  if (!Number.isInteger(durationMinutes) || durationMinutes <= 0 || durationMinutes > 12 * 60) {
+    throw new HttpsError('invalid-argument', 'durationMinutes must be a positive number of minutes.');
+  }
+};
+
+// Any active staff member (session or PIN). calendarEvents is
+// Cloud-Functions-only (firestore.rules) since it mirrors leads PII — this
+// is the only way any page reads it, and visibility filtering happens HERE,
+// server-side, not in the client after an unfiltered load: an owner gets
+// everything in the window; anyone else gets company-wide events plus only
+// their own assigned sessions.
+exports.listCalendarEvents = onCall(async (request) => {
+  const { pin, ownerUserId, deviceId } = request.data || {};
+  const user = await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const timezone = await getAppTimezone();
+  const windowStart = DateTime.now().setZone(timezone).minus({ days: CALENDAR_EVENT_WINDOW_DAYS_PAST }).toUTC().toISO();
+  const windowEnd = DateTime.now().setZone(timezone).plus({ days: CALENDAR_EVENT_WINDOW_DAYS_FUTURE }).toUTC().toISO();
+
+  // Single-field range query (matching this codebase's established
+  // composite-index-avoidance convention) — filter isCanceled and
+  // visibility/assignment in memory rather than a multi-field query.
+  const snap = await db.collection(CALENDAR_EVENTS_COLLECTION)
+    .where('start', '>=', windowStart)
+    .where('start', '<=', windowEnd)
+    .get();
+
+  const isOwner = user.role === 'owner';
+  const events = snap.docs
+    .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+    .filter((event) => !event.isCanceled)
+    .filter((event) => isOwner || event.visibility === 'company' || event.assignedUserId === user.id);
+
+  return { events };
+});
+
+// Owner-only. One-off: writes a single calendarEvents doc directly (no
+// series, no seriesId). Recurring: writes a calendarEventSeries doc, then
+// immediately materializes the current window's occurrences via the same
+// function the daily sync uses, so a newly-created recurring event shows
+// up on the calendar right away rather than waiting for the next 5am sync.
+exports.createCalendarEvent = onCall(async (request) => {
+  const {
+    title, color, startDate, startHour, durationMinutes, rrule: rruleString,
+    adminPin, ownerUserId, deviceId
+  } = request.data || {};
+
+  assertValidCalendarEventTemplate({ title, startHour, durationMinutes });
+  const trimmedStartDate = String(startDate || '').trim();
+  if (!trimmedStartDate) {
+    throw new HttpsError('invalid-argument', 'startDate is required.');
+  }
+
+  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const timezone = await getAppTimezone();
+  const trimmedColor = String(color || '').trim() || CALENDAR_COLORS.freeform;
+
+  if (!rruleString) {
+    const startDt = DateTime.fromFormat(trimmedStartDate, 'yyyy-MM-dd', { zone: timezone })
+      .set({ hour: startHour, minute: 0, second: 0, millisecond: 0 });
+    if (!startDt.isValid) {
+      throw new HttpsError('invalid-argument', 'Invalid startDate.');
+    }
+    const endDt = startDt.plus({ minutes: durationMinutes });
+
+    const eventRef = db.collection(CALENDAR_EVENTS_COLLECTION).doc();
+    const now = DateTime.utc().toISO();
+    await eventRef.set({
+      type: 'freeform',
+      title: String(title).trim(),
+      start: startDt.toUTC().toISO(),
+      end: endDt.toUTC().toISO(),
+      color: trimmedColor,
+      visibility: 'company',
+      assignedUserId: null,
+      sourceLeadId: null,
+      seriesId: null,
+      isOverride: false,
+      isCanceled: false,
+      roomId: null,
+      roomReservationIds: null,
+      createdBy: owner.id,
+      createdAt: now,
+      updatedAt: now
+    });
+
+    return { eventId: eventRef.id };
+  }
+
+  let parsedRule;
+  try {
+    parsedRule = RRule.fromString(rruleString);
+  } catch (error) {
+    console.error('Invalid rrule string on createCalendarEvent:', error);
+    throw new HttpsError('invalid-argument', 'Invalid recurrence rule.');
+  }
+  if (!parsedRule.options.dtstart) {
+    throw new HttpsError('invalid-argument', 'Recurrence rule must include a start date.');
+  }
+
+  const seriesRef = db.collection(CALENDAR_EVENT_SERIES_COLLECTION).doc();
+  const now = DateTime.utc().toISO();
+  await seriesRef.set({
+    title: String(title).trim(),
+    color: trimmedColor,
+    startHour,
+    durationMinutes,
+    rrule: rruleString,
+    startDate: trimmedStartDate,
+    endDate: null,
+    isActive: true,
+    createdBy: owner.id,
+    createdAt: now
+  });
+
+  const created = await (async () => {
+    const series = { id: seriesRef.id, title: String(title).trim(), color: trimmedColor, startHour, durationMinutes, rrule: rruleString };
+    const instances = buildCalendarEventInstancesForSeries(series, timezone);
+    for (const instance of instances) {
+      await getCalendarEventRef(instance.id).set(buildOccurrenceDocData(instance, {
+        createdBy: owner.id,
+        createdAt: now
+      }));
+    }
+    return instances.length;
+  })();
+
+  return { seriesId: seriesRef.id, createdInstances: created };
+});
+
+// Owner-only. scope 'occurrence' edits just that calendarEvents doc and
+// marks it isOverride so the daily sync never regenerates over it. scope
+// 'series' updates the calendarEventSeries template and re-materializes —
+// but only occurrences that are still exactly as the sync last generated
+// them (not isOverride) are touched, so an individually-edited occurrence
+// is never silently clobbered by a series-wide edit.
+exports.updateCalendarEvent = onCall(async (request) => {
+  const {
+    eventId, scope, title, color, startHour, durationMinutes,
+    adminPin, ownerUserId, deviceId
+  } = request.data || {};
+
+  const trimmedEventId = String(eventId || '').trim();
+  if (!trimmedEventId || (scope !== 'occurrence' && scope !== 'series')) {
+    throw new HttpsError('invalid-argument', 'eventId and a valid scope are required.');
+  }
+
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const eventRef = getCalendarEventRef(trimmedEventId);
+  const eventSnap = await eventRef.get();
+  if (!eventSnap.exists) {
+    throw new HttpsError('not-found', 'Calendar event not found.');
+  }
+  const event = eventSnap.data();
+  if (event.type !== 'freeform') {
+    throw new HttpsError('failed-precondition', 'Only freeform events can be edited.');
+  }
+
+  const now = DateTime.utc().toISO();
+
+  if (scope === 'occurrence' || !event.seriesId) {
+    const update = { updatedAt: now, isOverride: true };
+    if (title !== undefined) update.title = String(title).trim();
+    if (color !== undefined) update.color = String(color).trim();
+    if (startHour !== undefined || durationMinutes !== undefined) {
+      const timezone = await getAppTimezone();
+      const currentStart = DateTime.fromISO(event.start, { zone: timezone });
+      const newStartHour = startHour !== undefined ? startHour : currentStart.hour;
+      const newDurationMinutes = durationMinutes !== undefined
+        ? durationMinutes
+        : DateTime.fromISO(event.end).diff(DateTime.fromISO(event.start), 'minutes').minutes;
+      assertValidCalendarEventTemplate({ title: title ?? event.title, startHour: newStartHour, durationMinutes: newDurationMinutes });
+      const newStart = currentStart.set({ hour: newStartHour, minute: 0, second: 0, millisecond: 0 });
+      update.start = newStart.toUTC().toISO();
+      update.end = newStart.plus({ minutes: newDurationMinutes }).toUTC().toISO();
+    }
+    await eventRef.update(update);
+    return { eventId: trimmedEventId, scope: 'occurrence' };
+  }
+
+  // scope === 'series'
+  const seriesRef = getCalendarEventSeriesRef(event.seriesId);
+  const existingSeriesSnap = await seriesRef.get();
+  if (!existingSeriesSnap.exists) {
+    throw new HttpsError('not-found', 'Calendar event series not found.');
+  }
+  const existingSeries = existingSeriesSnap.data();
+  assertValidCalendarEventTemplate({
+    title: title ?? existingSeries.title,
+    startHour: startHour !== undefined ? startHour : existingSeries.startHour,
+    durationMinutes: durationMinutes !== undefined ? durationMinutes : existingSeries.durationMinutes
+  });
+
+  const seriesUpdate = { };
+  if (title !== undefined) seriesUpdate.title = String(title).trim();
+  if (color !== undefined) seriesUpdate.color = String(color).trim();
+  if (startHour !== undefined) seriesUpdate.startHour = startHour;
+  if (durationMinutes !== undefined) seriesUpdate.durationMinutes = durationMinutes;
+  await seriesRef.update(seriesUpdate);
+
+  const seriesSnap = await seriesRef.get();
+  const series = { id: seriesRef.id, ...seriesSnap.data() };
+  const timezone = await getAppTimezone();
+  const instances = buildCalendarEventInstancesForSeries(series, timezone);
+
+  // Each occurrence's read-check-write is wrapped in its own transaction
+  // (not a single transaction across all occurrences, which could exceed
+  // Firestore's per-transaction write limit for a long-running series) —
+  // this closes the gap between checking isOverride and writing, so a
+  // concurrent updateCalendarEvent(scope:'occurrence') call on the same
+  // instance can never be silently clobbered by this series-wide pass.
+  let updatedCount = 0;
+  for (const instance of instances) {
+    const instanceRef = getCalendarEventRef(instance.id);
+    const wasUpdated = await db.runTransaction(async (transaction) => {
+      const instanceSnap = await transaction.get(instanceRef);
+      if (instanceSnap.exists && instanceSnap.data().isOverride) return false;
+      transaction.set(instanceRef, buildOccurrenceDocData(instance, {
+        createdBy: series.createdBy,
+        createdAt: instanceSnap.exists ? instanceSnap.data().createdAt : now,
+        roomId: instanceSnap.exists ? (instanceSnap.data().roomId || null) : null,
+        roomReservationIds: instanceSnap.exists ? (instanceSnap.data().roomReservationIds || null) : null
+      }));
+      return true;
+    });
+    if (wasUpdated) updatedCount += 1;
+  }
+
+  return { seriesId: event.seriesId, scope: 'series', updatedInstances: updatedCount };
+});
+
+// Owner-only. scope 'occurrence' tombstones just that calendarEvents doc
+// (isCanceled: true) so the daily sync doesn't recreate it. scope 'series'
+// marks the whole series inactive and tombstones every future, not-yet-past
+// occurrence the same way. Either scope releases any room reservation the
+// removed occurrence(s) had attached.
+exports.deleteCalendarEvent = onCall(async (request) => {
+  const { eventId, scope, adminPin, ownerUserId, deviceId } = request.data || {};
+  const trimmedEventId = String(eventId || '').trim();
+  if (!trimmedEventId || (scope !== 'occurrence' && scope !== 'series')) {
+    throw new HttpsError('invalid-argument', 'eventId and a valid scope are required.');
+  }
+
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const eventRef = getCalendarEventRef(trimmedEventId);
+  const eventSnap = await eventRef.get();
+  if (!eventSnap.exists) {
+    throw new HttpsError('not-found', 'Calendar event not found.');
+  }
+  const event = eventSnap.data();
+  if (event.type !== 'freeform') {
+    throw new HttpsError('failed-precondition', 'Only freeform events can be deleted.');
+  }
+
+  const releaseRoomForEvent = async (ref, data) => {
+    if (Array.isArray(data.roomReservationIds) && data.roomReservationIds.length) {
+      await Promise.all(data.roomReservationIds.map((reservationId) => (
+        db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
+          console.error(`Failed to release room reservation ${reservationId} for deleted event ${ref.id}:`, error);
+        })
+      )));
+    }
+    await ref.update({ isCanceled: true, roomId: null, roomReservationIds: null, updatedAt: DateTime.utc().toISO() });
+  };
+
+  if (scope === 'occurrence' || !event.seriesId) {
+    await releaseRoomForEvent(eventRef, event);
+    return { eventId: trimmedEventId, scope: 'occurrence' };
+  }
+
+  const seriesRef = getCalendarEventSeriesRef(event.seriesId);
+  await seriesRef.update({ isActive: false });
+
+  // Single-field query (matching this codebase's established convention of
+  // avoiding composite-index-requiring queries for scheduled/occasional
+  // paths, e.g. sendLeadWaiverReminders/sendConfirmedSessionEscalation) —
+  // filter isCanceled/start in memory instead of a 3-field compound query.
+  const nowIso = DateTime.utc().toISO();
+  const seriesOccurrencesSnap = await db.collection(CALENDAR_EVENTS_COLLECTION)
+    .where('seriesId', '==', event.seriesId)
+    .get();
+
+  let canceledCount = 0;
+  for (const occurrenceDoc of seriesOccurrencesSnap.docs) {
+    const occurrenceData = occurrenceDoc.data();
+    if (occurrenceData.isCanceled || occurrenceData.start < nowIso) continue;
+    await releaseRoomForEvent(occurrenceDoc.ref, occurrenceData);
+    canceledCount += 1;
+  }
+
+  return { seriesId: event.seriesId, scope: 'series', canceledInstances: canceledCount };
+});
+
+// Same cadence as syncRoomBlockInstancesDaily — a daily sweep that
+// materializes every active series' occurrences into the rolling window.
+exports.syncCalendarEventSeriesDaily = onSchedule(
+  { schedule: '0 5 * * *', timeZone: 'UTC' },
+  async () => {
+    const created = await syncCalendarEventSeriesInternal();
+    console.log(`Calendar event series sync created ${created} future event instances.`);
+  }
+);
 
 // Owner-only. leads has no direct client read access (see firestore.rules) —
 // this is the only way the Client Intake screen can list leads.
@@ -1851,6 +2571,80 @@ exports.listLeads = onCall(async (request) => {
 // Owner-only. Plain write — there's no prior lead state to race against, so
 // no transaction is needed here (unlike the status-transition functions
 // below).
+// Finds an existing active student to reuse, or creates a new one — reused
+// unconditionally by createLead below (every lead now always gets a linked
+// student, not just ones staff separately click "Add to System Only" for,
+// which no longer exists as a distinct action). Same slug algorithm as the
+// client-side addStudent (functions/ and src/ are separate Node packages —
+// hand-kept-in-sync, not a shared import; keep both in sync by hand if
+// either changes).
+//
+// Changed based on challenger finding: matching by name-slug alone is safe
+// when it only fires on a discretionary staff click, but running it on
+// EVERY lead risks silently merging two different children who share a
+// name into one student doc — and now that merge would also silently
+// overwrite one family's health-insurance/waiver data with another's. This
+// version also compares studentDob: a name match with a different DOB on
+// file gets a new, separately-suffixed student doc instead of being
+// reused. A name match where either side has no DOB on file is still
+// treated as the same student (preserves today's behavior for leads/
+// students that predate this field) and backfills the DOB once known.
+const MAX_STUDENT_SLUG_ATTEMPTS = 20;
+
+const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId }) => {
+  const trimmedName = String(studentName || '').trim();
+  const trimmedDob = String(studentDob || '').trim();
+  const lastSpaceIdx = trimmedName.lastIndexOf(' ');
+  const firstName = lastSpaceIdx === -1 ? trimmedName : trimmedName.slice(0, lastSpaceIdx).trim();
+  const lastName = lastSpaceIdx === -1 ? '' : trimmedName.slice(lastSpaceIdx + 1).trim();
+  // Never a trailing space/dash for a single-word name, unlike a bare
+  // `${firstName} ${lastName}` template would produce.
+  const fullName = lastName ? `${firstName} ${lastName}`.trim() : firstName;
+  const baseSlug = fullName.toLowerCase().replace(/\s+/g, '-');
+
+  return db.runTransaction(async (transaction) => {
+    for (let suffix = 0; suffix < MAX_STUDENT_SLUG_ATTEMPTS; suffix += 1) {
+      const candidateId = suffix === 0 ? baseSlug : `${baseSlug}-${suffix + 1}`;
+      const candidateRef = db.collection(STUDENTS_COLLECTION).doc(candidateId);
+      // Sequential by design: each iteration's read must resolve before
+      // deciding whether to try the next suffix or write, and all reads
+      // happen before the transaction's one write.
+      const candidateSnap = await transaction.get(candidateRef);
+
+      if (!candidateSnap.exists) {
+        transaction.set(candidateRef, {
+          name: fullName,
+          firstName,
+          lastName,
+          dob: trimmedDob || null,
+          hasSignedWaiver: false,
+          addedBy: ownerId,
+          isActive: true,
+          createdAt: new Date().toISOString()
+        });
+        return { studentId: candidateRef.id, wasCreated: true };
+      }
+
+      const candidateData = candidateSnap.data();
+      if (candidateData.isActive) {
+        const candidateDob = String(candidateData.dob || '').trim();
+        if (!candidateDob || !trimmedDob || candidateDob === trimmedDob) {
+          if (!candidateDob && trimmedDob) {
+            transaction.update(candidateRef, { dob: trimmedDob });
+          }
+          return { studentId: candidateRef.id, wasCreated: false };
+        }
+        // Name matches but DOB doesn't — a different child with the same
+        // name. Try the next suffixed slug instead of merging.
+      }
+      // Slug taken by an inactive (archived) student, or an active one with
+      // a genuinely different DOB — try the next suffix rather than
+      // reactivating or overwriting someone else's record.
+    }
+    throw new HttpsError('internal', 'Could not find an available student record slot.');
+  });
+};
+
 exports.createLead = onCall(async (request) => {
   const {
     contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
@@ -1869,6 +2663,14 @@ exports.createLead = onCall(async (request) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedContactEmail)) {
     throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
   }
+  // Same guard createAccount uses on its name field — studentName becomes
+  // part of a Firestore document ID (see findOrCreateStudentForLead's
+  // slug), and the Admin SDK treats "/" in a .doc() argument as a path
+  // separator, silently landing the student record at an unintended nested
+  // path instead of a flat students/{id} doc.
+  if (trimmedStudentName.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Student name cannot contain "/".');
+  }
 
   const trimmedSubject = String(subject || '').trim();
   if (trimmedSubject) {
@@ -1882,13 +2684,24 @@ exports.createLead = onCall(async (request) => {
     }
   }
 
+  const trimmedStudentDob = String(studentDob || '').trim();
+
+  // Every lead now always gets a linked student record at creation — the
+  // separate "Add to System Only" action is gone, since there's nothing
+  // left for it to do.
+  const { studentId: linkedStudentId, wasCreated: studentWasCreated } = await findOrCreateStudentForLead({
+    studentName: trimmedStudentName,
+    studentDob: trimmedStudentDob,
+    ownerId: owner.id
+  });
+
   const now = new Date().toISOString();
   const lead = {
     contactName: trimmedContactName,
     contactPhone: String(contactPhone || '').trim(),
     contactEmail: trimmedContactEmail,
     studentName: trimmedStudentName,
-    studentDob: String(studentDob || '').trim(),
+    studentDob: trimmedStudentDob,
     studentGrade: String(studentGrade || '').trim(),
     subject: trimmedSubject,
     reason: String(reason || '').trim(),
@@ -1902,6 +2715,7 @@ exports.createLead = onCall(async (request) => {
     reminderCount: 0,
     lastReminderAt: null,
     scheduledTutor: null,
+    scheduledTutorId: null,
     scheduledTutorEmail: null,
     scheduledAt: null,
     firstSessionNotifiedAt: null,
@@ -1912,15 +2726,37 @@ exports.createLead = onCall(async (request) => {
     cancelReason: null,
     waiverSigned: false,
     waiverSignedAt: null,
-    addedToSystemAt: null,
-    linkedStudentId: null,
+    waiverSignToken: null,
+    waiverSignTokenExpiresAt: null,
+    addedToSystemAt: now,
+    linkedStudentId,
     tentativeTutor: String(tentativeTutor || '').trim() || null,
     tentativeAt: String(tentativeAt || '').trim() || null,
     confirmedAt: null,
     cancelReminderSentAt: null
   };
 
-  const docRef = await db.collection(LEADS_COLLECTION).add(lead);
+  let docRef;
+  try {
+    docRef = await db.collection(LEADS_COLLECTION).add(lead);
+  } catch (error) {
+    // The student record above is already committed by this point (a
+    // separate transaction, not atomic with this write — combining them
+    // would span two collections in one transaction while only reading
+    // one, which gives no real compare-and-swap protection, per this
+    // file's established reasoning elsewhere). If a brand-new student was
+    // just created and the lead itself then failed to write, clean it up
+    // rather than leaving an orphaned PII record with no lead ever
+    // pointing to it. Only ever deletes a student THIS call created —
+    // never one it merely reused.
+    if (studentWasCreated) {
+      await db.collection(STUDENTS_COLLECTION).doc(linkedStudentId).delete().catch((cleanupError) => {
+        console.error(`Failed to clean up orphaned student ${linkedStudentId} after lead creation failure:`, cleanupError);
+      });
+    }
+    throw error;
+  }
+
   return { id: docRef.id, ...lead };
 });
 
@@ -1931,6 +2767,15 @@ exports.createLead = onCall(async (request) => {
 // concurrent duplicate call (double-click, two tabs) loses the claim and
 // sends no email, instead of both calls racing to send the real email
 // before either write lands.
+// Sends (or resends) a real e-signature signing link — not just a
+// follow-up email. Claims the 'new' -> 'waiver_sent' transition exactly
+// like before when called from 'new'; when called again from 'waiver_sent'
+// or 'tour_scheduled' (a resend), it doesn't change status at all, it just
+// refreshes the token/expiry and resets the reminder-escalation clock
+// (waiverSentAt/reminderCount/lastReminderAt) so sendLeadWaiverReminders
+// doesn't auto-mark the lead 'lost' while a brand-new, unexpired link is
+// still outstanding. Rejected only if the lead doesn't exist, is already
+// signed, or is in some other status entirely (scheduled/lost/canceled).
 exports.sendWaiverEmail = onCall(async (request) => {
   const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
@@ -1942,6 +2787,25 @@ exports.sendWaiverEmail = onCall(async (request) => {
 
   const leadRef = getLeadRef(trimmedLeadId);
   const now = new Date().toISOString();
+  const resendableStatuses = new Set(['new', 'waiver_sent', 'tour_scheduled']);
+  const waiverSignToken = crypto.randomUUID();
+  const waiverSignTokenExpiresAt = DateTime.utc().plus({ days: WAIVER_SIGN_TOKEN_TTL_DAYS }).toISO();
+
+  // A resend doesn't change `status`, unlike the original 'new' ->
+  // 'waiver_sent' claim — so status/waiverSigned alone can't distinguish
+  // "I'm the only caller" from "another resend already committed since I
+  // last looked." A pre-read captures the token value as it stood before
+  // this call started; the transaction below only commits if that value
+  // hasn't changed in the meantime, closing the race where two
+  // near-simultaneous "Resend Waiver Link" clicks (double-click, two
+  // staff) would otherwise both send a real email, leaving the first
+  // recipient with an already-dead link the moment the second commits.
+  const preReadSnap = await leadRef.get();
+  if (!preReadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  const preReadData = preReadSnap.data();
+  const previousToken = preReadData.waiverSignToken || null;
 
   const { claimed, lead } = await db.runTransaction(async (transaction) => {
     const leadSnap = await transaction.get(leadRef);
@@ -1949,10 +2813,24 @@ exports.sendWaiverEmail = onCall(async (request) => {
       throw new HttpsError('not-found', 'Lead not found.');
     }
     const leadData = leadSnap.data();
-    if (leadData.status !== 'new') {
+    if (
+      leadData.waiverSigned ||
+      !resendableStatuses.has(leadData.status) ||
+      (leadData.waiverSignToken || null) !== previousToken
+    ) {
       return { claimed: false, lead: leadData };
     }
-    transaction.update(leadRef, { status: 'waiver_sent', waiverSentAt: now, reminderCount: 0, lastReminderAt: null });
+    const updateData = {
+      waiverSentAt: now,
+      reminderCount: 0,
+      lastReminderAt: null,
+      waiverSignToken,
+      waiverSignTokenExpiresAt
+    };
+    if (leadData.status === 'new') {
+      updateData.status = 'waiver_sent';
+    }
+    transaction.update(leadRef, updateData);
     return { claimed: true, lead: leadData };
   });
 
@@ -1960,13 +2838,13 @@ exports.sendWaiverEmail = onCall(async (request) => {
     return { success: true, emailSent: false };
   }
 
+  const signingUrl = `${APP_BASE_URL}/sign-waiver?token=${waiverSignToken}`;
   const htmlBody = `
     <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
       <p>Hi ${escapeHtml(lead.contactName)},</p>
       <p>Thanks for calling about tutoring for ${escapeHtml(lead.studentName)}! To hold this spot, please
-      reply to this email or call us back within 24 hours so we can get your waiver and enrollment
-      paperwork completed.</p>
-      <p>We'll follow up shortly with the full sign-up details.</p>
+      complete the waiver and consent forms using the secure link below within 15 days:</p>
+      <p><a href="${signingUrl}">${signingUrl}</a></p>
     </body></html>
   `;
 
@@ -1977,20 +2855,337 @@ exports.sendWaiverEmail = onCall(async (request) => {
       htmlBody
     });
   } catch (error) {
-    // The claim already committed 'waiver_sent' before the send was
-    // attempted (see the comment above), but a family that never actually
-    // received the email would sit stuck in that stage — and eventually
-    // get a "reminder" for a waiver they were never sent in the first
-    // place. Roll the claim back on a failed send so the lead returns to
-    // 'new' and the owner's error message (from the rethrow below) makes
-    // sense: nothing was sent, so nothing should look sent.
-    await leadRef.update({ status: 'new', waiverSentAt: null, reminderCount: 0, lastReminderAt: null }).catch((rollbackError) => {
-      console.error(`Failed to roll back lead ${trimmedLeadId} after waiver email send failure:`, rollbackError);
-    });
+    // Only roll back the STATUS transition, not the token — a resend from
+    // an already-'waiver_sent'/'tour_scheduled' lead has no status claim to
+    // undo, and even for a fresh 'new' -> 'waiver_sent' claim, leaving the
+    // freshly-generated token in place is harmless (it just won't have been
+    // emailed) and avoids fighting a legitimate immediate retry.
+    if (lead.status === 'new') {
+      await leadRef.update({ status: 'new', waiverSentAt: null, reminderCount: 0, lastReminderAt: null }).catch((rollbackError) => {
+        console.error(`Failed to roll back lead ${trimmedLeadId} after waiver email send failure:`, rollbackError);
+      });
+    }
     throw error;
   }
 
   return { success: true, emailSent: true };
+});
+
+const getStudentWaiverRef = (studentId) => db.collection(STUDENTS_WAIVERS_COLLECTION).doc(studentId);
+
+// PUBLIC — no PIN, no owner/staff session, no auth check of any kind. The
+// token itself is the sole authorization, exactly like the equivalent
+// pattern in the reference e-signature implementation this is modeled on
+// (a random token stored on the record, checked against an expiry on every
+// lookup). This is the first unauthenticated Cloud Function in this app —
+// deliberately returns only what the signing page needs to render (never
+// the full lead document), and a clear status rather than throwing, so an
+// expired/already-signed/bad link renders a friendly page instead of an
+// error screen.
+exports.getWaiverSigningContext = onCall(async (request) => {
+  const { token } = request.data || {};
+  const trimmedToken = String(token || '').trim();
+  // No PIN/session on this endpoint means the usual getAuthorizedOwner/Staff
+  // throttle never runs — reuse the same PIN-attempt-lockout primitive
+  // (keyed by caller IP instead of a PIN) so a caller flooding this with
+  // garbage tokens gets locked out after MAX_PIN_ATTEMPTS, same as repeated
+  // wrong PINs elsewhere. Also bound token length before it ever reaches a
+  // Firestore query — a real token is a UUID (36 chars).
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await assertPinAttemptsAllowed(rateLimitKey, 'waiver_context');
+
+  if (!trimmedToken || trimmedToken.length > 100) {
+    await recordPinAttemptResult(rateLimitKey, 'waiver_context', false);
+    return { status: 'not_found' };
+  }
+
+  const snap = await db.collection(LEADS_COLLECTION).where('waiverSignToken', '==', trimmedToken).limit(1).get();
+  if (snap.empty) {
+    await recordPinAttemptResult(rateLimitKey, 'waiver_context', false);
+    return { status: 'not_found' };
+  }
+  await recordPinAttemptResult(rateLimitKey, 'waiver_context', true);
+
+  const leadDoc = snap.docs[0];
+  const lead = leadDoc.data();
+
+  if (lead.waiverSigned) {
+    return { status: 'already_signed' };
+  }
+  if (!lead.waiverSignTokenExpiresAt || DateTime.fromISO(lead.waiverSignTokenExpiresAt) <= DateTime.utc()) {
+    return { status: 'expired' };
+  }
+
+  return {
+    status: 'ok',
+    studentName: lead.studentName || '',
+    studentDob: lead.studentDob || '',
+    studentGrade: lead.studentGrade || '',
+    contactName: lead.contactName || '',
+    contactEmail: lead.contactEmail || '',
+    contactPhone: lead.contactPhone || ''
+  };
+});
+
+// PUBLIC — same token-is-the-authorization model as getWaiverSigningContext
+// above; re-validates the token/expiry/not-already-signed itself and never
+// trusts a client claim that it's valid.
+//
+// Sequencing is deliberate: both PDFs must generate and upload successfully
+// BEFORE the signature is considered recorded. If either fails, this throws
+// and writes nothing — a parent sees a clear "something went wrong, please
+// try again" rather than a signature being recorded with a document
+// missing. Only once both PDF paths exist does the actual claim transaction
+// run (re-checking token/expiry/not-signed inside the transaction too, to
+// close the double-submit race), writing studentWaivers + the lead update
+// together. Emailing the PDFs happens only AFTER that transaction commits,
+// as a best-effort step — an email failure is logged loudly but does not
+// undo an already-real signature, matching this app's established
+// claim-then-act convention.
+exports.signWaiverByToken = onCall(async (request) => {
+  const {
+    token, healthInsuranceCompany, healthInsurancePolicyNumber, emergencyPhone, photoVideoConsent,
+    liabilitySignedName, photoConsentSignedName
+  } = request.data || {};
+
+  const trimmedToken = String(token || '').trim();
+  const trimmedHealthInsuranceCompany = String(healthInsuranceCompany || '').trim();
+  const trimmedPolicyNumber = String(healthInsurancePolicyNumber || '').trim();
+  const trimmedEmergencyPhone = String(emergencyPhone || '').trim();
+  const trimmedLiabilitySignedName = String(liabilitySignedName || '').trim();
+  const trimmedPhotoConsentSignedName = String(photoConsentSignedName || '').trim();
+  if (
+    !trimmedToken || !trimmedHealthInsuranceCompany || !trimmedPolicyNumber || !trimmedEmergencyPhone ||
+    !trimmedLiabilitySignedName || !trimmedPhotoConsentSignedName || typeof photoVideoConsent !== 'boolean'
+  ) {
+    throw new HttpsError('invalid-argument', 'All fields and both signatures are required.');
+  }
+  // Bound every free-text field before it flows into a PDF/email — none of
+  // these have a natural max length from the client otherwise, and this is
+  // a public, unauthenticated endpoint.
+  if (
+    trimmedToken.length > 100 || trimmedHealthInsuranceCompany.length > 200 ||
+    trimmedPolicyNumber.length > 200 || trimmedEmergencyPhone.length > 50 ||
+    trimmedLiabilitySignedName.length > 200 || trimmedPhotoConsentSignedName.length > 200
+  ) {
+    throw new HttpsError('invalid-argument', 'One or more fields is too long.');
+  }
+
+  // No PIN/session on this endpoint means the usual getAuthorizedOwner/Staff
+  // throttle never runs — reuse the same PIN-attempt-lockout primitive
+  // (keyed by caller IP instead of a PIN), matching getWaiverSigningContext
+  // above, so repeated invalid/expired submissions get locked out.
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await assertPinAttemptsAllowed(rateLimitKey, 'waiver_sign');
+
+  let snap;
+  try {
+    snap = await db.collection(LEADS_COLLECTION).where('waiverSignToken', '==', trimmedToken).limit(1).get();
+    if (snap.empty) {
+      throw new HttpsError('not-found', 'This signing link is no longer valid.');
+    }
+  } catch (error) {
+    await recordPinAttemptResult(rateLimitKey, 'waiver_sign', false);
+    throw error;
+  }
+  const leadRef = snap.docs[0].ref;
+  const lead = snap.docs[0].data();
+
+  if (lead.waiverSigned) {
+    throw new HttpsError('failed-precondition', 'This waiver has already been signed.');
+  }
+  if (!lead.waiverSignTokenExpiresAt || DateTime.fromISO(lead.waiverSignTokenExpiresAt) <= DateTime.utc()) {
+    throw new HttpsError('failed-precondition', 'This signing link has expired. Please ask the office to send a new one.');
+  }
+  if (!lead.linkedStudentId) {
+    throw new HttpsError('failed-precondition', 'No student record is linked to this lead.');
+  }
+
+  const now = DateTime.utc();
+  const nowIso = now.toISO();
+  const signedDateDisplay = now.toFormat('MMMM d, yyyy');
+
+  // Both PDFs must succeed before anything is written — a partial failure
+  // here must never leave a "signed" record with a missing document.
+  const [liabilityPdfBuffer, photoConsentPdfBuffer] = await Promise.all([
+    buildLiabilityWaiverPdf({
+      studentName: lead.studentName,
+      healthInsuranceCompany: trimmedHealthInsuranceCompany,
+      healthInsurancePolicyNumber: trimmedPolicyNumber,
+      contactPhone: trimmedEmergencyPhone,
+      signedDate: signedDateDisplay,
+      signedByName: trimmedLiabilitySignedName
+    }),
+    buildPhotoConsentPdf({
+      studentFullName: lead.studentName,
+      studentDob: lead.studentDob,
+      parentName: lead.contactName,
+      contactEmail: lead.contactEmail,
+      contactPhone: trimmedEmergencyPhone,
+      consentGranted: photoVideoConsent,
+      signedDate: signedDateDisplay,
+      signedByName: trimmedPhotoConsentSignedName
+    })
+  ]);
+
+  const studentId = lead.linkedStudentId;
+  const liabilityPath = `waivers/${studentId}/liability-${now.toMillis()}.pdf`;
+  const photoConsentPath = `waivers/${studentId}/photo-consent-${now.toMillis()}.pdf`;
+  const bucket = admin.storage().bucket();
+
+  await Promise.all([
+    bucket.file(liabilityPath).save(liabilityPdfBuffer, { contentType: 'application/pdf' }),
+    bucket.file(photoConsentPath).save(photoConsentPdfBuffer, { contentType: 'application/pdf' })
+  ]);
+
+  const claimed = await db.runTransaction(async (transaction) => {
+    const freshLeadSnap = await transaction.get(leadRef);
+    if (!freshLeadSnap.exists) return false;
+    const freshLead = freshLeadSnap.data();
+    if (
+      freshLead.waiverSigned ||
+      freshLead.waiverSignToken !== trimmedToken ||
+      !freshLead.waiverSignTokenExpiresAt ||
+      DateTime.fromISO(freshLead.waiverSignTokenExpiresAt) <= DateTime.utc()
+    ) {
+      return false;
+    }
+
+    // Deliberately NOT clearing waiverSignToken here — getWaiverSigningContext
+    // looks a lead up BY that token, and checks waiverSigned first (before
+    // expiry) to decide whether to show "already signed." Clearing the
+    // token would make that lookup find nothing at all on a revisit,
+    // surfacing a confusing "link isn't valid" instead of "thank you,
+    // already signed." The token can't be used to sign again regardless —
+    // signWaiverByToken's own claim check above rejects on waiverSigned.
+    transaction.update(leadRef, {
+      waiverSigned: true,
+      waiverSignedAt: nowIso,
+      contactPhone: trimmedEmergencyPhone
+    });
+    transaction.set(getStudentWaiverRef(studentId), {
+      healthInsuranceCompany: trimmedHealthInsuranceCompany,
+      healthInsurancePolicyNumber: trimmedPolicyNumber,
+      photoVideoConsent,
+      liabilityWaiverPdfPath: liabilityPath,
+      liabilityWaiverSignedAt: nowIso,
+      photoConsentPdfPath: photoConsentPath,
+      photoConsentSignedAt: nowIso
+    }, { merge: true });
+    transaction.update(db.collection(STUDENTS_COLLECTION).doc(studentId), { hasSignedWaiver: true });
+    return true;
+  });
+
+  if (!claimed) {
+    // Another submission with the same token won the race (or the link
+    // expired/was already used between our pre-check and now) — the two
+    // PDFs just uploaded are orphaned, which is an acceptable, harmless
+    // cost for a rare double-submit race on the same single-use token.
+    throw new HttpsError('failed-precondition', 'This waiver has already been signed.');
+  }
+  // A real signature was just recorded with a token that genuinely existed
+  // — reset this IP's lockout counter (mirrors every other correct-PIN path
+  // in this file), distinct from the not-found/invalid-token failures
+  // tracked above.
+  await recordPinAttemptResult(rateLimitKey, 'waiver_sign', true);
+
+  // Best-effort from here — the signature is already real and recorded.
+  try {
+    const liabilityBase64 = liabilityPdfBuffer.toString('base64');
+    const photoConsentBase64 = photoConsentPdfBuffer.toString('base64');
+    const attachments = [
+      { filename: 'Liability-Release-Waiver.pdf', content: liabilityBase64 },
+      { filename: 'Photo-Video-Consent.pdf', content: photoConsentBase64 }
+    ];
+
+    const settingsSnap = await getSettingsRef().get();
+    const settings = settingsSnap.exists ? settingsSnap.data() : {};
+    const ownerEmail = settings.leadNotifyEmail || settings.ownerEmail;
+
+    const emailBody = `
+      <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+        <p>${escapeHtml(lead.studentName)}'s Liability Release Waiver and Photo/Video Consent form have been
+        signed. Both are attached as PDFs.</p>
+      </body></html>
+    `;
+
+    const emailPromises = [
+      sendEmailViaResend({
+        toEmail: lead.contactEmail,
+        subject: `Signed: ${lead.studentName}'s waiver and consent forms`,
+        htmlBody: emailBody,
+        attachments
+      })
+    ];
+    if (ownerEmail) {
+      emailPromises.push(sendEmailViaResend({
+        toEmail: ownerEmail,
+        subject: `Signed: ${lead.studentName}'s waiver and consent forms`,
+        htmlBody: emailBody,
+        attachments
+      }));
+    }
+    await Promise.all(emailPromises);
+  } catch (error) {
+    console.error(`Failed to email signed waiver PDFs for lead ${leadRef.id}:`, error);
+  }
+
+  return { success: true };
+});
+
+// Owner/staff-gated. Never returns or stores a long-lived download URL —
+// mints a fresh, short-lived (10-minute) signed URL on demand each time
+// staff click "Download," per the plan-challenge finding that a stored
+// Firebase Storage download URL bypasses storage.rules entirely once
+// issued. This is the only way a signed waiver PDF is ever reachable.
+exports.getWaiverDownloadUrl = onCall(async (request) => {
+  const { studentId, docType, pin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedStudentId = String(studentId || '').trim();
+  if (!trimmedStudentId || (docType !== 'liability' && docType !== 'photoConsent')) {
+    throw new HttpsError('invalid-argument', 'studentId and a valid docType are required.');
+  }
+
+  const waiverSnap = await getStudentWaiverRef(trimmedStudentId).get();
+  if (!waiverSnap.exists) {
+    throw new HttpsError('not-found', 'No signed waiver found for this student.');
+  }
+  const waiver = waiverSnap.data();
+  const path = docType === 'liability' ? waiver.liabilityWaiverPdfPath : waiver.photoConsentPdfPath;
+  if (!path) {
+    throw new HttpsError('not-found', 'This document has not been signed yet.');
+  }
+
+  const [url] = await admin.storage().bucket().file(path).getSignedUrl({
+    action: 'read',
+    expires: Date.now() + 10 * 60 * 1000
+  });
+
+  return { url };
+});
+
+// Owner/staff-gated. studentWaivers is Cloud-Functions-only, so this is the
+// only way the AdminPanel's Students tab can show a photo/video-consent
+// badge — hasSignedWaiver itself is a plain, non-sensitive field already on
+// the public students doc and needs no callable to read.
+exports.getStudentWaiverFlags = onCall(async (request) => {
+  const { studentIds, pin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const ids = Array.isArray(studentIds) ? studentIds.map((id) => String(id || '').trim()).filter(Boolean) : [];
+  if (!ids.length) {
+    return { flags: {} };
+  }
+
+  const snaps = await Promise.all(ids.map((id) => getStudentWaiverRef(id).get()));
+  const flags = {};
+  snaps.forEach((snap, index) => {
+    if (snap.exists) {
+      flags[ids[index]] = { photoVideoConsent: snap.data().photoVideoConsent ?? null };
+    }
+  });
+  return { flags };
 });
 
 // Owner-only. Same claim-then-act shape as sendWaiverEmail: the transaction
@@ -1999,11 +3194,12 @@ exports.sendWaiverEmail = onCall(async (request) => {
 // email — sent at most once per lead — is sent only after the transaction
 // resolves, gated on its return value.
 exports.markLeadScheduled = onCall(async (request) => {
-  const { leadId, scheduledTutor, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
+  const { leadId, scheduledTutor, scheduledTutorId, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
   const trimmedLeadId = String(leadId || '').trim();
   const trimmedTutor = String(scheduledTutor || '').trim();
+  const trimmedTutorId = String(scheduledTutorId || '').trim();
   const trimmedScheduledAt = String(scheduledAt || '').trim();
   if (!trimmedLeadId || !trimmedTutor || !trimmedScheduledAt) {
     throw new HttpsError('invalid-argument', 'leadId, scheduledTutor, and scheduledAt are required.');
@@ -2011,15 +3207,24 @@ exports.markLeadScheduled = onCall(async (request) => {
 
   const leadRef = getLeadRef(trimmedLeadId);
 
-  const { shouldNotify, lead } = await db.runTransaction(async (transaction) => {
+  // Claim-then-act, matching confirmLeadScheduling's exact-match precondition:
+  // the "Mark Scheduled" button is only ever shown for waiver_sent/tour_scheduled
+  // leads, so a stale open modal (the lead independently went 'lost' or
+  // 'canceled' in the meantime, e.g. via the auto-cancel sweep) must not be
+  // able to silently revive it back to 'scheduled'.
+  const { claimed, shouldNotify, lead } = await db.runTransaction(async (transaction) => {
     const leadSnap = await transaction.get(leadRef);
     if (!leadSnap.exists) {
       throw new HttpsError('not-found', 'Lead not found.');
     }
     const leadData = leadSnap.data();
+    if (leadData.status !== 'waiver_sent' && leadData.status !== 'tour_scheduled') {
+      return { claimed: false, shouldNotify: false, lead: leadData };
+    }
     const updateData = {
       status: 'scheduled',
       scheduledTutor: trimmedTutor,
+      scheduledTutorId: trimmedTutorId || null,
       scheduledAt: trimmedScheduledAt
     };
     const notify = !leadData.firstSessionNotifiedAt;
@@ -2027,30 +3232,46 @@ exports.markLeadScheduled = onCall(async (request) => {
       updateData.firstSessionNotifiedAt = new Date().toISOString();
     }
     transaction.update(leadRef, updateData);
-    return { shouldNotify: notify, lead: { ...leadData, ...updateData } };
+    return { claimed: true, shouldNotify: notify, lead: { ...leadData, ...updateData } };
   });
 
+  if (!claimed) {
+    throw new HttpsError('failed-precondition', 'This lead is no longer in a state that can be marked scheduled — it may have already been scheduled, lost, or canceled.');
+  }
+
   if (shouldNotify) {
-    const settingsSnap = await getSettingsRef().get();
-    const settings = settingsSnap.exists ? settingsSnap.data() : {};
-    const notifyEmail = settings.leadNotifyEmail || settings.ownerEmail;
-    if (notifyEmail) {
-      const htmlBody = `
-        <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
-          <p>${escapeHtml(lead.studentName)} (contact: ${escapeHtml(lead.contactName)}, ${escapeHtml(lead.contactPhone)})
-          has been scheduled for their first tutoring session.</p>
-          <p><strong>Tutor:</strong> ${escapeHtml(trimmedTutor)}<br/>
-          <strong>Time:</strong> ${escapeHtml(trimmedScheduledAt)}</p>
-          <p>This is a first-time student — give ${escapeHtml(lead.contactPhone)} a personal call.</p>
-        </body></html>
-      `;
-      await sendEmailViaResend({
-        toEmail: notifyEmail,
-        subject: `First session scheduled: ${lead.studentName}`,
-        htmlBody
-      });
+    // Best-effort — the lead is already committed as 'scheduled' above, so a
+    // failure here (e.g. an unverified Resend sending domain) must never
+    // throw and make this whole action look failed to the caller. It's
+    // logged loudly instead, matching the established pattern for every
+    // other post-commit notification email in this file (e.g.
+    // confirmLeadScheduling's tutor email, signWaiverByToken's PDF emails).
+    try {
+      const settingsSnap = await getSettingsRef().get();
+      const settings = settingsSnap.exists ? settingsSnap.data() : {};
+      const notifyEmail = settings.leadNotifyEmail || settings.ownerEmail;
+      if (notifyEmail) {
+        const htmlBody = `
+          <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+            <p>${escapeHtml(lead.studentName)} (contact: ${escapeHtml(lead.contactName)}, ${escapeHtml(lead.contactPhone)})
+            has been scheduled for their first tutoring session.</p>
+            <p><strong>Tutor:</strong> ${escapeHtml(trimmedTutor)}<br/>
+            <strong>Time:</strong> ${escapeHtml(trimmedScheduledAt)}</p>
+            <p>This is a first-time student — give ${escapeHtml(lead.contactPhone)} a personal call.</p>
+          </body></html>
+        `;
+        await sendEmailViaResend({
+          toEmail: notifyEmail,
+          subject: `First session scheduled: ${lead.studentName}`,
+          htmlBody
+        });
+      }
+    } catch (error) {
+      console.error(`Failed to send first-session notification email for lead ${trimmedLeadId}:`, error);
     }
   }
+
+  await upsertLeadCalendarEvent(trimmedLeadId, lead, 'session');
 
   return { success: true };
 });
@@ -2075,11 +3296,12 @@ exports.markLeadScheduled = onCall(async (request) => {
 // nothing to "roll back". The response's tutorNotified flag tells the
 // caller which happened, so this failure mode is never silent.
 exports.confirmLeadScheduling = onCall(async (request) => {
-  const { leadId, scheduledTutor, scheduledTutorEmail, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
+  const { leadId, scheduledTutor, scheduledTutorId, scheduledTutorEmail, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
   const trimmedLeadId = String(leadId || '').trim();
   const trimmedTutor = String(scheduledTutor || '').trim();
+  const trimmedTutorId = String(scheduledTutorId || '').trim();
   const trimmedScheduledAt = String(scheduledAt || '').trim();
   const trimmedTutorEmail = String(scheduledTutorEmail || '').trim();
   if (!trimmedLeadId || !trimmedTutor || !trimmedScheduledAt) {
@@ -2101,6 +3323,7 @@ exports.confirmLeadScheduling = onCall(async (request) => {
     transaction.update(leadRef, {
       status: 'scheduled',
       scheduledTutor: trimmedTutor,
+      scheduledTutorId: trimmedTutorId || null,
       scheduledTutorEmail: trimmedTutorEmail || null,
       scheduledAt: trimmedScheduledAt,
       confirmedAt: now
@@ -2164,6 +3387,13 @@ exports.confirmLeadScheduling = onCall(async (request) => {
     }
   }
 
+  await upsertLeadCalendarEvent(trimmedLeadId, {
+    ...lead,
+    scheduledTutor: trimmedTutor,
+    scheduledTutorId: trimmedTutorId || null,
+    scheduledAt: trimmedScheduledAt
+  }, 'session');
+
   return { success: true, tutorNotified };
 });
 
@@ -2180,12 +3410,29 @@ exports.markLeadTourScheduled = onCall(async (request) => {
   }
 
   const leadRef = getLeadRef(trimmedLeadId);
-  const leadSnap = await leadRef.get();
-  if (!leadSnap.exists) {
-    throw new HttpsError('not-found', 'Lead not found.');
+
+  // Claim-then-act — "Schedule Tour" is only ever shown for 'new' leads, so a
+  // stale open modal must not be able to revive a lead that independently
+  // went 'lost'/'canceled'/'scheduled' in the meantime, same reasoning as
+  // markLeadScheduled's precondition above.
+  const { claimed, lead } = await db.runTransaction(async (transaction) => {
+    const leadSnap = await transaction.get(leadRef);
+    if (!leadSnap.exists) {
+      throw new HttpsError('not-found', 'Lead not found.');
+    }
+    const leadData = leadSnap.data();
+    if (leadData.status !== 'new') {
+      return { claimed: false, lead: leadData };
+    }
+    transaction.update(leadRef, { status: 'tour_scheduled', tourAt: trimmedTourAt });
+    return { claimed: true, lead: leadData };
+  });
+
+  if (!claimed) {
+    throw new HttpsError('failed-precondition', 'This lead is no longer in a state that can have a tour scheduled — it may have already moved forward, been lost, or been canceled.');
   }
 
-  await leadRef.update({ status: 'tour_scheduled', tourAt: trimmedTourAt });
+  await upsertLeadCalendarEvent(trimmedLeadId, { ...lead, tourAt: trimmedTourAt }, 'tour');
   return { success: true };
 });
 
@@ -2207,94 +3454,17 @@ exports.markLeadLost = onCall(async (request) => {
   }
 
   await leadRef.update({ status: 'lost', lostAt: new Date().toISOString(), lostReason: 'manual' });
+  await cancelLeadCalendarEvent(trimmedLeadId);
   return { success: true };
 });
 
-// Owner-only. No email side effect, so a plain update is fine — no
-// transaction needed. No status precondition: a family can sign at any
-// point in the pipeline (e.g. while a tour is scheduled), not only from
-// 'waiver_sent'.
-exports.markWaiverSigned = onCall(async (request) => {
-  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
-
-  const trimmedLeadId = String(leadId || '').trim();
-  if (!trimmedLeadId) {
-    throw new HttpsError('invalid-argument', 'leadId is required.');
-  }
-
-  const leadRef = getLeadRef(trimmedLeadId);
-  const leadSnap = await leadRef.get();
-  if (!leadSnap.exists) {
-    throw new HttpsError('not-found', 'Lead not found.');
-  }
-
-  await leadRef.update({ waiverSigned: true, waiverSignedAt: new Date().toISOString() });
-  return { success: true };
-});
-
-// Owner-only. For a family not ready to book/sign yet: links the child into
-// the existing students roster (so they're trackable) without sending any
-// waiver email. Two chained steps rather than one hybrid transaction:
-// (1) an idempotent check-and-set transaction against the students
-// collection, mirroring the SAME slug/shape convention studentsService.js's
-// client-side addStudent uses (functions/ and src/ are separate Node
-// packages — this is a hand-kept-in-sync reimplementation with the Admin
-// SDK, NOT a shared import — keep the slug algorithm and student-doc shape
-// in sync by hand if either changes), scoped only to the students
-// collection; (2) a separate plain lead update after it resolves, matching
-// markLeadLost's no-transaction pattern. This avoids a single transaction
-// that spans two collections while only including one of them (students)
-// in its read set — that shape would give the lead write no real
-// compare-and-swap protection despite looking like it does. Note: unlike
-// addStudent (which throws on an existing active same-name student), this
-// version treats an existing match as success — deliberate, since this
-// action must be safely re-clickable.
-exports.addLeadToSystemOnly = onCall(async (request) => {
-  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
-  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
-
-  const trimmedLeadId = String(leadId || '').trim();
-  if (!trimmedLeadId) {
-    throw new HttpsError('invalid-argument', 'leadId is required.');
-  }
-
-  const leadRef = getLeadRef(trimmedLeadId);
-  const leadSnap = await leadRef.get();
-  if (!leadSnap.exists) {
-    throw new HttpsError('not-found', 'Lead not found.');
-  }
-  const lead = leadSnap.data();
-
-  const studentName = String(lead.studentName || '').trim();
-  const lastSpaceIdx = studentName.lastIndexOf(' ');
-  const firstName = lastSpaceIdx === -1 ? studentName : studentName.slice(0, lastSpaceIdx).trim();
-  const lastName = lastSpaceIdx === -1 ? '' : studentName.slice(lastSpaceIdx + 1).trim();
-  // Never a trailing space/dash for a single-word name, unlike a bare
-  // `${firstName} ${lastName}` template would produce.
-  const fullName = lastName ? `${firstName} ${lastName}`.trim() : firstName;
-  const studentDocId = fullName.toLowerCase().replace(/\s+/g, '-');
-  const studentRef = db.collection(STUDENTS_COLLECTION).doc(studentDocId);
-
-  const linkedStudentId = await db.runTransaction(async (transaction) => {
-    const existingSnap = await transaction.get(studentRef);
-    if (existingSnap.exists && existingSnap.data().isActive) {
-      return studentRef.id;
-    }
-    transaction.set(studentRef, {
-      name: fullName,
-      firstName,
-      lastName,
-      addedBy: owner.id,
-      isActive: true,
-      createdAt: new Date().toISOString()
-    });
-    return studentRef.id;
-  });
-
-  await leadRef.update({ addedToSystemAt: new Date().toISOString(), linkedStudentId });
-  return { success: true, linkedStudentId };
-});
+// markWaiverSigned and addLeadToSystemOnly have been removed:
+// markWaiverSigned was a manual honor-system toggle, fully replaced by
+// signWaiverByToken actually recording a real signature. addLeadToSystemOnly
+// created a linked student record for a lead that didn't have one yet —
+// every lead now always gets one at creation (see findOrCreateStudentForLead
+// above, called from createLead), so there's nothing left for a separate
+// action to do.
 
 // Runs every 2 hours with no user session at all — checks leads sitting in
 // 'waiver_sent' for how long it's been since the last reminder (or the
@@ -2508,6 +3678,9 @@ exports.sendConfirmedSessionEscalation = onSchedule(
             } catch (error) {
               console.error(`Cancellation email to tutor failed for ${leadRef.id}:`, error);
             }
+          }
+          if (clientNotified) {
+            await cancelLeadCalendarEvent(leadRef.id);
           }
         }
       }
