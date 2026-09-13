@@ -117,6 +117,19 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Signed-waiver data — health insurance info, the photo/video consent
+    // answer, and Storage paths to the two signed PDFs. Real PII for a
+    // minor, so this is locked down exactly like leads above, even though
+    // the (non-sensitive) `students` doc it's linked to stays fully open —
+    // that split is deliberate: students/{studentId} keeps working for
+    // every existing direct-client-read caller unchanged, while everything
+    // sensitive this feature adds lives only here, reachable only through
+    // getWaiverDownloadUrl/getStudentWaiverFlags (owner/staff-gated) and
+    // signWaiverByToken (public, token-gated) — never a direct read.
+    match /studentWaivers/{studentId} {
+      allow read, write: if false;
+    }
+
     // Calendar events mirror leads data (student names, tutor assignments)
     // plus owner-created freeform events, and staff-level visibility
     // (a tutor's own sessions vs. every other tutor's) is enforced by
