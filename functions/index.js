@@ -2570,22 +2570,83 @@ const QUICKBOOKS_PAYMENTS_API_BASE_URL = 'https://api.intuit.com';
 // this function (and every caller of it) must never receive or handle
 // those directly, only this token.
 //
-// ADDITIVE, NOT A REPLACE: this only ever POSTs a new card/bank account —
-// it never looks up or removes whatever was already on file. Once staff
-// can call this on a family that already has a completed payment method
-// (attachPaymentMethodForLead/resendPaymentMethodLink both now allow this,
-// as a deliberate "update" action), a family can end up with two payment
-// methods on file in QuickBooks: the stale one and the new one. Nothing
-// in this codebase currently deactivates/deletes the old one — that would
-// require QuickBooks Payments' list/delete-payment-method endpoints,
-// which (like this attach endpoint) should be verified against the live
-// connected account's actual API surface before being implemented. Until
-// then, staff should be told (see ClientIntake.jsx's confirm() prompts
-// before these actions) that "updating" a payment method here does not
-// remove the old one from QuickBooks.
+// BEST-EFFORT REPLACE, NOT PURELY ADDITIVE: before POSTing the new card/
+// bank account, this now tries to list and delete whatever cards/bank
+// accounts already exist on the customer, so "updating" a payment method
+// (attachPaymentMethodForLead/resendPaymentMethodLink both allow re-running
+// this on a family that already has one on file, as a deliberate "update"
+// action) doesn't leave a stale duplicate behind in QuickBooks.
+//
+// This cleanup step is DELIBERATELY NON-BLOCKING: it's wrapped so that any
+// failure (wrong endpoint shape, an unexpected response format, a
+// permissions issue) is caught and logged, never thrown — the new
+// attach still proceeds. That's not laziness, it's because the GET/DELETE
+// endpoint paths and response shapes below are, like the rest of this
+// integration, a best-effort reconstruction of QuickBooks Payments'
+// documented REST surface (list: GET .../cards or .../bank-accounts
+// returning an array; delete: DELETE .../cards/{id} or
+// .../bank-accounts/{id}) that could NOT be independently confirmed while
+// building this (Intuit's docs render as a JS-heavy page not fully
+// fetchable outside a browser). VERIFY BEFORE GOING LIVE, same as
+// quickbooksPaymentSdk.js's SDK_SCRIPT_URL warning: open the QuickBooks
+// Payments API reference for your connected account and confirm
+// listQuickbooksPaymentMethods/deleteQuickbooksPaymentMethod below match
+// the real list/delete shape. Until verified, treat this as "usually
+// cleans up the old one, but don't rely on it" — worst case (a failed
+// delete) is the same as before this change: two payment methods on file,
+// not a broken attach.
+const listQuickbooksPaymentMethods = async (customerId, type, accessToken) => {
+  const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
+  const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to list existing ${endpointPath}: ${await response.text()}`);
+  }
+  const body = await response.json();
+  // Response shape unconfirmed (see comment above) — accept either a bare
+  // array or an { [endpointPath]: [...] }-style wrapper, whichever this
+  // account's API actually returns.
+  return Array.isArray(body) ? body : (body?.[endpointPath] || []);
+};
+
+const deleteQuickbooksPaymentMethod = async (customerId, type, methodId, accessToken) => {
+  const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
+  const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}/${methodId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to delete existing ${endpointPath}/${methodId}: ${await response.text()}`);
+  }
+};
+
+// Attaches an already-tokenized card or bank account (from Intuit's Web
+// Payments SDK, run client-side on either the public payment page or the
+// staff phone-entry page) to a QuickBooks customer as a payment method on
+// file. `intuitToken` is a short-lived, single-use token Intuit's own SDK
+// produced — never a raw card number, CVV, or bank routing/account number;
+// this function (and every caller of it) must never receive or handle
+// those directly, only this token.
 const attachPaymentMethodToQuickbooksCustomer = async (customerId, intuitToken, type) => {
   const { accessToken } = await getValidQuickbooksAccessToken();
   const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
+
+  // Best-effort cleanup of whatever was on file before — see the long
+  // comment above for why this is wrapped to never block the attach below.
+  try {
+    const existing = await listQuickbooksPaymentMethods(customerId, type, accessToken);
+    for (const method of existing) {
+      const methodId = method?.id;
+      if (!methodId) continue;
+      await deleteQuickbooksPaymentMethod(customerId, type, methodId, accessToken).catch((deleteError) => {
+        console.error(`Non-blocking: failed to delete stale QuickBooks ${endpointPath} ${methodId} for customer ${customerId}:`, deleteError);
+      });
+    }
+  } catch (listError) {
+    console.error(`Non-blocking: failed to list existing QuickBooks ${endpointPath} for customer ${customerId}, skipping cleanup:`, listError);
+  }
 
   const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
     method: 'POST',

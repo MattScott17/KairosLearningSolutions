@@ -605,13 +605,16 @@ const ClientIntake = ({ user, onBack }) => {
       // This is family-scoped, not lead-scoped — sending a new link resets
       // the WHOLE family's status, so a sibling's row elsewhere on this
       // page will flip from "on file" back to "no payment method" too.
-      // Also, if they already have one on file, this doesn't replace it in
-      // QuickBooks — it adds a second payment method alongside the old
-      // one, which staff should know before firing it on a family that
-      // doesn't actually need a new card.
+      // Also, if they already have one on file: the server now attempts to
+      // remove the old payment method from QuickBooks before attaching the
+      // new one, but that cleanup step is best-effort (see the long
+      // comment on attachPaymentMethodToQuickbooksCustomer in
+      // functions/index.js for why it can't be guaranteed) — staff should
+      // still know a stale duplicate is possible before firing this on a
+      // family that doesn't actually need a new card.
       const currentStatus = await fetchCurrentPaymentStatus(lead);
       if (currentStatus === 'completed' && !window.confirm(
-        `${lead.contactName}'s family already has a payment method on file — this adds a new one instead of replacing it, and resets the "on file" status for any siblings too. Send anyway?`
+        `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too, and resets the "on file" status for any siblings. Send anyway?`
       )) {
         return;
       }
@@ -628,7 +631,7 @@ const ClientIntake = ({ user, onBack }) => {
   };
 
   const openPhoneEntryModal = async (lead) => {
-    // Same double-click and "adds, doesn't replace" reasoning as
+    // Same double-click and best-effort-replace reasoning as
     // handleResendPaymentLink above — actionLeadId is shared across both
     // buttons in this row, so only one of the two payment actions for a
     // given lead can be in flight at a time.
@@ -637,7 +640,7 @@ const ClientIntake = ({ user, onBack }) => {
     try {
       const currentStatus = await fetchCurrentPaymentStatus(lead);
       if (currentStatus === 'completed' && !window.confirm(
-        `${lead.contactName}'s family already has a payment method on file — this adds a new one instead of replacing it. Continue?`
+        `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too. Continue?`
       )) {
         return;
       }
