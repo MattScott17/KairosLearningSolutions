@@ -304,7 +304,12 @@ const AdminRoomsTab = ({
     }
   };
 
-  const handleCancelBooking = async (bookingId) => {
+  const handleCancelBooking = async (bookingId, booking) => {
+    const room = ROOMS.find((item) => item.id === booking?.roomId);
+    const label = room?.label || booking?.roomId || 'this room';
+    if (!window.confirm(`Cancel ${booking?.employeeName ? `${booking.employeeName}'s` : 'this'} booking for ${label}${booking?.date ? ` on ${booking.date}` : ''}? This cannot be undone.`)) {
+      return;
+    }
     setError('');
     try {
       await cancelRoomReservation({ bookingId, currentUser: user });
@@ -558,7 +563,7 @@ const AdminRoomsTab = ({
 
                   <button
                     type="button"
-                    onClick={() => handleCancelBooking(booking.id)}
+                    onClick={() => handleCancelBooking(booking.id, booking)}
                     style={{ ...secondaryButtonStyle, color: '#b91c1c' }}
                   >
                     Cancel

@@ -512,6 +512,15 @@ const Schedule = ({ user, onBack }) => {
   };
 
   const submitDelete = async (scope) => {
+    // Every other permanent delete in this app (time entries, room blocks,
+    // students) confirms first — this one didn't, so a single stray tap on
+    // "Delete" (or "Whole series", which removes every future occurrence)
+    // silently and permanently removed a schedule event with no undo.
+    const confirmMessage = scope === 'series'
+      ? 'Delete this entire recurring series? This removes every past and future occurrence and cannot be undone.'
+      : 'Delete this event? This cannot be undone.';
+    if (!window.confirm(confirmMessage)) return;
+
     setSaving(true);
     setError('');
     try {
