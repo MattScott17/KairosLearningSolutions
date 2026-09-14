@@ -83,7 +83,14 @@ const PaymentMethodFields = ({
             accountNumber: `${idPrefix}-bank-account`,
             routingNumber: `${idPrefix}-bank-routing`
           });
-        if (cancelled) return;
+        if (cancelled) {
+          // The effect was cleaned up (paymentType changed again, or the
+          // component unmounted) while this mount was still in flight — the
+          // handle it just created is otherwise never destroyed, leaking an
+          // orphaned Intuit hosted-field instance on every rapid type switch.
+          handle.destroy();
+          return;
+        }
         handleRef.current = handle;
         onReady(handle);
       } catch (err) {

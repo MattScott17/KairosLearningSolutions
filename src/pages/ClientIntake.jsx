@@ -482,6 +482,7 @@ const ClientIntake = ({ user, onBack }) => {
 
   const handlePhoneEntrySubmit = async (e) => {
     e.preventDefault();
+    if (savingPhoneEntry) return;
     setPhoneEntryError('');
 
     if (!phoneFieldsHandle) {
@@ -518,7 +519,7 @@ const ClientIntake = ({ user, onBack }) => {
 
   const handleAltPaymentSubmit = async (e) => {
     e.preventDefault();
-    if (!altPaymentNote.trim()) return;
+    if (savingAltPayment || !altPaymentNote.trim()) return;
     setSavingAltPayment(true);
     try {
       await logAlternatePaymentMethod(altPaymentLead.id, altPaymentNote.trim(), user);
@@ -1289,7 +1290,12 @@ const ClientIntake = ({ user, onBack }) => {
           hosted iframes (via the shared PaymentMethodFields component);
           this app's state never holds a raw card/bank number, only the
           token Intuit's SDK hands back after tokenizing. */}
-      <Modal isOpen={!!phoneEntryLead} onClose={() => setPhoneEntryLead(null)} title="Enter Card by Phone" size="sm">
+      <Modal
+        isOpen={!!phoneEntryLead}
+        onClose={() => { if (!savingPhoneEntry) setPhoneEntryLead(null); }}
+        title="Enter Card by Phone"
+        size="sm"
+      >
         {phoneEntryLead && (
           <form onSubmit={handlePhoneEntrySubmit}>
             {phoneEntryError && (
@@ -1311,8 +1317,12 @@ const ClientIntake = ({ user, onBack }) => {
               onError={(err) => setPhoneEntryError(err.message || 'Failed to load the payment form.')}
             />
 
+            {/* Disabled while saving — the underlying request can't actually
+                be cancelled once sent, so letting staff dismiss the modal
+                mid-save would let a payment method get attached after they
+                believed they'd cancelled it. */}
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" onClick={() => setPhoneEntryLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+              <button type="button" disabled={savingPhoneEntry} onClick={() => setPhoneEntryLead(null)} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingPhoneEntry ? 0.6 : 1 }}>Cancel</button>
               <button type="submit" disabled={savingPhoneEntry} style={{ ...primaryButtonStyle(savingPhoneEntry), flex: 1 }}>
                 {savingPhoneEntry ? 'Saving…' : 'Save Payment Method'}
               </button>
@@ -1322,7 +1332,12 @@ const ClientIntake = ({ user, onBack }) => {
       </Modal>
 
       {/* Alternate Payment Note Modal */}
-      <Modal isOpen={!!altPaymentLead} onClose={() => setAltPaymentLead(null)} title="Log Alternate Payment" size="sm">
+      <Modal
+        isOpen={!!altPaymentLead}
+        onClose={() => { if (!savingAltPayment) setAltPaymentLead(null); }}
+        title="Log Alternate Payment"
+        size="sm"
+      >
         {altPaymentLead && (
           <form onSubmit={handleAltPaymentSubmit}>
             <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '14px' }}>
@@ -1338,7 +1353,7 @@ const ClientIntake = ({ user, onBack }) => {
               required
             />
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" onClick={() => setAltPaymentLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+              <button type="button" disabled={savingAltPayment} onClick={() => setAltPaymentLead(null)} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingAltPayment ? 0.6 : 1 }}>Cancel</button>
               <button type="submit" disabled={savingAltPayment} style={{ ...primaryButtonStyle(savingAltPayment), flex: 1 }}>
                 {savingAltPayment ? 'Saving…' : 'Save Note'}
               </button>

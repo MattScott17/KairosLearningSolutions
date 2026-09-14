@@ -39,7 +39,15 @@ export const loadQuickbooksPaymentSdk = () => {
     script.src = SDK_SCRIPT_URL;
     script.async = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Failed to load the payment provider\'s script. Please check your connection and try again.'));
+    script.onerror = () => {
+      // A failed load (e.g. a transient network blip) must not permanently
+      // poison this module — without resetting the cache, every later
+      // mount attempt in the same page session would keep returning this
+      // same rejected promise forever, requiring a full page reload to
+      // recover.
+      sdkLoadPromise = null;
+      reject(new Error('Failed to load the payment provider\'s script. Please check your connection and try again.'));
+    };
     document.body.appendChild(script);
   });
 

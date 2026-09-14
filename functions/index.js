@@ -2118,16 +2118,24 @@ exports.quickbooksOAuthCallback = onRequest(async (req, res) => {
   const { code, realmId, state } = req.query;
 
   try {
-    const secureSnap = await getSecureSettingsRef().get();
-    const secureData = secureSnap.exists ? secureSnap.data() : {};
-
-    if (!state || !secureData.quickbooksOAuthState || state !== secureData.quickbooksOAuthState) {
+    // Check-and-invalidate the CSRF state atomically, so two
+    // near-simultaneous requests carrying the same captured state (e.g. a
+    // replayed callback URL) can't both pass the check before either write
+    // lands — only the transaction that actually clears the stored state
+    // wins.
+    const secureData = await db.runTransaction(async (transaction) => {
+      const secureSnap = await transaction.get(getSecureSettingsRef());
+      const freshData = secureSnap.exists ? secureSnap.data() : {};
+      if (!state || !freshData.quickbooksOAuthState || state !== freshData.quickbooksOAuthState) {
+        return null;
+      }
+      transaction.set(getSecureSettingsRef(), { quickbooksOAuthState: null }, { merge: true });
+      return freshData;
+    });
+    if (!secureData) {
       res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=invalid_state`);
       return;
     }
-    // Invalidate immediately, before the token exchange, so this exact
-    // callback URL can't be captured and replayed even once more.
-    await getSecureSettingsRef().set({ quickbooksOAuthState: null }, { merge: true });
 
     if (!code || !realmId) {
       res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=missing_code`);
@@ -2526,14 +2534,19 @@ exports.attachPaymentMethodForLead = onCall(async (request) => {
   // Same claim-then-act transition as attachPaymentMethodByToken — without
   // it, a double-click (or two staff members) could both read "not
   // completed yet" and both attach a separate payment method to the same
-  // QuickBooks customer.
-  const previousStatus = family.paymentMethodStatus || null;
+  // QuickBooks customer. The rollback value on failure must come from the
+  // SAME fresh read the transaction claimed against, not an earlier
+  // non-transactional read — otherwise a status written by someone else
+  // (e.g. staff logging a 'declined_note') in the gap between the two
+  // reads would be silently discarded by the rollback.
+  let previousStatus = family.paymentMethodStatus || null;
   const claimed = await db.runTransaction(async (transaction) => {
     const freshSnap = await transaction.get(familyRef);
     const freshData = freshSnap.exists ? freshSnap.data() : {};
     if (freshData.paymentMethodStatus === 'completed' || freshData.paymentMethodStatus === 'attaching') {
       return false;
     }
+    previousStatus = freshData.paymentMethodStatus || null;
     transaction.set(familyRef, { paymentMethodStatus: 'attaching' }, { merge: true });
     return true;
   });

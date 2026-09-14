@@ -74,8 +74,15 @@ const AddPaymentMethod = () => {
       .finally(() => setLoading(false));
   }, []);
 
+  // Error codes this page deliberately throws with a family-safe message
+  // (see attachPaymentMethodByToken/getPaymentLinkContext) — anything else,
+  // including a sanitized "internal" from an unexpected QuickBooks/network
+  // failure, should show a generic message rather than a raw error code.
+  const FAMILY_SAFE_ERROR_CODES = new Set(['failed-precondition', 'invalid-argument', 'not-found']);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
 
     if (!fieldsHandle) {
@@ -101,7 +108,10 @@ const AddPaymentMethod = () => {
       setSubmitted(true);
     } catch (err) {
       console.error('Failed to add payment method:', err);
-      setError(err.message || 'Something went wrong — please double-check your information and try again.');
+      const friendlyMessage = FAMILY_SAFE_ERROR_CODES.has(err.code) && err.message
+        ? err.message
+        : 'Something went wrong — please double-check your information and try again.';
+      setError(friendlyMessage);
     } finally {
       setSubmitting(false);
     }
