@@ -476,6 +476,17 @@ const AdminPanel = ({ user, onBack }) => {
     setEditComment('');
   };
 
+  // Backdrop click, Escape, the header ×, and the Cancel button all end up
+  // here — "Reason for Edit" is required text the admin just typed, so
+  // discarding it with no warning (e.g. a stray tap outside the modal, or a
+  // fat-fingered double-click of Cancel) would lose real, non-trivial input.
+  const handleCloseEditEntry = () => {
+    if (editComment.trim() && !window.confirm('Discard this edit reason and close without saving?')) {
+      return;
+    }
+    setEditingEntry(null);
+  };
+
   const handleSaveEdit = async () => {
     if (!editComment.trim()) {
       setError('A comment is required when editing time entries');
@@ -2351,7 +2362,7 @@ const AdminPanel = ({ user, onBack }) => {
       {/* Edit Time Entry Modal */}
       <Modal
         isOpen={!!editingEntry}
-        onClose={() => setEditingEntry(null)}
+        onClose={handleCloseEditEntry}
         title="Edit Time Entry"
         size="md"
       >
@@ -2440,7 +2451,7 @@ const AdminPanel = ({ user, onBack }) => {
 
             <div style={{ display: 'flex', gap: '12px' }}>
               <button
-                onClick={() => setEditingEntry(null)}
+                onClick={handleCloseEditEntry}
                 style={{ ...secondaryButtonStyle, flex: 1 }}
               >
                 Cancel

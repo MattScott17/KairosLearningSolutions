@@ -269,6 +269,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     // Skip auto logout for admin users
     if (isAdmin(user)) return;
 
+    // Don't arm (or keep showing) the countdown while the employee has
+    // unsaved text in a form — session notes, an auto-clock-out comment, or
+    // a new student's name. The warning overlay renders on top of every
+    // other modal, so without this it can hide an in-progress form and then
+    // silently sign out through it, discarding whatever was typed.
+    const formOpen = showNotesModal || showEditModal || showAddStudentModal;
+    if (formOpen) {
+      setShowLogoutWarning(false);
+      return;
+    }
+
     if (clockActionCompleted) {
       const warningTimeout = setTimeout(() => {
         setShowLogoutWarning(true);
@@ -284,7 +295,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         clearTimeout(logoutTimeout);
       };
     }
-  }, [clockActionCompleted, staySignedInTrigger, user, handleLogout]);
+  }, [clockActionCompleted, staySignedInTrigger, user, handleLogout, showNotesModal, showEditModal, showAddStudentModal]);
 
   // Targeted auto clock-out timeout — fires at the exact deadline instead of polling
   useEffect(() => {
@@ -384,6 +395,19 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setCurrentView('clockIn');
     setClockInType(null);
     setStudentSearch('');
+  };
+
+  // Backdrop click, Escape, and the header × all route through Modal's
+  // onClose — none of them are a deliberate "Skip" choice, so silently
+  // wiping typed notes there (as opposed to the explicit Skip button) would
+  // lose real session notes to a stray tap on a touchscreen kiosk.
+  const handleCloseNotesModal = () => {
+    if (notes.trim() && !window.confirm('Discard these session notes?')) {
+      return;
+    }
+    setShowNotesModal(false);
+    setNotes('');
+    setClockInType(null);
   };
 
   const handleNotesSubmit = async () => {
@@ -1363,7 +1387,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
 
       <Modal
         isOpen={showNotesModal}
-        onClose={() => { setShowNotesModal(false); setNotes(''); setClockInType(null); }}
+        onClose={handleCloseNotesModal}
         title="Session Notes"
         size="md"
       >

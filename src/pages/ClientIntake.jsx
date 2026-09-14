@@ -349,6 +349,33 @@ const ClientIntake = ({ user, onBack }) => {
     setIntakeForm((prev) => ({ ...prev, [field]: value }));
   };
 
+  // The New Lead form is filled out live, on the phone with a prospective
+  // client, and isn't persisted anywhere until "Submit New Lead" is
+  // clicked — so leaving this page (or closing the tab) silently throws
+  // away everything the staffer just took down. Warn before either happens.
+  const hasUnsavedIntakeForm = Object.entries(intakeForm).some(
+    ([field, value]) => value !== EMPTY_INTAKE_FORM[field]
+  );
+
+  useEffect(() => {
+    if (!hasUnsavedIntakeForm) return undefined;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedIntakeForm]);
+
+  const handleBackClick = () => {
+    if (hasUnsavedIntakeForm && !window.confirm(
+      'You have an unsaved New Lead form. Leave this page and discard it?'
+    )) {
+      return;
+    }
+    onBack();
+  };
+
   const startEditingScript = () => {
     setScriptDraft(phoneScript);
     setEditingScript(true);
@@ -874,7 +901,7 @@ const ClientIntake = ({ user, onBack }) => {
             <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 4px' }}>Client Intake</h2>
             <p style={{ fontSize: '14px', opacity: 0.85, margin: 0 }}>Turn a phone call into a scheduled tutoring session</p>
           </div>
-          <button onClick={onBack} style={{ ...secondaryButtonStyle, backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: 'none' }}>
+          <button onClick={handleBackClick} style={{ ...secondaryButtonStyle, backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: 'none' }}>
             Back to Dashboard
           </button>
         </div>
@@ -923,7 +950,18 @@ const ClientIntake = ({ user, onBack }) => {
                   />
                   <p style={{ fontSize: '12px', color: '#9ca3af', margin: '6px 0 0' }}>One step per line.</p>
                   <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
-                    <button type="button" onClick={() => setEditingScript(false)} style={secondaryButtonStyle}>Cancel</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (scriptDraft !== phoneScript && !window.confirm('Discard your changes to the phone script?')) {
+                          return;
+                        }
+                        setEditingScript(false);
+                      }}
+                      style={secondaryButtonStyle}
+                    >
+                      Cancel
+                    </button>
                     <button type="button" onClick={handleSaveScript} disabled={savingScript} style={primaryButtonStyle(savingScript)}>
                       {savingScript ? 'Saving…' : 'Save Script'}
                     </button>
