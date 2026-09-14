@@ -1303,7 +1303,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#111827', marginBottom: '24px' }}>
                 Pay Period Overview
               </h2>
-              <PayPeriodOverview employeeId={user.id} />
+              <PayPeriodOverview employeeId={user.id} settings={settings} />
             </div>
           )}
 
