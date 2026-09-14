@@ -1075,7 +1075,52 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
 // which runs with no session by design). Do not call this from inside a
 // db.runTransaction callback — transactions are retried on write
 // contention, which would re-send the email on every retry.
-const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, attachments, fromEmail }) => {
+// last_event values that mean the message will never be delivered — worth
+// surfacing as a real failure rather than a silent "sent". Resend also
+// reports transient/in-progress states (queued, sent, delivery_delayed)
+// that aren't failures, just not resolved yet.
+const RESEND_FAILURE_EVENTS = new Set(['bounced', 'complained', 'failed']);
+
+// Polls Resend's retrieve-email endpoint for up to a few seconds to learn
+// the real delivery outcome instead of only trusting that the send POST
+// was accepted. This is a bounded, best-effort check — a webhook (Resend
+// pushing delivery events to us) would be the zero-latency way to do this,
+// but this codebase has no webhook receiver today, so a short poll on the
+// send path is the pragmatic option for callers that need an immediate
+// answer. Never called for background/sweep sends — see call sites.
+const verifyResendDelivery = async (messageId, resendApiKey) => {
+  const delaysMs = [1500, 2500];
+  for (const delayMs of delaysMs) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    let statusResponse;
+    try {
+      statusResponse = await fetch(`https://api.resend.com/emails/${messageId}`, {
+        headers: { Authorization: `Bearer ${resendApiKey}` }
+      });
+    } catch (error) {
+      // A network hiccup on the read side doesn't mean the send failed —
+      // the POST already succeeded. Give up on verification, not the send.
+      console.error(`Resend delivery-status check failed for ${messageId}:`, error.message || error);
+      return 'unknown';
+    }
+    if (!statusResponse.ok) {
+      console.error(`Resend delivery-status check returned HTTP ${statusResponse.status} for ${messageId}`);
+      return 'unknown';
+    }
+    const statusResult = await statusResponse.json().catch(() => null);
+    const lastEvent = statusResult?.last_event;
+    if (RESEND_FAILURE_EVENTS.has(lastEvent)) {
+      throw new HttpsError('internal', `Email was sent but not delivered by Resend (${lastEvent}).`);
+    }
+    if (lastEvent === 'delivered') {
+      return 'delivered';
+    }
+    // Still queued/sent/delivery_delayed — try again after the next delay.
+  }
+  return 'unknown';
+};
+
+const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, attachments, fromEmail, verifyDelivery = false }) => {
   if (!toEmail || !subject || !htmlBody) {
     throw new HttpsError('invalid-argument', 'toEmail, subject, and htmlBody are required.');
   }
@@ -1143,7 +1188,12 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
     throw new HttpsError('internal', `Failed to send email via Resend (${detail}).`);
   }
 
-  return result || {};
+  if (!verifyDelivery || !result?.id) {
+    return result || {};
+  }
+
+  const deliveryStatus = await verifyResendDelivery(result.id, resendApiKey);
+  return { ...result, deliveryStatus };
 };
 
 // The Resend API does not support CORS, so it can never be called directly
@@ -1155,7 +1205,7 @@ exports.sendReportEmail = onCall(async (request) => {
 
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
-  return sendEmailViaResend({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail });
+  return sendEmailViaResend({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail, verifyDelivery: true });
 });
 
 const syncRoomBlockInstancesInternal = async () => {
@@ -3135,7 +3185,7 @@ exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request
   }
 
   try {
-    const emailResult = await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+    const emailResult = await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken, true);
     // Persisted so "did this actually send" is answerable from Firestore
     // alone weeks later, after Cloud Functions logs have rolled off.
     await familyRef.set({
@@ -3245,7 +3295,7 @@ exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (r
   return { totalScheduledLeads: snap.size, requested, skipped, failed };
 });
 
-const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLinkToken) => {
+const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLinkToken, verifyDelivery = false) => {
   const link = `${APP_BASE_URL}/add-payment-method?token=${paymentLinkToken}`;
   const htmlBody = `
     <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
@@ -3266,7 +3316,8 @@ const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLink
   return sendEmailViaResend({
     toEmail: contactEmail,
     subject: 'Please add a payment method to hold your spot',
-    htmlBody
+    htmlBody,
+    verifyDelivery
   });
 };
 
@@ -4342,7 +4393,8 @@ exports.sendWaiverEmail = onCall(async (request) => {
     await sendEmailViaResend({
       toEmail: lead.contactEmail,
       subject: 'Please complete your waiver to hold your spot',
-      htmlBody
+      htmlBody,
+      verifyDelivery: true
     });
   } catch (error) {
     // Only roll back the STATUS transition, not the token — a resend from
@@ -4881,7 +4933,8 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
   await sendEmailViaResend({
     toEmail: lead.contactEmail,
     subject: `You're booked: ${lead.studentName} with ${trimmedTutor}`,
-    htmlBody: clientHtmlBody
+    htmlBody: clientHtmlBody,
+    verifyDelivery: true
   });
   // Recorded so a subsequent call (the retry branch above) can tell this
   // email already went out and skip re-sending it, rather than the only
@@ -4905,7 +4958,8 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
       await sendEmailViaResend({
         toEmail: trimmedTutorEmail,
         subject: `Session confirmed: ${lead.studentName}`,
-        htmlBody: tutorHtmlBody
+        htmlBody: tutorHtmlBody,
+        verifyDelivery: true
       });
       tutorNotified = true;
     } catch (error) {
