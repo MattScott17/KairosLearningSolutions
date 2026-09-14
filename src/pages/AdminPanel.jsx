@@ -24,7 +24,7 @@ import { sendPayPeriodEmailResend } from '../services/resendService';
 import { getAllRates, updateEmployeeRates } from '../services/ratesService';
 import { getAllStudents, archiveStudent, reactivateStudent, renameStudent, getActiveStudents } from '../services/studentsService';
 import { getStudentWaiverFlags, getWaiverDownloadUrl } from '../services/waiverService';
-import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus, updateAccountEmail } from '../services/authService';
+import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus, updateAccountEmail, updateAccountName } from '../services/authService';
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -50,6 +50,9 @@ const AdminPanel = ({ user, onBack }) => {
   const [editingRates, setEditingRates] = useState({});
   const [editingEmailId, setEditingEmailId] = useState(null);
   const [editingEmailDraft, setEditingEmailDraft] = useState('');
+  const [editingAccountNameId, setEditingAccountNameId] = useState(null);
+  const [editingAccountNameDraft, setEditingAccountNameDraft] = useState('');
+  const [savingAccountNameId, setSavingAccountNameId] = useState(null);
   const [originalRates, setOriginalRates] = useState({});
   const [editingEntry, setEditingEntry] = useState(null);
   const [editClockIn, setEditClockIn] = useState('');
@@ -405,6 +408,26 @@ const AdminPanel = ({ user, onBack }) => {
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
       setError(err.message || 'Failed to update tutor status');
+    }
+  };
+
+  const handleSaveAccountName = async (accountId) => {
+    const trimmedName = editingAccountNameDraft.trim();
+    if (!trimmedName) {
+      setError('Name is required');
+      return;
+    }
+    setSavingAccountNameId(accountId);
+    try {
+      await updateAccountName(accountId, trimmedName, user);
+      setEditingAccountNameId(null);
+      await loadAllAccounts();
+      setSuccess('Account name updated.');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to update account name');
+    } finally {
+      setSavingAccountNameId(null);
     }
   };
 
@@ -1872,14 +1895,54 @@ const AdminPanel = ({ user, onBack }) => {
                       border: '1px solid #e5e7eb'
                     }}>
                       <div>
-                        <div style={{ fontSize: '14px', fontWeight: 600 }}>
-                          {account.name}
-                          {account.role === 'owner' && (
-                            <span style={{ fontSize: '11px', color: '#6b7280', marginLeft: '8px', fontWeight: 400 }}>
-                              (Owner)
-                            </span>
-                          )}
-                        </div>
+                        {editingAccountNameId === account.id ? (
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '4px' }}>
+                            <input
+                              type="text"
+                              value={editingAccountNameDraft}
+                              onChange={(e) => setEditingAccountNameDraft(e.target.value)}
+                              autoFocus
+                              disabled={savingAccountNameId === account.id}
+                              style={{ fontSize: '13px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                            />
+                            <button
+                              onClick={() => handleSaveAccountName(account.id)}
+                              disabled={savingAccountNameId === account.id}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: 'none', backgroundColor: '#4e6b35', color: 'white', cursor: savingAccountNameId === account.id ? 'default' : 'pointer' }}
+                            >
+                              {savingAccountNameId === account.id ? 'Saving…' : 'Save'}
+                            </button>
+                            <button
+                              onClick={() => setEditingAccountNameId(null)}
+                              disabled={savingAccountNameId === account.id}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: 'white', cursor: savingAccountNameId === account.id ? 'default' : 'pointer' }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div
+                            onClick={() => { setEditingAccountNameId(account.id); setEditingAccountNameDraft(account.name || ''); }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                setEditingAccountNameId(account.id);
+                                setEditingAccountNameDraft(account.name || '');
+                              }
+                            }}
+                            aria-label={`Edit name, ${account.name}`}
+                            style={{ fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
+                          >
+                            {account.name}
+                            {account.role === 'owner' && (
+                              <span style={{ fontSize: '11px', color: '#6b7280', marginLeft: '8px', fontWeight: 400 }}>
+                                (Owner)
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <div style={{ fontSize: '12px', color: '#6b7280' }}>
                           Created {account.createdAt ? format(new Date(account.createdAt), 'MM/dd/yyyy') : 'N/A'}
                           {account.isActive === false && <span style={{ color: '#dc2626', marginLeft: '8px' }}>Inactive</span>}

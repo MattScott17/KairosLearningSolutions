@@ -1841,6 +1841,53 @@ exports.updateAccountEmail = onCall(async (request) => {
   return { success: true };
 });
 
+// Owner-only. Corrects a typo'd name entered at account creation. Mirrors
+// renameStudent's reasoning (studentsService.js): only the display name is
+// updated — the doc's id (derived from the original name at creation)
+// intentionally stays put, since historical time-entry records reference
+// the account by id, not by name. Unlike students, the users collection is
+// Cloud-Functions-only for writes (firestore.rules), so this has to be a
+// callable, and it reuses createAccount's case-insensitive collision check
+// against other active accounts.
+exports.updateAccountName = onCall(async (request) => {
+  const { accountId, name, adminPin, ownerUserId, deviceId } = request.data || {};
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+
+  const targetId = String(accountId || '').trim();
+  if (!targetId) {
+    throw new HttpsError('invalid-argument', 'accountId is required.');
+  }
+
+  const trimmedName = String(name || '').trim();
+  if (!trimmedName) {
+    throw new HttpsError('invalid-argument', 'Name is required.');
+  }
+  if (trimmedName.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Name cannot contain "/".');
+  }
+
+  const userRef = getUserRefFn(targetId);
+  const targetSnap = await userRef.get();
+  if (!targetSnap.exists) {
+    throw new HttpsError('not-found', 'User not found.');
+  }
+
+  // Same collision check as createAccount: case-insensitive against other
+  // *active* accounts, excluding this account itself.
+  const normalizedName = trimmedName.toLowerCase();
+  const activeUsersSnap = await db.collection(USERS_COLLECTION).where('isActive', '==', true).get();
+  const nameCollision = activeUsersSnap.docs.find(
+    (doc) => doc.id !== targetId && doc.data().name?.trim().toLowerCase() === normalizedName
+  );
+  if (nameCollision) {
+    throw new HttpsError('already-exists', 'A user with this name already exists.');
+  }
+
+  await userRef.update({ name: trimmedName });
+  return { name: trimmedName };
+});
+
 // Self-or-owner. tutorAvailability is Cloud-Functions-only for writes
 // (firestore.rules) because it carries a per-document "only this employee
 // or an owner may write" identity requirement that an open Firestore rule

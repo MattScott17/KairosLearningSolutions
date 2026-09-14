@@ -29,6 +29,7 @@ const reactivateAccountCallable = httpsCallable(functions, 'reactivateAccount');
 const resetUserPinCallable = httpsCallable(functions, 'resetUserPin');
 const setTutorStatusCallable = httpsCallable(functions, 'setTutorStatus');
 const updateAccountEmailCallable = httpsCallable(functions, 'updateAccountEmail');
+const updateAccountNameCallable = httpsCallable(functions, 'updateAccountName');
 const endSessionCallable = httpsCallable(functions, 'endSession');
 
 const createDeviceId = () => {
@@ -331,6 +332,20 @@ export const updateAccountEmail = async (userId, email, currentUser) => {
   const response = await updateAccountEmailCallable({
     userId,
     email,
+    ownerUserId: currentUser?.id || null,
+    deviceId: currentUser ? getCurrentDeviceId() : null
+  });
+  return response.data;
+};
+
+// Corrects a typo'd name entered at account creation. See updateAccountName
+// in functions/index.js for why this has to go through a Cloud Function
+// (the users collection is Cloud-Functions-only for writes) rather than
+// the direct updateDoc used by studentsService.js's renameStudent.
+export const updateAccountName = async (userId, name, currentUser) => {
+  const response = await updateAccountNameCallable({
+    accountId: userId,
+    name,
     ownerUserId: currentUser?.id || null,
     deviceId: currentUser ? getCurrentDeviceId() : null
   });
