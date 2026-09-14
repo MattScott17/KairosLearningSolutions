@@ -103,7 +103,7 @@ const AdminPanel = ({ user, onBack }) => {
 
   const isMobile = windowWidth <= 768;
 
-  const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+  const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone);
 
   // Declared here (before the mount effect below references it in a
   // dependency array) rather than further down with the other student-
@@ -171,18 +171,18 @@ const AdminPanel = ({ user, onBack }) => {
   const loadEntries = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+      const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone);
       setEntries(data.filter(entry => entry.clockOut));
     } catch {
       setError('Failed to load entries');
     } finally {
       setLoading(false);
     }
-  }, [settings?.payPeriodLengthDays, settings?.payPeriodStartDate]);
+  }, [settings?.payPeriodLengthDays, settings?.payPeriodStartDate, settings?.timezone]);
 
   useEffect(() => {
     loadEntries();
-  }, [settings?.payPeriodStartDate, settings?.payPeriodLengthDays, loadEntries]);
+  }, [settings?.payPeriodStartDate, settings?.payPeriodLengthDays, settings?.timezone, loadEntries]);
 
   // Rate edits live in component state, so switching tabs doesn't lose them
   // (the Rates tab keeps its draft even while another tab is showing) — but
@@ -1443,7 +1443,7 @@ const AdminPanel = ({ user, onBack }) => {
                           Click a pay period to download its CSV summary report.
                         </p>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '400px', overflowY: 'auto' }}>
-                          {getAllPayPeriods(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null).map((period, index) => {
+                          {getAllPayPeriods(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone).map((period, index) => {
                             const isCurrent = index === 0;
                             return (
                               <div
@@ -2383,7 +2383,7 @@ const AdminPanel = ({ user, onBack }) => {
                 </div>
                 {(() => {
                   try {
-                    const current = getCurrentPayPeriod(payPeriodStartDate, payPeriodLengthDays);
+                    const current = getCurrentPayPeriod(payPeriodStartDate, payPeriodLengthDays, settings?.timezone);
                     const len = payPeriodLengthDays || 14;
                     const stepForward = (d) => len === 7 ? addWeeks(d, 1) : len === 14 ? addWeeks(d, 2) : addMonths(d, 1);
                     const periods = [{ start: current.start, end: current.end, label: 'Current' }];

@@ -22,7 +22,7 @@ const PayPeriodOverview = ({ employeeId }) => {
     setError('');
     try {
       const settings = await getSettings();
-      const pp = getCurrentPayPeriod(settings.payPeriodStartDate || null, settings.payPeriodLengthDays || null);
+      const pp = getCurrentPayPeriod(settings.payPeriodStartDate || null, settings.payPeriodLengthDays || null, settings.timezone);
       setPayPeriod(pp);
 
       // Exclude still-active (not yet clocked out) entries — matches the
