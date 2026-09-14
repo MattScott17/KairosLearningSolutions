@@ -16,6 +16,11 @@ const ROOM_BLOCK_RULES_COLLECTION = 'roomBlockRules';
 const ROOM_BLOCK_INSTANCES_COLLECTION = 'roomBlockInstances';
 const DEFAULT_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 
+// KEEP IN SYNC with OPERATING_HOURS in functions/index.js, which is the
+// authoritative copy (enforced server-side in reserveRoomSlot/
+// reserveEventRoomSlot etc.) — can't be a shared import across the
+// client/Cloud-Functions deployable boundary. If they disagree, this shows/
+// allows booking slots the server will reject.
 export const OPERATING_HOURS = { start: 7, end: 21 };
 const BOOKING_GRACE_MINUTES = 30;
 

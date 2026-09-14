@@ -17,6 +17,12 @@ import { getCurrentDeviceId, ownerAuthArgs } from './authService';
 
 const TIME_ENTRIES_COLLECTION = 'timeEntries';
 const deleteTimeEntryCallable = httpsCallable(functions, 'deleteTimeEntry');
+// KEEP IN SYNC with MAX_HOURS_BEFORE_AUTO_CLOCKOUT in functions/index.js.
+// Can't be a shared import — this is a separate deployable from the Cloud
+// Functions runtime. The server copy is authoritative (it's what actually
+// closes an entry); this one only drives the client-side countdown/
+// deadline display. If they disagree, the UI shows a wrong cutoff time
+// while the server enforces a different one.
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
 const DEFAULT_PAY_PERIOD_START = '2025-01-26';
 const DEFAULT_PAY_PERIOD_LENGTH = 14;

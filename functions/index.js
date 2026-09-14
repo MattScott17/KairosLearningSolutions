@@ -60,7 +60,17 @@ const CUSTOMER_RATES_COLLECTION = 'customerRates';
 const MAX_SANE_HOURLY_RATE = 2000;
 
 const DEFAULT_TIMEZONE = 'America/New_York';
+// KEEP IN SYNC with MAX_HOURS_BEFORE_AUTO_CLOCKOUT in
+// src/services/timeEntriesService.js — this is the authoritative copy
+// (it's what actually closes an entry); the client copy only drives a
+// countdown/deadline display and can't be a shared import across the
+// client/Cloud-Functions deployable boundary. If they disagree, the UI
+// shows a cutoff time that doesn't match what the server enforces.
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
+// KEEP IN SYNC with OPERATING_HOURS exported from src/services/
+// roomsService.js — same cross-deployable reasoning as above. This is
+// the authoritative copy (enforced in reserveRoomSlot/reserveEventRoomSlot
+// etc.); a mismatch shows/allows booking slots the server will reject.
 const OPERATING_HOURS = { start: 7, end: 21 };
 const BOOKING_GRACE_MINUTES = 30;
 const BLOCK_INSTANCE_WINDOW_DAYS = 90;
