@@ -457,6 +457,18 @@ const ClientIntake = ({ user, onBack }) => {
   );
 
   const handleResendPaymentLink = async (lead) => {
+    // This is family-scoped, not lead-scoped — sending a new link resets
+    // the WHOLE family's status, so a sibling's row elsewhere on this page
+    // will flip from "on file" back to "no payment method" too. Also, if
+    // they already have one on file, this doesn't replace it in
+    // QuickBooks — it adds a second payment method alongside the old one,
+    // which staff should know before firing it on a family that doesn't
+    // actually need a new card.
+    if (getPaymentInfoForLead(lead).status === 'completed' && !window.confirm(
+      `${lead.contactName}'s family already has a payment method on file. Sending a new link will ask them to add ANOTHER one (the old one stays on file in QuickBooks — it won't be removed automatically), and will also reset the "on file" status shown for any siblings. Continue?`
+    )) {
+      return;
+    }
     setActionLeadId(lead.id);
     setError('');
     try {
@@ -472,6 +484,13 @@ const ClientIntake = ({ user, onBack }) => {
   };
 
   const openPhoneEntryModal = (lead) => {
+    // Same "adds, doesn't replace" caveat as handleResendPaymentLink — see
+    // its comment above.
+    if (getPaymentInfoForLead(lead).status === 'completed' && !window.confirm(
+      `${lead.contactName}'s family already has a payment method on file. Entering a new card will add ANOTHER one to QuickBooks (the old one won't be removed automatically). Continue?`
+    )) {
+      return;
+    }
     setPhoneEntryLead(lead);
     setPhoneEntryType('card');
     setPhoneAccountName(lead.contactName || '');

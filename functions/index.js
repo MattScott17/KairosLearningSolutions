@@ -2357,6 +2357,20 @@ const QUICKBOOKS_PAYMENTS_API_BASE_URL = 'https://api.intuit.com';
 // produced — never a raw card number, CVV, or bank routing/account number;
 // this function (and every caller of it) must never receive or handle
 // those directly, only this token.
+//
+// ADDITIVE, NOT A REPLACE: this only ever POSTs a new card/bank account —
+// it never looks up or removes whatever was already on file. Once staff
+// can call this on a family that already has a completed payment method
+// (attachPaymentMethodForLead/resendPaymentMethodLink both now allow this,
+// as a deliberate "update" action), a family can end up with two payment
+// methods on file in QuickBooks: the stale one and the new one. Nothing
+// in this codebase currently deactivates/deletes the old one — that would
+// require QuickBooks Payments' list/delete-payment-method endpoints,
+// which (like this attach endpoint) should be verified against the live
+// connected account's actual API surface before being implemented. Until
+// then, staff should be told (see ClientIntake.jsx's confirm() prompts
+// before these actions) that "updating" a payment method here does not
+// remove the old one from QuickBooks.
 const attachPaymentMethodToQuickbooksCustomer = async (customerId, intuitToken, type) => {
   const { accessToken } = await getValidQuickbooksAccessToken();
   const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
