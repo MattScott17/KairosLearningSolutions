@@ -12,6 +12,7 @@ const attachPaymentMethodForLeadCallable = httpsCallable(functions, 'attachPayme
 const logAlternatePaymentMethodCallable = httpsCallable(functions, 'logAlternatePaymentMethod');
 const resendPaymentMethodLinkCallable = httpsCallable(functions, 'resendPaymentMethodLink');
 const getFamilyPaymentStatusCallable = httpsCallable(functions, 'getFamilyPaymentStatus');
+const backfillPaymentMethodRequestsCallable = httpsCallable(functions, 'backfillPaymentMethodRequests');
 
 const authArgs = (currentUser) => ({
   ownerUserId: currentUser?.id || null,
@@ -46,4 +47,9 @@ export const resendPaymentMethodLink = async (leadId, currentUser) => {
 export const getFamilyPaymentStatus = async (emails, currentUser) => {
   const response = await getFamilyPaymentStatusCallable({ emails, ...authArgs(currentUser) });
   return response.data.statuses || {};
+};
+
+export const backfillPaymentMethodRequests = async (currentUser) => {
+  const response = await backfillPaymentMethodRequestsCallable({ ...authArgs(currentUser) });
+  return response.data;
 };

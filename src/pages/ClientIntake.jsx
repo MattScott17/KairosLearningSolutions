@@ -1365,7 +1365,7 @@ const ClientIntake = ({ user, onBack }) => {
         {phoneEntryLead && (
           <form onSubmit={handlePhoneEntrySubmit}>
             {phoneEntryError && (
-              <div style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{phoneEntryError}</div>
+              <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{phoneEntryError}</div>
             )}
             <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '14px' }}>
               For {phoneEntryLead.contactName} — while on the phone, read back each field before submitting.

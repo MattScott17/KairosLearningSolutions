@@ -2813,6 +2813,46 @@ exports.getFamilyPaymentStatus = onCall(async (request) => {
   return { statuses };
 });
 
+// Owner-only, one-time migration helper. ensureFamilyPaymentMethodRequested
+// only ever fires from markLeadScheduled/confirmLeadScheduling — i.e. on a
+// lead's TRANSITION into 'scheduled' — so any lead that was already sitting
+// in 'scheduled' status before this feature shipped has no families/{email}
+// doc at all and would otherwise NEVER be asked automatically (nothing
+// revisits a lead once it's already 'scheduled'). This walks every
+// currently-scheduled lead and reuses the exact same claim-then-act logic,
+// which is already safe to call redundantly — it no-ops for any family
+// that's already been asked, declined, or completed (alreadyHandledStatuses
+// in ensureFamilyPaymentMethodRequested), so running this more than once,
+// or on a mix of pre-existing and already-covered leads, is harmless.
+exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'scheduled').get();
+  let requested = 0;
+  let skipped = 0;
+  for (const doc of snap.docs) {
+    const lead = doc.data();
+    const email = normalizeFamilyEmail(lead.contactEmail);
+    if (!email) {
+      skipped += 1;
+      continue;
+    }
+    const familyRef = getFamilyRef(email);
+    const familySnap = await familyRef.get();
+    const alreadyHandled = familySnap.exists && familySnap.data().paymentMethodStatus;
+    // eslint-disable-next-line no-await-in-loop
+    await ensureFamilyPaymentMethodRequested(lead);
+    if (alreadyHandled) {
+      skipped += 1;
+    } else {
+      requested += 1;
+    }
+  }
+
+  return { totalScheduledLeads: snap.size, requested, skipped };
+});
+
 const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLinkToken) => {
   const link = `${APP_BASE_URL}/add-payment-method?token=${paymentLinkToken}`;
   const htmlBody = `

@@ -128,7 +128,7 @@ const AddPaymentMethod = () => {
   if (submitted) {
     return (
       <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', padding: '24px' }}>
-        <div style={cardStyle}>
+        <div role="status" style={cardStyle}>
           <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: '#166534' }}>Thank you!</h2>
           <p style={paragraphStyle}>Your payment method has been securely saved on file.</p>
         </div>
@@ -151,7 +151,7 @@ const AddPaymentMethod = () => {
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
         {error && (
-          <div style={{ ...cardStyle, backgroundColor: '#fef2f2', color: '#dc2626', fontWeight: 600 }}>{error}</div>
+          <div role="alert" style={{ ...cardStyle, backgroundColor: '#fef2f2', color: '#dc2626', fontWeight: 600 }}>{error}</div>
         )}
 
         <div style={cardStyle}>

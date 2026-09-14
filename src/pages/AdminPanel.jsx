@@ -14,6 +14,7 @@ import {
   createManualEntry
 } from '../services/timeEntriesService';
 import { getSettings, updateSettings, updateResendApiKey, updateQuickbooksCredentials, getQuickbooksAuthUrl } from '../services/settingsService';
+import { backfillPaymentMethodRequests } from '../services/paymentMethodService';
 import {
   generatePayPeriodReport,
   generateCSV,
@@ -42,6 +43,7 @@ const AdminPanel = ({ user, onBack }) => {
   const [quickbooksClientId, setQuickbooksClientId] = useState('');
   const [quickbooksClientSecret, setQuickbooksClientSecret] = useState('');
   const [connectingQuickbooks, setConnectingQuickbooks] = useState(false);
+  const [backfillingPaymentRequests, setBackfillingPaymentRequests] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [employees, setEmployees] = useState([]);
@@ -511,6 +513,32 @@ const AdminPanel = ({ user, onBack }) => {
       console.error('Failed to start QuickBooks connection:', err);
       setError(err.message || 'Failed to start QuickBooks connection.');
       setConnectingQuickbooks(false);
+    }
+  };
+
+  // One-time migration step: leads already 'scheduled' before this feature
+  // shipped were never asked for a payment method (the automatic ask only
+  // fires when a lead TRANSITIONS into 'scheduled', not for ones already
+  // sitting there) — this walks all currently-scheduled leads and asks any
+  // family that hasn't already been asked/declined/completed. Safe to run
+  // more than once; it no-ops for families already covered.
+  const handleBackfillPaymentRequests = async () => {
+    if (!window.confirm(
+      'This sends a payment-method-on-file email to every currently scheduled family that hasn\'t already been asked (or already has one on file, or already told staff they\'ll pay a different way). Families already covered are skipped automatically. Continue?'
+    )) {
+      return;
+    }
+    setBackfillingPaymentRequests(true);
+    setError('');
+    try {
+      const result = await backfillPaymentMethodRequests(user);
+      setSuccess(`Checked ${result.totalScheduledLeads} scheduled lead(s): sent ${result.requested} new payment-method request(s), skipped ${result.skipped} already covered.`);
+      setTimeout(() => setSuccess(''), 6000);
+    } catch (err) {
+      console.error('Failed to backfill payment method requests:', err);
+      setError(err.message || 'Failed to backfill payment method requests.');
+    } finally {
+      setBackfillingPaymentRequests(false);
     }
   };
 
@@ -1993,6 +2021,24 @@ const AdminPanel = ({ user, onBack }) => {
                 {settings?.hasQuickbooksConnection ? 'Reconnect to QuickBooks' : 'Connect to QuickBooks'}
                 {settings?.hasQuickbooksConnection && <span style={{ color: '#16a34a', fontWeight: 400 }}> (connected)</span>}
               </button>
+
+              {settings?.hasQuickbooksConnection && (
+                <>
+                  <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '14px', marginBottom: '6px' }}>
+                    One-time step: families already scheduled before this feature existed were never
+                    automatically asked for a payment method. Run this once to ask any of them who
+                    haven't already been asked, declined, or completed one — safe to run more than once.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleBackfillPaymentRequests}
+                    disabled={backfillingPaymentRequests}
+                    style={{ ...secondaryButtonStyle, opacity: backfillingPaymentRequests ? 0.6 : 1 }}
+                  >
+                    {backfillingPaymentRequests ? 'Sending…' : 'Ask Existing Scheduled Families for a Payment Method'}
+                  </button>
+                </>
+              )}
             </div>
 
             <div>

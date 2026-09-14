@@ -123,10 +123,20 @@ const PaymentMethodFields = ({
   return (
     <>
       <div style={{ display: 'flex', gap: '10px', marginBottom: '14px' }}>
-        <button type="button" style={tabButtonStyle(paymentType === 'card')} onClick={() => onTypeChange('card')}>
+        <button
+          type="button"
+          aria-pressed={paymentType === 'card'}
+          style={tabButtonStyle(paymentType === 'card')}
+          onClick={() => onTypeChange('card')}
+        >
           Credit / Debit Card
         </button>
-        <button type="button" style={tabButtonStyle(paymentType === 'ach')} onClick={() => onTypeChange('ach')}>
+        <button
+          type="button"
+          aria-pressed={paymentType === 'ach'}
+          style={tabButtonStyle(paymentType === 'ach')}
+          onClick={() => onTypeChange('ach')}
+        >
           Bank Account (ACH)
         </button>
       </div>
@@ -152,8 +162,14 @@ const PaymentMethodFields = ({
         </>
       ) : (
         <>
-          <label style={labelStyle}>Name on Account *</label>
-          <input style={inputStyle} value={accountName} onChange={(e) => onAccountNameChange(e.target.value)} required />
+          <label style={labelStyle} htmlFor={`${idPrefix}-account-name`}>Name on Account *</label>
+          <input
+            id={`${idPrefix}-account-name`}
+            style={inputStyle}
+            value={accountName}
+            onChange={(e) => onAccountNameChange(e.target.value)}
+            required
+          />
 
           <label style={labelStyle}>Routing Number *</label>
           <div id={`${idPrefix}-bank-routing`} style={hostedFieldContainerStyle} />
@@ -161,8 +177,13 @@ const PaymentMethodFields = ({
           <label style={labelStyle}>Account Number *</label>
           <div id={`${idPrefix}-bank-account`} style={hostedFieldContainerStyle} />
 
-          <label style={labelStyle}>Account Type</label>
-          <select style={inputStyle} value={accountType} onChange={(e) => onAccountTypeChange(e.target.value)}>
+          <label style={labelStyle} htmlFor={`${idPrefix}-account-type`}>Account Type</label>
+          <select
+            id={`${idPrefix}-account-type`}
+            style={inputStyle}
+            value={accountType}
+            onChange={(e) => onAccountTypeChange(e.target.value)}
+          >
             <option value="checking">Checking</option>
             <option value="savings">Savings</option>
           </select>
