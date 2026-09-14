@@ -1,0 +1,21 @@
+- generic [ref=e45]:
+  - generic [ref=e46]:
+    - generic [ref=e48]:
+      - generic [ref=e49]: Mon, Sep 14
+      - generic [ref=e50]:
+        - generic [ref=e51]: 3:28
+        - generic [ref=e52]: pm
+    - generic [ref=e53]:
+      - img "Kairos Learning Solutions" [ref=e54]
+      - paragraph [ref=e55]: Time Tracker Kiosk
+  - generic [ref=e56]:
+    - button "Back" [ref=e58] [cursor=pointer]:
+      - img [ref=e59]
+      - text: Back
+    - generic [ref=e63]:
+      - heading "Create Account" [level=1] [ref=e64]
+      - paragraph [ref=e65]: Enter your name to get started
+      - generic [ref=e66]:
+        - textbox "First and Last Name" [active] [ref=e67]
+        - textbox "Email (optional — needed for tutors)" [ref=e68]
+        - button "Continue" [ref=e69] [cursor=pointer]

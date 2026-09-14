@@ -1,0 +1,27 @@
+- generic [ref=e346]:
+  - generic [ref=e347]:
+    - generic [ref=e349]:
+      - generic [ref=e350]: Mon, Sep 14
+      - generic [ref=e351]:
+        - generic [ref=e352]: 3:31
+        - generic [ref=e353]: pm
+    - generic [ref=e354]:
+      - button "Room Availability" [ref=e355] [cursor=pointer]
+      - button "View Pay Period" [ref=e356] [cursor=pointer]
+      - button "View Calendar" [ref=e357] [cursor=pointer]
+      - button "Company Schedule" [ref=e358] [cursor=pointer]
+    - generic [ref=e359]:
+      - img "Kairos Learning Solutions" [ref=e360]
+      - paragraph [ref=e361]: Time Tracker Kiosk
+  - generic [ref=e362]:
+    - generic [ref=e363]:
+      - generic [ref=e364]:
+        - heading "Hi, ZZ" [level=1] [ref=e365]
+        - paragraph [ref=e366]: Ready to clock in?
+      - button "Sign Out" [ref=e367] [cursor=pointer]
+    - generic [ref=e371]:
+      - heading "Clock In" [level=2] [ref=e372]
+      - generic [ref=e373]:
+        - button "Tutoring" [ref=e374] [cursor=pointer]
+        - button "Teaching" [ref=e375] [cursor=pointer]
+        - button "Admin" [ref=e376] [cursor=pointer]

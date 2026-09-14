@@ -258,6 +258,7 @@ const ClientIntake = ({ user, onBack }) => {
   const [confirmLead, setConfirmLead] = useState(null);
   const [confirmTutorId, setConfirmTutorId] = useState('');
   const [confirmAt, setConfirmAt] = useState('');
+  const [confirmBaseline, setConfirmBaseline] = useState(null);
   const [confirmEditing, setConfirmEditing] = useState(false);
   const [savingConfirm, setSavingConfirm] = useState(false);
   const [confirmError, setConfirmError] = useState('');
@@ -275,6 +276,7 @@ const ClientIntake = ({ user, onBack }) => {
   const [phoneEntryType, setPhoneEntryType] = useState('card');
   const [phoneAccountName, setPhoneAccountName] = useState('');
   const [phoneAccountType, setPhoneAccountType] = useState('checking');
+  const [phoneEntryBaseline, setPhoneEntryBaseline] = useState(null);
   const [phoneFieldsHandle, setPhoneFieldsHandle] = useState(null);
   const [savingPhoneEntry, setSavingPhoneEntry] = useState(false);
   const [phoneEntryError, setPhoneEntryError] = useState('');
@@ -496,6 +498,7 @@ const ClientIntake = ({ user, onBack }) => {
         });
         setConfirmTutorId(pickedTutorForConfirm.id);
         setConfirmAt(pickedAtForConfirm);
+        setConfirmBaseline({ tutorId: pickedTutorForConfirm.id, at: pickedAtForConfirm });
         setConfirmEditing(false);
         setConfirmError('');
         if (waiverSent) {
@@ -517,6 +520,23 @@ const ClientIntake = ({ user, onBack }) => {
     } finally {
       setSavingIntake(false);
     }
+  };
+
+  // Backdrop click, Escape, the header ×, and the explicit "Close (leave
+  // unconfirmed)" button all route through this — the button's own label
+  // already tells the owner the lead stays unconfirmed, but if they've
+  // edited the tutor/time away from what was picked, silently dropping
+  // that edited selection on a stray tap deserves the same guard as the
+  // other confirm modals in this file.
+  const closeConfirmModal = () => {
+    const isDirty = confirmBaseline && (
+      confirmTutorId !== confirmBaseline.tutorId
+      || confirmAt !== confirmBaseline.at
+    );
+    if (isDirty && !window.confirm('Discard the edited tutor and/or time?')) {
+      return;
+    }
+    setConfirmLead(null);
   };
 
   const handleConfirmScheduling = async () => {
@@ -761,8 +781,27 @@ const ClientIntake = ({ user, onBack }) => {
     setPhoneEntryType('card');
     setPhoneAccountName(lead.contactName || '');
     setPhoneAccountType('checking');
+    setPhoneEntryBaseline({ type: 'card', accountName: lead.contactName || '', accountType: 'checking' });
     setPhoneFieldsHandle(null);
     setPhoneEntryError('');
+  };
+
+  // Backdrop click, Escape, the header ×, and the explicit Cancel button all
+  // route through this. The card/bank number itself lives in Intuit's
+  // hosted iframe and isn't readable here, but a switched tab or an edited
+  // ACH account name/type is real staff-entered state that shouldn't vanish
+  // on a stray tap — same reasoning as closeAltPaymentModal above.
+  const closePhoneEntryModal = () => {
+    if (savingPhoneEntry) return;
+    const isDirty = phoneEntryBaseline && (
+      phoneEntryType !== phoneEntryBaseline.type
+      || phoneAccountName.trim() !== phoneEntryBaseline.accountName.trim()
+      || phoneAccountType !== phoneEntryBaseline.accountType
+    );
+    if (isDirty && !window.confirm('Discard this payment entry?')) {
+      return;
+    }
+    setPhoneEntryLead(null);
   };
 
   const handlePhoneEntrySubmit = async (e) => {
@@ -1700,7 +1739,7 @@ const ClientIntake = ({ user, onBack }) => {
           created. Loops on Edit until the owner confirms the tutor actually
           agreed to the slot; only then does confirmLeadScheduling fire the
           client/tutor emails. */}
-      <Modal isOpen={!!confirmLead} onClose={() => setConfirmLead(null)} title="Confirm Session With Tutor" size="sm">
+      <Modal isOpen={!!confirmLead} onClose={closeConfirmModal} title="Confirm Session With Tutor" size="sm">
         {confirmLead && (
           <div>
             <p style={{ fontSize: '14px', color: '#374151', margin: '0 0 16px' }}>
@@ -1763,7 +1802,7 @@ const ClientIntake = ({ user, onBack }) => {
             )}
 
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" onClick={() => setConfirmLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>
+              <button type="button" onClick={closeConfirmModal} style={{ ...secondaryButtonStyle, flex: 1 }}>
                 Close (leave unconfirmed)
               </button>
               <button
@@ -1785,7 +1824,7 @@ const ClientIntake = ({ user, onBack }) => {
           token Intuit's SDK hands back after tokenizing. */}
       <Modal
         isOpen={!!phoneEntryLead}
-        onClose={() => { if (!savingPhoneEntry) setPhoneEntryLead(null); }}
+        onClose={closePhoneEntryModal}
         title="Enter Card by Phone"
         size="sm"
       >
@@ -1822,7 +1861,7 @@ const ClientIntake = ({ user, onBack }) => {
                 mid-save would let a payment method get attached after they
                 believed they'd cancelled it. */}
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" disabled={savingPhoneEntry} onClick={() => setPhoneEntryLead(null)} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingPhoneEntry ? 0.6 : 1 }}>Cancel</button>
+              <button type="button" disabled={savingPhoneEntry} onClick={closePhoneEntryModal} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingPhoneEntry ? 0.6 : 1 }}>Cancel</button>
               <button
                 type="submit"
                 disabled={savingPhoneEntry || !phoneFieldsHandle}

@@ -1,0 +1,28 @@
+- generic [ref=e377]:
+  - generic [ref=e378]:
+    - generic [ref=e380]:
+      - generic [ref=e381]: Mon, Sep 14
+      - generic [ref=e382]:
+        - generic [ref=e383]: 3:31
+        - generic [ref=e384]: pm
+    - generic [ref=e385]:
+      - button "Room Availability" [ref=e386] [cursor=pointer]
+      - img "Kairos Learning Solutions" [ref=e387]
+      - paragraph [ref=e388]: Time Tracker Kiosk
+  - generic [ref=e391]:
+    - img "Kairos" [ref=e395]
+    - heading "Enter your PIN" [level=1] [ref=e396]
+    - generic [ref=e403]:
+      - button "1" [ref=e404] [cursor=pointer]
+      - button "2" [ref=e405] [cursor=pointer]
+      - button "3" [ref=e406] [cursor=pointer]
+      - button "4" [ref=e407] [cursor=pointer]
+      - button "5" [ref=e408] [cursor=pointer]
+      - button "6" [ref=e409] [cursor=pointer]
+      - button "7" [ref=e410] [cursor=pointer]
+      - button "8" [ref=e411] [cursor=pointer]
+      - button "9" [ref=e412] [cursor=pointer]
+      - button "0" [ref=e414] [cursor=pointer]
+      - button "Delete last digit" [ref=e415] [cursor=pointer]:
+        - img [ref=e416]
+    - button "Create New Account" [ref=e419] [cursor=pointer]

@@ -397,6 +397,18 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setStudentSearch('');
   };
 
+  // Backdrop click, Escape, the header ×, and the explicit Cancel button all
+  // route through this — a stray tap on a touchscreen kiosk shouldn't
+  // silently wipe a name that's already been typed in.
+  const handleCloseAddStudentModal = () => {
+    if ((newStudentFirstName.trim() || newStudentLastName.trim()) && !window.confirm('Discard this new student?')) {
+      return;
+    }
+    setShowAddStudentModal(false);
+    setNewStudentFirstName('');
+    setNewStudentLastName('');
+  };
+
   // Backdrop click, Escape, and the header × all route through Modal's
   // onClose — none of them are a deliberate "Skip" choice, so silently
   // wiping typed notes there (as opposed to the explicit Skip button) would
@@ -596,6 +608,18 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     } finally {
       setAdminPinChecking(false);
     }
+  };
+
+  // Backdrop click, Escape, the header ×, and the explicit Sign Out button
+  // all end up signing the employee out (there's no way to dismiss this
+  // modal and stay clocked in unverified) — but a comment already typed
+  // toward verifying the entry shouldn't vanish on a stray tap without at
+  // least a confirmation.
+  const handleCloseVerifyEntryModal = () => {
+    if (editComment.trim() && !window.confirm('Discard this comment and sign out?')) {
+      return;
+    }
+    handleLogout();
   };
 
   const handleEditSubmit = async (e) => {
@@ -1366,7 +1390,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       </div>
 
       {/* Modals */}
-      <Modal isOpen={showAddStudentModal} onClose={() => { setShowAddStudentModal(false); setNewStudentFirstName(''); setNewStudentLastName(''); }} title="Add New Student" size="sm">
+      <Modal isOpen={showAddStudentModal} onClose={handleCloseAddStudentModal} title="Add New Student" size="sm">
         <form onSubmit={handleAddStudent}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
             <div>
@@ -1394,7 +1418,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             </div>
           </div>
           <div style={{ display: 'flex', gap: '12px' }}>
-            <button type="button" disabled={addingStudent} onClick={() => { setShowAddStudentModal(false); setNewStudentFirstName(''); setNewStudentLastName(''); }} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: addingStudent ? 'default' : 'pointer', opacity: addingStudent ? 0.6 : 1 }}>Cancel</button>
+            <button type="button" disabled={addingStudent} onClick={handleCloseAddStudentModal} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: addingStudent ? 'default' : 'pointer', opacity: addingStudent ? 0.6 : 1 }}>Cancel</button>
             <button type="submit" disabled={addingStudent || !newStudentFirstName.trim() || !newStudentLastName.trim()} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: addingStudent ? 'default' : 'pointer', opacity: (addingStudent || !newStudentFirstName.trim() || !newStudentLastName.trim()) ? 0.5 : 1 }}>{addingStudent ? 'Adding…' : 'Add'}</button>
           </div>
         </form>
@@ -1488,7 +1512,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         </div>
       </Modal>
 
-      <Modal isOpen={showEditModal} onClose={() => handleLogout()} title="Verify Time Entry" size="md">
+      <Modal isOpen={showEditModal} onClose={handleCloseVerifyEntryModal} title="Verify Time Entry" size="md">
         <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: '#fefce8', border: '1px solid #fde68a', borderRadius: '12px' }}>
           <p style={{ color: '#92400e', fontWeight: 500 }}>
             {activeEntry ? getAutoClockOutMessage(activeEntry) : 'You were automatically clocked out.'}
@@ -1536,7 +1560,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         </form>
         <button
           type="button"
-          onClick={() => handleLogout()}
+          onClick={handleCloseVerifyEntryModal}
           style={{ width: '100%', marginTop: '12px', padding: '12px', border: 'none', background: 'none', color: '#6b7280', cursor: 'pointer', fontWeight: 500 }}
         >
           Sign Out
