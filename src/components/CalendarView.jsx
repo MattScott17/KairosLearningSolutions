@@ -1,18 +1,35 @@
 import { useState } from 'react';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isSameMonth, startOfWeek, endOfWeek } from 'date-fns';
 import { DateTime } from 'luxon';
+
+// This whole component works in "the business's configured timezone"
+// (`zone`, from settings.timezone) rather than the viewer's browser-local
+// timezone — deliberately, and consistently, unlike an earlier version of
+// this file which built its month grid using date-fns (browser-local) but
+// bucketed entries using luxon in `zone`. Those two reference frames can
+// disagree (a kiosk owner checking hours from a browser in a different
+// timezone than the business), which made an entry silently fail to show
+// up under the calendar cell it actually belonged to, or land on the wrong
+// day entirely. Using luxon end-to-end for every date computation here
+// (grid generation, "today", the selected-day lookup key) keeps the whole
+// screen anchored to one consistent calendar, the same one the kiosk
+// itself uses for clock-in/out day boundaries.
+const DATE_KEY_FORMAT = 'yyyy-MM-dd';
+
+const startOfWeekSunday = (dt) => dt.minus({ days: dt.weekday % 7 }).startOf('day');
 
 const CalendarView = ({ entries, timezone }) => {
   const zone = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [selectedDate, setSelectedDate] = useState(new Date());
+  const todayKey = () => DateTime.now().setZone(zone).toFormat(DATE_KEY_FORMAT);
 
-  // Get calendar days for the current month view
-  const monthStart = startOfMonth(currentDate);
-  const monthEnd = endOfMonth(currentDate);
-  const calendarStart = startOfWeek(monthStart, { weekStartsOn: 0 });
-  const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
-  const calendarDays = eachDayOfInterval({ start: calendarStart, end: calendarEnd });
+  const [currentMonthKey, setCurrentMonthKey] = useState(todayKey);
+  const [selectedDateKey, setSelectedDateKey] = useState(todayKey);
+
+  const currentMonthStart = DateTime.fromFormat(currentMonthKey, DATE_KEY_FORMAT, { zone }).startOf('month');
+  const monthEnd = currentMonthStart.endOf('month');
+  const calendarStart = startOfWeekSunday(currentMonthStart);
+  const calendarEnd = startOfWeekSunday(monthEnd).plus({ days: 6 });
+  const dayCount = Math.round(calendarEnd.diff(calendarStart, 'days').days) + 1;
+  const calendarDays = Array.from({ length: dayCount }, (_, i) => calendarStart.plus({ days: i }));
 
   // Group entries by date — bucketed in the app's configured timezone (the
   // same one used for clock-in/out day boundaries elsewhere), not the
@@ -20,30 +37,28 @@ const CalendarView = ({ entries, timezone }) => {
   // calendar day when viewed from a different timezone than the kiosk.
   const entriesByDate = {};
   entries.forEach(entry => {
-    const date = DateTime.fromISO(entry.clockIn, { zone: 'utc' }).setZone(zone).toFormat('yyyy-MM-dd');
+    const date = DateTime.fromISO(entry.clockIn, { zone: 'utc' }).setZone(zone).toFormat(DATE_KEY_FORMAT);
     if (!entriesByDate[date]) {
       entriesByDate[date] = [];
     }
     entriesByDate[date].push(entry);
   });
 
-  const getDayEntries = (day) => {
-    const dateKey = format(day, 'yyyy-MM-dd');
-    return entriesByDate[dateKey] || [];
-  };
+  const getDayEntries = (dateKey) => entriesByDate[dateKey] || [];
 
   const goToPreviousMonth = () => {
-    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1));
-    setSelectedDate(null);
+    setCurrentMonthKey(currentMonthStart.minus({ months: 1 }).toFormat(DATE_KEY_FORMAT));
+    setSelectedDateKey(null);
   };
 
   const goToNextMonth = () => {
-    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1));
-    setSelectedDate(null);
+    setCurrentMonthKey(currentMonthStart.plus({ months: 1 }).toFormat(DATE_KEY_FORMAT));
+    setSelectedDateKey(null);
   };
 
-  const selectedEntries = selectedDate ? getDayEntries(selectedDate) : [];
+  const selectedEntries = selectedDateKey ? getDayEntries(selectedDateKey) : [];
   const selectedDateHours = selectedEntries.reduce((sum, entry) => sum + (entry.totalHours || 0), 0);
+  const selectedDateTime = selectedDateKey ? DateTime.fromFormat(selectedDateKey, DATE_KEY_FORMAT, { zone }) : null;
 
   const weekDays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -83,7 +98,7 @@ const CalendarView = ({ entries, timezone }) => {
             <span aria-hidden="true">‹</span>
           </button>
           <div style={{ fontSize: '15px', fontWeight: 600, color: '#000' }}>
-            {format(currentDate, 'MMMM yyyy')}
+            {currentMonthStart.toFormat('LLLL yyyy')}
           </div>
           <button
             onClick={goToNextMonth}
@@ -135,20 +150,21 @@ const CalendarView = ({ entries, timezone }) => {
           gap: '0'
         }}>
           {calendarDays.map((day, index) => {
-            const isToday = isSameDay(day, new Date());
-            const isSelected = Boolean(selectedDate) && isSameDay(day, selectedDate);
-            const isCurrentMonth = isSameMonth(day, currentDate);
-            const dayEntries = getDayEntries(day);
+            const dateKey = day.toFormat(DATE_KEY_FORMAT);
+            const isToday = dateKey === todayKey();
+            const isSelected = Boolean(selectedDateKey) && dateKey === selectedDateKey;
+            const isCurrentMonth = day.month === currentMonthStart.month && day.year === currentMonthStart.year;
+            const dayEntries = getDayEntries(dateKey);
             const dayHasEntries = dayEntries.length > 0;
             const dayHours = dayEntries.reduce((sum, e) => sum + (e.totalHours || 0), 0);
 
             return (
               <button
                 key={index}
-                onClick={() => setSelectedDate(day)}
+                onClick={() => setSelectedDateKey(dateKey)}
                 aria-pressed={isSelected}
                 aria-current={isToday ? 'date' : undefined}
-                aria-label={`${format(day, 'MMMM d, yyyy')}${isToday ? ' (today)' : ''}${dayHasEntries ? `, ${dayHours.toFixed(1)} hours logged` : ', no entries'}`}
+                aria-label={`${day.toFormat('LLLL d, yyyy')}${isToday ? ' (today)' : ''}${dayHasEntries ? `, ${dayHours.toFixed(1)} hours logged` : ', no entries'}`}
                 style={{
                   width: '100%',
                   aspectRatio: '1',
@@ -178,7 +194,7 @@ const CalendarView = ({ entries, timezone }) => {
                     fontWeight: isToday || isSelected ? 600 : 400,
                     color: isSelected ? 'white' : !isCurrentMonth ? '#c7c7cc' : isToday ? '#4e6b35' : '#000'
                   }}>
-                    {format(day, 'd')}
+                    {day.day}
                   </span>
                 </div>
                 {/* Entry indicator dot */}
@@ -227,10 +243,10 @@ const CalendarView = ({ entries, timezone }) => {
         }}>
           <div>
             <div style={{ fontSize: '11px', color: '#8e8e93', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              {selectedDate ? format(selectedDate, 'EEEE') : 'Select a day'}
+              {selectedDateTime ? selectedDateTime.toFormat('EEEE') : 'Select a day'}
             </div>
             <div style={{ fontSize: '17px', fontWeight: 600, color: '#000', marginTop: '2px' }}>
-              {selectedDate ? format(selectedDate, 'MMM d, yyyy') : ' '}
+              {selectedDateTime ? selectedDateTime.toFormat('LLL d, yyyy') : ' '}
             </div>
           </div>
           {selectedEntries.length > 0 && (

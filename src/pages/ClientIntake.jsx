@@ -594,6 +594,27 @@ const ClientIntake = ({ user, onBack }) => {
     setEditError('');
   };
 
+  // Backdrop click, Escape, and Cancel all route here — same discard-guard
+  // pattern round 33 added to closeTourModal/closeScheduleModal in this
+  // file. No lead data is lost (the underlying record is untouched), but a
+  // staffer's just-typed correction (a re-heard phone number, a fixed
+  // typo) would otherwise vanish silently on a stray tap outside the modal.
+  const closeEditModal = () => {
+    if (savingEdit) return;
+    const hasUnsavedEdits = editLead && (
+      editForm.contactName !== (editLead.contactName || '')
+      || editForm.contactPhone !== (editLead.contactPhone || '')
+      || editForm.contactEmail !== (editLead.contactEmail || '')
+      || editForm.studentName !== (editLead.studentName || '')
+      || editForm.studentDob !== (editLead.studentDob || '')
+      || editForm.studentGrade !== (editLead.studentGrade || '')
+    );
+    if (hasUnsavedEdits && !window.confirm('Discard these changes?')) {
+      return;
+    }
+    setEditLead(null);
+  };
+
   const handleEditChange = (field, value) => {
     setEditForm((prev) => ({ ...prev, [field]: value }));
   };
@@ -1848,7 +1869,7 @@ const ClientIntake = ({ user, onBack }) => {
           which aren't part of what updateLead lets staff change. */}
       <Modal
         isOpen={!!editLead}
-        onClose={() => { if (!savingEdit) setEditLead(null); }}
+        onClose={closeEditModal}
         title="Edit Lead"
         size="sm"
       >
@@ -1896,7 +1917,7 @@ const ClientIntake = ({ user, onBack }) => {
               </div>
             </div>
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" disabled={savingEdit} onClick={() => setEditLead(null)} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingEdit ? 0.6 : 1 }}>Cancel</button>
+              <button type="button" disabled={savingEdit} onClick={closeEditModal} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingEdit ? 0.6 : 1 }}>Cancel</button>
               <button type="submit" disabled={savingEdit} style={{ ...primaryButtonStyle(savingEdit), flex: 1 }}>
                 {savingEdit ? 'Saving…' : 'Save Changes'}
               </button>

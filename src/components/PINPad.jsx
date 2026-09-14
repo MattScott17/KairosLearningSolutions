@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 const PINPad = ({
   onComplete,
@@ -10,6 +10,19 @@ const PINPad = ({
   const [pin, setPin] = useState('');
   const isKiosk = variant === 'kiosk';
   const isIos = variant === 'ios';
+  // Handle for the 150ms auto-submit timeout armed once the last digit is
+  // entered — must be cancellable, otherwise a Backspace/Clear tap within
+  // that window (correcting a mistyped digit) doesn't stop the stale PIN
+  // from still being submitted 150ms later. Same bug already fixed for
+  // CreateAccount.jsx's own hand-rolled PIN entry; this shared component
+  // (used by the admin-PIN and room-booking PIN modals) had no equivalent.
+  const pendingSubmitTimeoutRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(pendingSubmitTimeoutRef.current), []);
+
+  const cancelPendingSubmit = () => {
+    clearTimeout(pendingSubmitTimeoutRef.current);
+  };
 
   const handleNumberClick = (num) => {
     if (disabled) return;
@@ -18,7 +31,7 @@ const PINPad = ({
       setPin(newPin);
 
       if (newPin.length === maxLength) {
-        setTimeout(() => {
+        pendingSubmitTimeoutRef.current = setTimeout(() => {
           onComplete(newPin);
           setPin('');
         }, 150);
@@ -27,7 +40,13 @@ const PINPad = ({
   };
 
   const handleBackspace = () => {
+    cancelPendingSubmit();
     setPin(pin.slice(0, -1));
+  };
+
+  const handleClear = () => {
+    cancelPendingSubmit();
+    setPin('');
   };
 
   if (isKiosk) {
@@ -121,7 +140,7 @@ const PINPad = ({
               </button>
             ))}
             <button
-              onClick={() => setPin('')}
+              onClick={handleClear}
               disabled={disabled}
               className="h-12 text-sm font-semibold text-slate-500 bg-transparent rounded-full active:scale-95 transition"
             >
@@ -184,7 +203,7 @@ const PINPad = ({
           </button>
         ))}
         <button
-          onClick={() => setPin('')}
+          onClick={handleClear}
           disabled={disabled}
           className="h-16 text-base font-semibold bg-red-50 border-2 border-red-300 rounded-lg hover:bg-red-100 active:bg-red-200 transition-colors"
         >

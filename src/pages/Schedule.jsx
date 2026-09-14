@@ -341,6 +341,21 @@ const Schedule = ({ user, onBack }) => {
     }
   };
 
+  // Backdrop click, Escape, and Cancel all route here — same discard-guard
+  // pattern already used for the tour/schedule modals in ClientIntake.jsx.
+  // A blank title is enough to tell "untouched" apart from "the user
+  // actually filled something in" — durationMinutes/startHour keep their
+  // non-empty defaults either way, so they're not useful signals here.
+  const closeCreateModal = () => {
+    const hasUnsavedCreateForm = createForm.title.trim() !== ''
+      || createForm.recurrenceType !== ''
+      || createForm.endDate !== '';
+    if (hasUnsavedCreateForm && !window.confirm('Discard this new event?')) {
+      return;
+    }
+    setShowCreateModal(false);
+  };
+
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (!createForm.title.trim()) {
@@ -705,7 +720,7 @@ const Schedule = ({ user, onBack }) => {
       </Modal>
 
       {/* Create Event Modal — owner only */}
-      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="New Event" size="sm">
+      <Modal isOpen={showCreateModal} onClose={closeCreateModal} title="New Event" size="sm">
         <form onSubmit={handleCreateSubmit}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
@@ -780,7 +795,7 @@ const Schedule = ({ user, onBack }) => {
             )}
           </div>
           <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-            <button type="button" onClick={() => setShowCreateModal(false)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+            <button type="button" onClick={closeCreateModal} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
             <button type="submit" disabled={saving} style={{ ...primaryButtonStyle(saving), flex: 1 }}>
               {saving ? 'Creating…' : 'Create Event'}
             </button>

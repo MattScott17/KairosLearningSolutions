@@ -332,7 +332,12 @@ export const getAllAccounts = async () => {
     }));
   } catch (error) {
     console.error('Error getting all accounts:', error);
-    return [];
+    // Rethrow rather than returning [] — see getAllStudents/getAllRates/
+    // getAllCustomerRates for the same reasoning: a silent empty result
+    // here is indistinguishable from "no accounts exist" and would make
+    // the Accounts tab and the intake tutor picker look correctly empty
+    // when the read actually failed.
+    throw error;
   }
 };
 
