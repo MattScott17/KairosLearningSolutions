@@ -18,6 +18,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   const [students, setStudents] = useState([]);
   const [showRatesModal, setShowRatesModal] = useState(false);
   const [editingRates, setEditingRates] = useState({});
+  const [rateSearch, setRateSearch] = useState('');
   const [totals, setTotals] = useState({ totalHours: 0, totalAmount: 0, totalStudents: 0 });
 
   const weekRange = useMemo(() => getCurrentWeek(timezone), [timezone]);
@@ -328,8 +329,20 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         title="Manage Customer Billing Rates"
         size="lg"
       >
+        {students.length > 8 && (
+          <input
+            type="text"
+            value={rateSearch}
+            onChange={(e) => setRateSearch(e.target.value)}
+            placeholder="Search students…"
+            aria-label="Search students"
+            style={{ ...inputStyle, marginBottom: '12px' }}
+          />
+        )}
         <div style={{ maxHeight: '60vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {students.map(student => (
+          {students
+            .filter((student) => student.name.toLowerCase().includes(rateSearch.trim().toLowerCase()))
+            .map(student => (
             <div key={student.id} style={{
               backgroundColor: '#f9fafb',
               padding: '14px 16px',

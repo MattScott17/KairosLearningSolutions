@@ -242,6 +242,7 @@ const ClientIntake = ({ user, onBack }) => {
   // no other way to isolate just those from the rest of the (otherwise
   // unfiltered/unsorted) scheduled list.
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
+  const [leadSearch, setLeadSearch] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -453,6 +454,12 @@ const ClientIntake = ({ user, onBack }) => {
   };
 
   const handleMarkLost = async (lead) => {
+    // Once marked lost, this lead shows no further action buttons in the
+    // list (there's no "reactivate" control), so a misclick here is a dead
+    // end short of asking an admin to fix it in Firestore directly.
+    if (!window.confirm(`Mark ${lead.contactName} as lost? This lead will no longer show any follow-up actions.`)) {
+      return;
+    }
     setActionLeadId(lead.id);
     setError('');
     try {
@@ -1071,16 +1078,31 @@ const ClientIntake = ({ user, onBack }) => {
           )}
         </div>
 
-        <div>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
           <button onClick={refresh} style={{ ...secondaryButtonStyle, cursor: loading ? 'default' : 'pointer', opacity: loading ? 0.6 : 1 }} disabled={loading}>
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
+          <input
+            type="text"
+            value={leadSearch}
+            onChange={(e) => setLeadSearch(e.target.value)}
+            placeholder="Search leads by name, student, email, or phone…"
+            aria-label="Search leads"
+            style={{ ...inputStyle, flex: '1 1 260px', maxWidth: '400px' }}
+          />
         </div>
 
         {STATUS_ORDER.map((status) => {
-          const visibleLeads = status === 'scheduled' && paymentStatusFilter !== 'all'
-            ? leadsByStatus[status].filter((lead) => getPaymentInfoForLead(lead).status === paymentStatusFilter)
+          const searchTerm = leadSearch.trim().toLowerCase();
+          const statusLeads = searchTerm
+            ? leadsByStatus[status].filter((lead) => (
+              [lead.contactName, lead.studentName, lead.contactEmail, lead.contactPhone]
+                .some((field) => String(field || '').toLowerCase().includes(searchTerm))
+            ))
             : leadsByStatus[status];
+          const visibleLeads = status === 'scheduled' && paymentStatusFilter !== 'all'
+            ? statusLeads.filter((lead) => getPaymentInfoForLead(lead).status === paymentStatusFilter)
+            : statusLeads;
           return (
           <div key={status} style={cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
@@ -1104,7 +1126,9 @@ const ClientIntake = ({ user, onBack }) => {
             </div>
             {visibleLeads.length === 0 ? (
               <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>
-                {status === 'scheduled' && paymentStatusFilter !== 'all' ? 'No leads match this filter.' : 'No leads in this stage.'}
+                {searchTerm
+                  ? 'No leads match your search.'
+                  : status === 'scheduled' && paymentStatusFilter !== 'all' ? 'No leads match this filter.' : 'No leads in this stage.'}
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -1239,6 +1263,13 @@ const ClientIntake = ({ user, onBack }) => {
                           </button>
                           <button onClick={() => openTourModal(lead)} style={secondaryButtonStyle}>
                             Schedule Tour
+                          </button>
+                          <button
+                            onClick={() => handleMarkLost(lead)}
+                            disabled={actionLeadId === lead.id}
+                            style={{ ...dangerButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
+                          >
+                            Mark Lost
                           </button>
                         </>
                       )}

@@ -22,7 +22,7 @@ import {
 } from '../services/emailService';
 import { sendPayPeriodEmailResend } from '../services/resendService';
 import { getAllRates, updateEmployeeRates } from '../services/ratesService';
-import { getAllStudents, archiveStudent, reactivateStudent, getActiveStudents } from '../services/studentsService';
+import { getAllStudents, archiveStudent, reactivateStudent, renameStudent, getActiveStudents } from '../services/studentsService';
 import { getStudentWaiverFlags, getWaiverDownloadUrl } from '../services/waiverService';
 import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus, updateAccountEmail } from '../services/authService';
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
@@ -72,10 +72,14 @@ const AdminPanel = ({ user, onBack }) => {
   const [waiverFlags, setWaiverFlags] = useState({});
   const [downloadingWaiverKey, setDownloadingWaiverKey] = useState(null);
   const [studentFilter, setStudentFilter] = useState('all');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [editingStudentId, setEditingStudentId] = useState(null);
+  const [editingStudentDraft, setEditingStudentDraft] = useState('');
 
   // Account management state
   const [allAccounts, setAllAccounts] = useState([]);
   const [accountFilter, setAccountFilter] = useState('all');
+  const [accountSearch, setAccountSearch] = useState('');
 
   // Pay period history state
   const [showPayPeriodHistory, setShowPayPeriodHistory] = useState(false);
@@ -311,6 +315,24 @@ const AdminPanel = ({ user, onBack }) => {
       setTimeout(() => setSuccess(''), 3000);
     } catch {
       setError('Failed to reactivate student');
+    }
+  };
+
+  const handleSaveStudentName = async (studentId) => {
+    const [firstName, ...rest] = editingStudentDraft.trim().split(/\s+/);
+    const lastName = rest.join(' ');
+    if (!firstName || !lastName) {
+      setError('Enter both a first and last name');
+      return;
+    }
+    try {
+      await renameStudent(studentId, firstName, lastName);
+      setEditingStudentId(null);
+      await loadAllStudents();
+      setSuccess('Student name updated.');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to update student name');
     }
   };
 
@@ -1638,9 +1660,18 @@ const AdminPanel = ({ user, onBack }) => {
                   ))}
                 </div>
               </div>
+              <input
+                type="text"
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+                placeholder="Search students..."
+                aria-label="Search students"
+                style={{ ...inputStyle, marginBottom: '12px' }}
+              />
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {allStudents
                   .filter(s => studentFilter === 'all' ? true : studentFilter === 'active' ? s.isActive : !s.isActive)
+                  .filter(s => s.name.toLowerCase().includes(studentSearch.trim().toLowerCase()))
                   .map(student => (
                     <div key={student.id} style={{
                       display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -1648,7 +1679,46 @@ const AdminPanel = ({ user, onBack }) => {
                       border: '1px solid #e5e7eb'
                     }}>
                       <div>
-                        <div style={{ fontSize: '14px', fontWeight: 600 }}>{student.name}</div>
+                        {editingStudentId === student.id ? (
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '4px' }}>
+                            <input
+                              type="text"
+                              value={editingStudentDraft}
+                              onChange={(e) => setEditingStudentDraft(e.target.value)}
+                              autoFocus
+                              style={{ fontSize: '13px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                            />
+                            <button
+                              onClick={() => handleSaveStudentName(student.id)}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: 'none', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer' }}
+                            >
+                              Save
+                            </button>
+                            <button
+                              onClick={() => setEditingStudentId(null)}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: 'white', cursor: 'pointer' }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div
+                            onClick={() => { setEditingStudentId(student.id); setEditingStudentDraft(student.name || ''); }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                setEditingStudentId(student.id);
+                                setEditingStudentDraft(student.name || '');
+                              }
+                            }}
+                            aria-label={`Edit name, ${student.name}`}
+                            style={{ fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
+                          >
+                            {student.name}
+                          </div>
+                        )}
                         <div style={{ fontSize: '12px', color: '#6b7280' }}>
                           Added {student.createdAt ? format(new Date(student.createdAt), 'MM/dd/yyyy') : 'N/A'}
                           {!student.isActive && <span style={{ color: '#dc2626', marginLeft: '8px' }}>Archived</span>}
@@ -1707,9 +1777,11 @@ const AdminPanel = ({ user, onBack }) => {
                       </div>
                     </div>
                   ))}
-                {allStudents.filter(s => studentFilter === 'all' ? true : studentFilter === 'active' ? s.isActive : !s.isActive).length === 0 && (
+                {allStudents
+                  .filter(s => studentFilter === 'all' ? true : studentFilter === 'active' ? s.isActive : !s.isActive)
+                  .filter(s => s.name.toLowerCase().includes(studentSearch.trim().toLowerCase())).length === 0 && (
                   <div style={{ textAlign: 'center', color: '#6b7280', padding: '24px', fontSize: '14px' }}>
-                    No {studentFilter !== 'all' ? studentFilter : ''} students found.
+                    {studentSearch.trim() ? 'No students match your search.' : `No ${studentFilter !== 'all' ? studentFilter : ''} students found.`}
                   </div>
                 )}
               </div>
@@ -1743,9 +1815,18 @@ const AdminPanel = ({ user, onBack }) => {
                   ))}
                 </div>
               </div>
+              <input
+                type="text"
+                value={accountSearch}
+                onChange={(e) => setAccountSearch(e.target.value)}
+                placeholder="Search accounts..."
+                aria-label="Search accounts"
+                style={{ ...inputStyle, marginBottom: '12px' }}
+              />
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {allAccounts
                   .filter(a => accountFilter === 'all' ? true : accountFilter === 'active' ? a.isActive !== false : a.isActive === false)
+                  .filter(a => a.name.toLowerCase().includes(accountSearch.trim().toLowerCase()))
                   .map(account => (
                     <div key={account.id} style={{
                       display: 'flex', justifyContent: 'space-between', alignItems: 'center',

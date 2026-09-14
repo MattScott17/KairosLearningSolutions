@@ -124,6 +124,32 @@ export const archiveStudent = async (studentId) => {
 };
 
 /**
+ * Rename a student (correct a typo'd name entered at creation). Only the
+ * display name fields are updated — the doc's id (derived from the
+ * original name at creation) intentionally stays put, and past time
+ * entries keep their own already-stored studentName so historical records
+ * aren't silently rewritten.
+ */
+export const renameStudent = async (studentId, firstName, lastName) => {
+  try {
+    const trimmedFirst = firstName.trim();
+    const trimmedLast = lastName.trim();
+    if (!trimmedFirst || !trimmedLast) {
+      throw new Error('First and last name are required');
+    }
+    const studentRef = doc(db, STUDENTS_COLLECTION, studentId);
+    await updateDoc(studentRef, {
+      name: `${trimmedFirst} ${trimmedLast}`,
+      firstName: trimmedFirst,
+      lastName: trimmedLast
+    });
+  } catch (error) {
+    console.error('Error renaming student:', error);
+    throw error;
+  }
+};
+
+/**
  * Reactivate a student
  */
 export const reactivateStudent = async (studentId) => {
