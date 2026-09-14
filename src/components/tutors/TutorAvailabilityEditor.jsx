@@ -49,6 +49,12 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  // updatedAt as of the last successful load/save, so handleSave can detect
+  // whether another session (a second open tab, or an owner editing the
+  // same tutor concurrently) has saved over this doc in the meantime,
+  // rather than silently clobbering it — same bug class already fixed for
+  // customer/employee rates elsewhere in this codebase.
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState(null);
 
   const loadAvailability = useCallback(async () => {
     setLoading(true);
@@ -57,6 +63,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
       const data = await getTutorAvailability(employeeId);
       setWeeklyAvailability({ ...emptyWeeklyAvailability(), ...data.weeklyAvailability });
       setSubjects(data.subjects || []);
+      setLoadedUpdatedAt(data.updatedAt || null);
     } catch (err) {
       // Do NOT fall back to an empty grid here — saving treats
       // weeklyAvailability/subjects as one merged unit, so silently
@@ -124,7 +131,33 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
 
     setSaving(true);
     try {
+      // Re-fetch the live doc right before writing and compare its
+      // updatedAt to what this editor last loaded/saved. If they differ,
+      // someone else's save landed in between — warn before this save
+      // overwrites it, instead of silently clobbering their changes.
+      const latest = await getTutorAvailability(employeeId);
+      if ((latest.updatedAt || null) !== loadedUpdatedAt) {
+        const proceed = window.confirm(
+          "This tutor's availability was changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?"
+        );
+        if (!proceed) {
+          setError('Save cancelled. Reload to see the latest changes before saving.');
+          return;
+        }
+      }
+
       await updateTutorAvailability(employeeId, { weeklyAvailability, subjects }, currentUser);
+      // Refresh the baseline used for the next staleness check — without
+      // this, the next save would always see a "changed" updatedAt (the
+      // one this save just wrote) and warn even though nothing else changed.
+      try {
+        const saved = await getTutorAvailability(employeeId);
+        setLoadedUpdatedAt(saved.updatedAt || null);
+      } catch (refreshErr) {
+        // Non-critical: worst case is an unnecessary confirm on the next
+        // save, not data loss, so don't surface this as a save failure.
+        console.error('Error refreshing availability updatedAt after save:', refreshErr);
+      }
       setSaved(true);
     } catch (err) {
       console.error('Error saving tutor availability:', err);
