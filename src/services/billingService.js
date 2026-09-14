@@ -1,11 +1,19 @@
-import { db } from '../firebase/config';
-import { collection, getDocs, doc, setDoc } from 'firebase/firestore';
+import { db, functions } from '../firebase/config';
+import { collection, getDocs } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import { format } from 'date-fns';
 import { DateTime } from 'luxon';
+import { getCurrentDeviceId } from './authService';
 
 const DEFAULT_TIMEZONE = 'America/New_York';
 
 const CUSTOMER_RATES_COLLECTION = 'customerRates';
+
+// Writes go through this owner-gated Cloud Function, not a direct
+// setDoc — customerRates/{id} is Cloud-Functions-only in firestore.rules
+// (see the comment there): a direct client write would let anyone with the
+// app's public web config silently corrupt the customer billing report.
+const updateCustomerRateCallable = httpsCallable(functions, 'updateCustomerRate');
 
 /**
  * Get all customer rates
@@ -33,20 +41,17 @@ export const getAllCustomerRates = async () => {
 /**
  * Update customer billing rate
  */
-export const updateCustomerRate = async (studentId, studentName, rate, parentEmail = '') => {
+export const updateCustomerRate = async (studentId, studentName, rate, parentEmail = '', currentUser = null) => {
   try {
-    const rateRef = doc(db, CUSTOMER_RATES_COLLECTION, studentId);
-
-    const rateData = {
+    const response = await updateCustomerRateCallable({
       studentId,
       studentName,
-      rate: Math.max(0, parseFloat(rate) || 0),
-      parentEmail: parentEmail || '',
-      updatedAt: new Date().toISOString()
-    };
-
-    await setDoc(rateRef, rateData);
-    return rateData;
+      rate,
+      parentEmail,
+      ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+      deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    });
+    return response.data;
   } catch (error) {
     console.error('Error updating customer rate:', error);
     throw error;

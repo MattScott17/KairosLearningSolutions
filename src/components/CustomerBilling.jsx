@@ -79,7 +79,8 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
             student.id,
             student.name,
             studentRate.rate,
-            studentRate.parentEmail
+            studentRate.parentEmail,
+            currentUser
           );
         }
       }

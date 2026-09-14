@@ -50,6 +50,14 @@ const QUICKBOOKS_TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens
 const QUICKBOOKS_API_BASE_URL = 'https://quickbooks.api.intuit.com';
 const QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS = 120;
 const QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS = 30;
+const RATES_COLLECTION = 'rates';
+const CUSTOMER_RATES_COLLECTION = 'customerRates';
+// Sanity ceiling for an hourly rate, not a real business limit — this
+// exists only to catch a fat-fingered rate (e.g. "500" typed into a field
+// meant for "50.00", or a stray extra digit) before it silently multiplies
+// into a wildly wrong number on a billing report or paycheck. Any
+// legitimate rate this app would ever need is far below it.
+const MAX_SANE_HOURLY_RATE = 2000;
 
 const DEFAULT_TIMEZONE = 'America/New_York';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
@@ -2055,6 +2063,83 @@ exports.updateMailchimpApiKey = onCall(async (request) => {
   await getSettingsRef().set({ hasMailchimpApiKey: true }, { merge: true });
 
   return { success: true };
+});
+
+// Shared by updateEmployeeRate and updateCustomerRate below — parses a
+// client-supplied rate into a bounded, finite non-negative number. Throws
+// rather than clamping-and-continuing so a mistyped rate (e.g. accidentally
+// leaving in a stray character, or transposing digits into something huge)
+// surfaces as a rejected save the admin notices immediately, instead of a
+// silently "corrected" number that doesn't match what they typed.
+const parseBoundedRate = (rawRate, label) => {
+  const rate = Number(rawRate);
+  if (!Number.isFinite(rate) || rate < 0) {
+    throw new HttpsError('invalid-argument', `${label} must be a non-negative number.`);
+  }
+  if (rate > MAX_SANE_HOURLY_RATE) {
+    throw new HttpsError('invalid-argument', `${label} of $${rate} is higher than the ${MAX_SANE_HOURLY_RATE}/hr sanity limit — double-check it wasn't a typo.`);
+  }
+  return rate;
+};
+
+// Owner-only. Employee pay rates directly determine payroll — previously
+// writable straight from the client with no server-side authorization at
+// all (firestore.rules had `rates/{rateId}` open to `allow write: if
+// true`, and this app has no Firebase Auth, so that meant literally
+// anyone with the app's public web config could set any employee's pay
+// rate to anything). Moved server-side the same way every other
+// financial/authorization-sensitive write in this app already is.
+exports.updateEmployeeRate = onCall(async (request) => {
+  const { employeeId, tutoringRate, teachingRate, adminRate, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedEmployeeId = String(employeeId || '').trim();
+  if (!trimmedEmployeeId) {
+    throw new HttpsError('invalid-argument', 'employeeId is required.');
+  }
+
+  const rateData = {
+    employeeId: trimmedEmployeeId,
+    tutoringRate: parseBoundedRate(tutoringRate, 'Tutoring rate'),
+    teachingRate: parseBoundedRate(teachingRate, 'Teaching rate'),
+    adminRate: parseBoundedRate(adminRate, 'Admin rate'),
+    updatedAt: new Date().toISOString(),
+    updatedBy: ownerUserId || null
+  };
+
+  await db.collection(RATES_COLLECTION).doc(trimmedEmployeeId).set(rateData, { merge: true });
+  return rateData;
+});
+
+// Owner-only. Customer billing rates feed directly into the customer
+// billing report (amounts shown to staff, emailed to families, exported as
+// PDF/CSV) — same "open to anyone" gap as employee rates above
+// (`customerRates/{rateId}` was `allow write: if true` with no Cloud
+// Function in front of it), now closed the same way.
+exports.updateCustomerRate = onCall(async (request) => {
+  const { studentId, studentName, rate, parentEmail, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedStudentId = String(studentId || '').trim();
+  if (!trimmedStudentId) {
+    throw new HttpsError('invalid-argument', 'studentId is required.');
+  }
+  const trimmedParentEmail = String(parentEmail || '').trim();
+  if (trimmedParentEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedParentEmail)) {
+    throw new HttpsError('invalid-argument', 'parentEmail does not look like a valid email address.');
+  }
+
+  const rateData = {
+    studentId: trimmedStudentId,
+    studentName: String(studentName || '').trim(),
+    rate: parseBoundedRate(rate, 'Rate'),
+    parentEmail: trimmedParentEmail,
+    updatedAt: new Date().toISOString(),
+    updatedBy: ownerUserId || null
+  };
+
+  await db.collection(CUSTOMER_RATES_COLLECTION).doc(trimmedStudentId).set(rateData);
+  return rateData;
 });
 
 // Owner-only. Same secureSettings/settings split as updateResendApiKey and

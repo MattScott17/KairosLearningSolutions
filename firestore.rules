@@ -160,16 +160,25 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Employee rates - admin access
+    // Employee pay rates - reads stay public (same trust level as the rest
+    // of the payroll data in this app), but writes are Cloud-Functions-only
+    // (updateEmployeeRate), which requires an authorized owner. This used
+    // to be `allow write: if true` — since this app has no Firebase Auth,
+    // that meant literally anyone with the app's public web config could
+    // set any employee's pay rate to anything with no authorization at all.
     match /rates/{rateId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if false;
     }
 
-    // Customer rates - admin access
+    // Customer billing rates - same reasoning as employee rates above.
+    // Writes go only through the owner-gated updateCustomerRate Cloud
+    // Function; a direct client write here could silently corrupt the
+    // customer billing report (and anything downstream of it, like the
+    // emailed/PDF billing summary) with no authorization or audit trail.
     match /customerRates/{rateId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if false;
     }
 
     // Room reservations - reads are public to power the kiosk map. Writes

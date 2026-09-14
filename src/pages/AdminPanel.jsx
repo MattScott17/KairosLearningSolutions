@@ -256,7 +256,7 @@ const AdminPanel = ({ user, onBack }) => {
 
       const results = await Promise.allSettled(
         changedEntries.map(([employeeId, empRates]) => (
-          updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate, empRates.adminRate)
+          updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate, empRates.adminRate, user)
         ))
       );
 
