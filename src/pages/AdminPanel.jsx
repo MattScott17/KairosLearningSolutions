@@ -181,6 +181,27 @@ const AdminPanel = ({ user, onBack }) => {
     loadEntries();
   }, [settings?.payPeriodStartDate, settings?.payPeriodLengthDays, loadEntries]);
 
+  // Rate edits live in component state, so switching tabs doesn't lose them
+  // (the Rates tab keeps its draft even while another tab is showing) — but
+  // closing or refreshing the browser tab would silently discard them, since
+  // nothing is persisted until "Save Rates" is clicked. Warn before that.
+  useEffect(() => {
+    const hasUnsavedRateChanges = Object.entries(editingRates).some(([employeeId, empRates]) => {
+      const original = originalRates[employeeId];
+      return !original
+        || String(original.tutoringRate) !== String(empRates.tutoringRate)
+        || String(original.teachingRate) !== String(empRates.teachingRate)
+        || String(original.adminRate) !== String(empRates.adminRate);
+    });
+    if (!hasUnsavedRateChanges) return undefined;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [editingRates, originalRates]);
+
   const loadSettings = async () => {
     try {
       const data = await getSettings();
@@ -346,10 +367,13 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
-  const handleDeactivateAccount = async (accountId) => {
+  const handleDeactivateAccount = async (accountId, accountName) => {
     if (accountId === user.id) {
       setError('You cannot deactivate your own account');
       setTimeout(() => setError(''), 3000);
+      return;
+    }
+    if (!window.confirm(`Deactivate ${accountName || 'this account'}? They'll be immediately signed out and won't be able to log in or clock in/out until reactivated.`)) {
       return;
     }
     try {
@@ -491,6 +515,14 @@ const AdminPanel = ({ user, onBack }) => {
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    // Both QuickBooks fields are required together — silently skipping the
+    // credential update when only one is filled in would save everything
+    // else and still show "Settings saved successfully!", leaving the admin
+    // to assume QuickBooks was configured when it wasn't touched at all.
+    if (Boolean(quickbooksClientId.trim()) !== Boolean(quickbooksClientSecret.trim())) {
+      setError('Enter both the QuickBooks Client ID and Client Secret (or leave both blank to leave QuickBooks unchanged).');
+      return;
+    }
     try {
       // resendApiKey is intentionally excluded — it's write-only and goes
       // through its own owner-gated Cloud Function, never through the
@@ -1915,7 +1947,7 @@ const AdminPanel = ({ user, onBack }) => {
                         )}
                         {account.id !== user.id && (
                           <button
-                            onClick={() => account.isActive !== false ? handleDeactivateAccount(account.id) : handleReactivateAccount(account.id)}
+                            onClick={() => account.isActive !== false ? handleDeactivateAccount(account.id, account.name) : handleReactivateAccount(account.id)}
                             style={{
                               padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
                               cursor: 'pointer', border: '1px solid',
