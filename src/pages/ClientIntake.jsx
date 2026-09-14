@@ -35,6 +35,14 @@ const STATUS_LABELS = {
 
 const STATUS_ORDER = ['new', 'waiver_sent', 'scheduled', 'tour_scheduled', 'lost', 'canceled'];
 
+// For displaying raw external error text (e.g. lastPaymentError, up to 500
+// chars from a QuickBooks/Resend API response) in a small badge subtext
+// without ballooning the card's height.
+const truncate = (value, maxLength) => {
+  const str = String(value || '');
+  return str.length > maxLength ? `${str.slice(0, maxLength)}…` : str;
+};
+
 const DAYS = [
   { key: 'mon', label: 'Mon' },
   { key: 'tue', label: 'Tue' },
@@ -228,6 +236,13 @@ const ClientIntake = ({ user, onBack }) => {
   const [savingAltPayment, setSavingAltPayment] = useState(false);
   const [altPaymentError, setAltPaymentError] = useState('');
 
+  // Lets staff triage the Scheduled list by payment status — most useful
+  // right after running the "Ask Existing Scheduled Families" backfill,
+  // when many families can flip to "needs a payment method" at once with
+  // no other way to isolate just those from the rest of the (otherwise
+  // unfiltered/unsorted) scheduled list.
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
+
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
@@ -237,15 +252,27 @@ const ClientIntake = ({ user, onBack }) => {
       // not per-lead — a batch lookup mirrors getStudentWaiverFlags's shape
       // rather than one read per lead card. Fetched BEFORE setLeads (rather
       // than setLeads immediately followed by an awaited fetch) so both
-      // states update together in one render — otherwise a family that
-      // genuinely has a payment method on file would briefly flash "No
-      // Payment Method on File" on every load/refresh, using the default
-      // fallback status while this second fetch was still in flight.
+      // states update together in one render on the happy path — otherwise
+      // a family that genuinely has a payment method on file would briefly
+      // flash "No Payment Method on File" on every load/refresh, using the
+      // default fallback status while this second fetch was still in
+      // flight. This fetch has its OWN try/catch, though: if it fails, that
+      // must not also prevent the lead list itself from updating (which
+      // already succeeded) or surface a misleading "Failed to load leads"
+      // error — only the payment badges would be stale, same as before
+      // this call existed.
       const scheduledEmails = data
         .filter((lead) => lead.status === 'scheduled')
         .map((lead) => lead.contactEmail)
         .filter(Boolean);
-      const statuses = scheduledEmails.length ? await getFamilyPaymentStatus(scheduledEmails, user) : null;
+      let statuses = null;
+      if (scheduledEmails.length) {
+        try {
+          statuses = await getFamilyPaymentStatus(scheduledEmails, user);
+        } catch (statusError) {
+          console.error('Failed to load payment statuses (lead list will still update):', statusError);
+        }
+      }
 
       setLeads(data);
       if (statuses) setPaymentStatuses(statuses);
@@ -1031,16 +1058,38 @@ const ClientIntake = ({ user, onBack }) => {
           </button>
         </div>
 
-        {STATUS_ORDER.map((status) => (
+        {STATUS_ORDER.map((status) => {
+          const visibleLeads = status === 'scheduled' && paymentStatusFilter !== 'all'
+            ? leadsByStatus[status].filter((lead) => getPaymentInfoForLead(lead).status === paymentStatusFilter)
+            : leadsByStatus[status];
+          return (
           <div key={status} style={cardStyle}>
-            <h3 style={{ fontSize: '15px', fontWeight: 700, margin: '0 0 12px', color: '#111827' }}>
-              {STATUS_LABELS[status]} ({leadsByStatus[status].length})
-            </h3>
-            {leadsByStatus[status].length === 0 ? (
-              <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>No leads in this stage.</p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: '#111827' }}>
+                {STATUS_LABELS[status]} ({visibleLeads.length}{paymentStatusFilter !== 'all' && status === 'scheduled' ? ` of ${leadsByStatus[status].length}` : ''})
+              </h3>
+              {status === 'scheduled' && leadsByStatus[status].length > 0 && (
+                <select
+                  aria-label="Filter scheduled leads by payment status"
+                  value={paymentStatusFilter}
+                  onChange={(e) => setPaymentStatusFilter(e.target.value)}
+                  style={{ fontSize: '13px', padding: '6px 10px', borderRadius: '8px', border: '1px solid #d1d5db' }}
+                >
+                  <option value="all">All payment statuses</option>
+                  <option value="not_sent">No Payment Method on File</option>
+                  <option value="sent">Payment Method Link Sent</option>
+                  <option value="declined_note">Alternate Payment</option>
+                  <option value="completed">Payment Method on File</option>
+                </select>
+              )}
+            </div>
+            {visibleLeads.length === 0 ? (
+              <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>
+                {status === 'scheduled' && paymentStatusFilter !== 'all' ? 'No leads match this filter.' : 'No leads in this stage.'}
+              </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {leadsByStatus[status].map((lead) => (
+                {visibleLeads.map((lead) => (
                   <div key={lead.id} style={{
                     border: '1px solid #e5e7eb',
                     borderRadius: '10px',
@@ -1138,8 +1187,21 @@ const ClientIntake = ({ user, onBack }) => {
                               </div>
                             )}
                             {recentError && (
-                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: '#dc2626' }}>
-                                Last attempt failed {formatDistanceToNow(new Date(paymentInfo.lastPaymentErrorAt), { addSuffix: true })}: {paymentInfo.lastPaymentError}
+                              <div style={{
+                                marginTop: '2px',
+                                marginLeft: '6px',
+                                fontSize: '11px',
+                                color: '#dc2626',
+                                maxWidth: '320px',
+                                // lastPaymentError is raw text from an external API/JS
+                                // error (up to 500 chars) — it can contain an unbroken
+                                // token (a URL, a stack path, a long ID) with no spaces
+                                // for the browser's default word-wrap to break on, which
+                                // would otherwise overflow the card horizontally.
+                                overflowWrap: 'anywhere',
+                                wordBreak: 'break-word'
+                              }}>
+                                Last attempt failed {formatDistanceToNow(new Date(paymentInfo.lastPaymentErrorAt), { addSuffix: true })}: {truncate(paymentInfo.lastPaymentError, 140)}
                               </div>
                             )}
                           </>
@@ -1242,7 +1304,8 @@ const ClientIntake = ({ user, onBack }) => {
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Schedule Tour Modal */}
@@ -1442,7 +1505,11 @@ const ClientIntake = ({ user, onBack }) => {
                 disabled={savingPhoneEntry || !phoneFieldsHandle}
                 style={{ ...primaryButtonStyle(savingPhoneEntry || !phoneFieldsHandle), flex: 1 }}
               >
-                {savingPhoneEntry ? 'Saving…' : !phoneFieldsHandle ? 'Loading payment form…' : 'Save Payment Method'}
+                {savingPhoneEntry
+                  ? 'Saving…'
+                  : !phoneFieldsHandle
+                    ? (phoneEntryError ? 'Payment form unavailable' : 'Loading payment form…')
+                    : 'Save Payment Method'}
               </button>
             </div>
           </form>

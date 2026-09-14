@@ -186,7 +186,15 @@ const AddPaymentMethod = () => {
 
         <div style={cardStyle}>
           <button type="submit" disabled={submitting || !fieldsHandle} style={primaryButtonStyle(submitting || !fieldsHandle)}>
-            {submitting ? 'Saving…' : !fieldsHandle ? 'Loading payment form…' : 'Save Payment Method'}
+            {submitting
+              ? 'Saving…'
+              // Once an error is showing, the fields definitely aren't still
+              // loading — they failed. Without this check, a load failure
+              // left the button permanently reading "Loading payment
+              // form…" forever, contradicting the error banner right above it.
+              : !fieldsHandle
+                ? (error ? 'Payment form unavailable' : 'Loading payment form…')
+                : 'Save Payment Method'}
           </button>
         </div>
       </form>
