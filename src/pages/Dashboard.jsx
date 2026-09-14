@@ -35,6 +35,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [newStudentFirstName, setNewStudentFirstName] = useState('');
   const [newStudentLastName, setNewStudentLastName] = useState('');
   const [notes, setNotes] = useState('');
+  const [addingStudent, setAddingStudent] = useState(false);
   const [now, setNow] = useState(new Date());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -523,6 +524,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setError('First and last name are required');
       return;
     }
+    if (addingStudent) return;
+    setAddingStudent(true);
     try {
       const student = await addStudent(newStudentFirstName, newStudentLastName, user.id);
       setStudents([...students, student]);
@@ -531,6 +534,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setShowAddStudentModal(false);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setAddingStudent(false);
     }
   };
 
@@ -965,10 +970,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             style={{
                               ...buttonStyle,
                               backgroundColor: '#4e6b35',
-                              color: 'white'
+                              color: 'white',
+                              opacity: loading ? 0.7 : 1
                             }}
                           >
-                            Tutoring
+                            {loading ? 'Clocking In…' : 'Tutoring'}
                           </button>
                           <button
                             onClick={() => handleClockInClick('teaching')}
@@ -976,10 +982,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             style={{
                               ...buttonStyle,
                               backgroundColor: '#6b8e23',
-                              color: 'white'
+                              color: 'white',
+                              opacity: loading ? 0.7 : 1
                             }}
                           >
-                            Teaching
+                            {loading ? 'Clocking In…' : 'Teaching'}
                           </button>
                           <button
                             onClick={() => handleClockInClick('admin')}
@@ -987,10 +994,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             style={{
                               ...buttonStyle,
                               backgroundColor: '#4b5563',
-                              color: 'white'
+                              color: 'white',
+                              opacity: loading ? 0.7 : 1
                             }}
                           >
-                            Admin
+                            {loading ? 'Clocking In…' : 'Admin'}
                           </button>
                         </div>
                       </>
@@ -1170,10 +1178,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                       style={{
                         ...buttonStyle,
                         backgroundColor: '#dc2626',
-                        color: 'white'
+                        color: 'white',
+                        opacity: loading ? 0.7 : 1
                       }}
                     >
-                      Clock Out
+                      {loading ? 'Please Wait…' : 'Clock Out'}
                     </button>
 
                     <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid #e5e7eb' }}>
@@ -1193,10 +1202,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             style={{
                               ...buttonStyle,
                               backgroundColor: t.color,
-                              color: 'white'
+                              color: 'white',
+                              opacity: loading ? 0.7 : 1
                             }}
                           >
-                            {t.type.charAt(0).toUpperCase() + t.type.slice(1)}
+                            {loading ? 'Please Wait…' : t.type.charAt(0).toUpperCase() + t.type.slice(1)}
                           </button>
                         ))}
                       </div>
@@ -1344,8 +1354,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             </div>
           </div>
           <div style={{ display: 'flex', gap: '12px' }}>
-            <button type="button" onClick={() => { setShowAddStudentModal(false); setNewStudentFirstName(''); setNewStudentLastName(''); }} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: 'pointer' }}>Cancel</button>
-            <button type="submit" disabled={!newStudentFirstName.trim() || !newStudentLastName.trim()} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer', opacity: (!newStudentFirstName.trim() || !newStudentLastName.trim()) ? 0.5 : 1 }}>Add</button>
+            <button type="button" disabled={addingStudent} onClick={() => { setShowAddStudentModal(false); setNewStudentFirstName(''); setNewStudentLastName(''); }} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: addingStudent ? 'default' : 'pointer', opacity: addingStudent ? 0.6 : 1 }}>Cancel</button>
+            <button type="submit" disabled={addingStudent || !newStudentFirstName.trim() || !newStudentLastName.trim()} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: addingStudent ? 'default' : 'pointer', opacity: (addingStudent || !newStudentFirstName.trim() || !newStudentLastName.trim()) ? 0.5 : 1 }}>{addingStudent ? 'Adding…' : 'Add'}</button>
           </div>
         </form>
       </Modal>

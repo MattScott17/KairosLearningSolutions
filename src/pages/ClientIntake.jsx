@@ -1063,7 +1063,7 @@ const ClientIntake = ({ user, onBack }) => {
         </div>
 
         <div>
-          <button onClick={refresh} style={secondaryButtonStyle} disabled={loading}>
+          <button onClick={refresh} style={{ ...secondaryButtonStyle, cursor: loading ? 'default' : 'pointer', opacity: loading ? 0.6 : 1 }} disabled={loading}>
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
@@ -1226,7 +1226,7 @@ const ClientIntake = ({ user, onBack }) => {
                             disabled={actionLeadId === lead.id}
                             style={primaryButtonStyle(actionLeadId === lead.id)}
                           >
-                            Send Waiver
+                            {actionLeadId === lead.id ? 'Sending…' : 'Send Waiver'}
                           </button>
                           <button onClick={() => openTourModal(lead)} style={secondaryButtonStyle}>
                             Schedule Tour
@@ -1242,15 +1242,15 @@ const ClientIntake = ({ user, onBack }) => {
                             <button
                               onClick={() => handleResendWaiver(lead)}
                               disabled={actionLeadId === lead.id}
-                              style={secondaryButtonStyle}
+                              style={{ ...secondaryButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
                             >
-                              Resend Waiver Link
+                              {actionLeadId === lead.id ? 'Sending…' : 'Resend Waiver Link'}
                             </button>
                           )}
                           <button
                             onClick={() => handleMarkLost(lead)}
                             disabled={actionLeadId === lead.id}
-                            style={dangerButtonStyle}
+                            style={{ ...dangerButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
                           >
                             Mark Lost
                           </button>
@@ -1265,15 +1265,15 @@ const ClientIntake = ({ user, onBack }) => {
                             <button
                               onClick={() => handleResendWaiver(lead)}
                               disabled={actionLeadId === lead.id}
-                              style={secondaryButtonStyle}
+                              style={{ ...secondaryButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
                             >
-                              Resend Waiver Link
+                              {actionLeadId === lead.id ? 'Sending…' : 'Resend Waiver Link'}
                             </button>
                           )}
                           <button
                             onClick={() => handleMarkLost(lead)}
                             disabled={actionLeadId === lead.id}
-                            style={dangerButtonStyle}
+                            style={{ ...dangerButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
                           >
                             Mark Lost
                           </button>
@@ -1296,7 +1296,7 @@ const ClientIntake = ({ user, onBack }) => {
                           <button
                             onClick={() => handleResendPaymentLink(lead)}
                             disabled={actionLeadId === lead.id}
-                            style={secondaryButtonStyle}
+                            style={{ ...secondaryButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
                           >
                             Email Payment Link
                             {getPaymentInfoForLead(lead).status === 'completed'
