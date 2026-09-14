@@ -2848,7 +2848,6 @@ exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (r
     const familyRef = getFamilyRef(email);
     const familySnap = await familyRef.get();
     const alreadyHandled = familySnap.exists && familySnap.data().paymentMethodStatus;
-    // eslint-disable-next-line no-await-in-loop
     await ensureFamilyPaymentMethodRequested(lead);
     if (alreadyHandled) {
       skipped += 1;
