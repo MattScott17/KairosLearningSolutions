@@ -201,7 +201,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     padding: '10px 12px',
     border: '1px solid #d1d5db',
     borderRadius: '8px',
-    fontSize: '15px',
+    fontSize: '16px',
     boxSizing: 'border-box',
     outline: 'none'
   };

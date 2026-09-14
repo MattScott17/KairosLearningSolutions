@@ -891,7 +891,7 @@ const AdminPanel = ({ user, onBack }) => {
     padding: '12px 16px',
     border: '1px solid #d1d5db',
     borderRadius: '8px',
-    fontSize: '14px',
+    fontSize: '16px',
     boxSizing: 'border-box'
   };
 
@@ -1231,7 +1231,7 @@ const AdminPanel = ({ user, onBack }) => {
                                 min="0"
                                 value={editingRates[employee.id]?.[rate.key] || 0}
                                 onChange={(e) => handleRateChange(employee.id, rate.key, e.target.value)}
-                                style={{ ...inputStyle, padding: '10px 10px 10px 24px', fontSize: '15px', width: '100%', boxSizing: 'border-box' }}
+                                style={{ ...inputStyle, padding: '10px 10px 10px 24px', fontSize: '16px', width: '100%', boxSizing: 'border-box' }}
                               />
                             </div>
                           </div>
@@ -1273,7 +1273,7 @@ const AdminPanel = ({ user, onBack }) => {
                                   style={{
                                     ...inputStyle,
                                     padding: '10px 10px 10px 26px',
-                                    fontSize: '15px',
+                                    fontSize: '16px',
                                     width: '100%',
                                     boxSizing: 'border-box',
                                     textAlign: 'right',
@@ -1452,7 +1452,7 @@ const AdminPanel = ({ user, onBack }) => {
                         padding: '12px 16px',
                         border: '1px solid #d1d5db',
                         borderRadius: '8px',
-                        fontSize: '14px',
+                        fontSize: '16px',
                         boxSizing: 'border-box',
                         backgroundColor: 'white'
                       }}
@@ -1798,7 +1798,7 @@ const AdminPanel = ({ user, onBack }) => {
                               value={editingStudentDraft}
                               onChange={(e) => setEditingStudentDraft(e.target.value)}
                               autoFocus
-                              style={{ fontSize: '13px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                              style={{ fontSize: '16px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
                             />
                             <button
                               onClick={() => handleSaveStudentName(student.id)}
@@ -1954,7 +1954,7 @@ const AdminPanel = ({ user, onBack }) => {
                               onChange={(e) => setEditingAccountNameDraft(e.target.value)}
                               autoFocus
                               disabled={savingAccountNameId === account.id}
-                              style={{ fontSize: '13px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                              style={{ fontSize: '16px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
                             />
                             <button
                               onClick={() => handleSaveAccountName(account.id)}
@@ -2006,7 +2006,7 @@ const AdminPanel = ({ user, onBack }) => {
                               onChange={(e) => setEditingEmailDraft(e.target.value)}
                               placeholder="email@example.com"
                               autoFocus
-                              style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                              style={{ fontSize: '16px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
                             />
                             <button
                               onClick={() => handleSaveAccountEmail(account.id)}
