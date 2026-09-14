@@ -1026,21 +1026,27 @@ const ClientIntake = ({ user, onBack }) => {
                           ⚠ Waiver Not Signed
                         </div>
                       )}
-                      {status === 'scheduled' && getPaymentInfoForLead(lead).status !== 'completed' && (
+                      {status === 'scheduled' && (
                         <div style={{
                           display: 'inline-block',
                           marginTop: '6px',
                           marginLeft: '6px',
                           padding: '3px 10px',
                           borderRadius: '999px',
-                          backgroundColor: getPaymentInfoForLead(lead).status === 'declined_note' ? '#f3f4f6' : '#fffbeb',
-                          color: getPaymentInfoForLead(lead).status === 'declined_note' ? '#6b7280' : '#d97706',
+                          backgroundColor: getPaymentInfoForLead(lead).status === 'completed'
+                            ? '#f0fdf4'
+                            : getPaymentInfoForLead(lead).status === 'declined_note' ? '#f3f4f6' : '#fffbeb',
+                          color: getPaymentInfoForLead(lead).status === 'completed'
+                            ? '#16a34a'
+                            : getPaymentInfoForLead(lead).status === 'declined_note' ? '#6b7280' : '#d97706',
                           fontSize: '12px',
                           fontWeight: 700
                         }}>
-                          {getPaymentInfoForLead(lead).status === 'declined_note'
-                            ? `💳 Alternate payment: ${getPaymentInfoForLead(lead).declinedNote || 'noted'}`
-                            : '💳 No Payment Method on File'}
+                          {getPaymentInfoForLead(lead).status === 'completed'
+                            ? '✅ Payment Method on File'
+                            : getPaymentInfoForLead(lead).status === 'declined_note'
+                              ? `💳 Alternate payment: ${getPaymentInfoForLead(lead).declinedNote || 'noted'}`
+                              : '💳 No Payment Method on File'}
                         </div>
                       )}
                     </div>
@@ -1105,17 +1111,19 @@ const ClientIntake = ({ user, onBack }) => {
                           </button>
                         </>
                       )}
-                      {status === 'scheduled' && getPaymentInfoForLead(lead).status !== 'completed' && (
+                      {status === 'scheduled' && (
                         <>
                           <button onClick={() => openPhoneEntryModal(lead)} style={primaryButtonStyle(false)}>
-                            Enter Card by Phone
+                            {getPaymentInfoForLead(lead).status === 'completed' ? 'Update Payment Method' : 'Enter Card by Phone'}
                           </button>
                           <button
                             onClick={() => handleResendPaymentLink(lead)}
                             disabled={actionLeadId === lead.id}
                             style={secondaryButtonStyle}
                           >
-                            {getPaymentInfoForLead(lead).status === 'sent' ? 'Resend Payment Method Link' : 'Send Payment Method Link'}
+                            {getPaymentInfoForLead(lead).status === 'completed'
+                              ? 'Send New Payment Method Link'
+                              : getPaymentInfoForLead(lead).status === 'sent' ? 'Resend Payment Method Link' : 'Send Payment Method Link'}
                           </button>
                           <button onClick={() => openAltPaymentModal(lead)} style={secondaryButtonStyle}>
                             Log Alternate Payment

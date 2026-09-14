@@ -2534,16 +2534,22 @@ exports.attachPaymentMethodForLead = onCall(async (request) => {
   // Same claim-then-act transition as attachPaymentMethodByToken — without
   // it, a double-click (or two staff members) could both read "not
   // completed yet" and both attach a separate payment method to the same
-  // QuickBooks customer. The rollback value on failure must come from the
-  // SAME fresh read the transaction claimed against, not an earlier
-  // non-transactional read — otherwise a status written by someone else
-  // (e.g. staff logging a 'declined_note') in the gap between the two
-  // reads would be silently discarded by the rollback.
+  // QuickBooks customer. Unlike attachPaymentMethodByToken (a family's own
+  // public link, which must refuse a second submission once completed),
+  // staff explicitly choosing "Enter Card by Phone" for an already-
+  // completed family is a deliberate update (e.g. their card on file
+  // expired or they want to switch cards) — only 'attaching' itself is
+  // blocked, to prevent a genuine concurrent double-submit. The rollback
+  // value on failure must come from the SAME fresh read the transaction
+  // claimed against, not an earlier non-transactional read — otherwise a
+  // status written by someone else (e.g. staff logging a 'declined_note')
+  // in the gap between the two reads would be silently discarded by the
+  // rollback.
   let previousStatus = family.paymentMethodStatus || null;
   const claimed = await db.runTransaction(async (transaction) => {
     const freshSnap = await transaction.get(familyRef);
     const freshData = freshSnap.exists ? freshSnap.data() : {};
-    if (freshData.paymentMethodStatus === 'completed' || freshData.paymentMethodStatus === 'attaching') {
+    if (freshData.paymentMethodStatus === 'attaching') {
       return false;
     }
     previousStatus = freshData.paymentMethodStatus || null;
@@ -2551,7 +2557,7 @@ exports.attachPaymentMethodForLead = onCall(async (request) => {
     return true;
   });
   if (!claimed) {
-    throw new HttpsError('failed-precondition', 'A payment method has already been added, or another attempt is already in progress for this family.');
+    throw new HttpsError('failed-precondition', 'Another attempt is already in progress for this family — please wait a moment and try again.');
   }
 
   try {
@@ -2608,9 +2614,10 @@ exports.logAlternatePaymentMethod = onCall(async (request) => {
 
 // Owner-only. Force-sends a fresh payment-method link (e.g. after the
 // original one expired) — mirrors sendWaiverEmail's resend behavior:
-// refuses only if a payment method is already on file, otherwise always
-// generates a new token/expiry and re-sends, regardless of the current
-// status.
+// Also doubles as staff's way to ask a family for a NEW payment method even
+// after one was already completed (e.g. their card on file expired, or they
+// want to switch cards) — an intentional owner action, unlike a family's own
+// public link submission, which must still refuse once already completed.
 exports.resendPaymentMethodLink = onCall(async (request) => {
   const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
@@ -2633,8 +2640,8 @@ exports.resendPaymentMethodLink = onCall(async (request) => {
   const familyRef = getFamilyRef(email);
   const preReadSnap = await familyRef.get();
   const preReadData = preReadSnap.exists ? preReadSnap.data() : {};
-  if (preReadData.paymentMethodStatus === 'completed') {
-    throw new HttpsError('failed-precondition', 'A payment method has already been added for this family.');
+  if (preReadData.paymentMethodStatus === 'attaching') {
+    throw new HttpsError('failed-precondition', 'A payment method submission is already in progress for this family — please wait a moment and try again.');
   }
 
   // Same reasoning as ensureFamilyPaymentMethodRequested — pre-creating the
@@ -2660,7 +2667,7 @@ exports.resendPaymentMethodLink = onCall(async (request) => {
     const freshSnap = await transaction.get(familyRef);
     const freshData = freshSnap.exists ? freshSnap.data() : {};
     if (
-      freshData.paymentMethodStatus === 'completed' ||
+      freshData.paymentMethodStatus === 'attaching' ||
       (freshData.paymentLinkToken || null) !== previousToken
     ) {
       return false;
@@ -2674,7 +2681,7 @@ exports.resendPaymentMethodLink = onCall(async (request) => {
     return true;
   });
   if (!claimed) {
-    throw new HttpsError('failed-precondition', 'A payment method has already been added, or this link was just resent — please refresh and try again.');
+    throw new HttpsError('failed-precondition', 'A payment method submission is already in progress, or this link was just resent — please refresh and try again.');
   }
 
   try {

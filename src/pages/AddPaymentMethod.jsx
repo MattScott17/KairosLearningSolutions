@@ -78,7 +78,7 @@ const AddPaymentMethod = () => {
   // (see attachPaymentMethodByToken/getPaymentLinkContext) — anything else,
   // including a sanitized "internal" from an unexpected QuickBooks/network
   // failure, should show a generic message rather than a raw error code.
-  const FAMILY_SAFE_ERROR_CODES = new Set(['failed-precondition', 'invalid-argument', 'not-found']);
+  const FAMILY_SAFE_ERROR_CODES = new Set(['failed-precondition', 'invalid-argument', 'not-found', 'resource-exhausted']);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

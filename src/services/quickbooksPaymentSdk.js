@@ -44,8 +44,10 @@ export const loadQuickbooksPaymentSdk = () => {
       // poison this module — without resetting the cache, every later
       // mount attempt in the same page session would keep returning this
       // same rejected promise forever, requiring a full page reload to
-      // recover.
+      // recover. Also remove the dead <script> itself so repeated retries
+      // after repeated failures don't leave a pile of failed tags behind.
       sdkLoadPromise = null;
+      script.remove();
       reject(new Error('Failed to load the payment provider\'s script. Please check your connection and try again.'));
     };
     document.body.appendChild(script);

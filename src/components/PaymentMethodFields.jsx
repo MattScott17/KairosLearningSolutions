@@ -88,7 +88,15 @@ const PaymentMethodFields = ({
           // component unmounted) while this mount was still in flight — the
           // handle it just created is otherwise never destroyed, leaking an
           // orphaned Intuit hosted-field instance on every rapid type switch.
-          handle.destroy();
+          // The container <div> may already be gone by now (React re-render
+          // removed it), so destroy() failing here is expected sometimes —
+          // log it rather than letting it vanish silently, since this same
+          // try/catch would otherwise swallow a genuine destroy() bug too.
+          try {
+            handle.destroy();
+          } catch (destroyError) {
+            console.error('Failed to destroy a cancelled payment field mount:', destroyError);
+          }
           return;
         }
         handleRef.current = handle;
