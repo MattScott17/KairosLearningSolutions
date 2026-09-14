@@ -317,6 +317,45 @@ const recordPinAttemptResult = async (baseKey, pin, succeeded) => {
   });
 };
 
+const CREATE_ACCOUNT_WINDOW_MS = 10 * 60 * 1000;
+const CREATE_ACCOUNT_MAX_PER_WINDOW = 5;
+const CREATE_ACCOUNT_LOCKOUT_MS = 10 * 60 * 1000;
+
+// createAccount has no PIN/token to guess, so assertPinAttemptsAllowed/
+// recordPinAttemptResult above (which only throttle FAILED attempts) don't
+// help: it's reachable over the network by anyone with the app's public
+// config (intentional physical-kiosk walk-up self-registration, called
+// straight from Login.jsx with no PIN), and a run of *successful* calls
+// (each with a unique name) is itself the abuse case here — spam accounts,
+// not a guessed secret. This is a plain sliding-window cap on total calls
+// per IP regardless of outcome, same check-before/record-after shape as
+// the PIN-attempt helpers.
+const assertCreateAccountRateLimitAllowed = async (rateLimitKey) => {
+  if (!rateLimitKey) return;
+  const snap = await db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${rateLimitKey}:create_account`)).get();
+  const state = snap.exists ? snap.data() : { lockedUntil: 0 };
+  if (state.lockedUntil && state.lockedUntil > Date.now()) {
+    throw new HttpsError('resource-exhausted', 'Too many accounts created from this network recently. Please wait a few minutes and try again.');
+  }
+};
+
+const recordCreateAccountAttempt = async (rateLimitKey) => {
+  if (!rateLimitKey) return;
+  const ref = db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${rateLimitKey}:create_account`));
+  await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(ref);
+    const state = snap.exists ? snap.data() : { count: 0, windowStart: 0, lockedUntil: 0 };
+
+    const windowStart = state.windowStart && Date.now() - state.windowStart < CREATE_ACCOUNT_WINDOW_MS
+      ? state.windowStart
+      : Date.now();
+    const count = (windowStart === state.windowStart ? state.count || 0 : 0) + 1;
+    const lockedUntil = count > CREATE_ACCOUNT_MAX_PER_WINDOW ? Date.now() + CREATE_ACCOUNT_LOCKOUT_MS : 0;
+
+    transaction.set(ref, { count, windowStart, lockedUntil, updatedAt: Date.now() });
+  });
+};
+
 // PINs are looked up via the pins/{pin} -> {userId} reverse index rather than
 // a `where('pin', ...)` query against the users collection. The users
 // collection is publicly readable (employee names/roles are shown across the
@@ -1631,6 +1670,10 @@ exports.verifyAdminPin = onCall(async (request) => {
 
 exports.createAccount = onCall(async (request) => {
   const { name, pin, deviceId, email } = request.data || {};
+
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await assertCreateAccountRateLimitAllowed(rateLimitKey);
+  await recordCreateAccountAttempt(rateLimitKey);
 
   const trimmedName = String(name || '').trim();
   if (!trimmedName) {
