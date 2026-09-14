@@ -524,18 +524,24 @@ const AdminPanel = ({ user, onBack }) => {
       return;
     }
     try {
-      // resendApiKey is intentionally excluded — it's write-only and goes
-      // through its own owner-gated Cloud Function, never through the
-      // publicly-readable settings doc.
-      const newSettings = {
-        ...settings,
+      // Only send the fields this form actually edits — `settings` was
+      // loaded once (a plain getDoc, not a live subscription), so spreading
+      // the rest of it into the write would silently re-save stale values
+      // for any field someone else changed elsewhere in the meantime (e.g.
+      // leadPhoneScript from ClientIntake, or hasResendApiKey/
+      // hasQuickbooksCredentials from a concurrent credentials update),
+      // clobbering that change even though this save never touched it.
+      // updateSettings writes with merge:true, so omitting a key here
+      // leaves it untouched in Firestore.
+      const editedFields = {
         ownerEmail,
         leadNotifyEmail,
         tutorSubjects,
         payPeriodStartDate,
         payPeriodLengthDays: Number(payPeriodLengthDays)
       };
-      await updateSettings(newSettings);
+      const newSettings = { ...settings, ...editedFields };
+      await updateSettings(editedFields);
 
       if (resendApiKey.trim()) {
         await updateResendApiKey(resendApiKey.trim(), user);

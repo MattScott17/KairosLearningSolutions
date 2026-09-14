@@ -18,6 +18,12 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   const [students, setStudents] = useState([]);
   const [showRatesModal, setShowRatesModal] = useState(false);
   const [editingRates, setEditingRates] = useState({});
+  // Snapshot of what's actually on the server, so Save can skip any student
+  // this admin never touched — without this, saving rewrites every
+  // student's rate from this (possibly stale) snapshot, silently reverting
+  // a concurrent edit another admin made in the meantime. Mirrors the same
+  // fix already applied to the employee-rates save in AdminPanel.jsx.
+  const [originalRates, setOriginalRates] = useState({});
   const [rateSearch, setRateSearch] = useState('');
   const [totals, setTotals] = useState({ totalHours: 0, totalAmount: 0, totalStudents: 0 });
 
@@ -47,6 +53,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         };
       });
       setEditingRates(editing);
+      setOriginalRates(editing);
     } catch (err) {
       console.error('Error loading billing data:', err);
       onError('Failed to load billing data');
@@ -72,21 +79,41 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   const handleSaveRates = async () => {
     setLoading(true);
     try {
-      for (const student of students) {
+      // Only write students actually edited since the last load — writing
+      // every student from this (possibly stale) snapshot would silently
+      // revert a rate another admin saved concurrently.
+      const changedStudents = students.filter((student) => {
         const studentRate = editingRates[student.id];
-        if (studentRate) {
-          await updateCustomerRate(
+        if (!studentRate) return false;
+        const original = originalRates[student.id];
+        return !original
+          || String(original.rate) !== String(studentRate.rate)
+          || String(original.parentEmail) !== String(studentRate.parentEmail);
+      });
+
+      const results = await Promise.allSettled(
+        changedStudents.map((student) => (
+          updateCustomerRate(
             student.id,
             student.name,
-            studentRate.rate,
-            studentRate.parentEmail,
+            editingRates[student.id].rate,
+            editingRates[student.id].parentEmail,
             currentUser
-          );
-        }
-      }
+          )
+        ))
+      );
+
       await loadBillingData();
       setShowRatesModal(false);
-      onSuccess('Customer rates updated successfully!');
+
+      const failures = results.filter((result) => result.status === 'rejected');
+      if (failures.length > 0) {
+        onError(`Failed to save ${failures.length} of ${changedStudents.length} rate change(s). Please review and retry.`);
+      } else if (changedStudents.length === 0) {
+        onSuccess('No rate changes to save.');
+      } else {
+        onSuccess('Customer rates updated successfully!');
+      }
     } catch {
       onError('Failed to save customer rates');
     } finally {
