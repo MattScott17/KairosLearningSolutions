@@ -106,6 +106,15 @@ const SignWaiver = () => {
       setError('Please complete the Liability Release Waiver fields and signature.');
       return;
     }
+    // This is the emergency contact number staff would use if something
+    // happened to the student — neither this form's `tel` input nor the
+    // signWaiverByToken callable check its format (only that it's
+    // non-empty), so a garbage value ("n/a", a stray letter) would
+    // otherwise be silently accepted as a real, dialable number.
+    if (emergencyPhone.trim().replace(/\D/g, '').length < 7) {
+      setError('Please enter a valid emergency phone number.');
+      return;
+    }
     if (photoVideoConsent === null || !photoConsentSignedName.trim()) {
       setError('Please choose a photo/video consent option and sign the consent form.');
       return;

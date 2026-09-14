@@ -873,7 +873,17 @@ const ClientIntake = ({ user, onBack }) => {
                 </div>
                 <div>
                   <label style={labelStyle}>Date of Birth</label>
-                  <input type="date" style={inputStyle} value={intakeForm.studentDob} onChange={(e) => handleIntakeChange('studentDob', e.target.value)} />
+                  <input
+                    type="date"
+                    style={inputStyle}
+                    value={intakeForm.studentDob}
+                    // Neither this field nor createLead server-side validates
+                    // studentDob at all — without a max, staff could fat-finger
+                    // a future date (e.g. wrong century) and it would save
+                    // silently, then show up wrong on the waiver/consent forms.
+                    max={new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => handleIntakeChange('studentDob', e.target.value)}
+                  />
                 </div>
                 <div>
                   <label style={labelStyle}>Student Grade</label>
