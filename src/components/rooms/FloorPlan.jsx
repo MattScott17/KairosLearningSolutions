@@ -12,6 +12,22 @@ const statusColors = {
   neutral: '#e5e7eb'
 };
 
+// Text/icon fallback for room status so it isn't conveyed by color alone
+// (colorblind users, black-and-white printouts, etc.).
+const statusLabels = {
+  green: 'Free now',
+  red: 'In use',
+  grey: 'Closed',
+  neutral: ''
+};
+
+const statusGlyphs = {
+  green: '✓',
+  red: '✕',
+  grey: '',
+  neutral: ''
+};
+
 const roomBoxStyle = (backgroundColor, clickable) => ({
   backgroundColor,
   color: backgroundColor === '#e5e7eb' ? '#374151' : 'white',
@@ -92,12 +108,15 @@ const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack }) => {
     const status = roomStatuses[roomId];
     const color = statusColors[status] || statusColors.neutral;
     const clickable = room.bookable && ['green', 'red'].includes(status);
+    const statusLabel = room.bookable ? statusLabels[status] : '';
+    const statusGlyph = room.bookable ? statusGlyphs[status] : '';
 
     return (
       <button
         type="button"
         onClick={() => openRoom(roomId)}
         disabled={!clickable}
+        aria-label={statusLabel ? `${room.label} — ${statusLabel}` : room.label}
         style={{
           ...roomBoxStyle(color, clickable),
           ...extraStyle
@@ -105,6 +124,11 @@ const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack }) => {
       >
         <div>
           <div>{room.label}</div>
+          {statusGlyph && (
+            <div aria-hidden="true" style={{ fontSize: '0.9em', fontWeight: 400, marginTop: '2px' }}>
+              {statusGlyph} {statusLabel}
+            </div>
+          )}
         </div>
       </button>
     );

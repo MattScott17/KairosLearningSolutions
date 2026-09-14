@@ -65,9 +65,10 @@ const CalendarView = ({ entries, timezone }) => {
         }}>
           <button
             onClick={goToPreviousMonth}
+            aria-label="Previous month"
             style={{
-              width: '28px',
-              height: '28px',
+              width: '40px',
+              height: '40px',
               borderRadius: '50%',
               border: 'none',
               backgroundColor: '#f5f5f5',
@@ -79,16 +80,17 @@ const CalendarView = ({ entries, timezone }) => {
               justifyContent: 'center'
             }}
           >
-            ‹
+            <span aria-hidden="true">‹</span>
           </button>
           <div style={{ fontSize: '15px', fontWeight: 600, color: '#000' }}>
             {format(currentDate, 'MMMM yyyy')}
           </div>
           <button
             onClick={goToNextMonth}
+            aria-label="Next month"
             style={{
-              width: '28px',
-              height: '28px',
+              width: '40px',
+              height: '40px',
               borderRadius: '50%',
               border: 'none',
               backgroundColor: '#f5f5f5',
@@ -100,7 +102,7 @@ const CalendarView = ({ entries, timezone }) => {
               justifyContent: 'center'
             }}
           >
-            ›
+            <span aria-hidden="true">›</span>
           </button>
         </div>
 
@@ -144,6 +146,9 @@ const CalendarView = ({ entries, timezone }) => {
               <button
                 key={index}
                 onClick={() => setSelectedDate(day)}
+                aria-pressed={isSelected}
+                aria-current={isToday ? 'date' : undefined}
+                aria-label={`${format(day, 'MMMM d, yyyy')}${isToday ? ' (today)' : ''}${dayHasEntries ? `, ${dayHours.toFixed(1)} hours logged` : ', no entries'}`}
                 style={{
                   width: '100%',
                   aspectRatio: '1',

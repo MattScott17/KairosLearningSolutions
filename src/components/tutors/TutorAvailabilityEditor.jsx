@@ -190,7 +190,8 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
                         backgroundColor: isSelected ? '#4e6b35' : '#f9fafb',
                         cursor: readOnly ? 'default' : 'pointer'
                       }}
-                      aria-label={`${day.label} ${formatHourLabel(hour)}`}
+                      aria-pressed={isSelected}
+                      aria-label={`${day.label} ${formatHourLabel(hour)}, ${isSelected ? 'available' : 'not available'}`}
                     />
                   );
                 })}

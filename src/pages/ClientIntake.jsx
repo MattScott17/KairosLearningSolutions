@@ -1034,6 +1034,15 @@ const ClientIntake = ({ user, onBack }) => {
                   <div
                     key={tutor.id}
                     onClick={() => handlePickTutorSlot(tutor)}
+                    role={canPickSlot ? 'button' : undefined}
+                    tabIndex={canPickSlot ? 0 : undefined}
+                    onKeyDown={canPickSlot ? (event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        handlePickTutorSlot(tutor);
+                      }
+                    } : undefined}
+                    aria-pressed={canPickSlot ? isPicked : undefined}
                     style={{
                       border: isPicked ? '2px solid #16a34a' : '1px solid #e5e7eb',
                       borderRadius: '8px',

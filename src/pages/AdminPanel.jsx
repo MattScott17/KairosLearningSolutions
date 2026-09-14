@@ -1791,6 +1791,16 @@ const AdminPanel = ({ user, onBack }) => {
                         ) : (
                           <div
                             onClick={() => { setEditingEmailId(account.id); setEditingEmailDraft(account.email || ''); }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                setEditingEmailId(account.id);
+                                setEditingEmailDraft(account.email || '');
+                              }
+                            }}
+                            aria-label={account.email ? `Edit email, ${account.email}` : 'No email — click to add'}
                             style={{ fontSize: '12px', color: account.email ? '#374151' : '#9ca3af', marginTop: '4px', cursor: 'pointer' }}
                           >
                             {account.email || 'No email — click to add'}

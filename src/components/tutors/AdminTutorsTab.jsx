@@ -44,6 +44,8 @@ const AdminTutorsTab = ({ allAccounts, user }) => {
                       setExpandedTutorId(isExpanded ? null : tutor.id);
                       setEditingTutorId(null);
                     }}
+                    aria-expanded={isExpanded}
+                    aria-label={`${isExpanded ? 'Hide' : 'View'} availability for ${tutor.name}`}
                     style={{
                       padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
                       cursor: 'pointer', border: '1px solid #d1d5db', backgroundColor: '#f9fafb', color: '#374151'

@@ -92,6 +92,9 @@ const FormSelect = ({ value, options, onChange, style, placeholder }) => {
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={selectedOption?.label ? `${placeholder || 'Select'}: ${selectedOption.label}` : placeholder}
         style={style}
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -116,7 +119,7 @@ const FormSelect = ({ value, options, onChange, style, placeholder }) => {
       </button>
 
       {open && (
-        <div style={dropdownMenuStyle}>
+        <div role="listbox" style={dropdownMenuStyle}>
           {options.map((option) => {
             const selected = String(option.value) === String(value);
 
@@ -124,6 +127,8 @@ const FormSelect = ({ value, options, onChange, style, placeholder }) => {
               <button
                 key={option.value}
                 type="button"
+                role="option"
+                aria-selected={selected}
                 onClick={() => {
                   onChange(option.value);
                   setOpen(false);
@@ -420,6 +425,7 @@ const AdminRoomsTab = ({
                   <button
                     key={option.value}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => setForm((current) => ({ ...current, recurrenceType: option.value, recurrenceDays: option.value === 'custom' ? current.recurrenceDays : [] }))}
                     style={{
                       ...secondaryButtonStyle,
@@ -446,6 +452,7 @@ const AdminRoomsTab = ({
                   <button
                     key={label}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => {
                       setForm((current) => ({
                         ...current,

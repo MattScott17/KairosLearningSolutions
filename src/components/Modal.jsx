@@ -89,6 +89,7 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
       {/* Backdrop */}
       <div
         onClick={onClose}
+        aria-hidden="true"
         style={{
           position: 'absolute',
           top: 0,
