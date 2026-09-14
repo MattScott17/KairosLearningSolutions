@@ -574,7 +574,31 @@ const AdminPanel = ({ user, onBack }) => {
         payPeriodStartDate,
         payPeriodLengthDays: Number(payPeriodLengthDays)
       };
-      const newSettings = { ...settings, ...editedFields };
+
+      // Even among the fields THIS form edits, `settings` can be stale: two
+      // admins can both have the Settings tab open, one saves a change to
+      // (say) ownerEmail, then this admin — who loaded the page before that
+      // save and only meant to change payPeriodLengthDays — saves too,
+      // silently reverting ownerEmail back to the value they loaded. Re-fetch
+      // right before writing and warn if any field this save would touch has
+      // changed since load, mirroring TutorAvailabilityEditor's updatedAt
+      // check (settings has no updatedAt field, so compare the values
+      // directly).
+      const latestSettings = await getSettings();
+      const clobberedFields = Object.keys(editedFields).filter((key) => (
+        JSON.stringify(latestSettings[key] ?? null) !== JSON.stringify(settings?.[key] ?? null)
+      ));
+      if (clobberedFields.length > 0) {
+        const proceed = window.confirm(
+          'These settings were changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?'
+        );
+        if (!proceed) {
+          setError('Save cancelled. Reload to see the latest changes before saving.');
+          return;
+        }
+      }
+
+      const newSettings = { ...latestSettings, ...editedFields };
       await updateSettings(editedFields);
 
       if (resendApiKey.trim()) {

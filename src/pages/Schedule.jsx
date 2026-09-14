@@ -174,6 +174,7 @@ const Schedule = ({ user, onBack }) => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState(EMPTY_FORM);
   const [editForm, setEditForm] = useState(EMPTY_FORM);
+  const [editBaseline, setEditBaseline] = useState(null);
   const [saving, setSaving] = useState(false);
 
   // Falls back to the browser's local zone only until the business's
@@ -243,6 +244,7 @@ const Schedule = ({ user, onBack }) => {
   const closeDetail = () => {
     setSelectedEvent(null);
     setEditingOccurrence(false);
+    setEditBaseline(null);
     setPendingSeriesAction(null);
     setRoomId('');
   };
@@ -371,13 +373,18 @@ const Schedule = ({ user, onBack }) => {
 
   const startEditingOccurrence = () => {
     if (!selectedEvent) return;
-    setEditForm({
-      ...EMPTY_FORM,
+    const baseline = {
       title: selectedEvent.title,
       color: selectedEvent.color,
       startHour: DateTime.fromJSDate(selectedEvent.start).setZone(timezone).hour,
       durationMinutes: Math.round((selectedEvent.end - selectedEvent.start) / 60000)
-    });
+    };
+    setEditForm({ ...EMPTY_FORM, ...baseline });
+    // Snapshot of what this editor loaded — `events` is only refreshed on
+    // explicit actions (no live subscription), so this modal can sit open
+    // for a while. Compared against a fresh fetch right before saving so a
+    // concurrent edit from another owner isn't silently overwritten.
+    setEditBaseline(baseline);
     setEditingOccurrence(true);
   };
 
@@ -386,6 +393,30 @@ const Schedule = ({ user, onBack }) => {
     setSaving(true);
     setError('');
     try {
+      if (editBaseline) {
+        const latestEvents = await listCalendarEvents(user);
+        const latest = latestEvents.find((item) => item.id === selectedEvent.id);
+        if (latest) {
+          const latestFields = {
+            title: latest.title,
+            color: latest.color,
+            startHour: DateTime.fromJSDate(latest.start).setZone(timezone).hour,
+            durationMinutes: Math.round((latest.end - latest.start) / 60000)
+          };
+          const changedElsewhere = Object.keys(editBaseline).some((key) => (
+            String(latestFields[key]) !== String(editBaseline[key])
+          ));
+          if (changedElsewhere) {
+            const proceed = window.confirm(
+              'This event was changed elsewhere since you opened this editor. Saving now will overwrite those changes. Continue anyway?'
+            );
+            if (!proceed) {
+              setError('Save cancelled. Reload to see the latest changes before saving.');
+              return;
+            }
+          }
+        }
+      }
       await updateCalendarEvent(selectedEvent.id, scope, {
         title: editForm.title.trim(),
         color: editForm.color,

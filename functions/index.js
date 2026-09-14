@@ -1614,31 +1614,9 @@ exports.editTimeEntry = onCall(async (request) => {
     totalHours = roundHours(rawHours, effectiveType);
   }
 
-  const previousValues = {};
-  for (const key of Object.keys(updates)) {
-    if (entry[key] !== undefined) {
-      previousValues[key] = entry[key];
-    }
-  }
-  if (updates.clockIn || updates.clockOut || updates.type) {
-    previousValues.totalHours = entry.totalHours;
-  }
-
-  const edit = {
-    timestamp: DateTime.utc().toISO(),
-    editedBy: editedBy || adminUser.name || adminUser.id,
-    comment: String(comment).trim(),
-    changes: updates,
-    previous: previousValues
-  };
-
-  const edits = entry.edits || [];
-  edits.push(edit);
-
-  const updateData = {
+  const updateDataWithoutEdits = {
     ...updates,
     totalHours,
-    edits,
     isAutoClockOut: false,
     autoClockOutReason: null,
     autoClockOutDeadline: null,
@@ -1646,9 +1624,49 @@ exports.editTimeEntry = onCall(async (request) => {
     closedBy: updates.clockOut || entry.clockOut ? 'admin' : entry.closedBy || null
   };
 
-  await entryRef.update(updateData);
+  // The `edits` array is this entry's audit trail. Two admins editing the
+  // same entry around the same time (e.g. both cleaning up pay-period
+  // entries) would otherwise both read entry.edits from the same stale
+  // snapshot above and write it back with only their own edit appended —
+  // the second write silently erases the first admin's audit-log entry,
+  // even though both field-level edits land fine. Re-read edits and append
+  // inside a transaction, right before the write, so a concurrent edit is
+  // never silently dropped from the trail.
+  let finalEntry = null;
+  await db.runTransaction(async (transaction) => {
+    const freshSnap = await transaction.get(entryRef);
+    if (!freshSnap.exists) {
+      throw new HttpsError('not-found', 'Time entry not found.');
+    }
+    const freshEntry = freshSnap.data();
 
-  return { id: entryId, ...entry, ...updateData };
+    const previousValues = {};
+    for (const key of Object.keys(updates)) {
+      if (freshEntry[key] !== undefined) {
+        previousValues[key] = freshEntry[key];
+      }
+    }
+    if (updates.clockIn || updates.clockOut || updates.type) {
+      previousValues.totalHours = freshEntry.totalHours;
+    }
+
+    const edit = {
+      timestamp: DateTime.utc().toISO(),
+      editedBy: editedBy || adminUser.name || adminUser.id,
+      comment: String(comment).trim(),
+      changes: updates,
+      previous: previousValues
+    };
+
+    const edits = freshEntry.edits || [];
+    edits.push(edit);
+
+    const updateData = { ...updateDataWithoutEdits, edits };
+    transaction.update(entryRef, updateData);
+    finalEntry = { id: entryId, ...freshEntry, ...updateData };
+  });
+
+  return finalEntry;
 });
 
 const getUserRefFn = (userId) => db.collection(USERS_COLLECTION).doc(userId);
