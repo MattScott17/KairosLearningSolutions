@@ -24,6 +24,17 @@
 // to reading raw card/bank values into this app's own state as a
 // workaround if the exact API differs — mount fields into new container
 // IDs using whatever the current API calls for instead.
+//
+// MOBILE FONT SIZE — check this specifically during that verification:
+// most families will open the emailed link on a phone, and the text
+// rendered INSIDE these hosted iframes (card number, expiry, CVC, postal
+// code, routing/account number) is styled by whatever config Intuit's own
+// `.create({...})` calls accept — not by anything in this app's CSS. If
+// the real SDK's `create()` supports a style/font-size option (many
+// hosted-fields SDKs do, e.g. a `styles: { base: { fontSize: '16px' } }`
+// key), pass one that keeps it at 16px or larger. Below that, iOS Safari
+// auto-zooms the whole page on focus — a jarring, well-known mobile bug
+// that would hit every single sensitive field on this form.
 const SDK_SCRIPT_URL = 'https://js.appcenter.intuit.com/Content/IPP/intuitipp.payments.min.js';
 
 let sdkLoadPromise = null;

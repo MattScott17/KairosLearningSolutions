@@ -2352,7 +2352,13 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
   }
 
   const { accessToken, realmId } = await getValidQuickbooksAccessToken();
-  const trimmedName = String(contactName || '').trim() || 'Unnamed Contact';
+  // QuickBooks' Customer DisplayName has a documented 500-char max; without
+  // a cap here, an overlong name (bad paste, data-entry mistake) would
+  // otherwise reach createQuickbooksCustomer and fail with a raw error
+  // that surfaces to the caller as an opaque "internal" failure. Capped
+  // well under 500 to leave room for the " (email)" suffix the duplicate-
+  // name retry below appends.
+  const trimmedName = (String(contactName || '').trim() || 'Unnamed Contact').slice(0, 400);
   let customerId;
   try {
     customerId = await createQuickbooksCustomer(accessToken, realmId, trimmedName, email, contactPhone);
@@ -2360,7 +2366,7 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
     if (error.isDuplicateName) {
       // Two different families can genuinely share a common name — retry
       // once with the contact email appended to disambiguate.
-      customerId = await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`, email, contactPhone);
+      customerId = await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`.slice(0, 500), email, contactPhone);
     } else {
       await familyRef.set({ customerCreationClaimedAt: null }, { merge: true });
       throw error;
@@ -2538,8 +2544,15 @@ exports.attachPaymentMethodByToken = onCall({ timeoutSeconds: 120 }, async (requ
   } catch (error) {
     // Roll the transient claim back to whatever it actually was before
     // (not a hardcoded 'sent'), so a retry (or a fresh resend) isn't
-    // permanently blocked by a status that never resolved.
-    await familyRef.set({ paymentMethodStatus: previousStatus }, { merge: true }).catch((rollbackError) => {
+    // permanently blocked by a status that never resolved. Also record
+    // WHY, so a family/staff report of "something went wrong" weeks later
+    // is diagnosable from Firestore alone, after Cloud Functions logs have
+    // rolled off.
+    await familyRef.set({
+      paymentMethodStatus: previousStatus,
+      lastPaymentError: String(error?.message || error).slice(0, 500),
+      lastPaymentErrorAt: DateTime.utc().toISO()
+    }, { merge: true }).catch((rollbackError) => {
       console.error(`Failed to roll back payment status for family ${email} after attach failure:`, rollbackError);
     });
     await recordPinAttemptResult(rateLimitKey, 'payment_attach', false);
@@ -2547,7 +2560,7 @@ exports.attachPaymentMethodByToken = onCall({ timeoutSeconds: 120 }, async (requ
   }
 
   await recordPinAttemptResult(rateLimitKey, 'payment_attach', true);
-  await familyRef.set({ paymentMethodStatus: 'completed' }, { merge: true });
+  await familyRef.set({ paymentMethodStatus: 'completed', paymentCompletedAt: DateTime.utc().toISO() }, { merge: true });
 
   return { success: true };
 });
@@ -2619,7 +2632,11 @@ exports.attachPaymentMethodForLead = onCall({ timeoutSeconds: 120 }, async (requ
       || await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
     await attachPaymentMethodToQuickbooksCustomer(customerId, trimmedIntuitToken, trimmedPaymentType);
   } catch (error) {
-    await familyRef.set({ paymentMethodStatus: previousStatus }, { merge: true }).catch((rollbackError) => {
+    await familyRef.set({
+      paymentMethodStatus: previousStatus,
+      lastPaymentError: String(error?.message || error).slice(0, 500),
+      lastPaymentErrorAt: DateTime.utc().toISO()
+    }, { merge: true }).catch((rollbackError) => {
       console.error(`Failed to roll back payment status for family ${email} after phone-entry attach failure:`, rollbackError);
     });
     throw error;
@@ -2627,6 +2644,7 @@ exports.attachPaymentMethodForLead = onCall({ timeoutSeconds: 120 }, async (requ
 
   await familyRef.set({
     paymentMethodStatus: 'completed',
+    paymentCompletedAt: DateTime.utc().toISO(),
     contactName: lead.contactName || family.contactName || null
   }, { merge: true });
 
@@ -2741,7 +2759,15 @@ exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request
   }
 
   try {
-    await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+    const emailResult = await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+    // Persisted so "did this actually send" is answerable from Firestore
+    // alone weeks later, after Cloud Functions logs have rolled off.
+    await familyRef.set({
+      paymentLinkSentAt: DateTime.utc().toISO(),
+      paymentLinkResendMessageId: emailResult?.id || null
+    }, { merge: true }).catch((logError) => {
+      console.error(`Failed to record payment link send timestamp for family ${email}:`, logError);
+    });
   } catch (error) {
     // Restore exactly what was there before this resend, rather than
     // blanking it, since it may have been a still-valid earlier token or a
@@ -2750,7 +2776,9 @@ exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request
     await familyRef.set({
       paymentMethodStatus: preReadData.paymentMethodStatus || null,
       paymentLinkToken: preReadData.paymentLinkToken || null,
-      paymentLinkTokenExpiresAt: preReadData.paymentLinkTokenExpiresAt || null
+      paymentLinkTokenExpiresAt: preReadData.paymentLinkTokenExpiresAt || null,
+      lastPaymentError: String(error?.message || error).slice(0, 500),
+      lastPaymentErrorAt: DateTime.utc().toISO()
     }, { merge: true }).catch((rollbackError) => {
       console.error(`Failed to roll back payment status for family ${email} after resend failure:`, rollbackError);
     });
@@ -2798,7 +2826,12 @@ const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLink
       <p>If you'd prefer to pay a different way, just let the office know — we just need something on file.</p>
     </body></html>
   `;
-  await sendEmailViaResend({
+  // Returns Resend's response (which carries its own message id) so
+  // callers can persist it on the family doc — otherwise, weeks later,
+  // "did this actually send" is unanswerable once Cloud Functions logs
+  // (typically ~30 days retention) roll off, since nothing at all was
+  // recorded in Firestore beyond a bare 'sent' status.
+  return sendEmailViaResend({
     toEmail: contactEmail,
     subject: 'Please add a payment method to hold your spot',
     htmlBody
@@ -2865,7 +2898,17 @@ const ensureFamilyPaymentMethodRequested = async (lead) => {
     }
 
     try {
-      await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+      const emailResult = await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+      // Persisted so "did this actually send" is answerable from Firestore
+      // alone weeks later, after Cloud Functions logs have rolled off —
+      // otherwise nothing at all records that a send was ever attempted,
+      // let alone that Resend accepted it.
+      await familyRef.set({
+        paymentLinkSentAt: DateTime.utc().toISO(),
+        paymentLinkResendMessageId: emailResult?.id || null
+      }, { merge: true }).catch((logError) => {
+        console.error(`Failed to record payment link send timestamp for family ${email}:`, logError);
+      });
     } catch (sendError) {
       // The claim above already committed 'sent' + a token — if the email
       // never actually went out, that must not stand as a false claim that
@@ -2875,7 +2918,9 @@ const ensureFamilyPaymentMethodRequested = async (lead) => {
       await familyRef.set({
         paymentMethodStatus: null,
         paymentLinkToken: null,
-        paymentLinkTokenExpiresAt: null
+        paymentLinkTokenExpiresAt: null,
+        lastPaymentError: String(sendError?.message || sendError).slice(0, 500),
+        lastPaymentErrorAt: DateTime.utc().toISO()
       }, { merge: true }).catch((rollbackError) => {
         console.error(`Failed to roll back payment status for family ${email} after email send failure:`, rollbackError);
       });

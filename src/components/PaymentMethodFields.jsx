@@ -28,14 +28,18 @@ const labelStyle = {
   marginBottom: '6px'
 };
 
+// minHeight 44px meets Apple/Google's minimum recommended touch target —
+// this sits at the top of a form most families will fill out on a phone.
 const tabButtonStyle = (active) => ({
   flex: 1,
-  padding: '10px',
+  padding: '12px 10px',
+  minHeight: '44px',
   borderRadius: '8px',
   border: active ? '2px solid #4e6b35' : '1px solid #d1d5db',
   backgroundColor: active ? '#f0f5ec' : 'white',
   color: '#374151',
   fontWeight: 600,
+  fontSize: '15px',
   cursor: 'pointer'
 });
 
