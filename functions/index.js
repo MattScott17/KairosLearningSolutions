@@ -256,6 +256,15 @@ const assertValidRuleInput = (data, timezone) => {
 
 const sanitizeRateLimitKey = (key) => String(key || 'unknown').replace(/[^a-zA-Z0-9.:_-]/g, '_').slice(0, 200);
 
+// Was independently re-typed identically 6 times across this file's various
+// email-accepting callables — six copies of the same validator with no
+// signal if one was ever tweaked (e.g. to allow a "+" alias) while the
+// other five silently diverged.
+const isValidEmailFormat = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+// Same duplication, for the 4-digit PIN format check.
+const isValidPinFormat = (pin) => /^\d{4}$/.test(pin);
+
 // A bare "too many attempts, wait" tells a legitimately-locked-out employee
 // nothing about whether that's a few seconds or several minutes — they're
 // left guessing whether to sit tight or go find an admin, and likely to
@@ -993,7 +1002,7 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
   if (!toEmail || !subject || !htmlBody) {
     throw new HttpsError('invalid-argument', 'toEmail, subject, and htmlBody are required.');
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(toEmail))) {
+  if (!isValidEmailFormat(String(toEmail))) {
     throw new HttpsError('invalid-argument', 'toEmail does not look like a valid email address.');
   }
 
@@ -1723,14 +1732,14 @@ exports.createAccount = onCall(async (request) => {
   }
 
   const trimmedPin = String(pin || '').trim();
-  if (!/^\d{4}$/.test(trimmedPin)) {
+  if (!isValidPinFormat(trimmedPin)) {
     throw new HttpsError('invalid-argument', 'PIN must be exactly 4 digits.');
   }
 
   // Optional — most kiosk employee accounts never need one, but a tutor
   // account needs one on file to receive booking/cancellation emails.
   const trimmedEmail = String(email || '').trim();
-  if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+  if (trimmedEmail && !isValidEmailFormat(trimmedEmail)) {
     throw new HttpsError('invalid-argument', 'email does not look like a valid email address.');
   }
 
@@ -1909,7 +1918,7 @@ exports.updateAccountEmail = onCall(async (request) => {
   }
 
   const trimmedEmail = String(email || '').trim();
-  if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+  if (trimmedEmail && !isValidEmailFormat(trimmedEmail)) {
     throw new HttpsError('invalid-argument', 'email does not look like a valid email address.');
   }
 
@@ -2073,7 +2082,7 @@ exports.resetUserPin = onCall(async (request) => {
   if (!targetId) {
     throw new HttpsError('invalid-argument', 'userId is required.');
   }
-  if (!/^\d{4}$/.test(trimmedPin)) {
+  if (!isValidPinFormat(trimmedPin)) {
     throw new HttpsError('invalid-argument', 'PIN must be exactly 4 digits.');
   }
 
@@ -2254,7 +2263,7 @@ exports.updateCustomerRate = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'studentId is required.');
   }
   const trimmedParentEmail = String(parentEmail || '').trim();
-  if (trimmedParentEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedParentEmail)) {
+  if (trimmedParentEmail && !isValidEmailFormat(trimmedParentEmail)) {
     throw new HttpsError('invalid-argument', 'parentEmail does not look like a valid email address.');
   }
 
@@ -3992,7 +4001,7 @@ exports.createLead = onCall(async (request) => {
   if (!trimmedContactName || !trimmedContactEmail || !trimmedStudentName) {
     throw new HttpsError('invalid-argument', 'contactName, contactEmail, and studentName are required.');
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedContactEmail)) {
+  if (!isValidEmailFormat(trimmedContactEmail)) {
     throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
   }
   // Same guard createAccount uses on its name field — studentName becomes
@@ -4121,7 +4130,7 @@ exports.updateLead = onCall(async (request) => {
   if (!trimmedContactName || !trimmedContactEmail || !trimmedStudentName) {
     throw new HttpsError('invalid-argument', 'contactName, contactEmail, and studentName are required.');
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedContactEmail)) {
+  if (!isValidEmailFormat(trimmedContactEmail)) {
     throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
   }
   // Same guard createLead uses — studentName isn't a Firestore doc id on
