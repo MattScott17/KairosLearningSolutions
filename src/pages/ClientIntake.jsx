@@ -476,22 +476,28 @@ const ClientIntake = ({ user, onBack }) => {
   };
 
   const handleResendPaymentLink = async (lead) => {
-    // This is family-scoped, not lead-scoped — sending a new link resets
-    // the WHOLE family's status, so a sibling's row elsewhere on this page
-    // will flip from "on file" back to "no payment method" too. Also, if
-    // they already have one on file, this doesn't replace it in
-    // QuickBooks — it adds a second payment method alongside the old one,
-    // which staff should know before firing it on a family that doesn't
-    // actually need a new card.
-    const currentStatus = await fetchCurrentPaymentStatus(lead);
-    if (currentStatus === 'completed' && !window.confirm(
-      `${lead.contactName}'s family already has a payment method on file. Sending a new link will ask them to add ANOTHER one (the old one stays on file in QuickBooks — it won't be removed automatically), and will also reset the "on file" status shown for any siblings. Continue?`
-    )) {
-      return;
-    }
+    // Disabled (via actionLeadId) from the very first await, not after —
+    // otherwise a double-click before fetchCurrentPaymentStatus resolves
+    // could fire this whole flow twice (two confirm() prompts, two real
+    // emails sent, family status reset twice), since the button's disabled
+    // state was previously only set after that network round-trip.
+    if (actionLeadId === lead.id) return;
     setActionLeadId(lead.id);
-    setError('');
     try {
+      // This is family-scoped, not lead-scoped — sending a new link resets
+      // the WHOLE family's status, so a sibling's row elsewhere on this
+      // page will flip from "on file" back to "no payment method" too.
+      // Also, if they already have one on file, this doesn't replace it in
+      // QuickBooks — it adds a second payment method alongside the old
+      // one, which staff should know before firing it on a family that
+      // doesn't actually need a new card.
+      const currentStatus = await fetchCurrentPaymentStatus(lead);
+      if (currentStatus === 'completed' && !window.confirm(
+        `${lead.contactName}'s family already has a payment method on file. Sending a new link will ask them to add ANOTHER one (the old one stays on file in QuickBooks — it won't be removed automatically), and will also reset the "on file" status shown for any siblings. Continue?`
+      )) {
+        return;
+      }
+      setError('');
       await resendPaymentMethodLink(lead.id, user);
       setSuccess(`A payment method link was sent to ${lead.contactName}.`);
       await refresh();
@@ -504,13 +510,21 @@ const ClientIntake = ({ user, onBack }) => {
   };
 
   const openPhoneEntryModal = async (lead) => {
-    // Same "adds, doesn't replace" caveat as handleResendPaymentLink — see
-    // its comment above.
-    const currentStatus = await fetchCurrentPaymentStatus(lead);
-    if (currentStatus === 'completed' && !window.confirm(
-      `${lead.contactName}'s family already has a payment method on file. Entering a new card will add ANOTHER one to QuickBooks (the old one won't be removed automatically). Continue?`
-    )) {
-      return;
+    // Same double-click and "adds, doesn't replace" reasoning as
+    // handleResendPaymentLink above — actionLeadId is shared across both
+    // buttons in this row, so only one of the two payment actions for a
+    // given lead can be in flight at a time.
+    if (actionLeadId === lead.id) return;
+    setActionLeadId(lead.id);
+    try {
+      const currentStatus = await fetchCurrentPaymentStatus(lead);
+      if (currentStatus === 'completed' && !window.confirm(
+        `${lead.contactName}'s family already has a payment method on file. Entering a new card will add ANOTHER one to QuickBooks (the old one won't be removed automatically). Continue?`
+      )) {
+        return;
+      }
+    } finally {
+      setActionLeadId(null);
     }
     setPhoneEntryLead(lead);
     setPhoneEntryType('card');
@@ -1153,7 +1167,11 @@ const ClientIntake = ({ user, onBack }) => {
                       )}
                       {status === 'scheduled' && (
                         <>
-                          <button onClick={() => openPhoneEntryModal(lead)} style={primaryButtonStyle(false)}>
+                          <button
+                            onClick={() => openPhoneEntryModal(lead)}
+                            disabled={actionLeadId === lead.id}
+                            style={primaryButtonStyle(actionLeadId === lead.id)}
+                          >
                             {getPaymentInfoForLead(lead).status === 'completed' ? 'Update Payment Method' : 'Enter Card by Phone'}
                           </button>
                           <button

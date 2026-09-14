@@ -2324,8 +2324,17 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
     // short fixed poll would make the claim's 30s TTL mostly decorative,
     // since a second caller would almost always give up and create a
     // duplicate well before that TTL actually expired.
+    // Capped well below the claim's own 30s TTL: this poll runs inside a
+    // caller (attachPaymentMethodByToken, attachPaymentMethodForLead, or
+    // resendPaymentMethodLink) that still has real QuickBooks API calls to
+    // make afterward, all under Cloud Functions' default 60s timeout — a
+    // poll that used the FULL remaining TTL could eat half that budget by
+    // itself. Falling through to create a (rare, self-healing) duplicate
+    // customer sooner is a better trade than risking the whole request
+    // timing out.
     const pollIntervalMs = 500;
-    const remainingMs = Math.max(0, (QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS - claim.claimAgeSeconds) * 1000);
+    const maxPollMs = 15000;
+    const remainingMs = Math.min(maxPollMs, Math.max(0, (QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS - claim.claimAgeSeconds) * 1000));
     const maxAttempts = Math.ceil(remainingMs / pollIntervalMs);
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
@@ -2454,7 +2463,12 @@ exports.getPaymentLinkContext = onCall(async (request) => {
 // including the claim-then-act transition (via a transient 'attaching'
 // status) to close the double-submit race, and the same IP-based rate
 // limiting/field-length bounds.
-exports.attachPaymentMethodByToken = onCall(async (request) => {
+// timeoutSeconds bumped above the 60s default: this can wait out an
+// in-flight QuickBooks-customer-creation claim (up to 15s, see
+// ensureQuickbooksCustomerForFamily) AND make two real QuickBooks API
+// calls (customer creation, payment method attach) in the same request —
+// the default budget is too tight for that worst case.
+exports.attachPaymentMethodByToken = onCall({ timeoutSeconds: 120 }, async (request) => {
   const { token, intuitToken, paymentType } = request.data || {};
 
   const trimmedToken = String(token || '').trim();
@@ -2542,7 +2556,8 @@ exports.attachPaymentMethodByToken = onCall(async (request) => {
 // underlying attach logic and the same hard constraint that only an
 // Intuit-issued token (never raw card/bank data) ever reaches this
 // function, just authenticated by PIN/session instead of a link token.
-exports.attachPaymentMethodForLead = onCall(async (request) => {
+// Same timeoutSeconds reasoning as attachPaymentMethodByToken above.
+exports.attachPaymentMethodForLead = onCall({ timeoutSeconds: 120 }, async (request) => {
   const { leadId, intuitToken, paymentType, pin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
@@ -2657,7 +2672,9 @@ exports.logAlternatePaymentMethod = onCall(async (request) => {
 // after one was already completed (e.g. their card on file expired, or they
 // want to switch cards) — an intentional owner action, unlike a family's own
 // public link submission, which must still refuse once already completed.
-exports.resendPaymentMethodLink = onCall(async (request) => {
+// Same timeoutSeconds reasoning as attachPaymentMethodByToken above — this
+// also opportunistically calls ensureQuickbooksCustomerForFamily.
+exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request) => {
   const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
@@ -4126,7 +4143,13 @@ exports.getStudentWaiverFlags = onCall(async (request) => {
 // shouldNotify by checking firstSessionNotifiedAt, and the notification
 // email — sent at most once per lead — is sent only after the transaction
 // resolves, gated on its return value.
-exports.markLeadScheduled = onCall(async (request) => {
+//
+// timeoutSeconds bumped above the 60s default: this calls
+// ensureFamilyPaymentMethodRequested at the tail end (best-effort, wrapped
+// in try/catch — but a platform-enforced timeout kills the whole
+// invocation regardless of try/catch, which would surface as a failure to
+// the client even though the actual booking already succeeded).
+exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
   const { leadId, scheduledTutor, scheduledTutorId, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
@@ -4229,7 +4252,9 @@ exports.markLeadScheduled = onCall(async (request) => {
 // action failed, since the family has already been told and there's
 // nothing to "roll back". The response's tutorNotified flag tells the
 // caller which happened, so this failure mode is never silent.
-exports.confirmLeadScheduling = onCall(async (request) => {
+// Same timeoutSeconds reasoning as markLeadScheduled above — this also
+// calls ensureFamilyPaymentMethodRequested at the tail end.
+exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) => {
   const { leadId, scheduledTutor, scheduledTutorId, scheduledTutorEmail, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
