@@ -493,7 +493,7 @@ const ClientIntake = ({ user, onBack }) => {
       // doesn't actually need a new card.
       const currentStatus = await fetchCurrentPaymentStatus(lead);
       if (currentStatus === 'completed' && !window.confirm(
-        `${lead.contactName}'s family already has a payment method on file. Sending a new link will ask them to add ANOTHER one (the old one stays on file in QuickBooks — it won't be removed automatically), and will also reset the "on file" status shown for any siblings. Continue?`
+        `${lead.contactName}'s family already has a payment method on file — this adds a new one instead of replacing it, and resets the "on file" status for any siblings too. Send anyway?`
       )) {
         return;
       }
@@ -519,7 +519,7 @@ const ClientIntake = ({ user, onBack }) => {
     try {
       const currentStatus = await fetchCurrentPaymentStatus(lead);
       if (currentStatus === 'completed' && !window.confirm(
-        `${lead.contactName}'s family already has a payment method on file. Entering a new card will add ANOTHER one to QuickBooks (the old one won't be removed automatically). Continue?`
+        `${lead.contactName}'s family already has a payment method on file — this adds a new one instead of replacing it. Continue?`
       )) {
         return;
       }
@@ -1167,21 +1167,27 @@ const ClientIntake = ({ user, onBack }) => {
                       )}
                       {status === 'scheduled' && (
                         <>
+                          {/* Fixed, state-independent verbs rather than rewriting the whole
+                              label per status — five near-identical labels for two
+                              conceptually different actions (phone-entry vs. email-a-link)
+                              made it easy for a busy staff member to hit the wrong one. */}
                           <button
                             onClick={() => openPhoneEntryModal(lead)}
                             disabled={actionLeadId === lead.id}
                             style={primaryButtonStyle(actionLeadId === lead.id)}
                           >
-                            {getPaymentInfoForLead(lead).status === 'completed' ? 'Update Payment Method' : 'Enter Card by Phone'}
+                            Enter Card by Phone
+                            {getPaymentInfoForLead(lead).status === 'completed' ? ' (update)' : ''}
                           </button>
                           <button
                             onClick={() => handleResendPaymentLink(lead)}
                             disabled={actionLeadId === lead.id}
                             style={secondaryButtonStyle}
                           >
+                            Email Payment Link
                             {getPaymentInfoForLead(lead).status === 'completed'
-                              ? 'Send New Payment Method Link'
-                              : getPaymentInfoForLead(lead).status === 'sent' ? 'Resend Payment Method Link' : 'Send Payment Method Link'}
+                              ? ' (new)'
+                              : getPaymentInfoForLead(lead).status === 'sent' ? ' (resend)' : ''}
                           </button>
                           <button onClick={() => openAltPaymentModal(lead)} style={secondaryButtonStyle}>
                             Log Alternate Payment
