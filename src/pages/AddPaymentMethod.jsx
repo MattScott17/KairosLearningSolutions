@@ -174,7 +174,16 @@ const AddPaymentMethod = () => {
 
           <PaymentMethodFields
             paymentType={paymentType}
-            onTypeChange={setPaymentType}
+            onTypeChange={(type) => {
+              // Switching tabs starts a fresh mount attempt — clear any
+              // error from the PREVIOUS tab's load failure, otherwise the
+              // submit button keeps reading "Payment form unavailable"
+              // even while the new tab's fields are still just loading
+              // (fieldsHandle is null in both cases, so the button can't
+              // tell them apart without this).
+              setError('');
+              setPaymentType(type);
+            }}
             accountName={accountName}
             onAccountNameChange={setAccountName}
             accountType={accountType}

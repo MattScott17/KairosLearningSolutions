@@ -1485,7 +1485,14 @@ const ClientIntake = ({ user, onBack }) => {
 
             <PaymentMethodFields
               paymentType={phoneEntryType}
-              onTypeChange={setPhoneEntryType}
+              onTypeChange={(type) => {
+                // Same reasoning as AddPaymentMethod.jsx's equivalent —
+                // clear a stale load-failure error from the previous tab
+                // so the submit button doesn't misreport the new tab's
+                // fields as "unavailable" while they're just loading.
+                setPhoneEntryError('');
+                setPhoneEntryType(type);
+              }}
               accountName={phoneAccountName}
               onAccountNameChange={setPhoneAccountName}
               accountType={phoneAccountType}
