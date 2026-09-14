@@ -50,6 +50,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   // UI flag, not something the server can check.
   const [verifiedAdminPin, setVerifiedAdminPin] = useState(null);
   const [clockActionCompleted, setClockActionCompleted] = useState(false);
+  const [editSubmitting, setEditSubmitting] = useState(false);
   const [settings, setSettings] = useState(null);
   const [showLogoutWarning, setShowLogoutWarning] = useState(false);
   const [logoutCountdown, setLogoutCountdown] = useState(10);
@@ -569,6 +570,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setError('Comment is required');
       return;
     }
+    if (editSubmitting) return;
+    setEditSubmitting(true);
     try {
       await editTimeEntry(activeEntry.id, { isAutoClockOut: false }, editComment, user.name, user, verifiedAdminPin);
       setShowEditModal(false);
@@ -580,6 +583,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setActiveEntry(null);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setEditSubmitting(false);
     }
   };
 
@@ -1477,7 +1482,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             required
             style={{ width: '100%', padding: '12px 16px', border: '1px solid #d1d5db', borderRadius: '12px', fontSize: '16px', marginBottom: '16px', resize: 'none', boxSizing: 'border-box' }}
           />
-          <button type="submit" style={{ width: '100%', padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer', fontWeight: 500 }}>Confirm</button>
+          <button type="submit" disabled={editSubmitting} style={{ width: '100%', padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: editSubmitting ? 'default' : 'pointer', fontWeight: 500, opacity: editSubmitting ? 0.6 : 1 }}>{editSubmitting ? 'Saving…' : 'Confirm'}</button>
         </form>
         <button
           type="button"

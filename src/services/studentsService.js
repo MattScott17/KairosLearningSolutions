@@ -62,8 +62,11 @@ export const getActiveStudents = async () => {
     return students;
   } catch (error) {
     console.error('Error getting students:', error);
-    // Return empty array if there's an error (like missing index)
-    return [];
+    // Rethrow rather than returning [] — a silent empty list here is
+    // indistinguishable from "no active students" and would make a billing
+    // report or admin student list look correctly empty when the read
+    // actually failed.
+    throw error;
   }
 };
 
@@ -100,7 +103,8 @@ export const getAllStudents = async () => {
     }));
   } catch (error) {
     console.error('Error getting all students:', error);
-    return [];
+    // Rethrow rather than returning [] — see getActiveStudents above.
+    throw error;
   }
 };
 

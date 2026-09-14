@@ -22,7 +22,11 @@ export const getAllCustomerRates = async () => {
     return rates;
   } catch (error) {
     console.error('Error getting all customer rates:', error);
-    return {};
+    // Rethrow rather than returning {} — a silent empty result here is
+    // indistinguishable from "no rates configured" and would make every
+    // student's billing report show "No rate set — not billed" with no
+    // indication the read actually failed.
+    throw error;
   }
 };
 

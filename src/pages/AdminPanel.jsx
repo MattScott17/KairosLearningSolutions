@@ -120,6 +120,7 @@ const AdminPanel = ({ user, onBack }) => {
       }
     } catch (err) {
       console.error('Failed to load students:', err);
+      setError('Failed to load students. Please refresh and try again.');
     }
   }, [user]);
 
@@ -221,6 +222,7 @@ const AdminPanel = ({ user, onBack }) => {
       setOriginalRates(editing);
     } catch (err) {
       console.error('Failed to load employees and rates:', err);
+      setError('Failed to load employees and pay rates. Please refresh and try again.');
     }
   };
 
@@ -532,7 +534,8 @@ const AdminPanel = ({ user, onBack }) => {
     setError('');
     try {
       const result = await backfillPaymentMethodRequests(user);
-      setSuccess(`Checked ${result.totalScheduledLeads} scheduled lead(s): sent ${result.requested} new payment-method request(s), skipped ${result.skipped} already covered.`);
+      const failedSuffix = result.failed ? ` ${result.failed} lead(s) failed and were skipped — safe to run again.` : '';
+      setSuccess(`Checked ${result.totalScheduledLeads} scheduled lead(s): sent ${result.requested} new payment-method request(s), skipped ${result.skipped} already covered.${failedSuffix}`);
       setTimeout(() => setSuccess(''), 5000);
     } catch (err) {
       console.error('Failed to backfill payment method requests:', err);
@@ -609,6 +612,7 @@ const AdminPanel = ({ user, onBack }) => {
       setActiveStudents(students);
     } catch (err) {
       console.error('Failed to load active students:', err);
+      setError('Failed to load the student list. Please close this form and try again.');
     }
   };
 

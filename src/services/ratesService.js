@@ -25,13 +25,10 @@ export const getEmployeeRates = async (employeeId) => {
     };
   } catch (error) {
     console.error('Error getting employee rates:', error);
-    return {
-      employeeId,
-      tutoringRate: 0,
-      teachingRate: 0,
-      adminRate: 0,
-      updatedAt: new Date().toISOString()
-    };
+    // Rethrow rather than returning all-zero rates — a silent $0/hr default
+    // here is indistinguishable from "rates deliberately set to 0" and would
+    // make a transient Firestore error look like this employee is unpaid.
+    throw error;
   }
 };
 
@@ -73,7 +70,8 @@ export const getAllRates = async () => {
     return rates;
   } catch (error) {
     console.error('Error getting all rates:', error);
-    return {};
+    // Rethrow rather than returning {} — see getEmployeeRates above.
+    throw error;
   }
 };
 

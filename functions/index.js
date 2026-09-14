@@ -1106,32 +1106,40 @@ exports.autoClockOutTimeEntries = onSchedule(
     });
 
     for (const pending of updatesToApply) {
-      await db.runTransaction(async (transaction) => {
-        const latestEntrySnap = await transaction.get(pending.entryDoc.ref);
-        if (!latestEntrySnap.exists || latestEntrySnap.data().clockOut) {
-          return;
-        }
+      try {
+        await db.runTransaction(async (transaction) => {
+          const latestEntrySnap = await transaction.get(pending.entryDoc.ref);
+          if (!latestEntrySnap.exists || latestEntrySnap.data().clockOut) {
+            return;
+          }
 
-        let sessionSnap = null;
-        if (pending.entry.employeeId) {
-          const sessionRef = getSessionRef(pending.entry.employeeId);
-          sessionSnap = await transaction.get(sessionRef);
-        }
+          let sessionSnap = null;
+          if (pending.entry.employeeId) {
+            const sessionRef = getSessionRef(pending.entry.employeeId);
+            sessionSnap = await transaction.get(sessionRef);
+          }
 
-        transaction.update(pending.entryDoc.ref, pending.updateData);
+          transaction.update(pending.entryDoc.ref, pending.updateData);
 
-        if (sessionSnap?.exists && sessionSnap.data().activeEntryId === pending.entryDoc.id) {
-          const currentVersion = sessionSnap.data().sessionVersion || 0;
-          transaction.set(sessionSnap.ref, {
-            sessionVersion: currentVersion + 1,
-            activeEntryId: null,
-            activeEntryStartedAt: null,
-            lastClockActionAt: pending.appliedAt
-          }, { merge: true });
-        }
+          if (sessionSnap?.exists && sessionSnap.data().activeEntryId === pending.entryDoc.id) {
+            const currentVersion = sessionSnap.data().sessionVersion || 0;
+            transaction.set(sessionSnap.ref, {
+              sessionVersion: currentVersion + 1,
+              activeEntryId: null,
+              activeEntryStartedAt: null,
+              lastClockActionAt: pending.appliedAt
+            }, { merge: true });
+          }
 
-        updates += 1;
-      });
+          updates += 1;
+        });
+      } catch (err) {
+        // Don't let one entry's transaction failure (e.g. transient
+        // contention) block every other employee's auto-clock-out in this
+        // tick — self-heals on the next scheduled run since the condition
+        // re-evaluates, but only if the loop keeps going.
+        console.error(`Auto clock-out: failed to close entry ${pending.entryDoc.id}:`, err);
+      }
     }
 
     if (updates > 0) {
@@ -2838,25 +2846,35 @@ exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (r
   const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'scheduled').get();
   let requested = 0;
   let skipped = 0;
+  let failed = 0;
   for (const doc of snap.docs) {
-    const lead = doc.data();
-    const email = normalizeFamilyEmail(lead.contactEmail);
-    if (!email) {
-      skipped += 1;
-      continue;
-    }
-    const familyRef = getFamilyRef(email);
-    const familySnap = await familyRef.get();
-    const alreadyHandled = familySnap.exists && familySnap.data().paymentMethodStatus;
-    await ensureFamilyPaymentMethodRequested(lead);
-    if (alreadyHandled) {
-      skipped += 1;
-    } else {
-      requested += 1;
+    try {
+      const lead = doc.data();
+      const email = normalizeFamilyEmail(lead.contactEmail);
+      if (!email) {
+        skipped += 1;
+        continue;
+      }
+      const familyRef = getFamilyRef(email);
+      const familySnap = await familyRef.get();
+      const alreadyHandled = familySnap.exists && familySnap.data().paymentMethodStatus;
+      await ensureFamilyPaymentMethodRequested(lead);
+      if (alreadyHandled) {
+        skipped += 1;
+      } else {
+        requested += 1;
+      }
+    } catch (err) {
+      // Don't let one bad lead (e.g. a transient Firestore error) abort the
+      // whole migration run and lose the requested/skipped counts already
+      // tallied — this function is idempotent and safe to re-run, so log
+      // and move on to the next lead instead.
+      console.error(`backfillPaymentMethodRequests: failed to process lead ${doc.id}:`, err);
+      failed += 1;
     }
   }
 
-  return { totalScheduledLeads: snap.size, requested, skipped };
+  return { totalScheduledLeads: snap.size, requested, skipped, failed };
 });
 
 const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLinkToken) => {

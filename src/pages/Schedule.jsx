@@ -505,7 +505,7 @@ const Schedule = ({ user, onBack }) => {
 
             {owner && selectedEvent.type === 'freeform' && (
               <div style={{ display: 'flex', gap: '10px', borderTop: '1px solid #e5e7eb', paddingTop: '16px' }}>
-                <button onClick={startEditingOccurrence} style={{ ...secondaryButtonStyle, flex: 1 }}>Edit</button>
+                <button onClick={startEditingOccurrence} disabled={saving} style={{ ...secondaryButtonStyle, flex: 1 }}>Edit</button>
                 <button onClick={handleDeleteClick} disabled={saving} style={{ ...dangerButtonStyle, flex: 1 }}>
                   {saving ? 'Deleting…' : 'Delete'}
                 </button>
