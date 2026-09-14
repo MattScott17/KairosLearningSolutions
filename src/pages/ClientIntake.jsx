@@ -10,10 +10,12 @@ import { matchesTutor } from '../utils/tutorMatching';
 import {
   listLeads,
   createLead,
+  updateLead,
   sendWaiverEmail,
   markLeadScheduled,
   markLeadTourScheduled,
   markLeadLost,
+  reactivateLead,
   confirmLeadScheduling
 } from '../services/leadsService';
 import {
@@ -121,6 +123,17 @@ const EMPTY_INTAKE_FORM = {
   notes: ''
 };
 
+// updateLead only accepts the intake-editable fields (not subject/reason/
+// availability/notes, which aren't part of the editable set it exposes).
+const EMPTY_EDIT_FORM = {
+  contactName: '',
+  contactPhone: '',
+  contactEmail: '',
+  studentName: '',
+  studentDob: '',
+  studentGrade: ''
+};
+
 const cardStyle = {
   backgroundColor: 'white',
   borderRadius: '12px',
@@ -220,6 +233,11 @@ const ClientIntake = ({ user, onBack }) => {
   const [confirmError, setConfirmError] = useState('');
 
   const [actionLeadId, setActionLeadId] = useState(null);
+
+  const [editLead, setEditLead] = useState(null);
+  const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
 
   const [paymentStatuses, setPaymentStatuses] = useState({});
 
@@ -469,6 +487,65 @@ const ClientIntake = ({ user, onBack }) => {
     } catch (err) {
       console.error('Failed to mark lead lost:', err);
       setError(err.message || 'Failed to update lead.');
+    } finally {
+      setActionLeadId(null);
+    }
+  };
+
+  const openEditModal = (lead) => {
+    setEditLead(lead);
+    setEditForm({
+      contactName: lead.contactName || '',
+      contactPhone: lead.contactPhone || '',
+      contactEmail: lead.contactEmail || '',
+      studentName: lead.studentName || '',
+      studentDob: lead.studentDob || '',
+      studentGrade: lead.studentGrade || ''
+    });
+    setEditError('');
+  };
+
+  const handleEditChange = (field, value) => {
+    setEditForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editForm.contactName.trim() || !editForm.contactEmail.trim() || !editForm.studentName.trim()) {
+      setEditError('Contact name, contact email, and student name are required.');
+      return;
+    }
+    setSavingEdit(true);
+    setEditError('');
+    try {
+      await updateLead(editLead.id, editForm, user);
+      setSuccess(`${editForm.contactName}'s info updated.`);
+      setEditLead(null);
+      await refresh();
+    } catch (err) {
+      console.error('Failed to update lead:', err);
+      // Shown inside the modal, same reasoning as the alt-payment modal
+      // above — this modal sits on a full-viewport overlay, so a
+      // page-level banner underneath it would be invisible while open.
+      setEditError(err.message || 'Failed to save changes.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleReactivate = async (lead) => {
+    if (!window.confirm(`Reactivate ${lead.contactName}? This moves the lead back to "New Lead" so it can be worked again.`)) {
+      return;
+    }
+    setActionLeadId(lead.id);
+    setError('');
+    try {
+      await reactivateLead(lead.id, user);
+      setSuccess(`${lead.contactName} reactivated.`);
+      await refresh();
+    } catch (err) {
+      console.error('Failed to reactivate lead:', err);
+      setError(err.message || 'Failed to reactivate lead.');
     } finally {
       setActionLeadId(null);
     }
@@ -1252,6 +1329,21 @@ const ClientIntake = ({ user, onBack }) => {
                       })()}
                     </div>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {/* Available regardless of status — a misheard phone number or
+                          typo'd email/DOB/grade at intake can need correcting no
+                          matter what stage the lead is now in. */}
+                      <button onClick={() => openEditModal(lead)} style={secondaryButtonStyle}>
+                        Edit
+                      </button>
+                      {status === 'lost' && (
+                        <button
+                          onClick={() => handleReactivate(lead)}
+                          disabled={actionLeadId === lead.id}
+                          style={primaryButtonStyle(actionLeadId === lead.id)}
+                        >
+                          {actionLeadId === lead.id ? 'Reactivating…' : 'Reactivate'}
+                        </button>
+                      )}
                       {status === 'new' && (
                         <>
                           <button
@@ -1601,6 +1693,69 @@ const ClientIntake = ({ user, onBack }) => {
               <button type="button" disabled={savingAltPayment} onClick={() => setAltPaymentLead(null)} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingAltPayment ? 0.6 : 1 }}>Cancel</button>
               <button type="submit" disabled={savingAltPayment} style={{ ...primaryButtonStyle(savingAltPayment), flex: 1 }}>
                 {savingAltPayment ? 'Saving…' : 'Save Note'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Edit Lead Modal — corrects intake data entered wrong on the call.
+          Same fields/styling as the New Lead form; deliberately excludes
+          subject/reason/availability/notes and anything status-related,
+          which aren't part of what updateLead lets staff change. */}
+      <Modal
+        isOpen={!!editLead}
+        onClose={() => { if (!savingEdit) setEditLead(null); }}
+        title="Edit Lead"
+        size="sm"
+      >
+        {editLead && (
+          <form onSubmit={handleSaveEdit}>
+            {editError && (
+              <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{editError}</div>
+            )}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div>
+                <label style={labelStyle}>Contact Name *</label>
+                <input style={inputStyle} value={editForm.contactName} onChange={(e) => handleEditChange('contactName', e.target.value)} required />
+              </div>
+              <div>
+                <label style={labelStyle}>Contact Phone</label>
+                <input style={inputStyle} value={editForm.contactPhone} onChange={(e) => handleEditChange('contactPhone', e.target.value)} />
+              </div>
+              <div>
+                <label style={labelStyle}>Contact Email *</label>
+                <input type="email" style={inputStyle} value={editForm.contactEmail} onChange={(e) => handleEditChange('contactEmail', e.target.value)} required />
+              </div>
+              <div>
+                <label style={labelStyle}>Student Name *</label>
+                <input style={inputStyle} value={editForm.studentName} onChange={(e) => handleEditChange('studentName', e.target.value)} required />
+              </div>
+              <div>
+                <label style={labelStyle}>Date of Birth</label>
+                <input
+                  type="date"
+                  style={inputStyle}
+                  value={editForm.studentDob}
+                  max={new Date().toISOString().slice(0, 10)}
+                  onChange={(e) => handleEditChange('studentDob', e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={labelStyle}>Student Grade</label>
+                <input
+                  style={inputStyle}
+                  list="grade-levels-list"
+                  value={editForm.studentGrade}
+                  onChange={(e) => handleEditChange('studentGrade', e.target.value)}
+                  placeholder="Type to search…"
+                />
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
+              <button type="button" disabled={savingEdit} onClick={() => setEditLead(null)} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingEdit ? 0.6 : 1 }}>Cancel</button>
+              <button type="submit" disabled={savingEdit} style={{ ...primaryButtonStyle(savingEdit), flex: 1 }}>
+                {savingEdit ? 'Saving…' : 'Save Changes'}
               </button>
             </div>
           </form>

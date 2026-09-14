@@ -3951,6 +3951,69 @@ exports.createLead = onCall(async (request) => {
   return { id: docRef.id, ...lead };
 });
 
+// Owner-only. Corrects intake data entered wrong on the call (misheard
+// phone number, typo'd email, wrong student DOB/grade) — the fields here
+// are exactly the ones createLead accepts as free-form intake input.
+// Deliberately excludes status, linkedStudentId, and every lifecycle
+// timestamp (waiverSentAt, scheduledAt, lostAt, etc.) — those are owned by
+// the status-transition callables (markLeadLost, markLeadScheduled, etc.)
+// and must only change through those claim-then-act paths.
+exports.updateLead = onCall(async (request) => {
+  const {
+    leadId, contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
+    adminPin, ownerUserId, deviceId
+  } = request.data || {};
+
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  if (!trimmedLeadId) {
+    throw new HttpsError('invalid-argument', 'leadId is required.');
+  }
+
+  // Same validation createLead applies to these same fields.
+  const trimmedContactName = String(contactName || '').trim();
+  const trimmedContactEmail = String(contactEmail || '').trim();
+  const trimmedStudentName = String(studentName || '').trim();
+  if (!trimmedContactName || !trimmedContactEmail || !trimmedStudentName) {
+    throw new HttpsError('invalid-argument', 'contactName, contactEmail, and studentName are required.');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedContactEmail)) {
+    throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
+  }
+  // Same guard createLead uses — studentName isn't a Firestore doc id on
+  // the lead itself, but findOrCreateStudentForLead's slug logic assumes
+  // it never contains "/", so keep the two in sync.
+  if (trimmedStudentName.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Student name cannot contain "/".');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+  const leadSnap = await leadRef.get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+
+  // If studentName changed here, the linked student record (linkedStudentId)
+  // is intentionally left untouched — same reasoning updateAccountName's
+  // comment gives for renameStudent: the student doc's id was derived from
+  // the original name at creation, and historical time-entry/session
+  // records reference the student by id, not by name, so nothing downstream
+  // needs this to cascade. Staff can rename the student record separately
+  // via the Students page if the two should also match.
+  const updates = {
+    contactName: trimmedContactName,
+    contactPhone: String(contactPhone || '').trim(),
+    contactEmail: trimmedContactEmail,
+    studentName: trimmedStudentName,
+    studentDob: String(studentDob || '').trim(),
+    studentGrade: String(studentGrade || '').trim()
+  };
+
+  await leadRef.update(updates);
+  return { id: trimmedLeadId, ...updates };
+});
+
 // Owner-only. Claim-then-act: the transaction below contains only Firestore
 // reads/writes (no network call), and only claims the 'new' -> 'waiver_sent'
 // transition if it's still available. The email is sent AFTER the
@@ -4656,6 +4719,36 @@ exports.markLeadLost = onCall(async (request) => {
 
   await leadRef.update({ status: 'lost', lostAt: new Date().toISOString(), lostReason: 'manual' });
   await cancelLeadCalendarEvent(trimmedLeadId);
+  return { success: true };
+});
+
+// Owner-only. Undoes a misclick on Mark Lost, or reopens a family that
+// comes back after being marked lost. Only ever moves a lead OUT of
+// 'lost' — never used to "reactivate" a scheduled/tour_scheduled/canceled
+// lead, which have their own distinct semantics and their own paths back
+// to 'new' if that's ever needed. Always resets to 'new', the earliest
+// pipeline stage, rather than trying to guess/restore whatever stage the
+// lead was in right before it was marked lost — simplest, least
+// presumptuous choice, and staff can walk it forward again from there.
+exports.reactivateLead = onCall(async (request) => {
+  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  if (!trimmedLeadId) {
+    throw new HttpsError('invalid-argument', 'leadId is required.');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+  const leadSnap = await leadRef.get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  if (leadSnap.data().status !== 'lost') {
+    throw new HttpsError('failed-precondition', 'Only a lead marked lost can be reactivated.');
+  }
+
+  await leadRef.update({ status: 'new', lostAt: null, lostReason: null });
   return { success: true };
 });
 

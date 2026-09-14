@@ -7,10 +7,12 @@ import { getCurrentDeviceId } from './authService';
 // Firestore SDK call.
 const listLeadsCallable = httpsCallable(functions, 'listLeads');
 const createLeadCallable = httpsCallable(functions, 'createLead');
+const updateLeadCallable = httpsCallable(functions, 'updateLead');
 const sendWaiverEmailCallable = httpsCallable(functions, 'sendWaiverEmail');
 const markLeadScheduledCallable = httpsCallable(functions, 'markLeadScheduled');
 const markLeadTourScheduledCallable = httpsCallable(functions, 'markLeadTourScheduled');
 const markLeadLostCallable = httpsCallable(functions, 'markLeadLost');
+const reactivateLeadCallable = httpsCallable(functions, 'reactivateLead');
 const confirmLeadSchedulingCallable = httpsCallable(functions, 'confirmLeadScheduling');
 
 // Matches the ownerUserId/deviceId shape every other owner-gated callable in
@@ -27,6 +29,11 @@ export const listLeads = async (currentUser) => {
 
 export const createLead = async (fields, currentUser) => {
   const response = await createLeadCallable({ ...fields, ...authArgs(currentUser) });
+  return response.data;
+};
+
+export const updateLead = async (leadId, fields, currentUser) => {
+  const response = await updateLeadCallable({ leadId, ...fields, ...authArgs(currentUser) });
   return response.data;
 };
 
@@ -47,6 +54,11 @@ export const markLeadTourScheduled = async (leadId, tourAt, currentUser) => {
 
 export const markLeadLost = async (leadId, currentUser) => {
   const response = await markLeadLostCallable({ leadId, ...authArgs(currentUser) });
+  return response.data;
+};
+
+export const reactivateLead = async (leadId, currentUser) => {
+  const response = await reactivateLeadCallable({ leadId, ...authArgs(currentUser) });
   return response.data;
 };
 
