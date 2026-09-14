@@ -2456,7 +2456,11 @@ exports.attachPaymentMethodByToken = onCall(async (request) => {
   const claimed = await db.runTransaction(async (transaction) => {
     const freshSnap = await transaction.get(familyRef);
     const freshData = freshSnap.exists ? freshSnap.data() : {};
-    if (freshData.paymentMethodStatus === 'completed' || freshData.paymentLinkToken !== trimmedToken) {
+    if (
+      freshData.paymentMethodStatus === 'completed' ||
+      freshData.paymentMethodStatus === 'attaching' ||
+      freshData.paymentLinkToken !== trimmedToken
+    ) {
       return false;
     }
     transaction.update(familyRef, { paymentMethodStatus: 'attaching' });
@@ -2519,9 +2523,35 @@ exports.attachPaymentMethodForLead = onCall(async (request) => {
   const familySnap = await familyRef.get();
   const family = familySnap.exists ? familySnap.data() : {};
 
-  const customerId = family.quickbooksCustomerId
-    || await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
-  await attachPaymentMethodToQuickbooksCustomer(customerId, trimmedIntuitToken, trimmedPaymentType);
+  // Same claim-then-act transition as attachPaymentMethodByToken — without
+  // it, a double-click (or two staff members) could both read "not
+  // completed yet" and both attach a separate payment method to the same
+  // QuickBooks customer.
+  const previousStatus = family.paymentMethodStatus || null;
+  const claimed = await db.runTransaction(async (transaction) => {
+    const freshSnap = await transaction.get(familyRef);
+    const freshData = freshSnap.exists ? freshSnap.data() : {};
+    if (freshData.paymentMethodStatus === 'completed' || freshData.paymentMethodStatus === 'attaching') {
+      return false;
+    }
+    transaction.set(familyRef, { paymentMethodStatus: 'attaching' }, { merge: true });
+    return true;
+  });
+  if (!claimed) {
+    throw new HttpsError('failed-precondition', 'A payment method has already been added, or another attempt is already in progress for this family.');
+  }
+
+  try {
+    const customerId = family.quickbooksCustomerId
+      || await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+    await attachPaymentMethodToQuickbooksCustomer(customerId, trimmedIntuitToken, trimmedPaymentType);
+  } catch (error) {
+    await familyRef.set({ paymentMethodStatus: previousStatus }, { merge: true }).catch((rollbackError) => {
+      console.error(`Failed to roll back payment status for family ${email} after phone-entry attach failure:`, rollbackError);
+    });
+    throw error;
+  }
+
   await familyRef.set({
     paymentMethodStatus: 'completed',
     contactName: lead.contactName || family.contactName || null
@@ -2588,9 +2618,9 @@ exports.resendPaymentMethodLink = onCall(async (request) => {
   }
 
   const familyRef = getFamilyRef(email);
-  const familySnap = await familyRef.get();
-  const family = familySnap.exists ? familySnap.data() : {};
-  if (family.paymentMethodStatus === 'completed') {
+  const preReadSnap = await familyRef.get();
+  const preReadData = preReadSnap.exists ? preReadSnap.data() : {};
+  if (preReadData.paymentMethodStatus === 'completed') {
     throw new HttpsError('failed-precondition', 'A payment method has already been added for this family.');
   }
 
@@ -2605,16 +2635,51 @@ exports.resendPaymentMethodLink = onCall(async (request) => {
     console.error(`Could not pre-create a QuickBooks customer for ${email} (will retry when they submit):`, customerError);
   }
 
+  // Captures the token as it stood before this call started, then commits
+  // the new one only if that hasn't changed in the meantime — closes the
+  // race where two near-simultaneous "Resend" clicks would otherwise both
+  // send a real email, leaving the first recipient with an already-dead
+  // link (same pattern as sendWaiverEmail's resend guard).
+  const previousToken = preReadData.paymentLinkToken || null;
   const paymentLinkToken = crypto.randomUUID();
   const paymentLinkTokenExpiresAt = DateTime.utc().plus({ days: PAYMENT_LINK_TOKEN_TTL_DAYS }).toISO();
-  await familyRef.set({
-    paymentMethodStatus: 'sent',
-    paymentLinkToken,
-    paymentLinkTokenExpiresAt,
-    contactName: lead.contactName || family.contactName || null
-  }, { merge: true });
+  const claimed = await db.runTransaction(async (transaction) => {
+    const freshSnap = await transaction.get(familyRef);
+    const freshData = freshSnap.exists ? freshSnap.data() : {};
+    if (
+      freshData.paymentMethodStatus === 'completed' ||
+      (freshData.paymentLinkToken || null) !== previousToken
+    ) {
+      return false;
+    }
+    transaction.set(familyRef, {
+      paymentMethodStatus: 'sent',
+      paymentLinkToken,
+      paymentLinkTokenExpiresAt,
+      contactName: lead.contactName || freshData.contactName || null
+    }, { merge: true });
+    return true;
+  });
+  if (!claimed) {
+    throw new HttpsError('failed-precondition', 'A payment method has already been added, or this link was just resent — please refresh and try again.');
+  }
 
-  await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+  try {
+    await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+  } catch (error) {
+    // Restore exactly what was there before this resend, rather than
+    // blanking it, since it may have been a still-valid earlier token or a
+    // 'declined_note' — a failed send must not leave the family looking
+    // like a link went out, or silently erase a prior state.
+    await familyRef.set({
+      paymentMethodStatus: preReadData.paymentMethodStatus || null,
+      paymentLinkToken: preReadData.paymentLinkToken || null,
+      paymentLinkTokenExpiresAt: preReadData.paymentLinkTokenExpiresAt || null
+    }, { merge: true }).catch((rollbackError) => {
+      console.error(`Failed to roll back payment status for family ${email} after resend failure:`, rollbackError);
+    });
+    throw error;
+  }
 
   return { success: true };
 });
@@ -2692,22 +2757,54 @@ const ensureFamilyPaymentMethodRequested = async (lead) => {
       console.error(`Could not pre-create a QuickBooks customer for ${email} (will retry when they submit):`, customerError);
     }
 
-    const familySnap = await familyRef.get();
-    const family = familySnap.exists ? familySnap.data() : {};
-    if (family.paymentMethodStatus === 'completed') {
+    // Claim-then-act: only ever send the automatic ask once per family.
+    // Any status other than "never asked" means either a sibling's earlier
+    // booking already covers this family (completed/sent/attaching), or
+    // staff already logged that they're paying a different way
+    // (declined_note) — a later sibling booking must not silently
+    // overwrite that and re-ask, which would also invalidate a still-valid
+    // outstanding link by rotating the token out from under it. Doing the
+    // check-and-claim inside one transaction (rather than a separate
+    // read-then-write) also means two near-simultaneous bookings for the
+    // same family can't both pass the check and both send a real email.
+    const paymentLinkToken = crypto.randomUUID();
+    const paymentLinkTokenExpiresAt = DateTime.utc().plus({ days: PAYMENT_LINK_TOKEN_TTL_DAYS }).toISO();
+    const alreadyHandledStatuses = new Set(['completed', 'sent', 'attaching', 'declined_note']);
+    const claimed = await db.runTransaction(async (transaction) => {
+      const freshSnap = await transaction.get(familyRef);
+      const freshData = freshSnap.exists ? freshSnap.data() : {};
+      if (alreadyHandledStatuses.has(freshData.paymentMethodStatus)) {
+        return false;
+      }
+      transaction.set(familyRef, {
+        paymentMethodStatus: 'sent',
+        paymentLinkToken,
+        paymentLinkTokenExpiresAt,
+        contactName: lead.contactName || freshData.contactName || null
+      }, { merge: true });
+      return true;
+    });
+    if (!claimed) {
       return;
     }
 
-    const paymentLinkToken = crypto.randomUUID();
-    const paymentLinkTokenExpiresAt = DateTime.utc().plus({ days: PAYMENT_LINK_TOKEN_TTL_DAYS }).toISO();
-    await familyRef.set({
-      paymentMethodStatus: 'sent',
-      paymentLinkToken,
-      paymentLinkTokenExpiresAt,
-      contactName: lead.contactName || family.contactName || null
-    }, { merge: true });
-
-    await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+    try {
+      await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+    } catch (sendError) {
+      // The claim above already committed 'sent' + a token — if the email
+      // never actually went out, that must not stand as a false claim that
+      // the family was notified (the exact bug already fixed once this
+      // session for waiver emails). Since this claim only fires from a
+      // "never asked before" state, rolling back to null restores that.
+      await familyRef.set({
+        paymentMethodStatus: null,
+        paymentLinkToken: null,
+        paymentLinkTokenExpiresAt: null
+      }, { merge: true }).catch((rollbackError) => {
+        console.error(`Failed to roll back payment status for family ${email} after email send failure:`, rollbackError);
+      });
+      throw sendError;
+    }
   } catch (error) {
     console.error(`Failed to request a payment method on file for lead contact ${lead.contactEmail}:`, error);
   }
