@@ -256,6 +256,20 @@ const assertValidRuleInput = (data, timezone) => {
 
 const sanitizeRateLimitKey = (key) => String(key || 'unknown').replace(/[^a-zA-Z0-9.:_-]/g, '_').slice(0, 200);
 
+// A bare "too many attempts, wait" tells a legitimately-locked-out employee
+// nothing about whether that's a few seconds or several minutes — they're
+// left guessing whether to sit tight or go find an admin, and likely to
+// just keep retrying (which does nothing but does nothing to help them
+// either). Naming the actual remaining wait lets them make that call.
+const formatWaitDuration = (msRemaining) => {
+  const totalSeconds = Math.max(1, Math.ceil(msRemaining / 1000));
+  if (totalSeconds < 60) {
+    return `${totalSeconds} second${totalSeconds === 1 ? '' : 's'}`;
+  }
+  const minutes = Math.ceil(totalSeconds / 60);
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+};
+
 // Per-(IP, PIN) lockout is the primary defense: it stops repeated guesses at
 // one PIN without blocking a different employee entering their own correct
 // PIN from behind the same NAT/IP (a shared kiosk network). A looser
@@ -275,7 +289,7 @@ const assertPinAttemptsAllowed = async (baseKey, pin) => {
   for (const snap of snaps) {
     const state = snap.exists ? snap.data() : { count: 0, lockedUntil: 0 };
     if (state.lockedUntil && state.lockedUntil > Date.now()) {
-      throw new HttpsError('resource-exhausted', 'Too many attempts. Please wait before trying again.');
+      throw new HttpsError('resource-exhausted', `Too many attempts. Please wait ${formatWaitDuration(state.lockedUntil - Date.now())} before trying again.`);
     }
   }
 };
@@ -335,7 +349,7 @@ const assertCreateAccountRateLimitAllowed = async (rateLimitKey) => {
   const snap = await db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${rateLimitKey}:create_account`)).get();
   const state = snap.exists ? snap.data() : { lockedUntil: 0 };
   if (state.lockedUntil && state.lockedUntil > Date.now()) {
-    throw new HttpsError('resource-exhausted', 'Too many accounts created from this network recently. Please wait a few minutes and try again.');
+    throw new HttpsError('resource-exhausted', `Too many accounts created from this network recently. Please wait ${formatWaitDuration(state.lockedUntil - Date.now())} and try again.`);
   }
 };
 

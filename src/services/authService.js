@@ -85,24 +85,61 @@ export const clearStoredAuth = () => {
   localStorage.removeItem('currentUser');
 };
 
+// Cloud Functions callables reject with a server-thrown HttpsError's own
+// message for validation/auth failures (e.g. "Invalid PIN or inactive
+// account.", "PIN already exists...") — those are safe and meaningful to
+// show as-is. Anything outside that known set (a dropped kiosk wifi
+// connection, a cold-start timeout, a genuine internal error) surfaces as a
+// raw SDK error whose message isn't written for an end user ("internal",
+// "deadline-exceeded", etc.) and — worse — reads just like a plain
+// wrong-PIN rejection, leaving someone unsure whether their PIN was wrong
+// or the network dropped, and prone to hammering retries that just burn
+// their attempt budget. Translate anything else into an explicit
+// "try again" prompt instead.
+const KNOWN_AUTH_ERROR_CODES = new Set([
+  'functions/invalid-argument',
+  'functions/already-exists',
+  'functions/failed-precondition',
+  'functions/not-found',
+  'functions/permission-denied',
+  'functions/resource-exhausted'
+]);
+
+const describeAuthCallError = (error, fallbackMessage) => {
+  if (KNOWN_AUTH_ERROR_CODES.has(error?.code)) {
+    return new Error(error.message || fallbackMessage);
+  }
+
+  console.error('Auth call failed:', error);
+  return new Error('Unable to reach the server. Please check your connection and try again.');
+};
+
 export const createAccount = async (name, pin, email) => {
   const deviceId = getDeviceId();
-  const response = await createAccountCallable({ name, pin, deviceId, email });
-  const user = response.data;
+  try {
+    const response = await createAccountCallable({ name, pin, deviceId, email });
+    const user = response.data;
 
-  storeAuthState(user.id);
+    storeAuthState(user.id);
 
-  return user;
+    return user;
+  } catch (error) {
+    throw describeAuthCallError(error, 'Failed to create account.');
+  }
 };
 
 export const loginWithPin = async (pin) => {
   const deviceId = getDeviceId();
-  const response = await loginWithPinCallable({ pin, deviceId });
-  const user = response.data;
+  try {
+    const response = await loginWithPinCallable({ pin, deviceId });
+    const user = response.data;
 
-  storeAuthState(user.id);
+    storeAuthState(user.id);
 
-  return user;
+    return user;
+  } catch (error) {
+    throw describeAuthCallError(error, 'Invalid PIN or inactive account.');
+  }
 };
 
 export const verifyAdminPin = async (pin) => {
@@ -309,13 +346,21 @@ export const reactivateAccount = async (userId, currentUser) => {
 };
 
 export const resetUserPin = async (userId, newPin, currentUser) => {
-  const response = await resetUserPinCallable({
-    userId,
-    newPin,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
-  });
-  return response.data;
+  try {
+    const response = await resetUserPinCallable({
+      userId,
+      newPin,
+      ownerUserId: currentUser?.id || null,
+      deviceId: currentUser ? getCurrentDeviceId() : null
+    });
+    return response.data;
+  } catch (error) {
+    // This is the escape hatch for an employee who is already locked out —
+    // if a network hiccup here surfaces as a cryptic raw error, the admin
+    // may not realize the reset didn't actually go through, leaving the
+    // employee still stuck.
+    throw describeAuthCallError(error, 'Failed to reset PIN.');
+  }
 };
 
 export const setTutorStatus = async (userId, isTutor, currentUser) => {
