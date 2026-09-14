@@ -364,7 +364,14 @@ const recordCreateAccountAttempt = async (rateLimitKey) => {
       ? state.windowStart
       : Date.now();
     const count = (windowStart === state.windowStart ? state.count || 0 : 0) + 1;
-    const lockedUntil = count > CREATE_ACCOUNT_MAX_PER_WINDOW ? Date.now() + CREATE_ACCOUNT_LOCKOUT_MS : 0;
+    // >= , not >: the lock only takes effect on the NEXT call (this one
+    // already passed the assertCreateAccountRateLimitAllowed check above,
+    // using state as of BEFORE this increment) — with `>`, the count has
+    // to reach MAX_PER_WINDOW + 1 before locking, which lets one extra
+    // call through beyond the documented "N calls per window" cap.
+    // Confirmed live: with `>` this let a 6th call succeed against a
+    // MAX_PER_WINDOW of 5. Matches SWEEP_THRESHOLD's own `>=` above.
+    const lockedUntil = count >= CREATE_ACCOUNT_MAX_PER_WINDOW ? Date.now() + CREATE_ACCOUNT_LOCKOUT_MS : 0;
 
     transaction.set(ref, { count, windowStart, lockedUntil, updatedAt: Date.now() });
   });
