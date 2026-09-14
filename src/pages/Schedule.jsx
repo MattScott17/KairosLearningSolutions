@@ -11,7 +11,11 @@ import {
   deleteCalendarEvent,
   reserveEventRoomSlot
 } from '../services/calendarService';
-import { ROOMS, OPERATING_HOURS, formatHourLabel, cancelRoomReservation } from '../services/roomsService';
+import {
+  ROOMS, OPERATING_HOURS, formatHourLabel, cancelRoomReservation, normalizeTimezone,
+  getTodayInTimezone, subscribeToRoomData, getHourStatus
+} from '../services/roomsService';
+import { getSettings } from '../services/settingsService';
 import { isAdmin } from '../services/authService';
 
 const localizer = luxonLocalizer(DateTime, { firstDayOfWeek: 1 }); // Monday-first, matching this app's DAYS convention elsewhere
@@ -159,11 +163,39 @@ const Schedule = ({ user, onBack }) => {
 
   const [roomId, setRoomId] = useState('');
   const [savingRoom, setSavingRoom] = useState(false);
+  // Rooms already booked/blocked for the selected event's hour range — fed
+  // to the room picker below so a conflict is visible BEFORE the staff
+  // member commits, not just as an "already-exists" error after they hit
+  // Reserve Room (reserveEventRoomSlot's transaction still has the final
+  // say, this is purely an upfront hint against a race with someone else
+  // booking the same slot in between).
+  const [roomAvailability, setRoomAvailability] = useState({ bookings: [], blocks: [] });
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState(EMPTY_FORM);
   const [editForm, setEditForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+
+  // Falls back to the browser's local zone only until the business's
+  // configured timezone (settings.timezone) loads — every room-reservation
+  // date/hour computation below must land on the business's calendar day
+  // and hour, not the viewing browser's, since that's what
+  // reserveEventRoomSlot/OPERATING_HOURS enforce server-side. A kiosk
+  // browser running in a different zone than the business (or the app
+  // opened remotely) would otherwise silently reserve the wrong hour, or
+  // create a new event on the wrong calendar day near midnight.
+  const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+  useEffect(() => {
+    let cancelled = false;
+    getSettings().then((settings) => {
+      if (cancelled) return;
+      setTimezone(normalizeTimezone(settings?.timezone));
+    }).catch((err) => {
+      console.error('Failed to load app timezone, defaulting to browser local:', err);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const owner = isAdmin(user);
 
@@ -230,14 +262,40 @@ const Schedule = ({ user, onBack }) => {
   // reserveEventRoomSlot only accepts a single `date` anyway, so a
   // midnight-crossing event structurally can't be room-reserved today.
   const eventHourRange = (event) => {
-    const startDay = DateTime.fromJSDate(event.start).toFormat('yyyy-MM-dd');
-    const endDay = DateTime.fromJSDate(event.end).toFormat('yyyy-MM-dd');
-    if (startDay !== endDay) return null;
+    const zonedStart = DateTime.fromJSDate(event.start).setZone(timezone);
+    const zonedEnd = DateTime.fromJSDate(event.end).setZone(timezone);
+    if (zonedStart.toFormat('yyyy-MM-dd') !== zonedEnd.toFormat('yyyy-MM-dd')) return null;
 
-    const startHour = event.start.getHours();
-    const endMinutesTotal = event.end.getHours() * 60 + event.end.getMinutes();
+    const startHour = zonedStart.hour;
+    const endMinutesTotal = zonedEnd.hour * 60 + zonedEnd.minute;
     const endHour = Math.ceil(endMinutesTotal / 60);
     return { startHour, endHour: Math.max(endHour, startHour + 1) };
+  };
+
+  // Live room-availability feed for whichever event is open in the detail
+  // modal, so the room picker can mark rooms that are already taken before
+  // the staff member tries to reserve one.
+  useEffect(() => {
+    if (!selectedEvent || selectedEvent.roomId) {
+      setRoomAvailability({ bookings: [], blocks: [] });
+      return undefined;
+    }
+    const dateStr = DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toFormat('yyyy-MM-dd');
+    const unsubscribe = subscribeToRoomData(dateStr, ({ bookings, blocks }) => {
+      setRoomAvailability({ bookings, blocks });
+    });
+    return unsubscribe;
+  }, [selectedEvent, timezone]);
+
+  const isRoomUnavailable = (room) => {
+    const hourRange = selectedEvent ? eventHourRange(selectedEvent) : null;
+    if (!hourRange) return false;
+    const dateStr = DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toFormat('yyyy-MM-dd');
+    for (let hour = hourRange.startHour; hour < hourRange.endHour; hour += 1) {
+      const status = getHourStatus(room.id, hour, roomAvailability.bookings, roomAvailability.blocks, dateStr, timezone).status;
+      if (status === 'booked' || status === 'blocked') return true;
+    }
+    return false;
   };
 
   const handleReserveRoom = async () => {
@@ -251,7 +309,7 @@ const Schedule = ({ user, onBack }) => {
     setError('');
     try {
       const { startHour, endHour } = hourRange;
-      const dateStr = DateTime.fromJSDate(selectedEvent.start).toFormat('yyyy-MM-dd');
+      const dateStr = DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toFormat('yyyy-MM-dd');
       await reserveEventRoomSlot({ eventId: selectedEvent.id, roomId, date: dateStr, startHour, endHour }, user);
       setSuccess('Room reserved.');
       closeDetail();
@@ -317,7 +375,7 @@ const Schedule = ({ user, onBack }) => {
       ...EMPTY_FORM,
       title: selectedEvent.title,
       color: selectedEvent.color,
-      startHour: selectedEvent.start.getHours(),
+      startHour: DateTime.fromJSDate(selectedEvent.start).setZone(timezone).hour,
       durationMinutes: Math.round((selectedEvent.end - selectedEvent.start) / 60000)
     });
     setEditingOccurrence(true);
@@ -407,7 +465,10 @@ const Schedule = ({ user, onBack }) => {
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             {owner && (
               <button
-                onClick={() => setShowCreateModal(true)}
+                onClick={() => {
+                  setCreateForm((prev) => ({ ...prev, startDate: getTodayInTimezone(timezone) }));
+                  setShowCreateModal(true);
+                }}
                 style={{ ...secondaryButtonStyle, backgroundColor: 'white', color: '#4e6b35' }}
               >
                 + New Event
@@ -470,7 +531,7 @@ const Schedule = ({ user, onBack }) => {
           <div>
             <h4 style={{ fontSize: '17px', fontWeight: 700, margin: '0 0 6px' }}>{selectedEvent.title}</h4>
             <p style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 16px' }}>
-              {DateTime.fromJSDate(selectedEvent.start).toLocaleString(DateTime.DATETIME_MED)} – {DateTime.fromJSDate(selectedEvent.end).toLocaleString(DateTime.TIME_SIMPLE)}
+              {DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toLocaleString(DateTime.DATETIME_MED)} – {DateTime.fromJSDate(selectedEvent.end).setZone(timezone).toLocaleString(DateTime.TIME_SIMPLE)}
             </p>
 
             <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '16px', marginBottom: '16px' }}>
@@ -492,9 +553,14 @@ const Schedule = ({ user, onBack }) => {
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <select style={{ ...inputStyle, flex: '1 1 160px' }} value={roomId} onChange={(e) => setRoomId(e.target.value)}>
                     <option value="">Select a room…</option>
-                    {ROOMS.filter((r) => r.bookable).map((r) => (
-                      <option key={r.id} value={r.id}>{r.label}</option>
-                    ))}
+                    {ROOMS.filter((r) => r.bookable).map((r) => {
+                      const unavailable = isRoomUnavailable(r);
+                      return (
+                        <option key={r.id} value={r.id} disabled={unavailable}>
+                          {r.label}{unavailable ? ' (already booked)' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                   <button onClick={handleReserveRoom} disabled={savingRoom || !roomId} style={primaryButtonStyle(savingRoom || !roomId)}>
                     {savingRoom ? 'Reserving…' : 'Reserve Room'}
