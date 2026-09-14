@@ -6,6 +6,7 @@ import { getAllTutorAvailability } from '../services/tutorAvailabilityService';
 import { getAllAccounts } from '../services/authService';
 import { formatHourLabel } from '../services/roomsService';
 import { GRADE_LEVELS } from '../constants/gradeLevels';
+import { AVAILABILITY_DAYS as DAYS, AVAILABILITY_HOURS as HOURS } from '../constants/schedule';
 import { matchesTutor } from '../utils/tutorMatching';
 import {
   listLeads,
@@ -45,17 +46,6 @@ const truncate = (value, maxLength) => {
   return str.length > maxLength ? `${str.slice(0, maxLength)}…` : str;
 };
 
-const DAYS = [
-  { key: 'mon', label: 'Mon' },
-  { key: 'tue', label: 'Tue' },
-  { key: 'wed', label: 'Wed' },
-  { key: 'thu', label: 'Thu' },
-  { key: 'fri', label: 'Fri' },
-  { key: 'sat', label: 'Sat' },
-  { key: 'sun', label: 'Sun' }
-];
-
-const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 8am - 7pm start times
 
 // Same Mon-first day remap `scheduleAtDayHour` uses (getDay(): 0=Sun), applied
 // in reverse: given a day-of-week key and an hour, find the next upcoming

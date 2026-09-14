@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { staffAuthArgs, ownerAuthArgs } from './authService';
+import { WEEKDAY_ABBREVIATIONS } from '../constants/schedule';
 
 const ROOM_RESERVATIONS_COLLECTION = 'roomReservations';
 const ROOM_BLOCK_RULES_COLLECTION = 'roomBlockRules';
@@ -328,8 +329,7 @@ export const describeRecurrence = (rule) => {
     case 'weekly':
       return `Weekly from ${rule.startDate}`;
     case 'custom': {
-      const labels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      const days = (rule.recurrenceDays || []).map((day) => labels[day]).join(', ');
+      const days = (rule.recurrenceDays || []).map((day) => WEEKDAY_ABBREVIATIONS[day]).join(', ');
       return days ? `Custom: ${days}` : 'Custom';
     }
     default:

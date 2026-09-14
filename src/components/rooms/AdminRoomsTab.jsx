@@ -10,6 +10,7 @@ import {
   getTodayInTimezone,
   getUpcomingBookings
 } from '../../services/roomsService';
+import { WEEKDAY_ABBREVIATIONS } from '../../constants/schedule';
 
 const recurrenceOptions = [
   { value: 'once', label: 'Once' },
@@ -20,7 +21,6 @@ const recurrenceOptions = [
   { value: 'custom', label: 'Custom' }
 ];
 
-const weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const bookableRooms = ROOMS.filter((room) => room.bookable);
 
 const formatSingleTime = (hour) => (
@@ -459,7 +459,7 @@ const AdminRoomsTab = ({
             <div>
               <label style={fieldLabelStyle}>Custom Days</label>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {weekdayLabels.map((label, index) => {
+              {WEEKDAY_ABBREVIATIONS.map((label, index) => {
                 const selected = form.recurrenceDays.includes(index);
                 return (
                   <button
