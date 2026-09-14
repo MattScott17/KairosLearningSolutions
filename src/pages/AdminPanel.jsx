@@ -2088,7 +2088,7 @@ const AdminPanel = ({ user, onBack }) => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             <div>
               <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Owner Email
+                Owner Email <span style={{ color: '#dc2626' }}>*</span>
               </label>
               <input
                 type="email"

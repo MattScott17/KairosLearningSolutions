@@ -605,7 +605,7 @@ const Schedule = ({ user, onBack }) => {
           <form onSubmit={handleEditSubmit}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={labelStyle}>Title</label>
+                <label style={labelStyle}>Title *</label>
                 <input style={inputStyle} value={editForm.title} onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))} required />
               </div>
               <div>
@@ -667,7 +667,7 @@ const Schedule = ({ user, onBack }) => {
               </select>
             </div>
             <div>
-              <label style={labelStyle}>Start Date</label>
+              <label style={labelStyle}>Start Date *</label>
               <input type="date" style={inputStyle} value={createForm.startDate} onChange={(e) => setCreateForm((p) => ({ ...p, startDate: e.target.value }))} required />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>

@@ -996,7 +996,7 @@ const ClientIntake = ({ user, onBack }) => {
                 </div>
                 <div>
                   <label style={labelStyle}>Contact Phone</label>
-                  <input style={inputStyle} value={intakeForm.contactPhone} onChange={(e) => handleIntakeChange('contactPhone', e.target.value)} />
+                  <input type="tel" style={inputStyle} value={intakeForm.contactPhone} onChange={(e) => handleIntakeChange('contactPhone', e.target.value)} />
                 </div>
                 <div>
                   <label style={labelStyle}>Contact Email *</label>
@@ -1649,7 +1649,7 @@ const ClientIntake = ({ user, onBack }) => {
                 disabled={savingConfirm || confirmEditing}
                 style={{ ...primaryButtonStyle(savingConfirm || confirmEditing), flex: 1 }}
               >
-                {savingConfirm ? 'Confirming…' : 'Confirm'}
+                {savingConfirm ? 'Confirming…' : 'Confirm Session'}
               </button>
             </div>
           </div>
@@ -1772,7 +1772,7 @@ const ClientIntake = ({ user, onBack }) => {
               </div>
               <div>
                 <label style={labelStyle}>Contact Phone</label>
-                <input style={inputStyle} value={editForm.contactPhone} onChange={(e) => handleEditChange('contactPhone', e.target.value)} />
+                <input type="tel" style={inputStyle} value={editForm.contactPhone} onChange={(e) => handleEditChange('contactPhone', e.target.value)} />
               </div>
               <div>
                 <label style={labelStyle}>Contact Email *</label>
