@@ -98,6 +98,12 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
 
   const handleBackspace = () => {
     if (loading) return;
+    // A backspace here means the 4th digit that armed the pending
+    // auto-advance/auto-submit timeout (150ms) is about to be undone — if
+    // that timeout isn't also cancelled, it still fires 150ms later with
+    // the stale (already-corrected-away) PIN, moving to the wrong step or
+    // submitting a PIN the user just tried to fix.
+    clearTimeout(pendingAdvanceTimeoutRef.current);
     if (step === 3 && confirmPin.length > 0) {
       setConfirmPin(confirmPin.slice(0, -1));
     } else if (step === 3 && confirmPin.length === 0) {

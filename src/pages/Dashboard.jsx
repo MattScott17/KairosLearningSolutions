@@ -445,6 +445,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             await loadMyEntries();
             setClockInType(null);
           }
+          // Only clear the typed notes once the clock-out that used them
+          // has actually landed — clearing them unconditionally (the old
+          // behavior) would silently lose real session notes if a network
+          // failure here left the employee needing to retry.
+          setNotes('');
         } catch (err) {
           setError(err.message);
         } finally {
@@ -452,11 +457,16 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           clockInInFlightRef.current = false;
         }
       } else {
-        // Regular clock out with notes
-        handleClockOutWithNotes(notes);
+        // Regular clock out with notes — await so a failure doesn't clear
+        // the notes below. handleClockOutWithNotes keeps activeEntry set
+        // on failure, so a retry reopens this modal with the typed text
+        // still there instead of an empty textarea.
+        const succeeded = await handleClockOutWithNotes(notes);
+        if (succeeded) {
+          setNotes('');
+        }
       }
     }
-    setNotes('');
   };
 
   const handleClockIn = async (type, studentId, studentName, sessionNotes) => {
@@ -486,8 +496,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setShowNotesModal(true);
   };
 
+  // Returns whether the clock-out actually landed, so callers that hold
+  // onto sessionNotes (the Session Notes modal) know whether it's safe to
+  // clear that state or whether it needs to survive for a retry.
   const handleClockOutWithNotes = async (sessionNotes) => {
-    if (!activeEntry) return;
+    if (!activeEntry) return false;
     setLoading(true);
     setError('');
     try {
@@ -496,8 +509,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setActiveEntry(null);
       await loadMyEntries();
       setClockActionCompleted(true);
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
     } finally {
       setLoading(false);
     }

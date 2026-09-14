@@ -431,7 +431,19 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
-  const handleSaveAccountEmail = async (accountId) => {
+  const handleSaveAccountEmail = async (accountId, previousEmail) => {
+    // Unlike handleSaveAccountName, this field is legitimately optional
+    // (accounts can have no email on file) — but the Save button here isn't
+    // a form submit, so the input's type="email" HTML5 validation never
+    // fires, and there's nothing stopping an accidental clear (a stray
+    // select-all-and-type, a fat-fingered backspace) from silently wiping
+    // out an email that was actually on file, breaking that account's
+    // notifications with no warning.
+    if (previousEmail && !editingEmailDraft.trim() && !window.confirm(
+      `Clear ${previousEmail} from this account? They won't receive booking/notification emails until a new one is added.`
+    )) {
+      return;
+    }
     try {
       await updateAccountEmail(accountId, editingEmailDraft, user);
       setEditingEmailId(null);
@@ -2009,7 +2021,7 @@ const AdminPanel = ({ user, onBack }) => {
                               style={{ fontSize: '16px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
                             />
                             <button
-                              onClick={() => handleSaveAccountEmail(account.id)}
+                              onClick={() => handleSaveAccountEmail(account.id, account.email)}
                               style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: 'none', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer' }}
                             >
                               Save

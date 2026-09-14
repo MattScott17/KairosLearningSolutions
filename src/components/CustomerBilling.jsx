@@ -103,13 +103,36 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         ))
       );
 
+      const failedStudentIds = new Set(
+        changedStudents
+          .filter((_student, index) => results[index].status === 'rejected')
+          .map((student) => student.id)
+      );
+
+      if (failedStudentIds.size > 0) {
+        // Don't reload/close on a partial failure — loadBillingData would
+        // rebuild editingRates/originalRates from the server, discarding
+        // the still-unsaved edits for the students that failed (the admin
+        // would have to remember and retype them). Mark the ones that DID
+        // save as the new baseline so retrying only resends what actually
+        // failed, and leave the modal open with everything else intact.
+        setOriginalRates((prev) => {
+          const next = { ...prev };
+          changedStudents.forEach((student) => {
+            if (!failedStudentIds.has(student.id)) {
+              next[student.id] = editingRates[student.id];
+            }
+          });
+          return next;
+        });
+        onError(`Failed to save ${failedStudentIds.size} of ${changedStudents.length} rate change(s) — those edits are still here, ready to retry.`);
+        return;
+      }
+
       await loadBillingData();
       setShowRatesModal(false);
 
-      const failures = results.filter((result) => result.status === 'rejected');
-      if (failures.length > 0) {
-        onError(`Failed to save ${failures.length} of ${changedStudents.length} rate change(s). Please review and retry.`);
-      } else if (changedStudents.length === 0) {
+      if (changedStudents.length === 0) {
         onSuccess('No rate changes to save.');
       } else {
         onSuccess('Customer rates updated successfully!');
@@ -119,6 +142,23 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     } finally {
       setLoading(false);
     }
+  };
+
+  // Backdrop click, Escape, and the header × all route through Modal's
+  // onClose — an admin could have edited rates/emails for many students
+  // before closing, so discard those silently the same way the Cancel
+  // button below already asks about.
+  const closeRatesModal = () => {
+    const hasUnsavedRateEdits = Object.entries(editingRates).some(([studentId, rate]) => {
+      const original = originalRates[studentId];
+      return !original
+        || String(original.rate) !== String(rate.rate)
+        || String(original.parentEmail) !== String(rate.parentEmail);
+    });
+    if (hasUnsavedRateEdits && !window.confirm('Discard unsaved rate changes?')) {
+      return;
+    }
+    setShowRatesModal(false);
   };
 
   const handleSendEmail = async () => {
@@ -353,7 +393,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       {/* Customer Rates Modal */}
       <Modal
         isOpen={showRatesModal}
-        onClose={() => setShowRatesModal(false)}
+        onClose={closeRatesModal}
         title="Manage Customer Billing Rates"
         size="lg"
       >
@@ -414,7 +454,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
         <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
           <button
-            onClick={() => setShowRatesModal(false)}
+            onClick={closeRatesModal}
             style={{
               flex: 1,
               padding: '12px',

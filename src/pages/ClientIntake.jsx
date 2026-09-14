@@ -501,7 +501,12 @@ const ClientIntake = ({ user, onBack }) => {
         if (waiverSent) {
           setSuccess(`Lead added and waiver sent — confirm the session with ${pickedTutorForConfirm.name}.`);
         } else {
-          setError(`Lead added, but the waiver email failed to send — send it manually, then confirm the session with ${pickedTutorForConfirm.name}.`);
+          // The Confirm Session modal opens in this same tick — a page-level
+          // banner would render underneath its full-viewport overlay and be
+          // completely invisible for as long as the modal is open (same
+          // reasoning as the alt-payment/edit-lead modals' in-modal error
+          // state). Use confirmError, which actually renders inside it.
+          setConfirmError('Lead added, but the waiver email failed to send — send it manually, then confirm the session below.');
         }
       } else {
         setSuccess('Lead added.');
@@ -804,6 +809,17 @@ const ClientIntake = ({ user, onBack }) => {
     setTourAt('');
   };
 
+  // Backdrop click, Escape, and Cancel all route here — closing without
+  // warning would silently discard a picked tour date/time, matching the
+  // discard-confirm pattern already used for the phone-script editor and
+  // the New Lead form.
+  const closeTourModal = () => {
+    if (tourAt && !window.confirm('Discard this tour date/time?')) {
+      return;
+    }
+    setTourLead(null);
+  };
+
   const handleScheduleTour = async (e) => {
     e.preventDefault();
     if (!tourAt) {
@@ -828,6 +844,16 @@ const ClientIntake = ({ user, onBack }) => {
     setScheduleLead(lead);
     setScheduleTutorId('');
     setScheduleAt('');
+  };
+
+  // Same reasoning as closeTourModal above — a staffer could pick a tutor
+  // and/or time before reflexively clicking outside the modal or hitting
+  // Escape, a very common gesture.
+  const closeScheduleModal = () => {
+    if ((scheduleTutorId || scheduleAt) && !window.confirm('Discard the selected tutor and/or time?')) {
+      return;
+    }
+    setScheduleLead(null);
   };
 
   // Derives { dayKey, hour } from a datetime-local value's actual local
@@ -1394,12 +1420,20 @@ const ClientIntake = ({ user, onBack }) => {
                                 ? '#16a34a'
                                 : paymentInfo.status === 'declined_note' ? '#6b7280' : '#d97706',
                               fontSize: '12px',
-                              fontWeight: 700
+                              fontWeight: 700,
+                              // declinedNote is free-text staff typed in (no maxLength on
+                              // that input), so — same reasoning as the lastPaymentError
+                              // badge below — this needs its own wrap/width constraint or
+                              // a long note renders as one unbroken pill that overflows
+                              // the card horizontally, especially on mobile.
+                              maxWidth: paymentInfo.status === 'declined_note' ? '320px' : undefined,
+                              overflowWrap: paymentInfo.status === 'declined_note' ? 'anywhere' : undefined,
+                              wordBreak: paymentInfo.status === 'declined_note' ? 'break-word' : undefined
                             }}>
                               {paymentInfo.status === 'completed'
                                 ? '✅ Payment Method on File'
                                 : paymentInfo.status === 'declined_note'
-                                  ? `💳 Alternate payment: ${paymentInfo.declinedNote || 'noted'}`
+                                  ? `💳 Alternate payment: ${truncate(paymentInfo.declinedNote, 140) || 'noted'}`
                                   : paymentInfo.status === 'sent'
                                     ? '💳 Payment Method Link Sent'
                                     : '💳 No Payment Method on File'}
@@ -1559,7 +1593,7 @@ const ClientIntake = ({ user, onBack }) => {
       </div>
 
       {/* Schedule Tour Modal */}
-      <Modal isOpen={!!tourLead} onClose={() => setTourLead(null)} title="Schedule Tour" size="sm">
+      <Modal isOpen={!!tourLead} onClose={closeTourModal} title="Schedule Tour" size="sm">
         <form onSubmit={handleScheduleTour}>
           <label style={labelStyle}>Tour Date &amp; Time</label>
           <input
@@ -1570,7 +1604,7 @@ const ClientIntake = ({ user, onBack }) => {
             required
           />
           <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-            <button type="button" onClick={() => setTourLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+            <button type="button" onClick={closeTourModal} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
             <button type="submit" disabled={savingTour} style={{ ...primaryButtonStyle(savingTour), flex: 1 }}>
               {savingTour ? 'Saving…' : 'Schedule Tour'}
             </button>
@@ -1579,7 +1613,7 @@ const ClientIntake = ({ user, onBack }) => {
       </Modal>
 
       {/* Mark Scheduled Modal */}
-      <Modal isOpen={!!scheduleLead} onClose={() => setScheduleLead(null)} title="Mark Scheduled" size="sm">
+      <Modal isOpen={!!scheduleLead} onClose={closeScheduleModal} title="Mark Scheduled" size="sm">
         {scheduleLead && !scheduleLead.waiverSigned && (
           <div style={{
             padding: '12px 14px',
@@ -1622,7 +1656,7 @@ const ClientIntake = ({ user, onBack }) => {
             </p>
           )}
           <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-            <button type="button" onClick={() => setScheduleLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+            <button type="button" onClick={closeScheduleModal} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
             <button type="submit" disabled={savingSchedule} style={{ ...primaryButtonStyle(savingSchedule), flex: 1 }}>
               {savingSchedule ? 'Saving…' : 'Mark Scheduled'}
             </button>
@@ -1795,6 +1829,7 @@ const ClientIntake = ({ user, onBack }) => {
               value={altPaymentNote}
               onChange={(e) => setAltPaymentNote(e.target.value)}
               placeholder="e.g. Pays by check"
+              maxLength={140}
               required
             />
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>

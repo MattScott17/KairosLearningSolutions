@@ -318,11 +318,19 @@ const AdminRoomsTab = ({
   return (
     <div style={{ display: 'grid', gap: '24px' }}>
       {(error || success) && (
+        // Sticky, same reasoning as AdminPanel's own alert banners — the
+        // Admin Blocks/Upcoming Bookings lists below can run long, and an
+        // action taken on a row near the bottom must not leave this
+        // confirmation scrolled out of view above.
         <div style={{
           ...cardStyle,
+          position: 'sticky',
+          top: '12px',
+          zIndex: 20,
           border: `1px solid ${error ? '#fecaca' : '#bbf7d0'}`,
           backgroundColor: error ? '#fef2f2' : '#f0fdf4',
-          color: error ? '#b91c1c' : '#166534'
+          color: error ? '#b91c1c' : '#166534',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
         }}>
           {error || success}
         </div>

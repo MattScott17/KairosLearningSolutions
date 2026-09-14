@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useCallback } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import { formatHourLabel } from '../../services/roomsService';
 import { subscribeToSettings } from '../../services/settingsService';
 import { getTutorAvailability, updateTutorAvailability } from '../../services/tutorAvailabilityService';
@@ -39,7 +39,7 @@ const useIsMobile = () => {
  * an owner editing on a tutor's behalf (AdminTutorsTab) — employeeId is
  * always explicit, never assumed to be the logged-in user.
  */
-const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) => {
+const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, onDirtyChange }) => {
   const isMobile = useIsMobile();
   const [weeklyAvailability, setWeeklyAvailability] = useState(emptyWeeklyAvailability());
   const [subjects, setSubjects] = useState([]);
@@ -55,15 +55,24 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
   // rather than silently clobbering it — same bug class already fixed for
   // customer/employee rates elsewhere in this codebase.
   const [loadedUpdatedAt, setLoadedUpdatedAt] = useState(null);
+  // Snapshot of weeklyAvailability/subjects as of the last load/save, used
+  // to tell the parent (AdminTutorsTab, when this is mounted in owner-edit
+  // mode for one tutor at a time) whether there are unsaved edits before it
+  // unmounts this editor to show a different tutor — otherwise switching
+  // rows silently discards whatever wasn't saved yet.
+  const loadedSnapshotRef = useRef(null);
 
   const loadAvailability = useCallback(async () => {
     setLoading(true);
     setLoadError(false);
     try {
       const data = await getTutorAvailability(employeeId);
-      setWeeklyAvailability({ ...emptyWeeklyAvailability(), ...data.weeklyAvailability });
-      setSubjects(data.subjects || []);
+      const loadedWeekly = { ...emptyWeeklyAvailability(), ...data.weeklyAvailability };
+      const loadedSubjects = data.subjects || [];
+      setWeeklyAvailability(loadedWeekly);
+      setSubjects(loadedSubjects);
       setLoadedUpdatedAt(data.updatedAt || null);
+      loadedSnapshotRef.current = JSON.stringify({ weeklyAvailability: loadedWeekly, subjects: loadedSubjects });
     } catch (err) {
       // Do NOT fall back to an empty grid here — saving treats
       // weeklyAvailability/subjects as one merged unit, so silently
@@ -79,6 +88,28 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
   useEffect(() => {
     loadAvailability();
   }, [loadAvailability]);
+
+  // AdminTutorsTab passes a fresh inline function every render, so this
+  // can't be a plain dependency without the true-unmount effect below
+  // re-firing (and self-clobbering the dirty flag it just set) on every
+  // unrelated parent re-render — keep the latest callback in a ref instead
+  // and only depend on that ref's identity, which never changes.
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  useEffect(() => {
+    onDirtyChangeRef.current = onDirtyChange;
+  }, [onDirtyChange]);
+
+  useEffect(() => {
+    if (readOnly || loading) return;
+    const isDirty = loadedSnapshotRef.current !== null
+      && JSON.stringify({ weeklyAvailability, subjects }) !== loadedSnapshotRef.current;
+    onDirtyChangeRef.current?.(isDirty);
+  }, [weeklyAvailability, subjects, readOnly, loading]);
+
+  // Genuine unmount only (empty deps) — e.g. the parent switches to a
+  // different tutor after this one's edits were saved, or readOnly flips
+  // true — must not leave the parent thinking this tutor is still dirty.
+  useEffect(() => () => onDirtyChangeRef.current?.(false), []);
 
   useEffect(() => {
     // subscribeToSettings' onSnapshot fires immediately with the current
@@ -147,6 +178,11 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
       }
 
       await updateTutorAvailability(employeeId, { weeklyAvailability, subjects }, currentUser);
+      // Refresh the dirty-check baseline to what was just written — without
+      // this, the editor would still look "dirty" to the parent right after
+      // a successful save.
+      loadedSnapshotRef.current = JSON.stringify({ weeklyAvailability, subjects });
+      onDirtyChange?.(false);
       // Refresh the baseline used for the next staleness check — without
       // this, the next save would always see a "changed" updatedAt (the
       // one this save just wrote) and warn even though nothing else changed.

@@ -347,6 +347,14 @@ const Schedule = ({ user, onBack }) => {
       setError('Title is required.');
       return;
     }
+    if (!(Number(createForm.durationMinutes) > 0)) {
+      setError('Duration must be greater than 0 minutes.');
+      return;
+    }
+    if (createForm.recurrenceType === 'custom' && createForm.recurrenceDays.length === 0) {
+      setError('Pick at least one day for a custom recurring event.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -390,6 +398,19 @@ const Schedule = ({ user, onBack }) => {
 
   const submitEdit = async (scope) => {
     if (!selectedEvent) return;
+    // The Title input's `required` attribute doesn't reject whitespace-only
+    // text, and durationMinutes' min/step are soft UI hints only — nothing
+    // stops the field being cleared (Number('') === 0) or set negative
+    // before submit, which the create form already guards against but this
+    // one didn't.
+    if (!editForm.title.trim()) {
+      setError('Title is required.');
+      return;
+    }
+    if (!(Number(editForm.durationMinutes) > 0)) {
+      setError('Duration must be greater than 0 minutes.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
