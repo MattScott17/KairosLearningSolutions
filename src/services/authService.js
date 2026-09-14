@@ -202,8 +202,17 @@ export const restoreSession = async () => {
 
     return sanitizeUser(userSnap.id, userData);
   } catch (error) {
+    // A read/write above failing (offline device, cold-start timeout, a
+    // dropped kiosk wifi connection while the app was launching) is not the
+    // same thing as a session that's actually invalid — every genuine
+    // invalidation above (missing user/session, inactive account, claimed
+    // by another device) already clears storage itself before returning.
+    // Clearing it here too would force a perfectly valid, still-active
+    // session into a full PIN re-entry just because the very first network
+    // round-trip on launch hiccuped — leaving the app on the login screen
+    // is enough; the stored auth stays put so the next launch (or an
+    // eventual reconnect) can resume the session normally.
     console.error('Error restoring session:', error);
-    clearStoredAuth();
     return null;
   }
 };
