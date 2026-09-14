@@ -803,6 +803,17 @@ const ClientIntake = ({ user, onBack }) => {
     setAltPaymentError('');
   };
 
+  // Backdrop click, Escape, and Cancel all end up here — same reasoning as
+  // closeTourModal/closeScheduleModal: a typed note shouldn't vanish with
+  // no warning.
+  const closeAltPaymentModal = () => {
+    if (savingAltPayment) return;
+    if (altPaymentNote.trim() && !window.confirm('Discard this note?')) {
+      return;
+    }
+    setAltPaymentLead(null);
+  };
+
   const handleAltPaymentSubmit = async (e) => {
     e.preventDefault();
     if (savingAltPayment || !altPaymentNote.trim()) return;
@@ -1831,7 +1842,7 @@ const ClientIntake = ({ user, onBack }) => {
       {/* Alternate Payment Note Modal */}
       <Modal
         isOpen={!!altPaymentLead}
-        onClose={() => { if (!savingAltPayment) setAltPaymentLead(null); }}
+        onClose={closeAltPaymentModal}
         title="Log Alternate Payment"
         size="sm"
       >
@@ -1854,7 +1865,7 @@ const ClientIntake = ({ user, onBack }) => {
               required
             />
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" disabled={savingAltPayment} onClick={() => setAltPaymentLead(null)} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingAltPayment ? 0.6 : 1 }}>Cancel</button>
+              <button type="button" disabled={savingAltPayment} onClick={closeAltPaymentModal} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingAltPayment ? 0.6 : 1 }}>Cancel</button>
               <button type="submit" disabled={savingAltPayment} style={{ ...primaryButtonStyle(savingAltPayment), flex: 1 }}>
                 {savingAltPayment ? 'Saving…' : 'Save Note'}
               </button>

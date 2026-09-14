@@ -249,6 +249,25 @@ const Schedule = ({ user, onBack }) => {
     setRoomId('');
   };
 
+  // Backdrop click, Escape, the header ×, and the modal-level Cancel all
+  // route here while an occurrence edit is in progress — same discard-guard
+  // pattern as closeCreateModal above. editBaseline is what startEditing
+  // Occurrence loaded the form with, so any difference means real unsaved
+  // edits. Only relevant while editingOccurrence is true; otherwise there's
+  // nothing to discard and this behaves exactly like the plain closeDetail.
+  const closeDetailModal = () => {
+    if (editingOccurrence && editBaseline) {
+      const isDirty = editForm.title.trim() !== editBaseline.title
+        || editForm.color !== editBaseline.color
+        || String(editForm.startHour) !== String(editBaseline.startHour)
+        || String(editForm.durationMinutes) !== String(editBaseline.durationMinutes);
+      if (isDirty && !window.confirm('Discard your changes to this event?')) {
+        return;
+      }
+    }
+    closeDetail();
+  };
+
   const openDetail = (event) => {
     setSelectedEvent(event);
     setRoomId(event.roomId || '');
@@ -602,7 +621,7 @@ const Schedule = ({ user, onBack }) => {
       {/* Event Detail Modal — read-only for staff except the Reserve/Change/
           Remove Room control; owners additionally get Edit/Delete on
           freeform events. */}
-      <Modal isOpen={!!selectedEvent} onClose={closeDetail} title={selectedEvent ? EVENT_TYPE_LABELS[selectedEvent.type] : ''} size="sm">
+      <Modal isOpen={!!selectedEvent} onClose={closeDetailModal} title={selectedEvent ? EVENT_TYPE_LABELS[selectedEvent.type] : ''} size="sm">
         {selectedEvent && !editingOccurrence && (
           <div>
             <h4 style={{ fontSize: '17px', fontWeight: 700, margin: '0 0 6px' }}>{selectedEvent.title}</h4>
@@ -708,7 +727,23 @@ const Schedule = ({ user, onBack }) => {
             )}
 
             <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-              <button type="button" onClick={() => { setEditingOccurrence(false); setPendingSeriesAction(null); }} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+              <button
+                type="button"
+                onClick={() => {
+                  const isDirty = editBaseline && (
+                    editForm.title.trim() !== editBaseline.title
+                    || editForm.color !== editBaseline.color
+                    || String(editForm.startHour) !== String(editBaseline.startHour)
+                    || String(editForm.durationMinutes) !== String(editBaseline.durationMinutes)
+                  );
+                  if (isDirty && !window.confirm('Discard your changes to this event?')) return;
+                  setEditingOccurrence(false);
+                  setPendingSeriesAction(null);
+                }}
+                style={{ ...secondaryButtonStyle, flex: 1 }}
+              >
+                Cancel
+              </button>
               {!pendingSeriesAction && (
                 <button type="submit" disabled={saving} style={{ ...primaryButtonStyle(saving), flex: 1 }}>
                   {saving ? 'Saving…' : 'Save'}

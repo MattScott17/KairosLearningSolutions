@@ -559,6 +559,27 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
+  // Backdrop click, Escape, the header ×, and the Cancel button all end up
+  // here — this form has real typed edits (owner/notify emails, tutor
+  // subjects, API keys, pay period dates), so discarding them with no
+  // warning would repeat the exact gap round 33 fixed for the Edit Time
+  // Entry modal's comment field (see handleCloseEditEntry above).
+  const handleCloseSettingsModal = () => {
+    const isDirty = ownerEmail !== (settings?.ownerEmail || '')
+      || leadNotifyEmail !== (settings?.leadNotifyEmail || '')
+      || JSON.stringify(tutorSubjects) !== JSON.stringify(settings?.tutorSubjects || [])
+      || payPeriodStartDate !== (settings?.payPeriodStartDate || '2025-01-26')
+      || Number(payPeriodLengthDays) !== (settings?.payPeriodLengthDays || 14)
+      || resendApiKey.trim() !== ''
+      || quickbooksClientId.trim() !== ''
+      || quickbooksClientSecret.trim() !== '';
+
+    if (isDirty && !window.confirm('Discard these settings changes?')) {
+      return;
+    }
+    setShowSettingsModal(false);
+  };
+
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     // Both QuickBooks fields are required together — silently skipping the
@@ -752,6 +773,25 @@ const AdminPanel = ({ user, onBack }) => {
 
   const handleAddEntryFormChange = (field, value) => {
     setAddEntryForm(prev => ({ ...prev, [field]: value }));
+  };
+
+  // Backdrop click, Escape, the header ×, and the Cancel button all end up
+  // here — same reasoning as handleCloseEditEntry/handleCloseSettingsModal:
+  // an admin who picked an employee/date/times (or typed notes) before
+  // deciding to close shouldn't lose that with no warning.
+  const handleCloseAddEntryModal = () => {
+    const isDirty = addEntryForm.employeeId !== ''
+      || addEntryForm.studentId !== ''
+      || addEntryForm.type !== 'tutoring'
+      || addEntryForm.notes.trim() !== ''
+      || addEntryForm.date !== format(new Date(), 'yyyy-MM-dd')
+      || addEntryForm.clockIn !== '09:00'
+      || addEntryForm.clockOut !== '10:00';
+
+    if (isDirty && !window.confirm('Discard this manual time entry?')) {
+      return;
+    }
+    setShowAddEntryModal(false);
   };
 
   const handleCreateManualEntry = async () => {
@@ -2120,7 +2160,7 @@ const AdminPanel = ({ user, onBack }) => {
       {/* Settings Modal */}
       <Modal
         isOpen={showSettingsModal}
-        onClose={() => setShowSettingsModal(false)}
+        onClose={handleCloseSettingsModal}
         title="Admin Settings"
         size="md"
       >
@@ -2387,7 +2427,7 @@ const AdminPanel = ({ user, onBack }) => {
           <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
             <button
               type="button"
-              onClick={() => setShowSettingsModal(false)}
+              onClick={handleCloseSettingsModal}
               style={{ ...secondaryButtonStyle, flex: 1 }}
             >
               Cancel
@@ -2536,7 +2576,7 @@ const AdminPanel = ({ user, onBack }) => {
       {/* Add Manual Entry Modal */}
       <Modal
         isOpen={showAddEntryModal}
-        onClose={() => setShowAddEntryModal(false)}
+        onClose={handleCloseAddEntryModal}
         title="Add Manual Time Entry"
         size="lg"
       >
@@ -2686,7 +2726,7 @@ const AdminPanel = ({ user, onBack }) => {
           {/* Action Buttons */}
           <div style={{ display: 'flex', gap: '12px' }}>
             <button
-              onClick={() => setShowAddEntryModal(false)}
+              onClick={handleCloseAddEntryModal}
               style={{ ...secondaryButtonStyle, flex: 1 }}
             >
               Cancel
