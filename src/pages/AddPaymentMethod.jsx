@@ -185,8 +185,8 @@ const AddPaymentMethod = () => {
         </div>
 
         <div style={cardStyle}>
-          <button type="submit" disabled={submitting} style={primaryButtonStyle(submitting)}>
-            {submitting ? 'Saving…' : 'Save Payment Method'}
+          <button type="submit" disabled={submitting || !fieldsHandle} style={primaryButtonStyle(submitting || !fieldsHandle)}>
+            {submitting ? 'Saving…' : !fieldsHandle ? 'Loading payment form…' : 'Save Payment Method'}
           </button>
         </div>
       </form>

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { mountCardFields, mountBankFields } from '../services/quickbooksPaymentSdk';
 
 // Shared by the public /add-payment-method page and the staff phone-entry
@@ -69,9 +69,15 @@ const PaymentMethodFields = ({
   }
   const idPrefix = idPrefixRef.current;
   const handleRef = useRef(null);
+  // Tracks whether Intuit's hosted-fields script/iframes have finished
+  // loading — without this, the field containers render as empty bordered
+  // boxes for however long that external script takes on a slow
+  // connection, indistinguishable from a broken form.
+  const [mounting, setMounting] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
+    setMounting(true);
 
     const mount = async () => {
       try {
@@ -105,9 +111,13 @@ const PaymentMethodFields = ({
           return;
         }
         handleRef.current = handle;
+        setMounting(false);
         onReady(handle);
       } catch (err) {
-        if (!cancelled) onError(err);
+        if (!cancelled) {
+          setMounting(false);
+          onError(err);
+        }
       }
     };
     mount();
@@ -140,6 +150,12 @@ const PaymentMethodFields = ({
           Bank Account (ACH)
         </button>
       </div>
+
+      {mounting && (
+        <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '10px' }}>
+          Loading secure payment fields…
+        </p>
+      )}
 
       {paymentType === 'card' ? (
         <>

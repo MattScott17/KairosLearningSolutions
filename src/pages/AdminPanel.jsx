@@ -533,7 +533,7 @@ const AdminPanel = ({ user, onBack }) => {
     try {
       const result = await backfillPaymentMethodRequests(user);
       setSuccess(`Checked ${result.totalScheduledLeads} scheduled lead(s): sent ${result.requested} new payment-method request(s), skipped ${result.skipped} already covered.`);
-      setTimeout(() => setSuccess(''), 6000);
+      setTimeout(() => setSuccess(''), 5000);
     } catch (err) {
       console.error('Failed to backfill payment method requests:', err);
       setError(err.message || 'Failed to backfill payment method requests.');

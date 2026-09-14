@@ -2807,7 +2807,14 @@ exports.getFamilyPaymentStatus = onCall(async (request) => {
     const data = snap.exists ? snap.data() : {};
     statuses[uniqueEmails[index]] = {
       status: data.paymentMethodStatus || 'not_sent',
-      declinedNote: data.paymentDeclinedNote || null
+      declinedNote: data.paymentDeclinedNote || null,
+      // Surfaced so staff can answer "did the payment email actually go
+      // out" from the UI itself, instead of needing a developer to check
+      // Cloud Functions logs or the raw Firestore doc.
+      paymentLinkSentAt: data.paymentLinkSentAt || null,
+      paymentCompletedAt: data.paymentCompletedAt || null,
+      lastPaymentError: data.lastPaymentError || null,
+      lastPaymentErrorAt: data.lastPaymentErrorAt || null
     };
   });
   return { statuses };

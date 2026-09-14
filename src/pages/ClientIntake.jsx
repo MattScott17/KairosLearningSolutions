@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { formatDistanceToNow } from 'date-fns';
 import Modal from '../components/Modal';
 import { getSettings, updateSettings, subscribeToSettings, DEFAULT_LEAD_PHONE_SCRIPT } from '../services/settingsService';
 import { getAllTutorAvailability } from '../services/tutorAvailabilityService';
@@ -225,24 +226,29 @@ const ClientIntake = ({ user, onBack }) => {
   const [altPaymentLead, setAltPaymentLead] = useState(null);
   const [altPaymentNote, setAltPaymentNote] = useState('');
   const [savingAltPayment, setSavingAltPayment] = useState(false);
+  const [altPaymentError, setAltPaymentError] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
       const data = await listLeads(user);
-      setLeads(data);
 
       // Payment-on-file status lives per-family (keyed by contact email),
       // not per-lead — a batch lookup mirrors getStudentWaiverFlags's shape
-      // rather than one read per lead card.
+      // rather than one read per lead card. Fetched BEFORE setLeads (rather
+      // than setLeads immediately followed by an awaited fetch) so both
+      // states update together in one render — otherwise a family that
+      // genuinely has a payment method on file would briefly flash "No
+      // Payment Method on File" on every load/refresh, using the default
+      // fallback status while this second fetch was still in flight.
       const scheduledEmails = data
         .filter((lead) => lead.status === 'scheduled')
         .map((lead) => lead.contactEmail)
         .filter(Boolean);
-      if (scheduledEmails.length) {
-        const statuses = await getFamilyPaymentStatus(scheduledEmails, user);
-        setPaymentStatuses(statuses);
-      }
+      const statuses = scheduledEmails.length ? await getFamilyPaymentStatus(scheduledEmails, user) : null;
+
+      setLeads(data);
+      if (statuses) setPaymentStatuses(statuses);
     } catch (err) {
       console.error('Failed to load leads:', err);
       setError('Failed to load leads.');
@@ -453,7 +459,8 @@ const ClientIntake = ({ user, onBack }) => {
   // per-lead — two sibling leads under the same email show the same
   // status, since either one completing it covers the whole family.
   const getPaymentInfoForLead = (lead) => (
-    paymentStatuses[String(lead.contactEmail || '').trim().toLowerCase()] || { status: 'not_sent', declinedNote: null }
+    paymentStatuses[String(lead.contactEmail || '').trim().toLowerCase()]
+    || { status: 'not_sent', declinedNote: null, paymentLinkSentAt: null, paymentCompletedAt: null, lastPaymentError: null, lastPaymentErrorAt: null }
   );
 
   // The local paymentStatuses snapshot only updates on this tab's own
@@ -569,12 +576,14 @@ const ClientIntake = ({ user, onBack }) => {
   const openAltPaymentModal = (lead) => {
     setAltPaymentLead(lead);
     setAltPaymentNote('');
+    setAltPaymentError('');
   };
 
   const handleAltPaymentSubmit = async (e) => {
     e.preventDefault();
     if (savingAltPayment || !altPaymentNote.trim()) return;
     setSavingAltPayment(true);
+    setAltPaymentError('');
     try {
       await logAlternatePaymentMethod(altPaymentLead.id, altPaymentNote.trim(), user);
       setSuccess(`Noted alternate payment arrangement for ${altPaymentLead.contactName}.`);
@@ -582,7 +591,11 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to log alternate payment method:', err);
-      setError(err.message || 'Failed to save note.');
+      // Must be shown INSIDE the modal (a local error state), not the
+      // page-level banner — this modal renders on a full-viewport fixed
+      // overlay above everything else, so a page-level error underneath
+      // it is completely invisible while the modal stays open on failure.
+      setAltPaymentError(err.message || 'Failed to save note.');
     } finally {
       setSavingAltPayment(false);
     }
@@ -1080,29 +1093,58 @@ const ClientIntake = ({ user, onBack }) => {
                           ⚠ Waiver Not Signed
                         </div>
                       )}
-                      {status === 'scheduled' && (
-                        <div style={{
-                          display: 'inline-block',
-                          marginTop: '6px',
-                          marginLeft: '6px',
-                          padding: '3px 10px',
-                          borderRadius: '999px',
-                          backgroundColor: getPaymentInfoForLead(lead).status === 'completed'
-                            ? '#f0fdf4'
-                            : getPaymentInfoForLead(lead).status === 'declined_note' ? '#f3f4f6' : '#fffbeb',
-                          color: getPaymentInfoForLead(lead).status === 'completed'
-                            ? '#16a34a'
-                            : getPaymentInfoForLead(lead).status === 'declined_note' ? '#6b7280' : '#d97706',
-                          fontSize: '12px',
-                          fontWeight: 700
-                        }}>
-                          {getPaymentInfoForLead(lead).status === 'completed'
-                            ? '✅ Payment Method on File'
-                            : getPaymentInfoForLead(lead).status === 'declined_note'
-                              ? `💳 Alternate payment: ${getPaymentInfoForLead(lead).declinedNote || 'noted'}`
-                              : '💳 No Payment Method on File'}
-                        </div>
-                      )}
+                      {status === 'scheduled' && (() => {
+                        const paymentInfo = getPaymentInfoForLead(lead);
+                        // A relative-time subtext under the badge so staff can
+                        // answer "did the payment email actually go out" (and
+                        // when, or why it failed) from this page directly,
+                        // instead of needing a developer to check Cloud
+                        // Functions logs or the raw Firestore doc.
+                        const recentError = paymentInfo.lastPaymentErrorAt
+                          && (!paymentInfo.paymentLinkSentAt || paymentInfo.lastPaymentErrorAt > paymentInfo.paymentLinkSentAt);
+                        return (
+                          <>
+                            <div style={{
+                              display: 'inline-block',
+                              marginTop: '6px',
+                              marginLeft: '6px',
+                              padding: '3px 10px',
+                              borderRadius: '999px',
+                              backgroundColor: paymentInfo.status === 'completed'
+                                ? '#f0fdf4'
+                                : paymentInfo.status === 'declined_note' ? '#f3f4f6' : '#fffbeb',
+                              color: paymentInfo.status === 'completed'
+                                ? '#16a34a'
+                                : paymentInfo.status === 'declined_note' ? '#6b7280' : '#d97706',
+                              fontSize: '12px',
+                              fontWeight: 700
+                            }}>
+                              {paymentInfo.status === 'completed'
+                                ? '✅ Payment Method on File'
+                                : paymentInfo.status === 'declined_note'
+                                  ? `💳 Alternate payment: ${paymentInfo.declinedNote || 'noted'}`
+                                  : paymentInfo.status === 'sent'
+                                    ? '💳 Payment Method Link Sent'
+                                    : '💳 No Payment Method on File'}
+                            </div>
+                            {paymentInfo.status === 'completed' && paymentInfo.paymentCompletedAt && (
+                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: '#9ca3af' }}>
+                                Added {formatDistanceToNow(new Date(paymentInfo.paymentCompletedAt), { addSuffix: true })}
+                              </div>
+                            )}
+                            {paymentInfo.status === 'sent' && paymentInfo.paymentLinkSentAt && (
+                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: '#9ca3af' }}>
+                                Sent {formatDistanceToNow(new Date(paymentInfo.paymentLinkSentAt), { addSuffix: true })}
+                              </div>
+                            )}
+                            {recentError && (
+                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: '#dc2626' }}>
+                                Last attempt failed {formatDistanceToNow(new Date(paymentInfo.lastPaymentErrorAt), { addSuffix: true })}: {paymentInfo.lastPaymentError}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       {status === 'new' && (
@@ -1395,8 +1437,12 @@ const ClientIntake = ({ user, onBack }) => {
                 believed they'd cancelled it. */}
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
               <button type="button" disabled={savingPhoneEntry} onClick={() => setPhoneEntryLead(null)} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingPhoneEntry ? 0.6 : 1 }}>Cancel</button>
-              <button type="submit" disabled={savingPhoneEntry} style={{ ...primaryButtonStyle(savingPhoneEntry), flex: 1 }}>
-                {savingPhoneEntry ? 'Saving…' : 'Save Payment Method'}
+              <button
+                type="submit"
+                disabled={savingPhoneEntry || !phoneFieldsHandle}
+                style={{ ...primaryButtonStyle(savingPhoneEntry || !phoneFieldsHandle), flex: 1 }}
+              >
+                {savingPhoneEntry ? 'Saving…' : !phoneFieldsHandle ? 'Loading payment form…' : 'Save Payment Method'}
               </button>
             </div>
           </form>
@@ -1412,6 +1458,9 @@ const ClientIntake = ({ user, onBack }) => {
       >
         {altPaymentLead && (
           <form onSubmit={handleAltPaymentSubmit}>
+            {altPaymentError && (
+              <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{altPaymentError}</div>
+            )}
             <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '14px' }}>
               For {altPaymentLead.contactName} — a family can pay a different way, but we still note it so
               staff know something's arranged.
