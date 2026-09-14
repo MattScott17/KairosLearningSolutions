@@ -1113,15 +1113,23 @@ const AdminPanel = ({ user, onBack }) => {
         {/* Content Area */}
         <div style={{ padding: isMobile ? '16px' : '24px 32px' }}>
           {/* Alerts */}
+          {/* Sticky within the scrolling Main Content panel — payroll/employee/
+              student/account lists here can run long, and an action taken on
+              a row far down the list must not leave the admin unsure whether
+              it worked because the confirmation scrolled out of view above. */}
           {error && (
             <div style={{
+              position: 'sticky',
+              top: '12px',
+              zIndex: 20,
               marginBottom: '20px',
               padding: '12px 16px',
               backgroundColor: '#fef2f2',
               border: '1px solid #fecaca',
               borderRadius: '8px',
               color: '#dc2626',
-              fontSize: '14px'
+              fontSize: '14px',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
             }}>
               {error}
             </div>
@@ -1129,13 +1137,17 @@ const AdminPanel = ({ user, onBack }) => {
 
           {success && (
             <div style={{
+              position: 'sticky',
+              top: '12px',
+              zIndex: 20,
               marginBottom: '20px',
               padding: '12px 16px',
               backgroundColor: '#f0fdf4',
               border: '1px solid #bbf7d0',
               borderRadius: '8px',
               color: '#16a34a',
-              fontSize: '14px'
+              fontSize: '14px',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
             }}>
               {success}
             </div>

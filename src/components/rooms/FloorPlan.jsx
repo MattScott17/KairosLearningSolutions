@@ -48,7 +48,7 @@ const roomBoxStyle = (backgroundColor, clickable) => ({
   boxSizing: 'border-box'
 });
 
-const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack }) => {
+const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack, backLabel = 'Back' }) => {
   const [selectedRoomId, setSelectedRoomId] = useState(null);
   const [bookingRequest, setBookingRequest] = useState(null);
   const [tick, setTick] = useState(0);
@@ -173,7 +173,7 @@ const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack }) => {
               cursor: 'pointer'
             }}
           >
-            Back to PIN Login
+            {backLabel}
           </button>
         </div>
 

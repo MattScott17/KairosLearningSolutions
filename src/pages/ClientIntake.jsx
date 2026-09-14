@@ -880,13 +880,23 @@ const ClientIntake = ({ user, onBack }) => {
         </div>
 
         {(error || success) && (
+          // Sticky so it stays visible when an action taken on a lead card
+          // further down this long, single-page-scrolling list fires
+          // feedback — otherwise a staffer scrolled down would have no way
+          // to tell whether their click actually worked without scrolling
+          // back to the top.
           <div style={{
+            position: 'sticky',
+            top: '12px',
+            zIndex: 20,
             padding: '12px 16px',
             borderRadius: '8px',
             backgroundColor: error ? '#fef2f2' : '#f0fdf4',
+            border: error ? '1px solid #fecaca' : '1px solid #bbf7d0',
             color: error ? '#dc2626' : '#16a34a',
             fontSize: '14px',
-            fontWeight: 600
+            fontWeight: 600,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
           }}>
             {error || success}
           </div>

@@ -1,0 +1,41 @@
+- generic [ref=e1140]:
+  - generic [ref=e1141]:
+    - generic [ref=e1142]:
+      - generic [ref=e1143]: Mon, Sep 14
+      - generic [ref=e1144]:
+        - generic [ref=e1145]: 11:12
+        - generic [ref=e1146]: am
+      - generic [ref=e1147]:
+        - generic [ref=e1148]: Pay Period
+        - generic [ref=e1149]: Sep 6 - Sep 19
+    - generic [ref=e1150]:
+      - button "Room Settings" [ref=e1151] [cursor=pointer]:
+        - img [ref=e1152]
+        - text: Room Settings
+      - button "Back to Dashboard" [ref=e1153] [cursor=pointer]:
+        - img [ref=e1154]
+        - text: Back to Dashboard
+      - generic [ref=e1156]:
+        - img "Kairos Learning Solutions" [ref=e1157]
+        - paragraph [ref=e1158]: Admin Panel
+  - generic [ref=e1159]:
+    - generic [ref=e1160]:
+      - generic [ref=e1161]:
+        - button "Manage Employee Hours" [ref=e1162] [cursor=pointer]
+        - button "Rates" [ref=e1163] [cursor=pointer]
+        - button "Billing" [ref=e1164] [cursor=pointer]
+        - button "Students" [ref=e1165] [cursor=pointer]
+        - button "Accounts" [ref=e1166] [cursor=pointer]
+        - button "Tutors" [active] [ref=e1167] [cursor=pointer]
+      - generic [ref=e1168]:
+        - button "Email Report" [ref=e1170] [cursor=pointer]
+        - button "CSV" [ref=e1171] [cursor=pointer]
+        - button "Admin settings" [ref=e1172] [cursor=pointer]:
+          - img [ref=e1173]
+    - generic [ref=e1185]:
+      - heading "Tutor Availability" [level=3] [ref=e1186]
+      - generic [ref=e1189]:
+        - generic [ref=e1190]: ZZ Tutor Match Test
+        - generic [ref=e1191]:
+          - button "View availability for ZZ Tutor Match Test" [ref=e1192] [cursor=pointer]: View
+          - button "Edit" [ref=e1193] [cursor=pointer]

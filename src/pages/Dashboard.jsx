@@ -1319,6 +1319,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                 todayDate={getTodayInTimezone(roomTimezone)}
                 timezone={roomTimezone}
                 onBack={() => setCurrentView('clockIn')}
+                backLabel="Back to Clock In"
               />
             </div>
           )}

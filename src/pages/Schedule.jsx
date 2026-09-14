@@ -481,13 +481,22 @@ const Schedule = ({ user, onBack }) => {
         </div>
 
         {(error || success) && (
+          // Sticky, same reasoning as ClientIntake's banner — a room
+          // reservation or event action can be taken from a calendar event
+          // that's well down the page, so this needs to stay visible
+          // through a scroll rather than only appearing at the top.
           <div style={{
+            position: 'sticky',
+            top: '12px',
+            zIndex: 20,
             padding: '12px 16px',
             borderRadius: '8px',
             backgroundColor: error ? '#fef2f2' : '#f0fdf4',
+            border: error ? '1px solid #fecaca' : '1px solid #bbf7d0',
             color: error ? '#dc2626' : '#16a34a',
             fontSize: '14px',
-            fontWeight: 600
+            fontWeight: 600,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
           }}>
             {error || success}
           </div>

@@ -454,6 +454,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
             todayDate={getTodayInTimezone(roomTimezone)}
             timezone={roomTimezone}
             onBack={() => setRightPanel('pin')}
+            backLabel="Back to PIN Login"
           />
         )}
         </div>
