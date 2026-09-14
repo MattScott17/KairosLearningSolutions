@@ -72,6 +72,7 @@ const PaymentMethodFields = ({
     const mount = async () => {
       try {
         handleRef.current?.destroy();
+        handleRef.current = null;
         const handle = paymentType === 'card'
           ? await mountCardFields({
             number: `${idPrefix}-card-number`,

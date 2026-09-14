@@ -456,6 +456,25 @@ const ClientIntake = ({ user, onBack }) => {
     paymentStatuses[String(lead.contactEmail || '').trim().toLowerCase()] || { status: 'not_sent', declinedNote: null }
   );
 
+  // The local paymentStatuses snapshot only updates on this tab's own
+  // refresh()/actions — it can be stale if another staff member or the
+  // family themselves changed this family's status moments ago. The
+  // confirm() prompts below exist specifically to warn before overriding
+  // an already-'completed' family, so they must check the CURRENT status,
+  // not this possibly-stale local one, or they'd silently fail to warn in
+  // exactly the race they're meant to catch.
+  const fetchCurrentPaymentStatus = async (lead) => {
+    const email = String(lead.contactEmail || '').trim().toLowerCase();
+    if (!email) return getPaymentInfoForLead(lead).status;
+    try {
+      const statuses = await getFamilyPaymentStatus([email], user);
+      return statuses[email]?.status || 'not_sent';
+    } catch (err) {
+      console.error('Failed to refresh payment status before confirming:', err);
+      return getPaymentInfoForLead(lead).status;
+    }
+  };
+
   const handleResendPaymentLink = async (lead) => {
     // This is family-scoped, not lead-scoped — sending a new link resets
     // the WHOLE family's status, so a sibling's row elsewhere on this page
@@ -464,7 +483,8 @@ const ClientIntake = ({ user, onBack }) => {
     // QuickBooks — it adds a second payment method alongside the old one,
     // which staff should know before firing it on a family that doesn't
     // actually need a new card.
-    if (getPaymentInfoForLead(lead).status === 'completed' && !window.confirm(
+    const currentStatus = await fetchCurrentPaymentStatus(lead);
+    if (currentStatus === 'completed' && !window.confirm(
       `${lead.contactName}'s family already has a payment method on file. Sending a new link will ask them to add ANOTHER one (the old one stays on file in QuickBooks — it won't be removed automatically), and will also reset the "on file" status shown for any siblings. Continue?`
     )) {
       return;
@@ -483,10 +503,11 @@ const ClientIntake = ({ user, onBack }) => {
     }
   };
 
-  const openPhoneEntryModal = (lead) => {
+  const openPhoneEntryModal = async (lead) => {
     // Same "adds, doesn't replace" caveat as handleResendPaymentLink — see
     // its comment above.
-    if (getPaymentInfoForLead(lead).status === 'completed' && !window.confirm(
+    const currentStatus = await fetchCurrentPaymentStatus(lead);
+    if (currentStatus === 'completed' && !window.confirm(
       `${lead.contactName}'s family already has a payment method on file. Entering a new card will add ANOTHER one to QuickBooks (the old one won't be removed automatically). Continue?`
     )) {
       return;

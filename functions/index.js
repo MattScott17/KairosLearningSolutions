@@ -2305,9 +2305,10 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
       return { done: true, customerId: data.quickbooksCustomerId };
     }
     const claimedAt = data.customerCreationClaimedAt ? DateTime.fromISO(data.customerCreationClaimedAt) : null;
-    const claimIsFresh = claimedAt && DateTime.utc().diff(claimedAt, 'seconds').seconds < QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS;
+    const claimAgeSeconds = claimedAt ? DateTime.utc().diff(claimedAt, 'seconds').seconds : null;
+    const claimIsFresh = claimAgeSeconds !== null && claimAgeSeconds < QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS;
     if (claimIsFresh) {
-      return { done: false, inFlight: true };
+      return { done: false, inFlight: true, claimAgeSeconds };
     }
     transaction.set(familyRef, { customerCreationClaimedAt: DateTime.utc().toISO() }, { merge: true });
     return { done: false, inFlight: false };
@@ -2316,16 +2317,29 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
   if (claim.done) return claim.customerId;
 
   if (claim.inFlight) {
-    // Another call is already creating the customer — poll briefly for it
-    // to finish rather than racing to create a second one.
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+    // Another call is already creating the customer — poll for the REST of
+    // its claim TTL window, not just a fixed few seconds, before giving up
+    // and creating a duplicate. QuickBooks customer creation can
+    // legitimately take longer than a couple of seconds under load; a
+    // short fixed poll would make the claim's 30s TTL mostly decorative,
+    // since a second caller would almost always give up and create a
+    // duplicate well before that TTL actually expired.
+    const pollIntervalMs = 500;
+    const remainingMs = Math.max(0, (QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS - claim.claimAgeSeconds) * 1000);
+    const maxAttempts = Math.ceil(remainingMs / pollIntervalMs);
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
       const snap = await familyRef.get();
       const data = snap.exists ? snap.data() : {};
       if (data.quickbooksCustomerId) return data.quickbooksCustomerId;
+      // The claimant's own attempt already failed and cleared the claim
+      // (see the catch block below) — no need to keep waiting out the
+      // rest of its original TTL window.
+      if (!data.customerCreationClaimedAt) break;
     }
-    // The other call never finished (crashed, timed out) — fall through
-    // and create one ourselves rather than blocking indefinitely.
+    // The other call never finished within its claim window (crashed,
+    // timed out) — fall through and create one ourselves rather than
+    // blocking indefinitely.
   }
 
   const { accessToken, realmId } = await getValidQuickbooksAccessToken();
@@ -2475,6 +2489,15 @@ exports.attachPaymentMethodByToken = onCall(async (request) => {
     throw new HttpsError('failed-precondition', 'This payment link has expired. Please ask the office to send a new one.');
   }
 
+  // previousStatus must come from this SAME transactional read, not the
+  // earlier plain `family` read above — otherwise a rollback after a
+  // failed attach would restore a stale value. Concretely: a family
+  // staff already logged as 'declined_note' can still submit through a
+  // still-valid link (only 'completed'/'attaching' block the claim); if
+  // the attach then fails, hardcoding the rollback to 'sent' would
+  // silently erase that 'declined_note' status even though the note text
+  // itself remains in Firestore, leaving the UI badge just wrong.
+  let previousStatus = family.paymentMethodStatus || null;
   const claimed = await db.runTransaction(async (transaction) => {
     const freshSnap = await transaction.get(familyRef);
     const freshData = freshSnap.exists ? freshSnap.data() : {};
@@ -2485,6 +2508,7 @@ exports.attachPaymentMethodByToken = onCall(async (request) => {
     ) {
       return false;
     }
+    previousStatus = freshData.paymentMethodStatus || null;
     transaction.update(familyRef, { paymentMethodStatus: 'attaching' });
     return true;
   });
@@ -2498,9 +2522,10 @@ exports.attachPaymentMethodByToken = onCall(async (request) => {
       || await ensureQuickbooksCustomerForFamily(email, family.contactName, family.contactPhone);
     await attachPaymentMethodToQuickbooksCustomer(customerId, trimmedIntuitToken, trimmedPaymentType);
   } catch (error) {
-    // Roll the transient claim back so a retry (or a fresh resend) isn't
+    // Roll the transient claim back to whatever it actually was before
+    // (not a hardcoded 'sent'), so a retry (or a fresh resend) isn't
     // permanently blocked by a status that never resolved.
-    await familyRef.set({ paymentMethodStatus: 'sent' }, { merge: true }).catch((rollbackError) => {
+    await familyRef.set({ paymentMethodStatus: previousStatus }, { merge: true }).catch((rollbackError) => {
       console.error(`Failed to roll back payment status for family ${email} after attach failure:`, rollbackError);
     });
     await recordPinAttemptResult(rateLimitKey, 'payment_attach', false);
