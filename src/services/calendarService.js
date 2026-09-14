@@ -1,6 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
-import { getCurrentDeviceId } from './authService';
+import { staffAuthArgs as authArgs } from './authService';
 
 // calendarEvents/calendarEventSeries have no direct client read/write
 // access (firestore.rules) — they mirror leads data, so every operation
@@ -11,13 +11,9 @@ const updateCalendarEventCallable = httpsCallable(functions, 'updateCalendarEven
 const deleteCalendarEventCallable = httpsCallable(functions, 'deleteCalendarEvent');
 const reserveEventRoomSlotCallable = httpsCallable(functions, 'reserveEventRoomSlot');
 
-// Matches leadsService.js's authArgs shape exactly — any logged-in user
-// (not gated to owner client-side; each callable enforces its own
-// authorization server-side via getAuthorizedOwner or getAuthorizedStaff).
-const authArgs = (currentUser) => ({
-  ownerUserId: currentUser?.id || null,
-  deviceId: currentUser ? getCurrentDeviceId() : null
-});
+// authArgs (imported above as staffAuthArgs): any logged-in user, not
+// gated to owner client-side — each callable enforces its own
+// authorization server-side via getAuthorizedOwner or getAuthorizedStaff.
 
 export const listCalendarEvents = async (currentUser) => {
   const response = await listCalendarEventsCallable(authArgs(currentUser));

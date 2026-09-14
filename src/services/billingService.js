@@ -3,7 +3,7 @@ import { collection, getDocs } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { format } from 'date-fns';
 import { DateTime } from 'luxon';
-import { getCurrentDeviceId } from './authService';
+import { ownerAuthArgs } from './authService';
 
 const DEFAULT_TIMEZONE = 'America/New_York';
 
@@ -48,8 +48,7 @@ export const updateCustomerRate = async (studentId, studentName, rate, parentEma
       studentName,
       rate,
       parentEmail,
-      ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-      deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+      ...ownerAuthArgs(currentUser)
     });
     return response.data;
   } catch (error) {

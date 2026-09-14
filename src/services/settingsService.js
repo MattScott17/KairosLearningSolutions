@@ -1,7 +1,7 @@
 import { db, functions } from '../firebase/config';
 import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { getCurrentDeviceId } from './authService';
+import { ownerAuthArgs } from './authService';
 
 const SETTINGS_DOC = 'appSettings';
 const SETTINGS_COLLECTION = 'settings';
@@ -88,8 +88,7 @@ export const updateSettings = async (settings) => {
 export const updateResendApiKey = async (apiKey, currentUser) => {
   await updateResendApiKeyCallable({
     apiKey,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
 };
 
@@ -97,15 +96,13 @@ export const updateQuickbooksCredentials = async (clientId, clientSecret, curren
   await updateQuickbooksCredentialsCallable({
     clientId,
     clientSecret,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
 };
 
 export const getQuickbooksAuthUrl = async (currentUser) => {
   const response = await getQuickbooksAuthUrlCallable({
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
   return response.data.url;
 };

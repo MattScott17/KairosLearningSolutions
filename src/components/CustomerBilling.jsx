@@ -11,6 +11,7 @@ import {
 import { getAllEntries } from '../services/timeEntriesService';
 import { getActiveStudents } from '../services/studentsService';
 import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV } from '../services/customerEmailService';
+import { downloadCSV } from '../services/emailService';
 
 const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
   const [loading, setLoading] = useState(false);
@@ -199,16 +200,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   const handleExportCSV = () => {
     try {
       const csv = generateCustomerBillingCSV(studentBilling);
-      // Prepend a UTF-8 BOM so Excel doesn't mangle accented/non-Latin characters.
-      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(blob);
-      link.setAttribute('href', url);
-      link.setAttribute('download', `customer-billing-${format(weekRange.start, 'yyyy-MM-dd')}.csv`);
-      link.style.visibility = 'hidden';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      downloadCSV(csv, `customer-billing-${format(weekRange.start, 'yyyy-MM-dd')}.csv`);
       onSuccess('CSV exported successfully!');
     } catch {
       onError('Failed to export CSV');

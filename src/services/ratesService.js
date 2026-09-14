@@ -1,7 +1,7 @@
 import { db, functions } from '../firebase/config';
 import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { getCurrentDeviceId } from './authService';
+import { ownerAuthArgs } from './authService';
 
 const RATES_COLLECTION = 'rates';
 
@@ -50,8 +50,7 @@ export const updateEmployeeRates = async (employeeId, tutoringRate, teachingRate
       tutoringRate,
       teachingRate,
       adminRate,
-      ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-      deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+      ...ownerAuthArgs(currentUser)
     });
     return response.data;
   } catch (error) {

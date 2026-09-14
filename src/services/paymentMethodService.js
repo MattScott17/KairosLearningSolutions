@@ -1,6 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
-import { getCurrentDeviceId } from './authService';
+import { staffAuthArgs as authArgs } from './authService';
 
 // getPaymentLinkContext/attachPaymentMethodByToken are public, unauthenticated
 // callables — the link token itself is the authorization, matching
@@ -13,11 +13,6 @@ const logAlternatePaymentMethodCallable = httpsCallable(functions, 'logAlternate
 const resendPaymentMethodLinkCallable = httpsCallable(functions, 'resendPaymentMethodLink');
 const getFamilyPaymentStatusCallable = httpsCallable(functions, 'getFamilyPaymentStatus');
 const backfillPaymentMethodRequestsCallable = httpsCallable(functions, 'backfillPaymentMethodRequests');
-
-const authArgs = (currentUser) => ({
-  ownerUserId: currentUser?.id || null,
-  deviceId: currentUser ? getCurrentDeviceId() : null
-});
 
 export const getPaymentLinkContext = async (token) => {
   const response = await getPaymentLinkContextCallable({ token });

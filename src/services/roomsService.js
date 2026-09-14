@@ -9,7 +9,7 @@ import {
   where
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { getCurrentDeviceId } from './authService';
+import { staffAuthArgs, ownerAuthArgs } from './authService';
 
 const ROOM_RESERVATIONS_COLLECTION = 'roomReservations';
 const ROOM_BLOCK_RULES_COLLECTION = 'roomBlockRules';
@@ -242,8 +242,7 @@ export const cancelRoomReservation = async ({ bookingId, pin, currentUser }) => 
   const response = await cancelRoomReservationCallable({
     bookingId,
     pin,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -270,8 +269,7 @@ export const createRoomBlockRule = async ({
     startDate,
     endDate,
     adminPin,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
 
   return response.data;
@@ -281,8 +279,7 @@ export const deleteRoomBlockRule = async ({ ruleId, adminPin, currentUser }) => 
   const response = await deleteRoomBlockRuleCallable({
     ruleId,
     adminPin,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
   return response.data;
 };

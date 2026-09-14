@@ -1,6 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
-import { getCurrentDeviceId } from './authService';
+import { staffAuthArgs as authArgs } from './authService';
 
 // leads has no direct client read/write access (firestore.rules) — every
 // operation goes through one of these owner-gated callables instead of a
@@ -14,13 +14,6 @@ const markLeadTourScheduledCallable = httpsCallable(functions, 'markLeadTourSche
 const markLeadLostCallable = httpsCallable(functions, 'markLeadLost');
 const reactivateLeadCallable = httpsCallable(functions, 'reactivateLead');
 const confirmLeadSchedulingCallable = httpsCallable(functions, 'confirmLeadScheduling');
-
-// Matches the ownerUserId/deviceId shape every other owner-gated callable in
-// this app uses (see authService.js's deactivateAccount/reactivateAccount).
-const authArgs = (currentUser) => ({
-  ownerUserId: currentUser?.id || null,
-  deviceId: currentUser ? getCurrentDeviceId() : null
-});
 
 export const listLeads = async (currentUser) => {
   const response = await listLeadsCallable(authArgs(currentUser));

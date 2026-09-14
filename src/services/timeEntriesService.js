@@ -13,7 +13,7 @@ import {
 import { httpsCallable } from 'firebase/functions';
 import { format, isAfter, isBefore } from 'date-fns';
 import { DateTime } from 'luxon';
-import { getCurrentDeviceId } from './authService';
+import { getCurrentDeviceId, ownerAuthArgs } from './authService';
 
 const TIME_ENTRIES_COLLECTION = 'timeEntries';
 const deleteTimeEntryCallable = httpsCallable(functions, 'deleteTimeEntry');
@@ -270,8 +270,7 @@ export const deleteTimeEntry = async (entryId, reason, currentUser) => {
   const response = await deleteTimeEntryCallable({
     entryId,
     reason,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -288,8 +287,7 @@ export const editTimeEntry = async (entryId, updates, comment, editedBy, current
     comment,
     editedBy,
     adminPin,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -450,8 +448,7 @@ export const createManualEntry = async (params, currentUser) => {
     clockOut: params.clockOut,
     notes: params.notes,
     createdBy: params.createdBy,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
   return response.data;
 };

@@ -319,6 +319,30 @@ export const logout = async (userId, options = {}) => {
 
 export const getCurrentDeviceId = () => getDeviceId();
 
+// Shared shape every session-authorized Cloud Functions callable expects
+// for its ownerUserId/deviceId args. Previously redefined identically (by
+// convention/comment, not a shared import) as a local `authArgs` helper in
+// leadsService.js, calendarService.js, paymentMethodService.js, and
+// waiverService.js, plus inlined 6 more times in this file — ~10 copies of
+// an authorization-critical shape kept in sync by hand, with no compiler
+// signal if a future change (e.g. adding a request id) missed one.
+export const staffAuthArgs = (currentUser) => ({
+  ownerUserId: currentUser?.id || null,
+  deviceId: currentUser ? getCurrentDeviceId() : null
+});
+
+// Same shape, but only stamps an identity when the session is actually an
+// owner — used by callables that are owner-only server-side regardless, so
+// a non-owner's id/device would just be rejected there; passing null here
+// instead keeps the client from asserting an identity the server wouldn't
+// accept. Was duplicated inline ~12 times across billingService.js,
+// ratesService.js, roomsService.js, customerEmailService.js,
+// timeEntriesService.js, settingsService.js, and resendService.js.
+export const ownerAuthArgs = (currentUser) => ({
+  ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+  deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+});
+
 export const isAdmin = (user) => {
   return user && user.role === 'owner';
 };
@@ -344,8 +368,7 @@ export const getAllAccounts = async () => {
 export const deactivateAccount = async (userId, currentUser) => {
   const response = await deactivateAccountCallable({
     userId,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -353,8 +376,7 @@ export const deactivateAccount = async (userId, currentUser) => {
 export const reactivateAccount = async (userId, currentUser) => {
   const response = await reactivateAccountCallable({
     userId,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -364,8 +386,7 @@ export const resetUserPin = async (userId, newPin, currentUser) => {
     const response = await resetUserPinCallable({
       userId,
       newPin,
-      ownerUserId: currentUser?.id || null,
-      deviceId: currentUser ? getCurrentDeviceId() : null
+      ...staffAuthArgs(currentUser)
     });
     return response.data;
   } catch (error) {
@@ -381,8 +402,7 @@ export const setTutorStatus = async (userId, isTutor, currentUser) => {
   const response = await setTutorStatusCallable({
     userId,
     isTutor,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -391,8 +411,7 @@ export const updateAccountEmail = async (userId, email, currentUser) => {
   const response = await updateAccountEmailCallable({
     userId,
     email,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -405,8 +424,7 @@ export const updateAccountName = async (userId, name, currentUser) => {
   const response = await updateAccountNameCallable({
     accountId: userId,
     name,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };
