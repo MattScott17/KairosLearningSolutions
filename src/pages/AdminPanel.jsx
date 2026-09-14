@@ -668,11 +668,15 @@ const AdminPanel = ({ user, onBack }) => {
   };
 
   const handleExportCSV = () => {
-    const csv = generateCSV(entries);
-    const filename = `timesheet_${format(payPeriod.start, 'yyyy-MM-dd')}_to_${format(addDays(payPeriod.end, -1), 'yyyy-MM-dd')}.csv`;
-    downloadCSV(csv, filename);
-    setSuccess('CSV exported successfully!');
-    setTimeout(() => setSuccess(''), 3000);
+    try {
+      const csv = generateCSV(entries);
+      const filename = `timesheet_${format(payPeriod.start, 'yyyy-MM-dd')}_to_${format(addDays(payPeriod.end, -1), 'yyyy-MM-dd')}.csv`;
+      downloadCSV(csv, filename);
+      setSuccess('CSV exported successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch {
+      setError('Failed to export CSV. Nothing was downloaded — please try again.');
+    }
   };
 
   const handleDownloadHistoricalCSV = async (period) => {

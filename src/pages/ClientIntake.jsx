@@ -193,6 +193,32 @@ const dangerButtonStyle = {
   cursor: 'pointer'
 };
 
+// The New Lead form is filled out live on a phone call, so losing it to
+// something the staffer didn't choose — the tab getting backgrounded long
+// enough for the browser/OS to discard and later reload it, or this
+// component remounting mid-call — would throw away real intake data with no
+// warning at all (the beforeunload guard below only covers a deliberate
+// close/navigate). Persisting to localStorage on every change lets the form
+// restore itself the moment the component mounts again.
+const INTAKE_DRAFT_STORAGE_KEY = 'timekiosk_newLeadDraft';
+
+const loadIntakeDraft = () => {
+  try {
+    const raw = localStorage.getItem(INTAKE_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    // Only pull in known fields — never trust arbitrary stored keys into state.
+    const restored = { ...EMPTY_INTAKE_FORM };
+    Object.keys(EMPTY_INTAKE_FORM).forEach((field) => {
+      if (typeof parsed[field] === 'string') restored[field] = parsed[field];
+    });
+    return restored;
+  } catch {
+    return null;
+  }
+};
+
 const ClientIntake = ({ user, onBack }) => {
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -208,8 +234,12 @@ const ClientIntake = ({ user, onBack }) => {
   const [activeTutors, setActiveTutors] = useState([]);
   const [tutorAvailability, setTutorAvailability] = useState([]);
 
-  const [intakeForm, setIntakeForm] = useState(EMPTY_INTAKE_FORM);
+  const [intakeForm, setIntakeForm] = useState(() => loadIntakeDraft() || EMPTY_INTAKE_FORM);
   const [savingIntake, setSavingIntake] = useState(false);
+  // Whether the initial state above actually came from a restored draft —
+  // captured once at mount so the notice below doesn't reappear as the user
+  // types (intakeForm changes on every keystroke).
+  const [restoredIntakeDraft] = useState(() => Boolean(loadIntakeDraft()));
 
   const [tourLead, setTourLead] = useState(null);
   const [tourAt, setTourAt] = useState('');
@@ -322,6 +352,13 @@ const ClientIntake = ({ user, onBack }) => {
     return unsubscribe;
   }, []);
 
+  useEffect(() => {
+    if (restoredIntakeDraft) {
+      setSuccess('Restored your in-progress New Lead form from before this page reloaded.');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const loadTutorRoster = useCallback(async () => {
     try {
       const [accounts, availability] = await Promise.all([getAllAccounts(), getAllTutorAvailability()]);
@@ -367,11 +404,31 @@ const ClientIntake = ({ user, onBack }) => {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [hasUnsavedIntakeForm]);
 
+  // Keep the draft in localStorage in sync so a background-discarded tab (or
+  // this component remounting) can restore exactly what was typed — see
+  // loadIntakeDraft's comment above.
+  useEffect(() => {
+    try {
+      if (hasUnsavedIntakeForm) {
+        localStorage.setItem(INTAKE_DRAFT_STORAGE_KEY, JSON.stringify(intakeForm));
+      } else {
+        localStorage.removeItem(INTAKE_DRAFT_STORAGE_KEY);
+      }
+    } catch {
+      // Private-browsing/quota errors here shouldn't break the form itself.
+    }
+  }, [intakeForm, hasUnsavedIntakeForm]);
+
   const handleBackClick = () => {
     if (hasUnsavedIntakeForm && !window.confirm(
       'You have an unsaved New Lead form. Leave this page and discard it?'
     )) {
       return;
+    }
+    try {
+      localStorage.removeItem(INTAKE_DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore — nothing user-visible depends on this succeeding.
     }
     onBack();
   };

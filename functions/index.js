@@ -4698,8 +4698,24 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
       throw new HttpsError('not-found', 'Lead not found.');
     }
     const leadData = leadSnap.data();
+    // Retry path: a previous call already committed the 'scheduled' status
+    // for this exact tutor/time but never got as far as recording that the
+    // client confirmation email went out (network drop, Resend outage, or
+    // any error thrown after the transaction below but before
+    // confirmationEmailSentAt got set). Without this branch, retrying after
+    // such a failure hits the "no longer in a state that can be confirmed"
+    // error below even though the family may never have actually been
+    // notified — the owner would have no clean way to get that email sent.
+    if (
+      leadData.status === 'scheduled'
+      && !leadData.confirmationEmailSentAt
+      && leadData.scheduledAt === trimmedScheduledAt
+      && (leadData.scheduledTutorId || null) === (trimmedTutorId || null)
+    ) {
+      return { claimed: true, resending: true, lead: leadData };
+    }
     if (leadData.status !== 'new' && leadData.status !== 'waiver_sent') {
-      return { claimed: false, lead: leadData };
+      return { claimed: false, resending: false, lead: leadData };
     }
     transaction.update(leadRef, {
       status: 'scheduled',
@@ -4709,7 +4725,7 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
       scheduledAt: trimmedScheduledAt,
       confirmedAt: now
     });
-    return { claimed: true, lead: leadData };
+    return { claimed: true, resending: false, lead: leadData };
   });
 
   if (!claimed) {
@@ -4742,6 +4758,14 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
     toEmail: lead.contactEmail,
     subject: `You're booked: ${lead.studentName} with ${trimmedTutor}`,
     htmlBody: clientHtmlBody
+  });
+  // Recorded so a subsequent call (the retry branch above) can tell this
+  // email already went out and skip re-sending it, rather than the only
+  // record of success being "the function didn't throw" to a caller who
+  // may never have seen that response (tab closed, connection dropped
+  // right after Resend accepted it).
+  await leadRef.update({ confirmationEmailSentAt: new Date().toISOString() }).catch((updateError) => {
+    console.error(`Failed to record confirmation email send timestamp for lead ${trimmedLeadId}:`, updateError);
   });
 
   let tutorNotified = false;
