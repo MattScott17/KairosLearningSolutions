@@ -28,6 +28,7 @@ import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, set
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
+import { cardStyle, inputStyle } from '../styles/common';
 
 const AdminPanel = ({ user, onBack }) => {
   const [entries, setEntries] = useState([]);
@@ -929,22 +930,6 @@ const AdminPanel = ({ user, onBack }) => {
     backgroundColor: '#f3f4f6',
     color: '#374151',
     border: '1px solid #d1d5db'
-  };
-
-  const cardStyle = {
-    backgroundColor: 'white',
-    borderRadius: '12px',
-    padding: '20px',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-  };
-
-  const inputStyle = {
-    width: '100%',
-    padding: '12px 16px',
-    border: '1px solid #d1d5db',
-    borderRadius: '8px',
-    fontSize: '16px',
-    boxSizing: 'border-box'
   };
 
   return (

@@ -1,7 +1,10 @@
 import { useState, useEffect } from 'react';
 import { getWaiverSigningContext, signWaiverByToken } from '../services/waiverService';
 import KairosLogo from '../components/KairosLogo';
+import { inputStyle as sharedInputStyle, labelStyle } from '../styles/common';
 
+// SignWaiver has its own cardStyle (wider padding + maxWidth to center the
+// form) rather than the shared one used elsewhere.
 const cardStyle = {
   backgroundColor: 'white',
   borderRadius: '12px',
@@ -11,23 +14,13 @@ const cardStyle = {
   margin: '0 auto'
 };
 
+// This form stacks label/input pairs directly inside a card with no `gap`
+// on the surrounding container, so marginBottom here still does real
+// vertical-rhythm work between fields — kept as a local override rather
+// than baked into the shared constant.
 const inputStyle = {
-  width: '100%',
-  padding: '12px 14px',
-  border: '1px solid #d1d5db',
-  borderRadius: '8px',
-  fontSize: '16px',
-  boxSizing: 'border-box',
-  outline: 'none',
+  ...sharedInputStyle,
   marginBottom: '14px'
-};
-
-const labelStyle = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 600,
-  color: '#374151',
-  marginBottom: '6px'
 };
 
 const paragraphStyle = { fontSize: '14px', color: '#374151', lineHeight: 1.6, marginBottom: '12px' };

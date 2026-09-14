@@ -17,6 +17,7 @@ import {
 } from '../services/roomsService';
 import { getSettings } from '../services/settingsService';
 import { isAdmin } from '../services/authService';
+import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 
 const localizer = luxonLocalizer(DateTime, { firstDayOfWeek: 1 }); // Monday-first, matching this app's DAYS convention elsewhere
 
@@ -51,31 +52,6 @@ const EVENT_COLORS = [
   { value: '#d97706', label: 'Orange' },
   { value: '#dc2626', label: 'Red' }
 ];
-
-const cardStyle = {
-  backgroundColor: 'white',
-  borderRadius: '12px',
-  padding: '20px',
-  boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-};
-
-const inputStyle = {
-  width: '100%',
-  padding: '12px 14px',
-  border: '1px solid #d1d5db',
-  borderRadius: '8px',
-  fontSize: '16px',
-  boxSizing: 'border-box',
-  outline: 'none'
-};
-
-const labelStyle = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 600,
-  color: '#374151',
-  marginBottom: '6px'
-};
 
 const primaryButtonStyle = (disabled) => ({
   padding: '14px 18px',

@@ -1,14 +1,6 @@
 import { useState } from 'react';
 import TutorAvailabilityEditor from './TutorAvailabilityEditor';
-
-// Matches AdminPanel.jsx's local cardStyle exactly, so admin tab cards look
-// consistent — AdminPanel doesn't export it, so this is kept in sync by hand.
-const cardStyle = {
-  backgroundColor: 'white',
-  borderRadius: '12px',
-  padding: '20px',
-  boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-};
+import { cardStyle } from '../../styles/common';
 
 /**
  * Owner-only view of every active tutor's availability and subjects, so an

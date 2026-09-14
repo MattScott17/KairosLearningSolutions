@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { format, addDays } from 'date-fns';
 import { getEmployeeEntries, getCurrentPayPeriod } from '../services/timeEntriesService';
 import { getEmployeeRates } from '../services/ratesService';
+import { cardStyle } from '../styles/common';
 
 // `settings` is passed down from Dashboard.jsx, which already keeps it
 // live via subscribeToSettings — this component used to do its own
@@ -85,13 +86,6 @@ const PayPeriodOverview = ({ employeeId, settings }) => {
   useEffect(() => {
     loadStats();
   }, [employeeId, loadStats]);
-
-  const cardStyle = {
-    backgroundColor: 'white',
-    borderRadius: '12px',
-    padding: '20px',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-  };
 
   if (loading || (!payPeriod && !error)) {
     return (

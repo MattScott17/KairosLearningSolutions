@@ -12,6 +12,7 @@ import { getAllEntries } from '../services/timeEntriesService';
 import { getActiveStudents } from '../services/studentsService';
 import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV } from '../services/customerEmailService';
 import { downloadCSV } from '../services/emailService';
+import { cardStyle, inputStyle } from '../styles/common';
 
 const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
   const [loading, setLoading] = useState(false);
@@ -207,13 +208,6 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     }
   };
 
-  const cardStyle = {
-    backgroundColor: 'white',
-    borderRadius: '12px',
-    padding: '20px',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-  };
-
   const actionBtnStyle = (bg) => ({
     padding: '10px 16px',
     borderRadius: '8px',
@@ -227,16 +221,6 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     textAlign: 'center',
     opacity: loading ? 0.6 : 1
   });
-
-  const inputStyle = {
-    width: '100%',
-    padding: '10px 12px',
-    border: '1px solid #d1d5db',
-    borderRadius: '8px',
-    fontSize: '16px',
-    boxSizing: 'border-box',
-    outline: 'none'
-  };
 
   const billingEntries = Object.values(studentBilling);
 

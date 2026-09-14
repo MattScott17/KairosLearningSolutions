@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { mountCardFields, mountBankFields } from '../services/quickbooksPaymentSdk';
+import { inputStyle as sharedInputStyle, labelStyle } from '../styles/common';
 
 // Shared by the public /add-payment-method page and the staff phone-entry
 // modal — one form, one mount lifecycle, instead of two hand-copied
@@ -9,23 +10,13 @@ import { mountCardFields, mountBankFields } from '../services/quickbooksPaymentS
 // never a card number, CVC, or bank account/routing number.
 let mountCounter = 0;
 
+// This form stacks label/input pairs directly with no `gap` on the
+// surrounding container, so marginBottom here still does real
+// vertical-rhythm work between fields — kept as a local override rather
+// than baked into the shared constant.
 const inputStyle = {
-  width: '100%',
-  padding: '12px 14px',
-  border: '1px solid #d1d5db',
-  borderRadius: '8px',
-  fontSize: '16px',
-  boxSizing: 'border-box',
-  outline: 'none',
+  ...sharedInputStyle,
   marginBottom: '14px'
-};
-
-const labelStyle = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 600,
-  color: '#374151',
-  marginBottom: '6px'
 };
 
 // minHeight 44px meets Apple/Google's minimum recommended touch target —
