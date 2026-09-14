@@ -1,6 +1,6 @@
 const admin = require('firebase-admin');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { DateTime } = require('luxon');
 const { RRule } = require('rrule');
 const crypto = require('crypto');
@@ -41,6 +41,15 @@ const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
 const APP_BASE_URL = 'https://kairostimetracker.web.app';
 const WAIVER_SIGN_TOKEN_TTL_DAYS = 15;
 const STUDENTS_WAIVERS_COLLECTION = 'studentWaivers';
+const FAMILIES_COLLECTION = 'families';
+const PAYMENT_LINK_TOKEN_TTL_DAYS = 15;
+const QUICKBOOKS_OAUTH_SCOPE = 'com.intuit.quickbooks.accounting com.intuit.quickbooks.payment';
+const QUICKBOOKS_OAUTH_CALLBACK_URL = 'https://us-central1-kairostimetracker.cloudfunctions.net/quickbooksOAuthCallback';
+const QUICKBOOKS_AUTH_BASE_URL = 'https://appcenter.intuit.com/connect/oauth2';
+const QUICKBOOKS_TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
+const QUICKBOOKS_API_BASE_URL = 'https://quickbooks.api.intuit.com';
+const QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS = 120;
+const QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS = 30;
 
 const DEFAULT_TIMEZONE = 'America/New_York';
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
@@ -2067,6 +2076,907 @@ exports.updateQuickbooksCredentials = onCall(async (request) => {
   return { success: true };
 });
 
+// Owner-only. Builds the Intuit consent-screen URL and generates a
+// short-lived CSRF `state` value, stored in secureSettings and validated
+// by quickbooksOAuthCallback below before any token exchange — closes the
+// replay/forged-callback window an authorization-code flow would
+// otherwise have.
+exports.getQuickbooksAuthUrl = onCall(async (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const secureSnap = await getSecureSettingsRef().get();
+  const secureData = secureSnap.exists ? secureSnap.data() : {};
+  if (!secureData.quickbooksClientId) {
+    throw new HttpsError('failed-precondition', 'QuickBooks Client ID/Secret haven\'t been configured yet.');
+  }
+
+  const state = crypto.randomUUID();
+  await getSecureSettingsRef().set({ quickbooksOAuthState: state }, { merge: true });
+
+  const params = new URLSearchParams({
+    client_id: secureData.quickbooksClientId,
+    scope: QUICKBOOKS_OAUTH_SCOPE,
+    redirect_uri: QUICKBOOKS_OAUTH_CALLBACK_URL,
+    response_type: 'code',
+    state
+  });
+
+  return { url: `${QUICKBOOKS_AUTH_BASE_URL}?${params.toString()}` };
+});
+
+// PUBLIC — Intuit redirects the owner's browser here via a GET request
+// after they approve (or deny) the consent screen; there is no way for a
+// callable function to receive that, so this must be an onRequest HTTP
+// function, not onCall. The `state` param is the only thing standing in
+// for auth here — validated against the value getQuickbooksAuthUrl stored,
+// then immediately cleared so it can't be replayed. Never throws back to
+// the browser as a raw error; always redirects to the app with a
+// success/failure indicator, since this is a top-level browser navigation,
+// not an API call a frontend can catch.
+exports.quickbooksOAuthCallback = onRequest(async (req, res) => {
+  const { code, realmId, state } = req.query;
+
+  try {
+    // Check-and-invalidate the CSRF state atomically, so two
+    // near-simultaneous requests carrying the same captured state (e.g. a
+    // replayed callback URL) can't both pass the check before either write
+    // lands — only the transaction that actually clears the stored state
+    // wins.
+    const secureData = await db.runTransaction(async (transaction) => {
+      const secureSnap = await transaction.get(getSecureSettingsRef());
+      const freshData = secureSnap.exists ? secureSnap.data() : {};
+      if (!state || !freshData.quickbooksOAuthState || state !== freshData.quickbooksOAuthState) {
+        return null;
+      }
+      transaction.set(getSecureSettingsRef(), { quickbooksOAuthState: null }, { merge: true });
+      return freshData;
+    });
+    if (!secureData) {
+      res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=invalid_state`);
+      return;
+    }
+
+    if (!code || !realmId) {
+      res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=missing_code`);
+      return;
+    }
+
+    const basicAuth = Buffer.from(`${secureData.quickbooksClientId}:${secureData.quickbooksClientSecret}`).toString('base64');
+    const tokenResponse = await fetch(QUICKBOOKS_TOKEN_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basicAuth}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json'
+      },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: String(code),
+        redirect_uri: QUICKBOOKS_OAUTH_CALLBACK_URL
+      })
+    });
+
+    if (!tokenResponse.ok) {
+      const errorBody = await tokenResponse.text();
+      console.error('QuickBooks token exchange failed:', errorBody);
+      res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=token_exchange_failed`);
+      return;
+    }
+
+    const tokenData = await tokenResponse.json();
+    const expiresAt = DateTime.utc().plus({ seconds: tokenData.expires_in }).toISO();
+
+    await getSecureSettingsRef().set({
+      quickbooksAccessToken: tokenData.access_token,
+      quickbooksRefreshToken: tokenData.refresh_token,
+      quickbooksRealmId: String(realmId),
+      quickbooksTokenExpiresAt: expiresAt
+    }, { merge: true });
+    await getSettingsRef().set({ hasQuickbooksConnection: true }, { merge: true });
+
+    res.redirect(`${APP_BASE_URL}/?quickbooksConnected=true`);
+  } catch (error) {
+    console.error('QuickBooks OAuth callback failed:', error);
+    res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=internal_error`);
+  }
+});
+
+// Internal helper — every function that talks to QuickBooks routes
+// through this rather than reading secureSettings' access token directly.
+// Fast path: if the stored token isn't near expiry, return it as-is with
+// no network call. Otherwise, refresh via Intuit's token endpoint and
+// persist the new pair — but only inside a transaction that re-checks the
+// stored refresh token still matches what was read before the network
+// call, the same pre-read-then-compare-and-swap pattern sendWaiverEmail
+// uses for its resend race. Intuit rotates the refresh token on every use,
+// so two near-simultaneous callers both refreshing with the same
+// (about-to-be-invalidated) token would otherwise leave one caller's
+// result silently clobbered — this closes that without needing a
+// distributed lock: the loser just uses the winner's already-valid result.
+const getValidQuickbooksAccessToken = async () => {
+  const secureSnap = await getSecureSettingsRef().get();
+  const secureData = secureSnap.exists ? secureSnap.data() : {};
+  if (!secureData.quickbooksAccessToken || !secureData.quickbooksRefreshToken || !secureData.quickbooksRealmId) {
+    throw new HttpsError('failed-precondition', 'QuickBooks is not connected yet.');
+  }
+
+  const expiresAt = secureData.quickbooksTokenExpiresAt ? DateTime.fromISO(secureData.quickbooksTokenExpiresAt) : null;
+  const stillValid = expiresAt && expiresAt.minus({ seconds: QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS }) > DateTime.utc();
+  if (stillValid) {
+    return { accessToken: secureData.quickbooksAccessToken, realmId: secureData.quickbooksRealmId };
+  }
+
+  const previousRefreshToken = secureData.quickbooksRefreshToken;
+  const basicAuth = Buffer.from(`${secureData.quickbooksClientId}:${secureData.quickbooksClientSecret}`).toString('base64');
+  const refreshResponse = await fetch(QUICKBOOKS_TOKEN_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basicAuth}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json'
+    },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: previousRefreshToken
+    })
+  });
+
+  if (!refreshResponse.ok) {
+    const errorBody = await refreshResponse.text();
+    throw new HttpsError('internal', `Failed to refresh QuickBooks access token: ${errorBody}`);
+  }
+  const refreshData = await refreshResponse.json();
+  const newExpiresAt = DateTime.utc().plus({ seconds: refreshData.expires_in }).toISO();
+
+  return db.runTransaction(async (transaction) => {
+    const freshSnap = await transaction.get(getSecureSettingsRef());
+    const freshData = freshSnap.exists ? freshSnap.data() : {};
+    if (freshData.quickbooksRefreshToken !== previousRefreshToken) {
+      // Another caller already refreshed first — their result is already
+      // stored and valid; use it instead of persisting ours.
+      return { accessToken: freshData.quickbooksAccessToken, realmId: freshData.quickbooksRealmId };
+    }
+    transaction.set(getSecureSettingsRef(), {
+      quickbooksAccessToken: refreshData.access_token,
+      quickbooksRefreshToken: refreshData.refresh_token,
+      quickbooksTokenExpiresAt: newExpiresAt
+    }, { merge: true });
+    return { accessToken: refreshData.access_token, realmId: freshData.quickbooksRealmId };
+  });
+};
+
+// A family (one adult, potentially multiple children) is identified by
+// its contact email, trimmed + lowercased — the same durable identity
+// signal this app already uses elsewhere (e.g. Mailchimp sync). Valid as
+// a Firestore document ID since email addresses can't contain "/". Two
+// genuinely different families sharing a contact email (a typo, a shared
+// work email) would incorrectly merge under this model — an accepted,
+// low-likelihood risk consistent with how this app already trusts contact
+// email as an identity signal elsewhere.
+const normalizeFamilyEmail = (email) => String(email || '').trim().toLowerCase();
+const getFamilyRef = (email) => db.collection(FAMILIES_COLLECTION).doc(normalizeFamilyEmail(email));
+
+const createQuickbooksCustomer = async (accessToken, realmId, displayName, contactEmail, contactPhone) => {
+  const response = await fetch(`${QUICKBOOKS_API_BASE_URL}/v3/company/${realmId}/customer?minorversion=65`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    body: JSON.stringify({
+      DisplayName: displayName,
+      PrimaryEmailAddr: contactEmail ? { Address: contactEmail } : undefined,
+      PrimaryPhone: contactPhone ? { FreeFormNumber: contactPhone } : undefined
+    })
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    const isDuplicateName = errorBody.includes('Duplicate Name Exists');
+    const error = new Error(`QuickBooks customer creation failed: ${errorBody}`);
+    error.isDuplicateName = isDuplicateName;
+    throw error;
+  }
+
+  const data = await response.json();
+  return data.Customer.Id;
+};
+
+// Best-effort caller (from the booking paths) never sees a partially-built
+// family doc: this claims intent via a Firestore transaction BEFORE the
+// external QuickBooks API call, not just after. findOrCreateStudentForLead
+// can dedupe two different leads onto the same family via a shared
+// contact email, so two near-simultaneous bookings for that family could
+// otherwise both see "no quickbooksCustomerId yet" and both create a
+// QuickBooks customer, orphaning a duplicate — the same claim-then-act
+// reasoning this app already applies to the waiver double-submit race,
+// bounding this to a rare, self-healing worst case (one duplicate
+// customer, requiring manual cleanup in QuickBooks) instead of leaving it
+// unhandled.
+const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhone) => {
+  const familyRef = getFamilyRef(email);
+
+  const claim = await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(familyRef);
+    const data = snap.exists ? snap.data() : {};
+    if (data.quickbooksCustomerId) {
+      return { done: true, customerId: data.quickbooksCustomerId };
+    }
+    const claimedAt = data.customerCreationClaimedAt ? DateTime.fromISO(data.customerCreationClaimedAt) : null;
+    const claimAgeSeconds = claimedAt ? DateTime.utc().diff(claimedAt, 'seconds').seconds : null;
+    const claimIsFresh = claimAgeSeconds !== null && claimAgeSeconds < QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS;
+    if (claimIsFresh) {
+      return { done: false, inFlight: true, claimAgeSeconds };
+    }
+    transaction.set(familyRef, { customerCreationClaimedAt: DateTime.utc().toISO() }, { merge: true });
+    return { done: false, inFlight: false };
+  });
+
+  if (claim.done) return claim.customerId;
+
+  if (claim.inFlight) {
+    // Another call is already creating the customer — poll for the REST of
+    // its claim TTL window, not just a fixed few seconds, before giving up
+    // and creating a duplicate. QuickBooks customer creation can
+    // legitimately take longer than a couple of seconds under load; a
+    // short fixed poll would make the claim's 30s TTL mostly decorative,
+    // since a second caller would almost always give up and create a
+    // duplicate well before that TTL actually expired.
+    // Capped well below the claim's own 30s TTL: this poll runs inside a
+    // caller (attachPaymentMethodByToken, attachPaymentMethodForLead, or
+    // resendPaymentMethodLink) that still has real QuickBooks API calls to
+    // make afterward, all under Cloud Functions' default 60s timeout — a
+    // poll that used the FULL remaining TTL could eat half that budget by
+    // itself. Falling through to create a (rare, self-healing) duplicate
+    // customer sooner is a better trade than risking the whole request
+    // timing out.
+    const pollIntervalMs = 500;
+    const maxPollMs = 15000;
+    const remainingMs = Math.min(maxPollMs, Math.max(0, (QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS - claim.claimAgeSeconds) * 1000));
+    const maxAttempts = Math.ceil(remainingMs / pollIntervalMs);
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+      const snap = await familyRef.get();
+      const data = snap.exists ? snap.data() : {};
+      if (data.quickbooksCustomerId) return data.quickbooksCustomerId;
+      // The claimant's own attempt already failed and cleared the claim
+      // (see the catch block below) — no need to keep waiting out the
+      // rest of its original TTL window.
+      if (!data.customerCreationClaimedAt) break;
+    }
+    // The other call never finished within its claim window (crashed,
+    // timed out) — fall through and create one ourselves rather than
+    // blocking indefinitely.
+  }
+
+  const { accessToken, realmId } = await getValidQuickbooksAccessToken();
+  // QuickBooks' Customer DisplayName has a documented 500-char max; without
+  // a cap here, an overlong name (bad paste, data-entry mistake) would
+  // otherwise reach createQuickbooksCustomer and fail with a raw error
+  // that surfaces to the caller as an opaque "internal" failure. Capped
+  // well under 500 to leave room for the " (email)" suffix the duplicate-
+  // name retry below appends.
+  const trimmedName = (String(contactName || '').trim() || 'Unnamed Contact').slice(0, 400);
+  let customerId;
+  try {
+    customerId = await createQuickbooksCustomer(accessToken, realmId, trimmedName, email, contactPhone);
+  } catch (error) {
+    if (error.isDuplicateName) {
+      // Two different families can genuinely share a common name — retry
+      // once with the contact email appended to disambiguate.
+      customerId = await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`.slice(0, 500), email, contactPhone);
+    } else {
+      await familyRef.set({ customerCreationClaimedAt: null }, { merge: true });
+      throw error;
+    }
+  }
+
+  await familyRef.set({ quickbooksCustomerId: customerId, customerCreationClaimedAt: null }, { merge: true });
+  return customerId;
+};
+
+const QUICKBOOKS_PAYMENTS_API_BASE_URL = 'https://api.intuit.com';
+
+// Attaches an already-tokenized card or bank account (from Intuit's Web
+// Payments SDK, run client-side on either the public payment page or the
+// staff phone-entry page) to a QuickBooks customer as a payment method on
+// file. `intuitToken` is a short-lived, single-use token Intuit's own SDK
+// produced — never a raw card number, CVV, or bank routing/account number;
+// this function (and every caller of it) must never receive or handle
+// those directly, only this token.
+//
+// ADDITIVE, NOT A REPLACE: this only ever POSTs a new card/bank account —
+// it never looks up or removes whatever was already on file. Once staff
+// can call this on a family that already has a completed payment method
+// (attachPaymentMethodForLead/resendPaymentMethodLink both now allow this,
+// as a deliberate "update" action), a family can end up with two payment
+// methods on file in QuickBooks: the stale one and the new one. Nothing
+// in this codebase currently deactivates/deletes the old one — that would
+// require QuickBooks Payments' list/delete-payment-method endpoints,
+// which (like this attach endpoint) should be verified against the live
+// connected account's actual API surface before being implemented. Until
+// then, staff should be told (see ClientIntake.jsx's confirm() prompts
+// before these actions) that "updating" a payment method here does not
+// remove the old one from QuickBooks.
+const attachPaymentMethodToQuickbooksCustomer = async (customerId, intuitToken, type) => {
+  const { accessToken } = await getValidQuickbooksAccessToken();
+  const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
+
+  const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'Request-Id': crypto.randomUUID()
+    },
+    body: JSON.stringify({ token: intuitToken })
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Failed to attach payment method to QuickBooks customer: ${errorBody}`);
+  }
+
+  return response.json();
+};
+
+const getFamilyByPaymentLinkToken = async (token) => {
+  const snap = await db.collection(FAMILIES_COLLECTION).where('paymentLinkToken', '==', token).limit(1).get();
+  return snap.empty ? null : snap.docs[0];
+};
+
+// PUBLIC — same token-is-the-authorization model as getWaiverSigningContext.
+// Rate-limited by IP the same way, since this is one of this app's few
+// unauthenticated endpoints.
+exports.getPaymentLinkContext = onCall(async (request) => {
+  const { token } = request.data || {};
+  const trimmedToken = String(token || '').trim();
+
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await assertPinAttemptsAllowed(rateLimitKey, 'payment_link_context');
+
+  if (!trimmedToken || trimmedToken.length > 100) {
+    await recordPinAttemptResult(rateLimitKey, 'payment_link_context', false);
+    return { status: 'not_found' };
+  }
+
+  const familyDoc = await getFamilyByPaymentLinkToken(trimmedToken);
+  if (!familyDoc) {
+    await recordPinAttemptResult(rateLimitKey, 'payment_link_context', false);
+    return { status: 'not_found' };
+  }
+  await recordPinAttemptResult(rateLimitKey, 'payment_link_context', true);
+
+  const family = familyDoc.data();
+  if (family.paymentMethodStatus === 'completed') {
+    return { status: 'already_completed' };
+  }
+  if (!family.paymentLinkTokenExpiresAt || DateTime.fromISO(family.paymentLinkTokenExpiresAt) <= DateTime.utc()) {
+    return { status: 'expired' };
+  }
+
+  return {
+    status: 'ok',
+    contactName: family.contactName || '',
+    contactEmail: familyDoc.id
+  };
+});
+
+// PUBLIC — same token-is-the-authorization model as signWaiverByToken,
+// including the claim-then-act transition (via a transient 'attaching'
+// status) to close the double-submit race, and the same IP-based rate
+// limiting/field-length bounds.
+// timeoutSeconds bumped above the 60s default: this can wait out an
+// in-flight QuickBooks-customer-creation claim (up to 15s, see
+// ensureQuickbooksCustomerForFamily) AND make two real QuickBooks API
+// calls (customer creation, payment method attach) in the same request —
+// the default budget is too tight for that worst case.
+exports.attachPaymentMethodByToken = onCall({ timeoutSeconds: 120 }, async (request) => {
+  const { token, intuitToken, paymentType } = request.data || {};
+
+  const trimmedToken = String(token || '').trim();
+  const trimmedIntuitToken = String(intuitToken || '').trim();
+  const trimmedPaymentType = String(paymentType || '').trim();
+  if (
+    !trimmedToken || !trimmedIntuitToken ||
+    (trimmedPaymentType !== 'card' && trimmedPaymentType !== 'ach')
+  ) {
+    throw new HttpsError('invalid-argument', 'A valid token, payment token, and payment type are required.');
+  }
+  if (trimmedToken.length > 100 || trimmedIntuitToken.length > 500) {
+    throw new HttpsError('invalid-argument', 'One or more fields is too long.');
+  }
+
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await assertPinAttemptsAllowed(rateLimitKey, 'payment_attach');
+
+  const familyDoc = await getFamilyByPaymentLinkToken(trimmedToken);
+  if (!familyDoc) {
+    await recordPinAttemptResult(rateLimitKey, 'payment_attach', false);
+    throw new HttpsError('not-found', 'This payment link is no longer valid.');
+  }
+  const family = familyDoc.data();
+  const email = familyDoc.id;
+  const familyRef = getFamilyRef(email);
+
+  if (family.paymentMethodStatus === 'completed') {
+    throw new HttpsError('failed-precondition', 'A payment method has already been added.');
+  }
+  if (!family.paymentLinkTokenExpiresAt || DateTime.fromISO(family.paymentLinkTokenExpiresAt) <= DateTime.utc()) {
+    throw new HttpsError('failed-precondition', 'This payment link has expired. Please ask the office to send a new one.');
+  }
+
+  // previousStatus must come from this SAME transactional read, not the
+  // earlier plain `family` read above — otherwise a rollback after a
+  // failed attach would restore a stale value. Concretely: a family
+  // staff already logged as 'declined_note' can still submit through a
+  // still-valid link (only 'completed'/'attaching' block the claim); if
+  // the attach then fails, hardcoding the rollback to 'sent' would
+  // silently erase that 'declined_note' status even though the note text
+  // itself remains in Firestore, leaving the UI badge just wrong.
+  let previousStatus = family.paymentMethodStatus || null;
+  const claimed = await db.runTransaction(async (transaction) => {
+    const freshSnap = await transaction.get(familyRef);
+    const freshData = freshSnap.exists ? freshSnap.data() : {};
+    if (
+      freshData.paymentMethodStatus === 'completed' ||
+      freshData.paymentMethodStatus === 'attaching' ||
+      freshData.paymentLinkToken !== trimmedToken
+    ) {
+      return false;
+    }
+    previousStatus = freshData.paymentMethodStatus || null;
+    transaction.update(familyRef, { paymentMethodStatus: 'attaching' });
+    return true;
+  });
+  if (!claimed) {
+    await recordPinAttemptResult(rateLimitKey, 'payment_attach', false);
+    throw new HttpsError('failed-precondition', 'A payment method has already been added, or this link is no longer valid.');
+  }
+
+  try {
+    const customerId = family.quickbooksCustomerId
+      || await ensureQuickbooksCustomerForFamily(email, family.contactName, family.contactPhone);
+    await attachPaymentMethodToQuickbooksCustomer(customerId, trimmedIntuitToken, trimmedPaymentType);
+  } catch (error) {
+    // Roll the transient claim back to whatever it actually was before
+    // (not a hardcoded 'sent'), so a retry (or a fresh resend) isn't
+    // permanently blocked by a status that never resolved. Also record
+    // WHY, so a family/staff report of "something went wrong" weeks later
+    // is diagnosable from Firestore alone, after Cloud Functions logs have
+    // rolled off.
+    await familyRef.set({
+      paymentMethodStatus: previousStatus,
+      lastPaymentError: String(error?.message || error).slice(0, 500),
+      lastPaymentErrorAt: DateTime.utc().toISO()
+    }, { merge: true }).catch((rollbackError) => {
+      console.error(`Failed to roll back payment status for family ${email} after attach failure:`, rollbackError);
+    });
+    await recordPinAttemptResult(rateLimitKey, 'payment_attach', false);
+    throw error;
+  }
+
+  await recordPinAttemptResult(rateLimitKey, 'payment_attach', true);
+  await familyRef.set({ paymentMethodStatus: 'completed', paymentCompletedAt: DateTime.utc().toISO() }, { merge: true });
+
+  return { success: true };
+});
+
+// Staff-gated phone-entry equivalent of attachPaymentMethodByToken — same
+// underlying attach logic and the same hard constraint that only an
+// Intuit-issued token (never raw card/bank data) ever reaches this
+// function, just authenticated by PIN/session instead of a link token.
+// Same timeoutSeconds reasoning as attachPaymentMethodByToken above.
+exports.attachPaymentMethodForLead = onCall({ timeoutSeconds: 120 }, async (request) => {
+  const { leadId, intuitToken, paymentType, pin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  const trimmedIntuitToken = String(intuitToken || '').trim();
+  const trimmedPaymentType = String(paymentType || '').trim();
+  if (
+    !trimmedLeadId || !trimmedIntuitToken ||
+    (trimmedPaymentType !== 'card' && trimmedPaymentType !== 'ach')
+  ) {
+    throw new HttpsError('invalid-argument', 'A valid leadId, payment token, and payment type are required.');
+  }
+
+  const leadSnap = await getLeadRef(trimmedLeadId).get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  const lead = leadSnap.data();
+  const email = normalizeFamilyEmail(lead.contactEmail);
+  if (!email) {
+    throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
+  }
+
+  const familyRef = getFamilyRef(email);
+  const familySnap = await familyRef.get();
+  const family = familySnap.exists ? familySnap.data() : {};
+
+  // Same claim-then-act transition as attachPaymentMethodByToken — without
+  // it, a double-click (or two staff members) could both read "not
+  // completed yet" and both attach a separate payment method to the same
+  // QuickBooks customer. Unlike attachPaymentMethodByToken (a family's own
+  // public link, which must refuse a second submission once completed),
+  // staff explicitly choosing "Enter Card by Phone" for an already-
+  // completed family is a deliberate update (e.g. their card on file
+  // expired or they want to switch cards) — only 'attaching' itself is
+  // blocked, to prevent a genuine concurrent double-submit. The rollback
+  // value on failure must come from the SAME fresh read the transaction
+  // claimed against, not an earlier non-transactional read — otherwise a
+  // status written by someone else (e.g. staff logging a 'declined_note')
+  // in the gap between the two reads would be silently discarded by the
+  // rollback.
+  let previousStatus = family.paymentMethodStatus || null;
+  const claimed = await db.runTransaction(async (transaction) => {
+    const freshSnap = await transaction.get(familyRef);
+    const freshData = freshSnap.exists ? freshSnap.data() : {};
+    if (freshData.paymentMethodStatus === 'attaching') {
+      return false;
+    }
+    previousStatus = freshData.paymentMethodStatus || null;
+    transaction.set(familyRef, { paymentMethodStatus: 'attaching' }, { merge: true });
+    return true;
+  });
+  if (!claimed) {
+    throw new HttpsError('failed-precondition', 'Another attempt is already in progress for this family — please wait a moment and try again.');
+  }
+
+  try {
+    const customerId = family.quickbooksCustomerId
+      || await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+    await attachPaymentMethodToQuickbooksCustomer(customerId, trimmedIntuitToken, trimmedPaymentType);
+  } catch (error) {
+    await familyRef.set({
+      paymentMethodStatus: previousStatus,
+      lastPaymentError: String(error?.message || error).slice(0, 500),
+      lastPaymentErrorAt: DateTime.utc().toISO()
+    }, { merge: true }).catch((rollbackError) => {
+      console.error(`Failed to roll back payment status for family ${email} after phone-entry attach failure:`, rollbackError);
+    });
+    throw error;
+  }
+
+  await familyRef.set({
+    paymentMethodStatus: 'completed',
+    paymentCompletedAt: DateTime.utc().toISO(),
+    contactName: lead.contactName || family.contactName || null
+  }, { merge: true });
+
+  return { success: true };
+});
+
+// Owner-only. Logs a free-text note when a family wants to pay a
+// different way — purely informational, no QuickBooks payment method
+// involved.
+exports.logAlternatePaymentMethod = onCall(async (request) => {
+  const { leadId, note, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  const trimmedNote = String(note || '').trim();
+  if (!trimmedLeadId || !trimmedNote) {
+    throw new HttpsError('invalid-argument', 'leadId and note are required.');
+  }
+  if (trimmedNote.length > 500) {
+    throw new HttpsError('invalid-argument', 'Note is too long.');
+  }
+
+  const leadSnap = await getLeadRef(trimmedLeadId).get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  const email = normalizeFamilyEmail(leadSnap.data().contactEmail);
+  if (!email) {
+    throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
+  }
+
+  await getFamilyRef(email).set({
+    paymentMethodStatus: 'declined_note',
+    paymentDeclinedNote: trimmedNote
+  }, { merge: true });
+
+  return { success: true };
+});
+
+// Owner-only. Force-sends a fresh payment-method link (e.g. after the
+// original one expired) — mirrors sendWaiverEmail's resend behavior:
+// Also doubles as staff's way to ask a family for a NEW payment method even
+// after one was already completed (e.g. their card on file expired, or they
+// want to switch cards) — an intentional owner action, unlike a family's own
+// public link submission, which must still refuse once already completed.
+// Same timeoutSeconds reasoning as attachPaymentMethodByToken above — this
+// also opportunistically calls ensureQuickbooksCustomerForFamily.
+exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request) => {
+  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  if (!trimmedLeadId) {
+    throw new HttpsError('invalid-argument', 'leadId is required.');
+  }
+
+  const leadSnap = await getLeadRef(trimmedLeadId).get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  const lead = leadSnap.data();
+  const email = normalizeFamilyEmail(lead.contactEmail);
+  if (!email) {
+    throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
+  }
+
+  const familyRef = getFamilyRef(email);
+  const preReadSnap = await familyRef.get();
+  const preReadData = preReadSnap.exists ? preReadSnap.data() : {};
+  if (preReadData.paymentMethodStatus === 'attaching') {
+    throw new HttpsError('failed-precondition', 'A payment method submission is already in progress for this family — please wait a moment and try again.');
+  }
+
+  // Same reasoning as ensureFamilyPaymentMethodRequested — pre-creating the
+  // customer here is opportunistic; attachPaymentMethodByToken creates one
+  // lazily at submit time if it's still missing, so a failure here (e.g.
+  // QuickBooks not connected yet) must not block staff from sending the
+  // link itself.
+  try {
+    await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+  } catch (customerError) {
+    console.error(`Could not pre-create a QuickBooks customer for ${email} (will retry when they submit):`, customerError);
+  }
+
+  // Captures the token as it stood before this call started, then commits
+  // the new one only if that hasn't changed in the meantime — closes the
+  // race where two near-simultaneous "Resend" clicks would otherwise both
+  // send a real email, leaving the first recipient with an already-dead
+  // link (same pattern as sendWaiverEmail's resend guard).
+  const previousToken = preReadData.paymentLinkToken || null;
+  const paymentLinkToken = crypto.randomUUID();
+  const paymentLinkTokenExpiresAt = DateTime.utc().plus({ days: PAYMENT_LINK_TOKEN_TTL_DAYS }).toISO();
+  const claimed = await db.runTransaction(async (transaction) => {
+    const freshSnap = await transaction.get(familyRef);
+    const freshData = freshSnap.exists ? freshSnap.data() : {};
+    if (
+      freshData.paymentMethodStatus === 'attaching' ||
+      (freshData.paymentLinkToken || null) !== previousToken
+    ) {
+      return false;
+    }
+    transaction.set(familyRef, {
+      paymentMethodStatus: 'sent',
+      paymentLinkToken,
+      paymentLinkTokenExpiresAt,
+      contactName: lead.contactName || freshData.contactName || null
+    }, { merge: true });
+    return true;
+  });
+  if (!claimed) {
+    throw new HttpsError('failed-precondition', 'A payment method submission is already in progress, or this link was just resent — please refresh and try again.');
+  }
+
+  try {
+    const emailResult = await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+    // Persisted so "did this actually send" is answerable from Firestore
+    // alone weeks later, after Cloud Functions logs have rolled off.
+    await familyRef.set({
+      paymentLinkSentAt: DateTime.utc().toISO(),
+      paymentLinkResendMessageId: emailResult?.id || null
+    }, { merge: true }).catch((logError) => {
+      console.error(`Failed to record payment link send timestamp for family ${email}:`, logError);
+    });
+  } catch (error) {
+    // Restore exactly what was there before this resend, rather than
+    // blanking it, since it may have been a still-valid earlier token or a
+    // 'declined_note' — a failed send must not leave the family looking
+    // like a link went out, or silently erase a prior state.
+    await familyRef.set({
+      paymentMethodStatus: preReadData.paymentMethodStatus || null,
+      paymentLinkToken: preReadData.paymentLinkToken || null,
+      paymentLinkTokenExpiresAt: preReadData.paymentLinkTokenExpiresAt || null,
+      lastPaymentError: String(error?.message || error).slice(0, 500),
+      lastPaymentErrorAt: DateTime.utc().toISO()
+    }, { merge: true }).catch((rollbackError) => {
+      console.error(`Failed to roll back payment status for family ${email} after resend failure:`, rollbackError);
+    });
+    throw error;
+  }
+
+  return { success: true };
+});
+
+// Staff-gated batch read, mirroring getStudentWaiverFlags's shape — lets
+// ClientIntake.jsx render a payment-status badge per lead card without one
+// Firestore read per lead.
+exports.getFamilyPaymentStatus = onCall(async (request) => {
+  const { emails, pin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const emailList = Array.isArray(emails) ? emails.map(normalizeFamilyEmail).filter(Boolean) : [];
+  const uniqueEmails = [...new Set(emailList)];
+  if (!uniqueEmails.length) {
+    return { statuses: {} };
+  }
+
+  const snaps = await Promise.all(uniqueEmails.map((email) => getFamilyRef(email).get()));
+  const statuses = {};
+  snaps.forEach((snap, index) => {
+    const data = snap.exists ? snap.data() : {};
+    statuses[uniqueEmails[index]] = {
+      status: data.paymentMethodStatus || 'not_sent',
+      declinedNote: data.paymentDeclinedNote || null,
+      // Surfaced so staff can answer "did the payment email actually go
+      // out" from the UI itself, instead of needing a developer to check
+      // Cloud Functions logs or the raw Firestore doc.
+      paymentLinkSentAt: data.paymentLinkSentAt || null,
+      paymentCompletedAt: data.paymentCompletedAt || null,
+      lastPaymentError: data.lastPaymentError || null,
+      lastPaymentErrorAt: data.lastPaymentErrorAt || null
+    };
+  });
+  return { statuses };
+});
+
+// Owner-only, one-time migration helper. ensureFamilyPaymentMethodRequested
+// only ever fires from markLeadScheduled/confirmLeadScheduling — i.e. on a
+// lead's TRANSITION into 'scheduled' — so any lead that was already sitting
+// in 'scheduled' status before this feature shipped has no families/{email}
+// doc at all and would otherwise NEVER be asked automatically (nothing
+// revisits a lead once it's already 'scheduled'). This walks every
+// currently-scheduled lead and reuses the exact same claim-then-act logic,
+// which is already safe to call redundantly — it no-ops for any family
+// that's already been asked, declined, or completed (alreadyHandledStatuses
+// in ensureFamilyPaymentMethodRequested), so running this more than once,
+// or on a mix of pre-existing and already-covered leads, is harmless.
+exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'scheduled').get();
+  let requested = 0;
+  let skipped = 0;
+  for (const doc of snap.docs) {
+    const lead = doc.data();
+    const email = normalizeFamilyEmail(lead.contactEmail);
+    if (!email) {
+      skipped += 1;
+      continue;
+    }
+    const familyRef = getFamilyRef(email);
+    const familySnap = await familyRef.get();
+    const alreadyHandled = familySnap.exists && familySnap.data().paymentMethodStatus;
+    await ensureFamilyPaymentMethodRequested(lead);
+    if (alreadyHandled) {
+      skipped += 1;
+    } else {
+      requested += 1;
+    }
+  }
+
+  return { totalScheduledLeads: snap.size, requested, skipped };
+});
+
+const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLinkToken) => {
+  const link = `${APP_BASE_URL}/add-payment-method?token=${paymentLinkToken}`;
+  const htmlBody = `
+    <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+      <p>Hi ${escapeHtml(contactName)},</p>
+      <p>To hold your tutoring spot, we ask every family to keep a payment method on file.
+      You can securely add a card or bank account here:</p>
+      <p><a href="${link}">${link}</a></p>
+      <p><strong>You will not be charged today or automatically billed</strong> — this just keeps a
+      payment method on file for when it's needed.</p>
+      <p>If you'd prefer to pay a different way, just let the office know — we just need something on file.</p>
+    </body></html>
+  `;
+  // Returns Resend's response (which carries its own message id) so
+  // callers can persist it on the family doc — otherwise, weeks later,
+  // "did this actually send" is unanswerable once Cloud Functions logs
+  // (typically ~30 days retention) roll off, since nothing at all was
+  // recorded in Firestore beyond a bare 'sent' status.
+  return sendEmailViaResend({
+    toEmail: contactEmail,
+    subject: 'Please add a payment method to hold your spot',
+    htmlBody
+  });
+};
+
+// Best-effort — called from both confirmLeadScheduling and
+// markLeadScheduled right after a lead's booking is committed. Never
+// throws: a QuickBooks/Resend outage must not fail the booking action
+// itself, matching every other post-commit best-effort step in this file
+// (e.g. upsertLeadCalendarEvent). Ensures the family's QuickBooks customer
+// exists, then sends a payment-method link ONLY if this family doesn't
+// already have one on file — a sibling's earlier booking may have already
+// covered this, in which case there's nothing more to do.
+const ensureFamilyPaymentMethodRequested = async (lead) => {
+  try {
+    const email = normalizeFamilyEmail(lead.contactEmail);
+    if (!email) return;
+
+    const familyRef = getFamilyRef(email);
+    // Pre-creating the QuickBooks customer here is opportunistic, not
+    // required — attachPaymentMethodByToken already creates one lazily
+    // (family.quickbooksCustomerId || await ensureQuickbooksCustomerForFamily(...))
+    // if it's still missing when the family actually submits. A failure
+    // here (most commonly: QuickBooks hasn't been connected yet) must not
+    // block sending the link itself — the whole point of this step is to
+    // get the "add a payment method" ask out to the family; the connection
+    // can be completed anytime before they click it.
+    try {
+      await ensureQuickbooksCustomerForFamily(email, lead.contactName, lead.contactPhone);
+    } catch (customerError) {
+      console.error(`Could not pre-create a QuickBooks customer for ${email} (will retry when they submit):`, customerError);
+    }
+
+    // Claim-then-act: only ever send the automatic ask once per family.
+    // Any status other than "never asked" means either a sibling's earlier
+    // booking already covers this family (completed/sent/attaching), or
+    // staff already logged that they're paying a different way
+    // (declined_note) — a later sibling booking must not silently
+    // overwrite that and re-ask, which would also invalidate a still-valid
+    // outstanding link by rotating the token out from under it. Doing the
+    // check-and-claim inside one transaction (rather than a separate
+    // read-then-write) also means two near-simultaneous bookings for the
+    // same family can't both pass the check and both send a real email.
+    const paymentLinkToken = crypto.randomUUID();
+    const paymentLinkTokenExpiresAt = DateTime.utc().plus({ days: PAYMENT_LINK_TOKEN_TTL_DAYS }).toISO();
+    const alreadyHandledStatuses = new Set(['completed', 'sent', 'attaching', 'declined_note']);
+    const claimed = await db.runTransaction(async (transaction) => {
+      const freshSnap = await transaction.get(familyRef);
+      const freshData = freshSnap.exists ? freshSnap.data() : {};
+      if (alreadyHandledStatuses.has(freshData.paymentMethodStatus)) {
+        return false;
+      }
+      transaction.set(familyRef, {
+        paymentMethodStatus: 'sent',
+        paymentLinkToken,
+        paymentLinkTokenExpiresAt,
+        contactName: lead.contactName || freshData.contactName || null
+      }, { merge: true });
+      return true;
+    });
+    if (!claimed) {
+      return;
+    }
+
+    try {
+      const emailResult = await sendPaymentMethodLinkEmail(lead.contactEmail, lead.contactName, paymentLinkToken);
+      // Persisted so "did this actually send" is answerable from Firestore
+      // alone weeks later, after Cloud Functions logs have rolled off —
+      // otherwise nothing at all records that a send was ever attempted,
+      // let alone that Resend accepted it.
+      await familyRef.set({
+        paymentLinkSentAt: DateTime.utc().toISO(),
+        paymentLinkResendMessageId: emailResult?.id || null
+      }, { merge: true }).catch((logError) => {
+        console.error(`Failed to record payment link send timestamp for family ${email}:`, logError);
+      });
+    } catch (sendError) {
+      // The claim above already committed 'sent' + a token — if the email
+      // never actually went out, that must not stand as a false claim that
+      // the family was notified (the exact bug already fixed once this
+      // session for waiver emails). Since this claim only fires from a
+      // "never asked before" state, rolling back to null restores that.
+      await familyRef.set({
+        paymentMethodStatus: null,
+        paymentLinkToken: null,
+        paymentLinkTokenExpiresAt: null,
+        lastPaymentError: String(sendError?.message || sendError).slice(0, 500),
+        lastPaymentErrorAt: DateTime.utc().toISO()
+      }, { merge: true }).catch((rollbackError) => {
+        console.error(`Failed to roll back payment status for family ${email} after email send failure:`, rollbackError);
+      });
+      throw sendError;
+    }
+  } catch (error) {
+    console.error(`Failed to request a payment method on file for lead contact ${lead.contactEmail}:`, error);
+  }
+};
+
 // functions/ and src/ are separate Node packages in this repo (no shared
 // module resolution), so this can't import the client-side emailUtils.js —
 // same escaping behavior, kept local to this file instead.
@@ -3324,7 +4234,13 @@ exports.getStudentWaiverFlags = onCall(async (request) => {
 // shouldNotify by checking firstSessionNotifiedAt, and the notification
 // email — sent at most once per lead — is sent only after the transaction
 // resolves, gated on its return value.
-exports.markLeadScheduled = onCall(async (request) => {
+//
+// timeoutSeconds bumped above the 60s default: this calls
+// ensureFamilyPaymentMethodRequested at the tail end (best-effort, wrapped
+// in try/catch — but a platform-enforced timeout kills the whole
+// invocation regardless of try/catch, which would surface as a failure to
+// the client even though the actual booking already succeeded).
+exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
   const { leadId, scheduledTutor, scheduledTutorId, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
@@ -3403,6 +4319,7 @@ exports.markLeadScheduled = onCall(async (request) => {
   }
 
   await upsertLeadCalendarEvent(trimmedLeadId, lead, 'session');
+  await ensureFamilyPaymentMethodRequested(lead);
 
   return { success: true };
 });
@@ -3426,7 +4343,9 @@ exports.markLeadScheduled = onCall(async (request) => {
 // action failed, since the family has already been told and there's
 // nothing to "roll back". The response's tutorNotified flag tells the
 // caller which happened, so this failure mode is never silent.
-exports.confirmLeadScheduling = onCall(async (request) => {
+// Same timeoutSeconds reasoning as markLeadScheduled above — this also
+// calls ensureFamilyPaymentMethodRequested at the tail end.
+exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) => {
   const { leadId, scheduledTutor, scheduledTutorId, scheduledTutorEmail, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
@@ -3524,6 +4443,7 @@ exports.confirmLeadScheduling = onCall(async (request) => {
     scheduledTutorId: trimmedTutorId || null,
     scheduledAt: trimmedScheduledAt
   }, 'session');
+  await ensureFamilyPaymentMethodRequested(lead);
 
   return { success: true, tutorNotified };
 });

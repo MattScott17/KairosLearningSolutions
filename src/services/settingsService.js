@@ -11,6 +11,8 @@ const SETTINGS_COLLECTION = 'settings';
 // Cloud-Functions-only collection, and never read back to the client at
 // all. The public settings doc only ever holds a `hasResendApiKey` boolean.
 const updateResendApiKeyCallable = httpsCallable(functions, 'updateResendApiKey');
+const updateQuickbooksCredentialsCallable = httpsCallable(functions, 'updateQuickbooksCredentials');
+const getQuickbooksAuthUrlCallable = httpsCallable(functions, 'getQuickbooksAuthUrl');
 
 export const DEFAULT_LEAD_PHONE_SCRIPT = [
   'Greeting: "Thanks for calling [Center Name], this is [Your Name] — how can I help?"',
@@ -89,4 +91,21 @@ export const updateResendApiKey = async (apiKey, currentUser) => {
     ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
     deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
   });
+};
+
+export const updateQuickbooksCredentials = async (clientId, clientSecret, currentUser) => {
+  await updateQuickbooksCredentialsCallable({
+    clientId,
+    clientSecret,
+    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+  });
+};
+
+export const getQuickbooksAuthUrl = async (currentUser) => {
+  const response = await getQuickbooksAuthUrlCallable({
+    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+  });
+  return response.data.url;
 };

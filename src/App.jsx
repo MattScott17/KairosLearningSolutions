@@ -6,6 +6,7 @@ import AdminPanel from './pages/AdminPanel';
 import ClientIntake from './pages/ClientIntake';
 import Schedule from './pages/Schedule';
 import SignWaiver from './pages/SignWaiver';
+import AddPaymentMethod from './pages/AddPaymentMethod';
 import { logout, restoreSession, subscribeToAuthState } from './services/authService';
 
 const getSessionNotice = (reason) => {
@@ -29,10 +30,14 @@ const getSessionNotice = (reason) => {
 // it's reached by a parent clicking an emailed link, not by navigating the
 // app, so it must never depend on any of that machinery running first.
 const isSignWaiverRoute = window.location.pathname === '/sign-waiver';
+const isAddPaymentMethodRoute = window.location.pathname === '/add-payment-method';
 
 function App() {
   if (isSignWaiverRoute) {
     return <SignWaiver />;
+  }
+  if (isAddPaymentMethodRoute) {
+    return <AddPaymentMethod />;
   }
 
   return <AuthenticatedApp />;
