@@ -1742,6 +1742,31 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             <span style={{ fontSize: '11px', fontWeight: 500 }}>Calendar</span>
           </button>
           <button
+            onClick={() => setCurrentView('floorplan')}
+            style={{
+              flex: 1,
+              background: 'none',
+              border: 'none',
+              padding: '8px 4px',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '2px',
+              color: currentView === 'floorplan' ? '#4e6b35' : '#6b7280'
+            }}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M3 7h18" />
+              <path d="M6 3h12" />
+              <path d="M6 11h12" />
+              <path d="M10 15h8" />
+              <path d="M10 19h8" />
+              <path d="M6 15v4" />
+            </svg>
+            <span style={{ fontSize: '11px', fontWeight: 500 }}>Rooms</span>
+          </button>
+          <button
             onClick={onViewSchedule}
             style={{
               flex: 1,
