@@ -1111,24 +1111,25 @@ const ClientIntake = ({ user, onBack }) => {
             <form onSubmit={handleCreateLead}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                 <div>
-                  <label style={labelStyle}>Contact Name *</label>
-                  <input style={inputStyle} value={intakeForm.contactName} onChange={(e) => handleIntakeChange('contactName', e.target.value)} required />
+                  <label style={labelStyle} htmlFor="intake-contact-name">Contact Name *</label>
+                  <input id="intake-contact-name" style={inputStyle} value={intakeForm.contactName} onChange={(e) => handleIntakeChange('contactName', e.target.value)} required />
                 </div>
                 <div>
-                  <label style={labelStyle}>Contact Phone</label>
-                  <input type="tel" style={inputStyle} value={intakeForm.contactPhone} onChange={(e) => handleIntakeChange('contactPhone', e.target.value)} />
+                  <label style={labelStyle} htmlFor="intake-contact-phone">Contact Phone</label>
+                  <input id="intake-contact-phone" type="tel" style={inputStyle} value={intakeForm.contactPhone} onChange={(e) => handleIntakeChange('contactPhone', e.target.value)} />
                 </div>
                 <div>
-                  <label style={labelStyle}>Contact Email *</label>
-                  <input type="email" style={inputStyle} value={intakeForm.contactEmail} onChange={(e) => handleIntakeChange('contactEmail', e.target.value)} required />
+                  <label style={labelStyle} htmlFor="intake-contact-email">Contact Email *</label>
+                  <input id="intake-contact-email" type="email" style={inputStyle} value={intakeForm.contactEmail} onChange={(e) => handleIntakeChange('contactEmail', e.target.value)} required />
                 </div>
                 <div>
-                  <label style={labelStyle}>Student Name *</label>
-                  <input style={inputStyle} value={intakeForm.studentName} onChange={(e) => handleIntakeChange('studentName', e.target.value)} required />
+                  <label style={labelStyle} htmlFor="intake-student-name">Student Name *</label>
+                  <input id="intake-student-name" style={inputStyle} value={intakeForm.studentName} onChange={(e) => handleIntakeChange('studentName', e.target.value)} required />
                 </div>
                 <div>
-                  <label style={labelStyle}>Date of Birth</label>
+                  <label style={labelStyle} htmlFor="intake-student-dob">Date of Birth</label>
                   <input
+                    id="intake-student-dob"
                     type="date"
                     style={inputStyle}
                     value={intakeForm.studentDob}
@@ -1141,8 +1142,9 @@ const ClientIntake = ({ user, onBack }) => {
                   />
                 </div>
                 <div>
-                  <label style={labelStyle}>Student Grade</label>
+                  <label style={labelStyle} htmlFor="intake-student-grade">Student Grade</label>
                   <input
+                    id="intake-student-grade"
                     style={inputStyle}
                     list="grade-levels-list"
                     value={intakeForm.studentGrade}
@@ -1156,8 +1158,8 @@ const ClientIntake = ({ user, onBack }) => {
                   </datalist>
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={labelStyle}>Subject</label>
-                  <select style={inputStyle} value={intakeForm.subject} onChange={(e) => handleIntakeChange('subject', e.target.value)}>
+                  <label style={labelStyle} htmlFor="intake-subject">Subject</label>
+                  <select id="intake-subject" style={inputStyle} value={intakeForm.subject} onChange={(e) => handleIntakeChange('subject', e.target.value)}>
                     <option value="">Select a subject…</option>
                     {tutorSubjects.map((option) => (
                       <option key={option} value={option}>{option}</option>
@@ -1172,9 +1174,13 @@ const ClientIntake = ({ user, onBack }) => {
                   )}
                 </div>
                 <div>
+                  {/* Groups two selects (day, hour) — a single htmlFor can only
+                      target one control, so each gets its own aria-label
+                      instead, with this text staying a plain visual heading. */}
                   <label style={labelStyle}>Availability</label>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                     <select
+                      aria-label="Availability day"
                       style={inputStyle}
                       value={availabilityDay}
                       onChange={(e) => {
@@ -1193,6 +1199,7 @@ const ClientIntake = ({ user, onBack }) => {
                       ))}
                     </select>
                     <select
+                      aria-label="Availability time"
                       style={inputStyle}
                       value={availabilityHour}
                       onChange={(e) => {
@@ -1213,17 +1220,18 @@ const ClientIntake = ({ user, onBack }) => {
                   </div>
                 </div>
                 <div>
-                  <label style={labelStyle}>Reason for Calling</label>
-                  <input style={inputStyle} value={intakeForm.reason} onChange={(e) => handleIntakeChange('reason', e.target.value)} />
+                  <label style={labelStyle} htmlFor="intake-reason">Reason for Calling</label>
+                  <input id="intake-reason" style={inputStyle} value={intakeForm.reason} onChange={(e) => handleIntakeChange('reason', e.target.value)} />
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={labelStyle}>
+                  <label style={labelStyle} htmlFor="intake-notes">
                     Notes
                     {SUBJECTS_NEEDING_NOTES_DETAIL.includes(intakeForm.subject) && (
                       <span style={{ color: '#d97706' }}> — specify the {intakeForm.subject === 'Math' ? 'exact math course' : 'specific subject/need'} here</span>
                     )}
                   </label>
                   <textarea
+                    id="intake-notes"
                     style={{
                       ...inputStyle,
                       minHeight: '70px',
@@ -1632,8 +1640,9 @@ const ClientIntake = ({ user, onBack }) => {
       {/* Schedule Tour Modal */}
       <Modal isOpen={!!tourLead} onClose={closeTourModal} title="Schedule Tour" size="sm">
         <form onSubmit={handleScheduleTour}>
-          <label style={labelStyle}>Tour Date &amp; Time</label>
+          <label style={labelStyle} htmlFor="tour-at">Tour Date &amp; Time</label>
           <input
+            id="tour-at"
             type="datetime-local"
             style={inputStyle}
             value={tourAt}
@@ -1667,8 +1676,8 @@ const ClientIntake = ({ user, onBack }) => {
         )}
         <form onSubmit={handleMarkScheduled}>
           <div style={{ marginBottom: '14px' }}>
-            <label style={labelStyle}>Tutor</label>
-            <select style={inputStyle} value={scheduleTutorId} onChange={(e) => setScheduleTutorId(e.target.value)} required>
+            <label style={labelStyle} htmlFor="schedule-tutor">Tutor</label>
+            <select id="schedule-tutor" style={inputStyle} value={scheduleTutorId} onChange={(e) => setScheduleTutorId(e.target.value)} required>
               <option value="">Select a tutor…</option>
               {sortedTutorOptions.map(({ tutor, match }) => (
                 <option key={tutor.id} value={tutor.id}>
@@ -1678,8 +1687,9 @@ const ClientIntake = ({ user, onBack }) => {
             </select>
           </div>
           <div>
-            <label style={labelStyle}>Session Date &amp; Time</label>
+            <label style={labelStyle} htmlFor="schedule-at">Session Date &amp; Time</label>
             <input
+              id="schedule-at"
               type="datetime-local"
               style={inputStyle}
               value={scheduleAt}
@@ -1717,8 +1727,8 @@ const ClientIntake = ({ user, onBack }) => {
             {confirmEditing ? (
               <div>
                 <div style={{ marginBottom: '14px' }}>
-                  <label style={labelStyle}>Tutor</label>
-                  <select style={inputStyle} value={confirmTutorId} onChange={(e) => setConfirmTutorId(e.target.value)}>
+                  <label style={labelStyle} htmlFor="confirm-tutor">Tutor</label>
+                  <select id="confirm-tutor" style={inputStyle} value={confirmTutorId} onChange={(e) => setConfirmTutorId(e.target.value)}>
                     <option value="">Select a tutor…</option>
                     {confirmTutorOptions.map(({ tutor, match }) => (
                       <option key={tutor.id} value={tutor.id}>
@@ -1728,8 +1738,9 @@ const ClientIntake = ({ user, onBack }) => {
                   </select>
                 </div>
                 <div>
-                  <label style={labelStyle}>Session Date &amp; Time</label>
+                  <label style={labelStyle} htmlFor="confirm-at">Session Date &amp; Time</label>
                   <input
+                    id="confirm-at"
                     type="datetime-local"
                     style={inputStyle}
                     value={confirmAt}
@@ -1860,8 +1871,9 @@ const ClientIntake = ({ user, onBack }) => {
               For {altPaymentLead.contactName} — a family can pay a different way, but we still note it so
               staff know something's arranged.
             </p>
-            <label style={labelStyle}>Note</label>
+            <label style={labelStyle} htmlFor="alt-payment-note">Note</label>
             <input
+              id="alt-payment-note"
               style={inputStyle}
               value={altPaymentNote}
               onChange={(e) => setAltPaymentNote(e.target.value)}
@@ -1896,24 +1908,25 @@ const ClientIntake = ({ user, onBack }) => {
             )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
               <div>
-                <label style={labelStyle}>Contact Name *</label>
-                <input style={inputStyle} value={editForm.contactName} onChange={(e) => handleEditChange('contactName', e.target.value)} required />
+                <label style={labelStyle} htmlFor="edit-lead-contact-name">Contact Name *</label>
+                <input id="edit-lead-contact-name" style={inputStyle} value={editForm.contactName} onChange={(e) => handleEditChange('contactName', e.target.value)} required />
               </div>
               <div>
-                <label style={labelStyle}>Contact Phone</label>
-                <input type="tel" style={inputStyle} value={editForm.contactPhone} onChange={(e) => handleEditChange('contactPhone', e.target.value)} />
+                <label style={labelStyle} htmlFor="edit-lead-contact-phone">Contact Phone</label>
+                <input id="edit-lead-contact-phone" type="tel" style={inputStyle} value={editForm.contactPhone} onChange={(e) => handleEditChange('contactPhone', e.target.value)} />
               </div>
               <div>
-                <label style={labelStyle}>Contact Email *</label>
-                <input type="email" style={inputStyle} value={editForm.contactEmail} onChange={(e) => handleEditChange('contactEmail', e.target.value)} required />
+                <label style={labelStyle} htmlFor="edit-lead-contact-email">Contact Email *</label>
+                <input id="edit-lead-contact-email" type="email" style={inputStyle} value={editForm.contactEmail} onChange={(e) => handleEditChange('contactEmail', e.target.value)} required />
               </div>
               <div>
-                <label style={labelStyle}>Student Name *</label>
-                <input style={inputStyle} value={editForm.studentName} onChange={(e) => handleEditChange('studentName', e.target.value)} required />
+                <label style={labelStyle} htmlFor="edit-lead-student-name">Student Name *</label>
+                <input id="edit-lead-student-name" style={inputStyle} value={editForm.studentName} onChange={(e) => handleEditChange('studentName', e.target.value)} required />
               </div>
               <div>
-                <label style={labelStyle}>Date of Birth</label>
+                <label style={labelStyle} htmlFor="edit-lead-student-dob">Date of Birth</label>
                 <input
+                  id="edit-lead-student-dob"
                   type="date"
                   style={inputStyle}
                   value={editForm.studentDob}
@@ -1922,8 +1935,9 @@ const ClientIntake = ({ user, onBack }) => {
                 />
               </div>
               <div>
-                <label style={labelStyle}>Student Grade</label>
+                <label style={labelStyle} htmlFor="edit-lead-student-grade">Student Grade</label>
                 <input
+                  id="edit-lead-student-grade"
                   style={inputStyle}
                   list="grade-levels-list"
                   value={editForm.studentGrade}

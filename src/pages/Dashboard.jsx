@@ -1197,7 +1197,15 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                         })()}
                         <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid #e5e7eb' }}>
                           <button
-                            onClick={() => { setCurrentView('clockIn'); setShowAddStudentModal(true); }}
+                            // This only renders while currentView is already
+                            // 'studentSelect' — resetting it to 'clockIn'
+                            // here (as this used to) meant closing the Add
+                            // Student modal dropped staff all the way back
+                            // to the main dashboard mid-flow instead of the
+                            // student picker they were just on, forcing an
+                            // extra "Tutoring" click and re-search to find
+                            // the student they just added.
+                            onClick={() => setShowAddStudentModal(true)}
                             style={{ width: '100%', padding: '12px', background: 'none', border: 'none', color: '#4e6b35', fontWeight: 500, cursor: 'pointer', fontSize: '15px' }}
                           >
                             + Add New Student
