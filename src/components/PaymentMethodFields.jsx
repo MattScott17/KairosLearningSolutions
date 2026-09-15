@@ -150,22 +150,26 @@ const PaymentMethodFields = ({
 
       {paymentType === 'card' ? (
         <>
-          <label style={labelStyle}>Card Number *</label>
-          <div id={`${idPrefix}-card-number`} style={hostedFieldContainerStyle} />
+          {/* These containers hold Intuit's hosted-field iframes, not real
+              <input> elements, so htmlFor (which only targets actual form
+              controls) wouldn't associate anything — aria-labelledby is the
+              correct technique for labeling a non-form-control container. */}
+          <label id={`${idPrefix}-card-number-label`} style={labelStyle}>Card Number *</label>
+          <div id={`${idPrefix}-card-number`} aria-labelledby={`${idPrefix}-card-number-label`} style={hostedFieldContainerStyle} />
 
           <div style={{ display: 'flex', gap: '10px' }}>
             <div style={{ flex: 1 }}>
-              <label style={labelStyle}>Expiration *</label>
-              <div id={`${idPrefix}-card-expiry`} style={hostedFieldContainerStyle} />
+              <label id={`${idPrefix}-card-expiry-label`} style={labelStyle}>Expiration *</label>
+              <div id={`${idPrefix}-card-expiry`} aria-labelledby={`${idPrefix}-card-expiry-label`} style={hostedFieldContainerStyle} />
             </div>
             <div style={{ flex: 1 }}>
-              <label style={labelStyle}>CVC *</label>
-              <div id={`${idPrefix}-card-cvc`} style={hostedFieldContainerStyle} />
+              <label id={`${idPrefix}-card-cvc-label`} style={labelStyle}>CVC *</label>
+              <div id={`${idPrefix}-card-cvc`} aria-labelledby={`${idPrefix}-card-cvc-label`} style={hostedFieldContainerStyle} />
             </div>
           </div>
 
-          <label style={labelStyle}>Billing Zip Code *</label>
-          <div id={`${idPrefix}-card-postal`} style={hostedFieldContainerStyle} />
+          <label id={`${idPrefix}-card-postal-label`} style={labelStyle}>Billing Zip Code *</label>
+          <div id={`${idPrefix}-card-postal`} aria-labelledby={`${idPrefix}-card-postal-label`} style={hostedFieldContainerStyle} />
         </>
       ) : (
         <>
@@ -178,11 +182,11 @@ const PaymentMethodFields = ({
             required
           />
 
-          <label style={labelStyle}>Routing Number *</label>
-          <div id={`${idPrefix}-bank-routing`} style={hostedFieldContainerStyle} />
+          <label id={`${idPrefix}-bank-routing-label`} style={labelStyle}>Routing Number *</label>
+          <div id={`${idPrefix}-bank-routing`} aria-labelledby={`${idPrefix}-bank-routing-label`} style={hostedFieldContainerStyle} />
 
-          <label style={labelStyle}>Account Number *</label>
-          <div id={`${idPrefix}-bank-account`} style={hostedFieldContainerStyle} />
+          <label id={`${idPrefix}-bank-account-label`} style={labelStyle}>Account Number *</label>
+          <div id={`${idPrefix}-bank-account`} aria-labelledby={`${idPrefix}-bank-account-label`} style={hostedFieldContainerStyle} />
 
           <label style={labelStyle} htmlFor={`${idPrefix}-account-type`}>Account Type</label>
           <select

@@ -676,25 +676,25 @@ const Schedule = ({ user, onBack }) => {
           <form onSubmit={handleEditSubmit}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={labelStyle}>Title *</label>
-                <input style={inputStyle} value={editForm.title} onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))} required />
+                <label style={labelStyle} htmlFor="edit-event-title">Title *</label>
+                <input id="edit-event-title" style={inputStyle} value={editForm.title} onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))} required />
               </div>
               <div>
-                <label style={labelStyle}>Color</label>
-                <select style={inputStyle} value={editForm.color} onChange={(e) => setEditForm((p) => ({ ...p, color: e.target.value }))}>
+                <label style={labelStyle} htmlFor="edit-event-color">Color</label>
+                <select id="edit-event-color" style={inputStyle} value={editForm.color} onChange={(e) => setEditForm((p) => ({ ...p, color: e.target.value }))}>
                   {EVENT_COLORS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
                 </select>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
-                  <label style={labelStyle}>Start Time</label>
-                  <select style={inputStyle} value={editForm.startHour} onChange={(e) => setEditForm((p) => ({ ...p, startHour: e.target.value }))}>
+                  <label style={labelStyle} htmlFor="edit-event-start-hour">Start Time</label>
+                  <select id="edit-event-start-hour" style={inputStyle} value={editForm.startHour} onChange={(e) => setEditForm((p) => ({ ...p, startHour: e.target.value }))}>
                     {HOURS.map((h) => <option key={h} value={h}>{formatHourLabel(h)}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label style={labelStyle}>Duration (minutes)</label>
-                  <input type="number" min="15" step="15" style={inputStyle} value={editForm.durationMinutes} onChange={(e) => setEditForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
+                  <label style={labelStyle} htmlFor="edit-event-duration">Duration (minutes)</label>
+                  <input id="edit-event-duration" type="number" min="15" step="15" style={inputStyle} value={editForm.durationMinutes} onChange={(e) => setEditForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
                 </div>
               </div>
             </div>
@@ -744,34 +744,34 @@ const Schedule = ({ user, onBack }) => {
         <form onSubmit={handleCreateSubmit}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
-              <label style={labelStyle}>Title *</label>
-              <input style={inputStyle} value={createForm.title} onChange={(e) => setCreateForm((p) => ({ ...p, title: e.target.value }))} required />
+              <label style={labelStyle} htmlFor="create-event-title">Title *</label>
+              <input id="create-event-title" style={inputStyle} value={createForm.title} onChange={(e) => setCreateForm((p) => ({ ...p, title: e.target.value }))} required />
             </div>
             <div>
-              <label style={labelStyle}>Color</label>
-              <select style={inputStyle} value={createForm.color} onChange={(e) => setCreateForm((p) => ({ ...p, color: e.target.value }))}>
+              <label style={labelStyle} htmlFor="create-event-color">Color</label>
+              <select id="create-event-color" style={inputStyle} value={createForm.color} onChange={(e) => setCreateForm((p) => ({ ...p, color: e.target.value }))}>
                 {EVENT_COLORS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
             </div>
             <div>
-              <label style={labelStyle}>Start Date *</label>
-              <input type="date" style={inputStyle} value={createForm.startDate} onChange={(e) => setCreateForm((p) => ({ ...p, startDate: e.target.value }))} required />
+              <label style={labelStyle} htmlFor="create-event-start-date">Start Date *</label>
+              <input id="create-event-start-date" type="date" style={inputStyle} value={createForm.startDate} onChange={(e) => setCreateForm((p) => ({ ...p, startDate: e.target.value }))} required />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
               <div>
-                <label style={labelStyle}>Start Time</label>
-                <select style={inputStyle} value={createForm.startHour} onChange={(e) => setCreateForm((p) => ({ ...p, startHour: e.target.value }))}>
+                <label style={labelStyle} htmlFor="create-event-start-hour">Start Time</label>
+                <select id="create-event-start-hour" style={inputStyle} value={createForm.startHour} onChange={(e) => setCreateForm((p) => ({ ...p, startHour: e.target.value }))}>
                   {HOURS.map((h) => <option key={h} value={h}>{formatHourLabel(h)}</option>)}
                 </select>
               </div>
               <div>
-                <label style={labelStyle}>Duration (minutes)</label>
-                <input type="number" min="15" step="15" style={inputStyle} value={createForm.durationMinutes} onChange={(e) => setCreateForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
+                <label style={labelStyle} htmlFor="create-event-duration">Duration (minutes)</label>
+                <input id="create-event-duration" type="number" min="15" step="15" style={inputStyle} value={createForm.durationMinutes} onChange={(e) => setCreateForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
               </div>
             </div>
             <div>
-              <label style={labelStyle}>Repeats</label>
-              <select style={inputStyle} value={createForm.recurrenceType} onChange={(e) => setCreateForm((p) => ({ ...p, recurrenceType: e.target.value, recurrenceDays: [] }))}>
+              <label style={labelStyle} htmlFor="create-event-recurrence">Repeats</label>
+              <select id="create-event-recurrence" style={inputStyle} value={createForm.recurrenceType} onChange={(e) => setCreateForm((p) => ({ ...p, recurrenceType: e.target.value, recurrenceDays: [] }))}>
                 {RECURRENCE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
@@ -809,8 +809,8 @@ const Schedule = ({ user, onBack }) => {
             )}
             {createForm.recurrenceType && (
               <div>
-                <label style={labelStyle}>Ends (optional)</label>
-                <input type="date" style={inputStyle} value={createForm.endDate} onChange={(e) => setCreateForm((p) => ({ ...p, endDate: e.target.value }))} />
+                <label style={labelStyle} htmlFor="create-event-end-date">Ends (optional)</label>
+                <input id="create-event-end-date" type="date" style={inputStyle} value={createForm.endDate} onChange={(e) => setCreateForm((p) => ({ ...p, endDate: e.target.value }))} />
               </div>
             )}
           </div>
