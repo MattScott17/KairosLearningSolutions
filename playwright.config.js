@@ -15,13 +15,11 @@ export default defineConfig({
   testDir: './e2e/tests',
   globalSetup: './e2e/global-setup.js',
   fullyParallel: false, // shared emulator Firestore state — avoid cross-test races
-  // Multiple workers means multiple spec files hit several different Cloud
-  // Functions concurrently right after the emulator starts, which crashes
-  // the Functions emulator's cold worker pool ("Your function was killed
-  // because it raised an unhandled error") — this reproduces even with a
-  // fully-warmed-up emulator, so it's concurrent cold starts across
-  // *different* functions racing each other, not a startup-timing issue.
-  // One worker keeps function invocations serialized.
+  // Spec files share one seeded owner account and one Functions emulator,
+  // so running them across multiple workers risks real data races (two
+  // spec files touching the same session/account state at once), not just
+  // the Functions-emulator instability documented in the webServer command
+  // below. One worker keeps everything serialized until that's tested.
   workers: 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
@@ -39,7 +37,33 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'firebase emulators:start --only functions,firestore --project kairostimetracker',
+      // Deliberately NOT plain `firebase emulators:start`: the Functions
+      // emulator is unreliable — cold-starting a callable's worker for the
+      // first time can crash it, and occasionally takes the whole emulator
+      // process down with no recovery ("Your function was killed because
+      // it raised an unhandled error").
+      //
+      // This runs the emulator under Node 20 instead of whatever's on the
+      // host (here, Node 22) as a mitigation, not a confirmed fix: a small
+      // manual repro (rapid-fire, multi-function, zero-delay requests)
+      // showed zero crashes under Node 20 after being flaky under Node 22,
+      // which is why this exists — but later automated runs still hit the
+      // same crash under Node 20 too, including with a verified-clean
+      // process state and an extra flat startup delay. So Node version is
+      // at most a contributing factor, not the root cause, and this switch
+      // is kept because it's cheap and harmless, not because it's proven
+      // to fix anything. If a Node 20 install is present at the Homebrew
+      // keg-only path below, prepend it to PATH so firebase-tools picks it
+      // up for just this emulator process (it warns and switches
+      // automatically on a version mismatch — see "doesn't match your
+      // global version" in its output); otherwise this falls back to
+      // whatever `node` is already on PATH, unchanged from before.
+      // functions/package.json's own engines.node stays "22" — that's the
+      // real deploy target and is correct; this only affects what runs the
+      // *local emulator*. The suite's global-setup.js still warms up every
+      // function it calls before tests run, and a failed run may just need
+      // a rerun — see its comments for the full story.
+      command: 'bash -c \'[ -d "/opt/homebrew/opt/node@20/bin" ] && export PATH="/opt/homebrew/opt/node@20/bin:$PATH"; exec firebase emulators:start --only functions,firestore --project kairostimetracker\'',
       port: 8080,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,

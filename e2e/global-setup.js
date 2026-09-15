@@ -32,38 +32,35 @@ export const OWNER_ID = 'e2e_test_owner';
 // function). Without this wait, the suite's very first callable request
 // races that startup and fails outright.
 //
-// An OPTIONS preflight alone isn't enough to prove the emulator is ready:
-// it's handled by CORS middleware before any handler code runs, and comes
-// back clean within ~1-2s of "All emulators ready" — but for a window after
-// that, the *first real invocation of each individual function* still
-// crashes its own worker with a 500 ("Your function was killed because it
-// raised an unhandled error"), even once OPTIONS to that same function
-// already succeeds and even after other functions are already warm. This
-// is per-function, not a one-time global warmup: confirmed by a run where
-// only loginWithPin had been pre-warmed — every test that only touched
-// loginWithPin passed, while every test whose first-ever call was to a
-// *different* function (createAccount, createLead, clockIn) still failed.
-// So every callable the suite actually exercises needs its own warmup call
-// here, not just one representative endpoint.
+// Separately, cold-starting a callable's worker for the first time can
+// crash it outright, and occasionally takes the *whole* emulator process
+// down with no recovery ("Your function was killed because it raised an
+// unhandled error", then every subsequent request connection-refused for
+// the rest of the run). playwright.config.js runs the emulator under Node
+// 20 instead of the host's Node 22 as a mitigation for this — a small
+// manual repro showed it clean under Node 20 — but repeated automated runs
+// showed the same crash still happens under Node 20 too, including from a
+// verified-clean process state and with an added flat startup delay. So
+// Node version is at most a contributing factor here, not a fix; this is a
+// genuine, not-fully-understood firebase-tools Functions-emulator
+// stability bug. Every function the suite actually calls still gets one
+// real warmup invocation below, which helps but doesn't eliminate it — an
+// occasional failed run may just need a rerun.
 //
-// Each warmup call deliberately sends the emptiest payload that still
-// reaches real handler code (data: {}), not realistic data: an earlier
-// version POSTed a bogus PIN to loginWithPin, which invoked real business
-// logic and — because loginWithPin rate-limits repeated bad attempts per
-// caller IP (see getRateLimitKeyFromRequest in functions/index.js) — the
-// polling loop itself tripped that lockout from the same 127.0.0.1 the
-// real browser tests run from, making every real test login fail with
-// 429s. Every function below was checked to confirm its very first
-// argument-validation line throws before touching Firestore, the PIN
-// rate limiter, or (for createAccount) the create-account rate limiter —
-// so one empty-payload call per function is a real end-to-end invocation
-// with no side effects worth worrying about.
+// Each warmup call sends an empty payload (data: {}), not a realistic one:
+// an earlier version POSTed a bogus PIN to loginWithPin, which invoked real
+// business logic and — because loginWithPin rate-limits repeated bad
+// attempts per caller IP (see getRateLimitKeyFromRequest in
+// functions/index.js) — the polling loop itself tripped that lockout from
+// the same 127.0.0.1 the real browser tests run from, making every real
+// test login fail with 429s. Every function below was checked to confirm
+// its very first argument-validation line throws before touching
+// Firestore or any rate limiter, so this is a real end-to-end invocation
+// with no side effects.
 const WARMUP_FUNCTIONS = ['loginWithPin', 'createAccount', 'createLead', 'clockIn', 'clockOut'];
 
 const warmUpFunction = async (name) => {
-  const deadline = Date.now() + 90_000;
-  const REQUIRED_CONSECUTIVE_SUCCESSES = 3;
-  let consecutiveSuccesses = 0;
+  const deadline = Date.now() + 60_000;
   let lastError;
   while (Date.now() < deadline) {
     try {
@@ -71,37 +68,19 @@ const warmUpFunction = async (name) => {
         `http://127.0.0.1:5001/${PROJECT_ID}/us-central1/${name}`,
         { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: {} }) }
       );
-      if (response.status < 500) {
-        consecutiveSuccesses += 1;
-        if (consecutiveSuccesses >= REQUIRED_CONSECUTIVE_SUCCESSES) return;
-      } else {
-        consecutiveSuccesses = 0;
-        lastError = new Error(`Got status ${response.status}`);
-      }
+      if (response.status < 500) return;
+      lastError = new Error(`Got status ${response.status}`);
     } catch (error) {
-      consecutiveSuccesses = 0;
       lastError = error;
     }
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  throw new Error(`${name} never became stable: ${lastError}`);
+  throw new Error(`${name} never became ready: ${lastError}`);
 };
 
 const waitForFunctionsEmulator = async () => {
   for (const name of WARMUP_FUNCTIONS) {
     await warmUpFunction(name);
-    // Confirmed by direct reproduction: cold-starting several *different*
-    // functions' workers too close together crashes the whole Functions
-    // emulator process outright (not just one worker) — a dead process
-    // that never comes back within any reasonable retry window, so once
-    // it happens this run is unrecoverable. This is a genuine firebase-tools
-    // / Node 22 Functions-emulator stability issue (observed on
-    // firebase-tools 15.30.1, Node 22.17.0), not something fixable in this
-    // repo's code. A pause between each function's own warmup — not just
-    // between retries of the same one — measurably reduces how often it's
-    // hit, but even a 2s gap wasn't always enough in testing. If this
-    // suite still fails here occasionally, that's why: rerun it.
-    await new Promise((resolve) => setTimeout(resolve, 4000));
   }
 };
 
