@@ -1,4 +1,9 @@
 const admin = require('firebase-admin');
+// firebase-admin v14 removed the namespaced service accessors
+// (admin.firestore(), admin.storage(), etc.) — only admin.initializeApp()
+// stays on the default export. Use the modular imports instead.
+const { getFirestore } = require('firebase-admin/firestore');
+const { getStorage } = require('firebase-admin/storage');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { DateTime } = require('luxon');
@@ -7,7 +12,7 @@ const crypto = require('crypto');
 const { buildLiabilityWaiverPdf, buildPhotoConsentPdf } = require('./waiverPdfTemplates');
 
 admin.initializeApp();
-const db = admin.firestore();
+const db = getFirestore();
 
 const SETTINGS_COLLECTION = 'settings';
 const SETTINGS_DOC = 'appSettings';
@@ -4447,7 +4452,7 @@ exports.signWaiverByToken = onCall(async (request) => {
   const studentId = lead.linkedStudentId;
   const liabilityPath = `waivers/${studentId}/liability-${now.toMillis()}.pdf`;
   const photoConsentPath = `waivers/${studentId}/photo-consent-${now.toMillis()}.pdf`;
-  const bucket = admin.storage().bucket();
+  const bucket = getStorage().bucket();
 
   await Promise.all([
     bucket.file(liabilityPath).save(liabilityPdfBuffer, { contentType: 'application/pdf' }),
@@ -4573,7 +4578,7 @@ exports.getWaiverDownloadUrl = onCall(async (request) => {
     throw new HttpsError('not-found', 'This document has not been signed yet.');
   }
 
-  const [url] = await admin.storage().bucket().file(path).getSignedUrl({
+  const [url] = await getStorage().bucket().file(path).getSignedUrl({
     action: 'read',
     expires: Date.now() + 10 * 60 * 1000
   });
