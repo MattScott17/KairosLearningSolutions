@@ -5,7 +5,10 @@ import { OWNER_PIN } from '../global-setup.js';
 test.describe('Sign-in', () => {
   test('a new employee can create an account and lands on the clock-in screen', async ({ page }) => {
     await page.goto('/');
-    await createEmployeeAccount(page, { name: 'Playwright New Employee', pin: '2468' });
+    // Unique per run — see the matching comment in clock-in-out.spec.js for
+    // why a fixed name/PIN breaks on a Playwright retry.
+    const uniqueSuffix = Date.now().toString().slice(-4);
+    await createEmployeeAccount(page, { name: `Playwright New Employee ${uniqueSuffix}`, pin: uniqueSuffix });
 
     await expect(page.getByRole('heading', { name: 'Clock In' })).toBeVisible();
     await expect(page.getByText('Hi, Playwright')).toBeVisible();

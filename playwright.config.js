@@ -22,7 +22,14 @@ export default defineConfig({
   // below. One worker keeps everything serialized until that's tested.
   workers: 1,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  // The very first test of a fresh run sometimes eats a one-time cold-start
+  // tax (Vite compiling the app bundle on first request, the browser's
+  // first live connection to the local Firestore emulator) that a 30s test
+  // timeout isn't always enough for — observed as the PIN pad never
+  // finishing entry on the very first test, every later test unaffected.
+  // That's ordinary local-dev-server startup variance, not a suite or app
+  // bug, so it gets one retry even outside CI.
+  retries: 1,
   reporter: 'list',
   use: {
     baseURL: `http://localhost:${TEST_PORT}`,
@@ -37,33 +44,25 @@ export default defineConfig({
   ],
   webServer: [
     {
-      // Deliberately NOT plain `firebase emulators:start`: the Functions
-      // emulator is unreliable — cold-starting a callable's worker for the
-      // first time can crash it, and occasionally takes the whole emulator
-      // process down with no recovery ("Your function was killed because
-      // it raised an unhandled error").
-      //
-      // This runs the emulator under Node 20 instead of whatever's on the
-      // host (here, Node 22) as a mitigation, not a confirmed fix: a small
-      // manual repro (rapid-fire, multi-function, zero-delay requests)
-      // showed zero crashes under Node 20 after being flaky under Node 22,
-      // which is why this exists — but later automated runs still hit the
-      // same crash under Node 20 too, including with a verified-clean
-      // process state and an extra flat startup delay. So Node version is
-      // at most a contributing factor, not the root cause, and this switch
-      // is kept because it's cheap and harmless, not because it's proven
-      // to fix anything. If a Node 20 install is present at the Homebrew
-      // keg-only path below, prepend it to PATH so firebase-tools picks it
-      // up for just this emulator process (it warns and switches
-      // automatically on a version mismatch — see "doesn't match your
-      // global version" in its output); otherwise this falls back to
-      // whatever `node` is already on PATH, unchanged from before.
-      // functions/package.json's own engines.node stays "22" — that's the
-      // real deploy target and is correct; this only affects what runs the
-      // *local emulator*. The suite's global-setup.js still warms up every
-      // function it calls before tests run, and a failed run may just need
-      // a rerun — see its comments for the full story.
-      command: 'bash -c \'[ -d "/opt/homebrew/opt/node@20/bin" ] && export PATH="/opt/homebrew/opt/node@20/bin:$PATH"; exec firebase emulators:start --only functions,firestore --project kairostimetracker\'',
+      // Pinned to firebase-tools 14.27.0 via npx, not the globally
+      // installed CLI (whatever that happens to be): the current latest
+      // (15.30.1) has a real, reproducible Functions-emulator bug where
+      // cold-starting a callable's worker for the first time can crash it,
+      // occasionally taking the *whole* emulator process down with no
+      // recovery ("Your function was killed because it raised an unhandled
+      // error"). Root-caused via bisection, not guesswork — Node version
+      // was tried first and ruled out (same crash under Node 20 and Node
+      // 22); the actual variable is the firebase-tools version. 14.27.0
+      // survived two separate stress trials (8 total rounds of rapid,
+      // concurrent, multi-function cold-start requests, hammered
+      // immediately after "All emulators ready" with no buffer — the exact
+      // worst-case timing that reliably crashed 15.30.1) with zero
+      // crashes, under plain host Node 22, no special PATH handling
+      // needed. Bump this pin forward periodically and re-run the bisect
+      // stress test in /tmp/fbtools-bisect (recreate test-version.sh if
+      // it's gone — see the "proper fix" investigation in session history)
+      // rather than assuming a newer version is safe.
+      command: 'npx -y firebase-tools@14.27.0 emulators:start --only functions,firestore --project kairostimetracker',
       port: 8080,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,

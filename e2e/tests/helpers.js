@@ -15,6 +15,14 @@ export const createEmployeeAccount = async (page, { name, pin }) => {
   await page.getByRole('textbox', { name: 'First and Last Name' }).fill(name);
   await page.getByRole('button', { name: 'Continue' }).click();
   await enterPin(page, pin);
+  // CreateAccount.jsx auto-advances from the "create PIN" step to "confirm
+  // PIN" via a 150ms setTimeout after the 4th digit, not instantly — firing
+  // the second enterPin() right after the first races that timeout, so
+  // some of the confirm-PIN clicks land on the still-showing first screen
+  // (where they're silently ignored) and the flow hangs forever with an
+  // incomplete confirm PIN. Wait for the confirm screen to actually be up
+  // before entering the second PIN.
+  await page.getByRole('heading', { name: 'Confirm your PIN' }).waitFor();
   await enterPin(page, pin);
 };
 
