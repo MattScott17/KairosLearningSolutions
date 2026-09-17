@@ -99,7 +99,7 @@ export const generateCustomerBillingPDF = (studentBilling, weekRange, centerInfo
       head: [['Date', 'Time', 'Tutor', 'Hours', 'Notes']],
       body: sessionData,
       theme: 'striped',
-      headStyles: { fillColor: [37, 99, 235] },
+      headStyles: { fillColor: [78, 107, 53] },
       margin: { left: 14, right: 14 },
       styles: { fontSize: 9 }
     });
