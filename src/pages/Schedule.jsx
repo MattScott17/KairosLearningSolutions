@@ -11,8 +11,13 @@ import {
   deleteCalendarEvent,
   reserveEventRoomSlot
 } from '../services/calendarService';
-import { ROOMS, OPERATING_HOURS, formatHourLabel, cancelRoomReservation } from '../services/roomsService';
+import {
+  ROOMS, OPERATING_HOURS, formatHourLabel, cancelRoomReservation, normalizeTimezone,
+  getTodayInTimezone, subscribeToRoomData, getHourStatus
+} from '../services/roomsService';
+import { getSettings } from '../services/settingsService';
 import { isAdmin } from '../services/authService';
+import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 
 const localizer = luxonLocalizer(DateTime, { firstDayOfWeek: 1 }); // Monday-first, matching this app's DAYS convention elsewhere
 
@@ -47,31 +52,6 @@ const EVENT_COLORS = [
   { value: '#d97706', label: 'Orange' },
   { value: '#dc2626', label: 'Red' }
 ];
-
-const cardStyle = {
-  backgroundColor: 'white',
-  borderRadius: '12px',
-  padding: '20px',
-  boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-};
-
-const inputStyle = {
-  width: '100%',
-  padding: '12px 14px',
-  border: '1px solid #d1d5db',
-  borderRadius: '8px',
-  fontSize: '16px',
-  boxSizing: 'border-box',
-  outline: 'none'
-};
-
-const labelStyle = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 600,
-  color: '#374151',
-  marginBottom: '6px'
-};
 
 const primaryButtonStyle = (disabled) => ({
   padding: '14px 18px',
@@ -159,11 +139,40 @@ const Schedule = ({ user, onBack }) => {
 
   const [roomId, setRoomId] = useState('');
   const [savingRoom, setSavingRoom] = useState(false);
+  // Rooms already booked/blocked for the selected event's hour range — fed
+  // to the room picker below so a conflict is visible BEFORE the staff
+  // member commits, not just as an "already-exists" error after they hit
+  // Reserve Room (reserveEventRoomSlot's transaction still has the final
+  // say, this is purely an upfront hint against a race with someone else
+  // booking the same slot in between).
+  const [roomAvailability, setRoomAvailability] = useState({ bookings: [], blocks: [] });
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState(EMPTY_FORM);
   const [editForm, setEditForm] = useState(EMPTY_FORM);
+  const [editBaseline, setEditBaseline] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  // Falls back to the browser's local zone only until the business's
+  // configured timezone (settings.timezone) loads — every room-reservation
+  // date/hour computation below must land on the business's calendar day
+  // and hour, not the viewing browser's, since that's what
+  // reserveEventRoomSlot/OPERATING_HOURS enforce server-side. A kiosk
+  // browser running in a different zone than the business (or the app
+  // opened remotely) would otherwise silently reserve the wrong hour, or
+  // create a new event on the wrong calendar day near midnight.
+  const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+  useEffect(() => {
+    let cancelled = false;
+    getSettings().then((settings) => {
+      if (cancelled) return;
+      setTimezone(normalizeTimezone(settings?.timezone));
+    }).catch((err) => {
+      console.error('Failed to load app timezone, defaulting to browser local:', err);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const owner = isAdmin(user);
 
@@ -211,8 +220,28 @@ const Schedule = ({ user, onBack }) => {
   const closeDetail = () => {
     setSelectedEvent(null);
     setEditingOccurrence(false);
+    setEditBaseline(null);
     setPendingSeriesAction(null);
     setRoomId('');
+  };
+
+  // Backdrop click, Escape, the header ×, and the modal-level Cancel all
+  // route here while an occurrence edit is in progress — same discard-guard
+  // pattern as closeCreateModal above. editBaseline is what startEditing
+  // Occurrence loaded the form with, so any difference means real unsaved
+  // edits. Only relevant while editingOccurrence is true; otherwise there's
+  // nothing to discard and this behaves exactly like the plain closeDetail.
+  const closeDetailModal = () => {
+    if (editingOccurrence && editBaseline) {
+      const isDirty = editForm.title.trim() !== editBaseline.title
+        || editForm.color !== editBaseline.color
+        || String(editForm.startHour) !== String(editBaseline.startHour)
+        || String(editForm.durationMinutes) !== String(editBaseline.durationMinutes);
+      if (isDirty && !window.confirm('Discard your changes to this event?')) {
+        return;
+      }
+    }
+    closeDetail();
   };
 
   const openDetail = (event) => {
@@ -230,14 +259,40 @@ const Schedule = ({ user, onBack }) => {
   // reserveEventRoomSlot only accepts a single `date` anyway, so a
   // midnight-crossing event structurally can't be room-reserved today.
   const eventHourRange = (event) => {
-    const startDay = DateTime.fromJSDate(event.start).toFormat('yyyy-MM-dd');
-    const endDay = DateTime.fromJSDate(event.end).toFormat('yyyy-MM-dd');
-    if (startDay !== endDay) return null;
+    const zonedStart = DateTime.fromJSDate(event.start).setZone(timezone);
+    const zonedEnd = DateTime.fromJSDate(event.end).setZone(timezone);
+    if (zonedStart.toFormat('yyyy-MM-dd') !== zonedEnd.toFormat('yyyy-MM-dd')) return null;
 
-    const startHour = event.start.getHours();
-    const endMinutesTotal = event.end.getHours() * 60 + event.end.getMinutes();
+    const startHour = zonedStart.hour;
+    const endMinutesTotal = zonedEnd.hour * 60 + zonedEnd.minute;
     const endHour = Math.ceil(endMinutesTotal / 60);
     return { startHour, endHour: Math.max(endHour, startHour + 1) };
+  };
+
+  // Live room-availability feed for whichever event is open in the detail
+  // modal, so the room picker can mark rooms that are already taken before
+  // the staff member tries to reserve one.
+  useEffect(() => {
+    if (!selectedEvent || selectedEvent.roomId) {
+      setRoomAvailability({ bookings: [], blocks: [] });
+      return undefined;
+    }
+    const dateStr = DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toFormat('yyyy-MM-dd');
+    const unsubscribe = subscribeToRoomData(dateStr, ({ bookings, blocks }) => {
+      setRoomAvailability({ bookings, blocks });
+    });
+    return unsubscribe;
+  }, [selectedEvent, timezone]);
+
+  const isRoomUnavailable = (room) => {
+    const hourRange = selectedEvent ? eventHourRange(selectedEvent) : null;
+    if (!hourRange) return false;
+    const dateStr = DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toFormat('yyyy-MM-dd');
+    for (let hour = hourRange.startHour; hour < hourRange.endHour; hour += 1) {
+      const status = getHourStatus(room.id, hour, roomAvailability.bookings, roomAvailability.blocks, dateStr, timezone).status;
+      if (status === 'booked' || status === 'blocked') return true;
+    }
+    return false;
   };
 
   const handleReserveRoom = async () => {
@@ -251,7 +306,7 @@ const Schedule = ({ user, onBack }) => {
     setError('');
     try {
       const { startHour, endHour } = hourRange;
-      const dateStr = DateTime.fromJSDate(selectedEvent.start).toFormat('yyyy-MM-dd');
+      const dateStr = DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toFormat('yyyy-MM-dd');
       await reserveEventRoomSlot({ eventId: selectedEvent.id, roomId, date: dateStr, startHour, endHour }, user);
       setSuccess('Room reserved.');
       closeDetail();
@@ -281,10 +336,33 @@ const Schedule = ({ user, onBack }) => {
     }
   };
 
+  // Backdrop click, Escape, and Cancel all route here — same discard-guard
+  // pattern already used for the tour/schedule modals in ClientIntake.jsx.
+  // A blank title is enough to tell "untouched" apart from "the user
+  // actually filled something in" — durationMinutes/startHour keep their
+  // non-empty defaults either way, so they're not useful signals here.
+  const closeCreateModal = () => {
+    const hasUnsavedCreateForm = createForm.title.trim() !== ''
+      || createForm.recurrenceType !== ''
+      || createForm.endDate !== '';
+    if (hasUnsavedCreateForm && !window.confirm('Discard this new event?')) {
+      return;
+    }
+    setShowCreateModal(false);
+  };
+
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (!createForm.title.trim()) {
       setError('Title is required.');
+      return;
+    }
+    if (!(Number(createForm.durationMinutes) > 0)) {
+      setError('Duration must be greater than 0 minutes.');
+      return;
+    }
+    if (createForm.recurrenceType === 'custom' && createForm.recurrenceDays.length === 0) {
+      setError('Pick at least one day for a custom recurring event.');
       return;
     }
     setSaving(true);
@@ -313,21 +391,63 @@ const Schedule = ({ user, onBack }) => {
 
   const startEditingOccurrence = () => {
     if (!selectedEvent) return;
-    setEditForm({
-      ...EMPTY_FORM,
+    const baseline = {
       title: selectedEvent.title,
       color: selectedEvent.color,
-      startHour: selectedEvent.start.getHours(),
+      startHour: DateTime.fromJSDate(selectedEvent.start).setZone(timezone).hour,
       durationMinutes: Math.round((selectedEvent.end - selectedEvent.start) / 60000)
-    });
+    };
+    setEditForm({ ...EMPTY_FORM, ...baseline });
+    // Snapshot of what this editor loaded — `events` is only refreshed on
+    // explicit actions (no live subscription), so this modal can sit open
+    // for a while. Compared against a fresh fetch right before saving so a
+    // concurrent edit from another owner isn't silently overwritten.
+    setEditBaseline(baseline);
     setEditingOccurrence(true);
   };
 
   const submitEdit = async (scope) => {
     if (!selectedEvent) return;
+    // The Title input's `required` attribute doesn't reject whitespace-only
+    // text, and durationMinutes' min/step are soft UI hints only — nothing
+    // stops the field being cleared (Number('') === 0) or set negative
+    // before submit, which the create form already guards against but this
+    // one didn't.
+    if (!editForm.title.trim()) {
+      setError('Title is required.');
+      return;
+    }
+    if (!(Number(editForm.durationMinutes) > 0)) {
+      setError('Duration must be greater than 0 minutes.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
+      if (editBaseline) {
+        const latestEvents = await listCalendarEvents(user);
+        const latest = latestEvents.find((item) => item.id === selectedEvent.id);
+        if (latest) {
+          const latestFields = {
+            title: latest.title,
+            color: latest.color,
+            startHour: DateTime.fromJSDate(latest.start).setZone(timezone).hour,
+            durationMinutes: Math.round((latest.end - latest.start) / 60000)
+          };
+          const changedElsewhere = Object.keys(editBaseline).some((key) => (
+            String(latestFields[key]) !== String(editBaseline[key])
+          ));
+          if (changedElsewhere) {
+            const proceed = window.confirm(
+              'This event was changed elsewhere since you opened this editor. Saving now will overwrite those changes. Continue anyway?'
+            );
+            if (!proceed) {
+              setError('Save cancelled. Reload to see the latest changes before saving.');
+              return;
+            }
+          }
+        }
+      }
       await updateCalendarEvent(selectedEvent.id, scope, {
         title: editForm.title.trim(),
         color: editForm.color,
@@ -368,6 +488,15 @@ const Schedule = ({ user, onBack }) => {
   };
 
   const submitDelete = async (scope) => {
+    // Every other permanent delete in this app (time entries, room blocks,
+    // students) confirms first — this one didn't, so a single stray tap on
+    // "Delete" (or "Whole series", which removes every future occurrence)
+    // silently and permanently removed a schedule event with no undo.
+    const confirmMessage = scope === 'series'
+      ? 'Delete this entire recurring series? This removes every past and future occurrence and cannot be undone.'
+      : 'Delete this event? This cannot be undone.';
+    if (!window.confirm(confirmMessage)) return;
+
     setSaving(true);
     setError('');
     try {
@@ -407,7 +536,10 @@ const Schedule = ({ user, onBack }) => {
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             {owner && (
               <button
-                onClick={() => setShowCreateModal(true)}
+                onClick={() => {
+                  setCreateForm((prev) => ({ ...prev, startDate: getTodayInTimezone(timezone) }));
+                  setShowCreateModal(true);
+                }}
                 style={{ ...secondaryButtonStyle, backgroundColor: 'white', color: '#4e6b35' }}
               >
                 + New Event
@@ -420,13 +552,22 @@ const Schedule = ({ user, onBack }) => {
         </div>
 
         {(error || success) && (
+          // Sticky, same reasoning as ClientIntake's banner — a room
+          // reservation or event action can be taken from a calendar event
+          // that's well down the page, so this needs to stay visible
+          // through a scroll rather than only appearing at the top.
           <div style={{
+            position: 'sticky',
+            top: '12px',
+            zIndex: 20,
             padding: '12px 16px',
             borderRadius: '8px',
             backgroundColor: error ? '#fef2f2' : '#f0fdf4',
+            border: error ? '1px solid #fecaca' : '1px solid #bbf7d0',
             color: error ? '#dc2626' : '#16a34a',
             fontSize: '14px',
-            fontWeight: 600
+            fontWeight: 600,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
           }}>
             {error || success}
           </div>
@@ -465,12 +606,12 @@ const Schedule = ({ user, onBack }) => {
       {/* Event Detail Modal — read-only for staff except the Reserve/Change/
           Remove Room control; owners additionally get Edit/Delete on
           freeform events. */}
-      <Modal isOpen={!!selectedEvent} onClose={closeDetail} title={selectedEvent ? EVENT_TYPE_LABELS[selectedEvent.type] : ''} size="sm">
+      <Modal isOpen={!!selectedEvent} onClose={closeDetailModal} title={selectedEvent ? EVENT_TYPE_LABELS[selectedEvent.type] : ''} size="sm">
         {selectedEvent && !editingOccurrence && (
           <div>
             <h4 style={{ fontSize: '17px', fontWeight: 700, margin: '0 0 6px' }}>{selectedEvent.title}</h4>
             <p style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 16px' }}>
-              {DateTime.fromJSDate(selectedEvent.start).toLocaleString(DateTime.DATETIME_MED)} – {DateTime.fromJSDate(selectedEvent.end).toLocaleString(DateTime.TIME_SIMPLE)}
+              {DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toLocaleString(DateTime.DATETIME_MED)} – {DateTime.fromJSDate(selectedEvent.end).setZone(timezone).toLocaleString(DateTime.TIME_SIMPLE)}
             </p>
 
             <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '16px', marginBottom: '16px' }}>
@@ -492,9 +633,14 @@ const Schedule = ({ user, onBack }) => {
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <select style={{ ...inputStyle, flex: '1 1 160px' }} value={roomId} onChange={(e) => setRoomId(e.target.value)}>
                     <option value="">Select a room…</option>
-                    {ROOMS.filter((r) => r.bookable).map((r) => (
-                      <option key={r.id} value={r.id}>{r.label}</option>
-                    ))}
+                    {ROOMS.filter((r) => r.bookable).map((r) => {
+                      const unavailable = isRoomUnavailable(r);
+                      return (
+                        <option key={r.id} value={r.id} disabled={unavailable}>
+                          {r.label}{unavailable ? ' (already booked)' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                   <button onClick={handleReserveRoom} disabled={savingRoom || !roomId} style={primaryButtonStyle(savingRoom || !roomId)}>
                     {savingRoom ? 'Reserving…' : 'Reserve Room'}
@@ -505,7 +651,7 @@ const Schedule = ({ user, onBack }) => {
 
             {owner && selectedEvent.type === 'freeform' && (
               <div style={{ display: 'flex', gap: '10px', borderTop: '1px solid #e5e7eb', paddingTop: '16px' }}>
-                <button onClick={startEditingOccurrence} style={{ ...secondaryButtonStyle, flex: 1 }}>Edit</button>
+                <button onClick={startEditingOccurrence} disabled={saving} style={{ ...secondaryButtonStyle, flex: 1 }}>Edit</button>
                 <button onClick={handleDeleteClick} disabled={saving} style={{ ...dangerButtonStyle, flex: 1 }}>
                   {saving ? 'Deleting…' : 'Delete'}
                 </button>
@@ -530,25 +676,25 @@ const Schedule = ({ user, onBack }) => {
           <form onSubmit={handleEditSubmit}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={labelStyle}>Title</label>
-                <input style={inputStyle} value={editForm.title} onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))} required />
+                <label style={labelStyle} htmlFor="edit-event-title">Title *</label>
+                <input id="edit-event-title" style={inputStyle} value={editForm.title} onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))} required />
               </div>
               <div>
-                <label style={labelStyle}>Color</label>
-                <select style={inputStyle} value={editForm.color} onChange={(e) => setEditForm((p) => ({ ...p, color: e.target.value }))}>
+                <label style={labelStyle} htmlFor="edit-event-color">Color</label>
+                <select id="edit-event-color" style={inputStyle} value={editForm.color} onChange={(e) => setEditForm((p) => ({ ...p, color: e.target.value }))}>
                   {EVENT_COLORS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
                 </select>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
-                  <label style={labelStyle}>Start Time</label>
-                  <select style={inputStyle} value={editForm.startHour} onChange={(e) => setEditForm((p) => ({ ...p, startHour: e.target.value }))}>
+                  <label style={labelStyle} htmlFor="edit-event-start-hour">Start Time</label>
+                  <select id="edit-event-start-hour" style={inputStyle} value={editForm.startHour} onChange={(e) => setEditForm((p) => ({ ...p, startHour: e.target.value }))}>
                     {HOURS.map((h) => <option key={h} value={h}>{formatHourLabel(h)}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label style={labelStyle}>Duration (minutes)</label>
-                  <input type="number" min="15" step="15" style={inputStyle} value={editForm.durationMinutes} onChange={(e) => setEditForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
+                  <label style={labelStyle} htmlFor="edit-event-duration">Duration (minutes)</label>
+                  <input id="edit-event-duration" type="number" min="15" step="15" style={inputStyle} value={editForm.durationMinutes} onChange={(e) => setEditForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
                 </div>
               </div>
             </div>
@@ -566,7 +712,23 @@ const Schedule = ({ user, onBack }) => {
             )}
 
             <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-              <button type="button" onClick={() => { setEditingOccurrence(false); setPendingSeriesAction(null); }} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+              <button
+                type="button"
+                onClick={() => {
+                  const isDirty = editBaseline && (
+                    editForm.title.trim() !== editBaseline.title
+                    || editForm.color !== editBaseline.color
+                    || String(editForm.startHour) !== String(editBaseline.startHour)
+                    || String(editForm.durationMinutes) !== String(editBaseline.durationMinutes)
+                  );
+                  if (isDirty && !window.confirm('Discard your changes to this event?')) return;
+                  setEditingOccurrence(false);
+                  setPendingSeriesAction(null);
+                }}
+                style={{ ...secondaryButtonStyle, flex: 1 }}
+              >
+                Cancel
+              </button>
               {!pendingSeriesAction && (
                 <button type="submit" disabled={saving} style={{ ...primaryButtonStyle(saving), flex: 1 }}>
                   {saving ? 'Saving…' : 'Save'}
@@ -578,38 +740,38 @@ const Schedule = ({ user, onBack }) => {
       </Modal>
 
       {/* Create Event Modal — owner only */}
-      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="New Event" size="sm">
+      <Modal isOpen={showCreateModal} onClose={closeCreateModal} title="New Event" size="sm">
         <form onSubmit={handleCreateSubmit}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
-              <label style={labelStyle}>Title *</label>
-              <input style={inputStyle} value={createForm.title} onChange={(e) => setCreateForm((p) => ({ ...p, title: e.target.value }))} required />
+              <label style={labelStyle} htmlFor="create-event-title">Title *</label>
+              <input id="create-event-title" style={inputStyle} value={createForm.title} onChange={(e) => setCreateForm((p) => ({ ...p, title: e.target.value }))} required />
             </div>
             <div>
-              <label style={labelStyle}>Color</label>
-              <select style={inputStyle} value={createForm.color} onChange={(e) => setCreateForm((p) => ({ ...p, color: e.target.value }))}>
+              <label style={labelStyle} htmlFor="create-event-color">Color</label>
+              <select id="create-event-color" style={inputStyle} value={createForm.color} onChange={(e) => setCreateForm((p) => ({ ...p, color: e.target.value }))}>
                 {EVENT_COLORS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
             </div>
             <div>
-              <label style={labelStyle}>Start Date</label>
-              <input type="date" style={inputStyle} value={createForm.startDate} onChange={(e) => setCreateForm((p) => ({ ...p, startDate: e.target.value }))} required />
+              <label style={labelStyle} htmlFor="create-event-start-date">Start Date *</label>
+              <input id="create-event-start-date" type="date" style={inputStyle} value={createForm.startDate} onChange={(e) => setCreateForm((p) => ({ ...p, startDate: e.target.value }))} required />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
               <div>
-                <label style={labelStyle}>Start Time</label>
-                <select style={inputStyle} value={createForm.startHour} onChange={(e) => setCreateForm((p) => ({ ...p, startHour: e.target.value }))}>
+                <label style={labelStyle} htmlFor="create-event-start-hour">Start Time</label>
+                <select id="create-event-start-hour" style={inputStyle} value={createForm.startHour} onChange={(e) => setCreateForm((p) => ({ ...p, startHour: e.target.value }))}>
                   {HOURS.map((h) => <option key={h} value={h}>{formatHourLabel(h)}</option>)}
                 </select>
               </div>
               <div>
-                <label style={labelStyle}>Duration (minutes)</label>
-                <input type="number" min="15" step="15" style={inputStyle} value={createForm.durationMinutes} onChange={(e) => setCreateForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
+                <label style={labelStyle} htmlFor="create-event-duration">Duration (minutes)</label>
+                <input id="create-event-duration" type="number" min="15" step="15" style={inputStyle} value={createForm.durationMinutes} onChange={(e) => setCreateForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
               </div>
             </div>
             <div>
-              <label style={labelStyle}>Repeats</label>
-              <select style={inputStyle} value={createForm.recurrenceType} onChange={(e) => setCreateForm((p) => ({ ...p, recurrenceType: e.target.value, recurrenceDays: [] }))}>
+              <label style={labelStyle} htmlFor="create-event-recurrence">Repeats</label>
+              <select id="create-event-recurrence" style={inputStyle} value={createForm.recurrenceType} onChange={(e) => setCreateForm((p) => ({ ...p, recurrenceType: e.target.value, recurrenceDays: [] }))}>
                 {RECURRENCE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
@@ -647,13 +809,13 @@ const Schedule = ({ user, onBack }) => {
             )}
             {createForm.recurrenceType && (
               <div>
-                <label style={labelStyle}>Ends (optional)</label>
-                <input type="date" style={inputStyle} value={createForm.endDate} onChange={(e) => setCreateForm((p) => ({ ...p, endDate: e.target.value }))} />
+                <label style={labelStyle} htmlFor="create-event-end-date">Ends (optional)</label>
+                <input id="create-event-end-date" type="date" style={inputStyle} value={createForm.endDate} onChange={(e) => setCreateForm((p) => ({ ...p, endDate: e.target.value }))} />
               </div>
             )}
           </div>
           <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-            <button type="button" onClick={() => setShowCreateModal(false)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+            <button type="button" onClick={closeCreateModal} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
             <button type="submit" disabled={saving} style={{ ...primaryButtonStyle(saving), flex: 1 }}>
               {saving ? 'Creating…' : 'Create Event'}
             </button>

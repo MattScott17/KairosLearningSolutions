@@ -1,20 +1,9 @@
-import { Fragment, useState, useEffect, useCallback } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import { formatHourLabel } from '../../services/roomsService';
 import { subscribeToSettings } from '../../services/settingsService';
 import { getTutorAvailability, updateTutorAvailability } from '../../services/tutorAvailabilityService';
 import { GRADE_LEVELS } from '../../constants/gradeLevels';
-
-const DAYS = [
-  { key: 'mon', label: 'Mon' },
-  { key: 'tue', label: 'Tue' },
-  { key: 'wed', label: 'Wed' },
-  { key: 'thu', label: 'Thu' },
-  { key: 'fri', label: 'Fri' },
-  { key: 'sat', label: 'Sat' },
-  { key: 'sun', label: 'Sun' }
-];
-
-const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 8am - 7pm start times, 8pm end
+import { AVAILABILITY_DAYS as DAYS, AVAILABILITY_HOURS as HOURS } from '../../constants/schedule';
 
 const emptyWeeklyAvailability = () => (
   DAYS.reduce((acc, { key }) => ({ ...acc, [key]: [] }), {})
@@ -39,7 +28,7 @@ const useIsMobile = () => {
  * an owner editing on a tutor's behalf (AdminTutorsTab) — employeeId is
  * always explicit, never assumed to be the logged-in user.
  */
-const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) => {
+const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, onDirtyChange }) => {
   const isMobile = useIsMobile();
   const [weeklyAvailability, setWeeklyAvailability] = useState(emptyWeeklyAvailability());
   const [subjects, setSubjects] = useState([]);
@@ -49,14 +38,30 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  // updatedAt as of the last successful load/save, so handleSave can detect
+  // whether another session (a second open tab, or an owner editing the
+  // same tutor concurrently) has saved over this doc in the meantime,
+  // rather than silently clobbering it — same bug class already fixed for
+  // customer/employee rates elsewhere in this codebase.
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState(null);
+  // Snapshot of weeklyAvailability/subjects as of the last load/save, used
+  // to tell the parent (AdminTutorsTab, when this is mounted in owner-edit
+  // mode for one tutor at a time) whether there are unsaved edits before it
+  // unmounts this editor to show a different tutor — otherwise switching
+  // rows silently discards whatever wasn't saved yet.
+  const loadedSnapshotRef = useRef(null);
 
   const loadAvailability = useCallback(async () => {
     setLoading(true);
     setLoadError(false);
     try {
       const data = await getTutorAvailability(employeeId);
-      setWeeklyAvailability({ ...emptyWeeklyAvailability(), ...data.weeklyAvailability });
-      setSubjects(data.subjects || []);
+      const loadedWeekly = { ...emptyWeeklyAvailability(), ...data.weeklyAvailability };
+      const loadedSubjects = data.subjects || [];
+      setWeeklyAvailability(loadedWeekly);
+      setSubjects(loadedSubjects);
+      setLoadedUpdatedAt(data.updatedAt || null);
+      loadedSnapshotRef.current = JSON.stringify({ weeklyAvailability: loadedWeekly, subjects: loadedSubjects });
     } catch (err) {
       // Do NOT fall back to an empty grid here — saving treats
       // weeklyAvailability/subjects as one merged unit, so silently
@@ -72,6 +77,28 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
   useEffect(() => {
     loadAvailability();
   }, [loadAvailability]);
+
+  // AdminTutorsTab passes a fresh inline function every render, so this
+  // can't be a plain dependency without the true-unmount effect below
+  // re-firing (and self-clobbering the dirty flag it just set) on every
+  // unrelated parent re-render — keep the latest callback in a ref instead
+  // and only depend on that ref's identity, which never changes.
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  useEffect(() => {
+    onDirtyChangeRef.current = onDirtyChange;
+  }, [onDirtyChange]);
+
+  useEffect(() => {
+    if (readOnly || loading) return;
+    const isDirty = loadedSnapshotRef.current !== null
+      && JSON.stringify({ weeklyAvailability, subjects }) !== loadedSnapshotRef.current;
+    onDirtyChangeRef.current?.(isDirty);
+  }, [weeklyAvailability, subjects, readOnly, loading]);
+
+  // Genuine unmount only (empty deps) — e.g. the parent switches to a
+  // different tutor after this one's edits were saved, or readOnly flips
+  // true — must not leave the parent thinking this tutor is still dirty.
+  useEffect(() => () => onDirtyChangeRef.current?.(false), []);
 
   useEffect(() => {
     // subscribeToSettings' onSnapshot fires immediately with the current
@@ -124,7 +151,38 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
 
     setSaving(true);
     try {
+      // Re-fetch the live doc right before writing and compare its
+      // updatedAt to what this editor last loaded/saved. If they differ,
+      // someone else's save landed in between — warn before this save
+      // overwrites it, instead of silently clobbering their changes.
+      const latest = await getTutorAvailability(employeeId);
+      if ((latest.updatedAt || null) !== loadedUpdatedAt) {
+        const proceed = window.confirm(
+          "This tutor's availability was changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?"
+        );
+        if (!proceed) {
+          setError('Save cancelled. Reload to see the latest changes before saving.');
+          return;
+        }
+      }
+
       await updateTutorAvailability(employeeId, { weeklyAvailability, subjects }, currentUser);
+      // Refresh the dirty-check baseline to what was just written — without
+      // this, the editor would still look "dirty" to the parent right after
+      // a successful save.
+      loadedSnapshotRef.current = JSON.stringify({ weeklyAvailability, subjects });
+      onDirtyChange?.(false);
+      // Refresh the baseline used for the next staleness check — without
+      // this, the next save would always see a "changed" updatedAt (the
+      // one this save just wrote) and warn even though nothing else changed.
+      try {
+        const saved = await getTutorAvailability(employeeId);
+        setLoadedUpdatedAt(saved.updatedAt || null);
+      } catch (refreshErr) {
+        // Non-critical: worst case is an unnecessary confirm on the next
+        // save, not data loss, so don't surface this as a save failure.
+        console.error('Error refreshing availability updatedAt after save:', refreshErr);
+      }
       setSaved(true);
     } catch (err) {
       console.error('Error saving tutor availability:', err);
@@ -190,7 +248,8 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false }) 
                         backgroundColor: isSelected ? '#4e6b35' : '#f9fafb',
                         cursor: readOnly ? 'default' : 'pointer'
                       }}
-                      aria-label={`${day.label} ${formatHourLabel(hour)}`}
+                      aria-pressed={isSelected}
+                      aria-label={`${day.label} ${formatHourLabel(hour)}, ${isSelected ? 'available' : 'not available'}`}
                     />
                   );
                 })}

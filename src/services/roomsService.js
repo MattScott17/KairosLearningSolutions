@@ -9,13 +9,19 @@ import {
   where
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { getCurrentDeviceId } from './authService';
+import { staffAuthArgs, ownerAuthArgs } from './authService';
+import { WEEKDAY_ABBREVIATIONS } from '../constants/schedule';
 
 const ROOM_RESERVATIONS_COLLECTION = 'roomReservations';
 const ROOM_BLOCK_RULES_COLLECTION = 'roomBlockRules';
 const ROOM_BLOCK_INSTANCES_COLLECTION = 'roomBlockInstances';
 const DEFAULT_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 
+// KEEP IN SYNC with OPERATING_HOURS in functions/index.js, which is the
+// authoritative copy (enforced server-side in reserveRoomSlot/
+// reserveEventRoomSlot etc.) — can't be a shared import across the
+// client/Cloud-Functions deployable boundary. If they disagree, this shows/
+// allows booking slots the server will reject.
 export const OPERATING_HOURS = { start: 7, end: 21 };
 const BOOKING_GRACE_MINUTES = 30;
 
@@ -242,8 +248,7 @@ export const cancelRoomReservation = async ({ bookingId, pin, currentUser }) => 
   const response = await cancelRoomReservationCallable({
     bookingId,
     pin,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -270,8 +275,7 @@ export const createRoomBlockRule = async ({
     startDate,
     endDate,
     adminPin,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
 
   return response.data;
@@ -281,8 +285,7 @@ export const deleteRoomBlockRule = async ({ ruleId, adminPin, currentUser }) => 
   const response = await deleteRoomBlockRuleCallable({
     ruleId,
     adminPin,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -326,8 +329,7 @@ export const describeRecurrence = (rule) => {
     case 'weekly':
       return `Weekly from ${rule.startDate}`;
     case 'custom': {
-      const labels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      const days = (rule.recurrenceDays || []).map((day) => labels[day]).join(', ');
+      const days = (rule.recurrenceDays || []).map((day) => WEEKDAY_ABBREVIATIONS[day]).join(', ');
       return days ? `Custom: ${days}` : 'Custom';
     }
     default:

@@ -1,4 +1,9 @@
 const admin = require('firebase-admin');
+// firebase-admin v14 removed the namespaced service accessors
+// (admin.firestore(), admin.storage(), etc.) — only admin.initializeApp()
+// stays on the default export. Use the modular imports instead.
+const { getFirestore } = require('firebase-admin/firestore');
+const { getStorage } = require('firebase-admin/storage');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { DateTime } = require('luxon');
@@ -7,7 +12,7 @@ const crypto = require('crypto');
 const { buildLiabilityWaiverPdf, buildPhotoConsentPdf } = require('./waiverPdfTemplates');
 
 admin.initializeApp();
-const db = admin.firestore();
+const db = getFirestore();
 
 const SETTINGS_COLLECTION = 'settings';
 const SETTINGS_DOC = 'appSettings';
@@ -50,9 +55,27 @@ const QUICKBOOKS_TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens
 const QUICKBOOKS_API_BASE_URL = 'https://quickbooks.api.intuit.com';
 const QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS = 120;
 const QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS = 30;
+const RATES_COLLECTION = 'rates';
+const CUSTOMER_RATES_COLLECTION = 'customerRates';
+// Sanity ceiling for an hourly rate, not a real business limit — this
+// exists only to catch a fat-fingered rate (e.g. "500" typed into a field
+// meant for "50.00", or a stray extra digit) before it silently multiplies
+// into a wildly wrong number on a billing report or paycheck. Any
+// legitimate rate this app would ever need is far below it.
+const MAX_SANE_HOURLY_RATE = 2000;
 
 const DEFAULT_TIMEZONE = 'America/New_York';
+// KEEP IN SYNC with MAX_HOURS_BEFORE_AUTO_CLOCKOUT in
+// src/services/timeEntriesService.js — this is the authoritative copy
+// (it's what actually closes an entry); the client copy only drives a
+// countdown/deadline display and can't be a shared import across the
+// client/Cloud-Functions deployable boundary. If they disagree, the UI
+// shows a cutoff time that doesn't match what the server enforces.
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
+// KEEP IN SYNC with OPERATING_HOURS exported from src/services/
+// roomsService.js — same cross-deployable reasoning as above. This is
+// the authoritative copy (enforced in reserveRoomSlot/reserveEventRoomSlot
+// etc.); a mismatch shows/allows booking slots the server will reject.
 const OPERATING_HOURS = { start: 7, end: 21 };
 const BOOKING_GRACE_MINUTES = 30;
 const BLOCK_INSTANCE_WINDOW_DAYS = 90;
@@ -248,6 +271,29 @@ const assertValidRuleInput = (data, timezone) => {
 
 const sanitizeRateLimitKey = (key) => String(key || 'unknown').replace(/[^a-zA-Z0-9.:_-]/g, '_').slice(0, 200);
 
+// Was independently re-typed identically 6 times across this file's various
+// email-accepting callables — six copies of the same validator with no
+// signal if one was ever tweaked (e.g. to allow a "+" alias) while the
+// other five silently diverged.
+const isValidEmailFormat = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+// Same duplication, for the 4-digit PIN format check.
+const isValidPinFormat = (pin) => /^\d{4}$/.test(pin);
+
+// A bare "too many attempts, wait" tells a legitimately-locked-out employee
+// nothing about whether that's a few seconds or several minutes — they're
+// left guessing whether to sit tight or go find an admin, and likely to
+// just keep retrying (which does nothing but does nothing to help them
+// either). Naming the actual remaining wait lets them make that call.
+const formatWaitDuration = (msRemaining) => {
+  const totalSeconds = Math.max(1, Math.ceil(msRemaining / 1000));
+  if (totalSeconds < 60) {
+    return `${totalSeconds} second${totalSeconds === 1 ? '' : 's'}`;
+  }
+  const minutes = Math.ceil(totalSeconds / 60);
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+};
+
 // Per-(IP, PIN) lockout is the primary defense: it stops repeated guesses at
 // one PIN without blocking a different employee entering their own correct
 // PIN from behind the same NAT/IP (a shared kiosk network). A looser
@@ -267,7 +313,7 @@ const assertPinAttemptsAllowed = async (baseKey, pin) => {
   for (const snap of snaps) {
     const state = snap.exists ? snap.data() : { count: 0, lockedUntil: 0 };
     if (state.lockedUntil && state.lockedUntil > Date.now()) {
-      throw new HttpsError('resource-exhausted', 'Too many attempts. Please wait before trying again.');
+      throw new HttpsError('resource-exhausted', `Too many attempts. Please wait ${formatWaitDuration(state.lockedUntil - Date.now())} before trying again.`);
     }
   }
 };
@@ -306,6 +352,52 @@ const recordPinAttemptResult = async (baseKey, pin, succeeded) => {
     const lockedUntil = count >= SWEEP_THRESHOLD ? Date.now() + SWEEP_LOCKOUT_MS : 0;
 
     transaction.set(sweepRef, { count, windowStart, lockedUntil, updatedAt: Date.now() });
+  });
+};
+
+const CREATE_ACCOUNT_WINDOW_MS = 10 * 60 * 1000;
+const CREATE_ACCOUNT_MAX_PER_WINDOW = 5;
+const CREATE_ACCOUNT_LOCKOUT_MS = 10 * 60 * 1000;
+
+// createAccount has no PIN/token to guess, so assertPinAttemptsAllowed/
+// recordPinAttemptResult above (which only throttle FAILED attempts) don't
+// help: it's reachable over the network by anyone with the app's public
+// config (intentional physical-kiosk walk-up self-registration, called
+// straight from Login.jsx with no PIN), and a run of *successful* calls
+// (each with a unique name) is itself the abuse case here — spam accounts,
+// not a guessed secret. This is a plain sliding-window cap on total calls
+// per IP regardless of outcome, same check-before/record-after shape as
+// the PIN-attempt helpers.
+const assertCreateAccountRateLimitAllowed = async (rateLimitKey) => {
+  if (!rateLimitKey) return;
+  const snap = await db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${rateLimitKey}:create_account`)).get();
+  const state = snap.exists ? snap.data() : { lockedUntil: 0 };
+  if (state.lockedUntil && state.lockedUntil > Date.now()) {
+    throw new HttpsError('resource-exhausted', `Too many accounts created from this network recently. Please wait ${formatWaitDuration(state.lockedUntil - Date.now())} and try again.`);
+  }
+};
+
+const recordCreateAccountAttempt = async (rateLimitKey) => {
+  if (!rateLimitKey) return;
+  const ref = db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${rateLimitKey}:create_account`));
+  await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(ref);
+    const state = snap.exists ? snap.data() : { count: 0, windowStart: 0, lockedUntil: 0 };
+
+    const windowStart = state.windowStart && Date.now() - state.windowStart < CREATE_ACCOUNT_WINDOW_MS
+      ? state.windowStart
+      : Date.now();
+    const count = (windowStart === state.windowStart ? state.count || 0 : 0) + 1;
+    // >= , not >: the lock only takes effect on the NEXT call (this one
+    // already passed the assertCreateAccountRateLimitAllowed check above,
+    // using state as of BEFORE this increment) — with `>`, the count has
+    // to reach MAX_PER_WINDOW + 1 before locking, which lets one extra
+    // call through beyond the documented "N calls per window" cap.
+    // Confirmed live: with `>` this let a 6th call succeed against a
+    // MAX_PER_WINDOW of 5. Matches SWEEP_THRESHOLD's own `>=` above.
+    const lockedUntil = count >= CREATE_ACCOUNT_MAX_PER_WINDOW ? Date.now() + CREATE_ACCOUNT_LOCKOUT_MS : 0;
+
+    transaction.set(ref, { count, windowStart, lockedUntil, updatedAt: Date.now() });
   });
 };
 
@@ -925,7 +1017,7 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
   if (!toEmail || !subject || !htmlBody) {
     throw new HttpsError('invalid-argument', 'toEmail, subject, and htmlBody are required.');
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(toEmail))) {
+  if (!isValidEmailFormat(String(toEmail))) {
     throw new HttpsError('invalid-argument', 'toEmail does not look like a valid email address.');
   }
 
@@ -1106,32 +1198,40 @@ exports.autoClockOutTimeEntries = onSchedule(
     });
 
     for (const pending of updatesToApply) {
-      await db.runTransaction(async (transaction) => {
-        const latestEntrySnap = await transaction.get(pending.entryDoc.ref);
-        if (!latestEntrySnap.exists || latestEntrySnap.data().clockOut) {
-          return;
-        }
+      try {
+        await db.runTransaction(async (transaction) => {
+          const latestEntrySnap = await transaction.get(pending.entryDoc.ref);
+          if (!latestEntrySnap.exists || latestEntrySnap.data().clockOut) {
+            return;
+          }
 
-        let sessionSnap = null;
-        if (pending.entry.employeeId) {
-          const sessionRef = getSessionRef(pending.entry.employeeId);
-          sessionSnap = await transaction.get(sessionRef);
-        }
+          let sessionSnap = null;
+          if (pending.entry.employeeId) {
+            const sessionRef = getSessionRef(pending.entry.employeeId);
+            sessionSnap = await transaction.get(sessionRef);
+          }
 
-        transaction.update(pending.entryDoc.ref, pending.updateData);
+          transaction.update(pending.entryDoc.ref, pending.updateData);
 
-        if (sessionSnap?.exists && sessionSnap.data().activeEntryId === pending.entryDoc.id) {
-          const currentVersion = sessionSnap.data().sessionVersion || 0;
-          transaction.set(sessionSnap.ref, {
-            sessionVersion: currentVersion + 1,
-            activeEntryId: null,
-            activeEntryStartedAt: null,
-            lastClockActionAt: pending.appliedAt
-          }, { merge: true });
-        }
+          if (sessionSnap?.exists && sessionSnap.data().activeEntryId === pending.entryDoc.id) {
+            const currentVersion = sessionSnap.data().sessionVersion || 0;
+            transaction.set(sessionSnap.ref, {
+              sessionVersion: currentVersion + 1,
+              activeEntryId: null,
+              activeEntryStartedAt: null,
+              lastClockActionAt: pending.appliedAt
+            }, { merge: true });
+          }
 
-        updates += 1;
-      });
+          updates += 1;
+        });
+      } catch (err) {
+        // Don't let one entry's transaction failure (e.g. transient
+        // contention) block every other employee's auto-clock-out in this
+        // tick — self-heals on the next scheduled run since the condition
+        // re-evaluates, but only if the loop keeps going.
+        console.error(`Auto clock-out: failed to close entry ${pending.entryDoc.id}:`, err);
+      }
     }
 
     if (updates > 0) {
@@ -1545,31 +1645,9 @@ exports.editTimeEntry = onCall(async (request) => {
     totalHours = roundHours(rawHours, effectiveType);
   }
 
-  const previousValues = {};
-  for (const key of Object.keys(updates)) {
-    if (entry[key] !== undefined) {
-      previousValues[key] = entry[key];
-    }
-  }
-  if (updates.clockIn || updates.clockOut || updates.type) {
-    previousValues.totalHours = entry.totalHours;
-  }
-
-  const edit = {
-    timestamp: DateTime.utc().toISO(),
-    editedBy: editedBy || adminUser.name || adminUser.id,
-    comment: String(comment).trim(),
-    changes: updates,
-    previous: previousValues
-  };
-
-  const edits = entry.edits || [];
-  edits.push(edit);
-
-  const updateData = {
+  const updateDataWithoutEdits = {
     ...updates,
     totalHours,
-    edits,
     isAutoClockOut: false,
     autoClockOutReason: null,
     autoClockOutDeadline: null,
@@ -1577,9 +1655,49 @@ exports.editTimeEntry = onCall(async (request) => {
     closedBy: updates.clockOut || entry.clockOut ? 'admin' : entry.closedBy || null
   };
 
-  await entryRef.update(updateData);
+  // The `edits` array is this entry's audit trail. Two admins editing the
+  // same entry around the same time (e.g. both cleaning up pay-period
+  // entries) would otherwise both read entry.edits from the same stale
+  // snapshot above and write it back with only their own edit appended —
+  // the second write silently erases the first admin's audit-log entry,
+  // even though both field-level edits land fine. Re-read edits and append
+  // inside a transaction, right before the write, so a concurrent edit is
+  // never silently dropped from the trail.
+  let finalEntry = null;
+  await db.runTransaction(async (transaction) => {
+    const freshSnap = await transaction.get(entryRef);
+    if (!freshSnap.exists) {
+      throw new HttpsError('not-found', 'Time entry not found.');
+    }
+    const freshEntry = freshSnap.data();
 
-  return { id: entryId, ...entry, ...updateData };
+    const previousValues = {};
+    for (const key of Object.keys(updates)) {
+      if (freshEntry[key] !== undefined) {
+        previousValues[key] = freshEntry[key];
+      }
+    }
+    if (updates.clockIn || updates.clockOut || updates.type) {
+      previousValues.totalHours = freshEntry.totalHours;
+    }
+
+    const edit = {
+      timestamp: DateTime.utc().toISO(),
+      editedBy: editedBy || adminUser.name || adminUser.id,
+      comment: String(comment).trim(),
+      changes: updates,
+      previous: previousValues
+    };
+
+    const edits = freshEntry.edits || [];
+    edits.push(edit);
+
+    const updateData = { ...updateDataWithoutEdits, edits };
+    transaction.update(entryRef, updateData);
+    finalEntry = { id: entryId, ...freshEntry, ...updateData };
+  });
+
+  return finalEntry;
 });
 
 const getUserRefFn = (userId) => db.collection(USERS_COLLECTION).doc(userId);
@@ -1616,6 +1734,10 @@ exports.verifyAdminPin = onCall(async (request) => {
 exports.createAccount = onCall(async (request) => {
   const { name, pin, deviceId, email } = request.data || {};
 
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await assertCreateAccountRateLimitAllowed(rateLimitKey);
+  await recordCreateAccountAttempt(rateLimitKey);
+
   const trimmedName = String(name || '').trim();
   if (!trimmedName) {
     throw new HttpsError('invalid-argument', 'Name is required.');
@@ -1625,14 +1747,14 @@ exports.createAccount = onCall(async (request) => {
   }
 
   const trimmedPin = String(pin || '').trim();
-  if (!/^\d{4}$/.test(trimmedPin)) {
+  if (!isValidPinFormat(trimmedPin)) {
     throw new HttpsError('invalid-argument', 'PIN must be exactly 4 digits.');
   }
 
   // Optional — most kiosk employee accounts never need one, but a tutor
   // account needs one on file to receive booking/cancellation emails.
   const trimmedEmail = String(email || '').trim();
-  if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+  if (trimmedEmail && !isValidEmailFormat(trimmedEmail)) {
     throw new HttpsError('invalid-argument', 'email does not look like a valid email address.');
   }
 
@@ -1811,7 +1933,7 @@ exports.updateAccountEmail = onCall(async (request) => {
   }
 
   const trimmedEmail = String(email || '').trim();
-  if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+  if (trimmedEmail && !isValidEmailFormat(trimmedEmail)) {
     throw new HttpsError('invalid-argument', 'email does not look like a valid email address.');
   }
 
@@ -1823,6 +1945,53 @@ exports.updateAccountEmail = onCall(async (request) => {
 
   await userRef.update({ email: trimmedEmail || null });
   return { success: true };
+});
+
+// Owner-only. Corrects a typo'd name entered at account creation. Mirrors
+// renameStudent's reasoning (studentsService.js): only the display name is
+// updated — the doc's id (derived from the original name at creation)
+// intentionally stays put, since historical time-entry records reference
+// the account by id, not by name. Unlike students, the users collection is
+// Cloud-Functions-only for writes (firestore.rules), so this has to be a
+// callable, and it reuses createAccount's case-insensitive collision check
+// against other active accounts.
+exports.updateAccountName = onCall(async (request) => {
+  const { accountId, name, adminPin, ownerUserId, deviceId } = request.data || {};
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+
+  const targetId = String(accountId || '').trim();
+  if (!targetId) {
+    throw new HttpsError('invalid-argument', 'accountId is required.');
+  }
+
+  const trimmedName = String(name || '').trim();
+  if (!trimmedName) {
+    throw new HttpsError('invalid-argument', 'Name is required.');
+  }
+  if (trimmedName.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Name cannot contain "/".');
+  }
+
+  const userRef = getUserRefFn(targetId);
+  const targetSnap = await userRef.get();
+  if (!targetSnap.exists) {
+    throw new HttpsError('not-found', 'User not found.');
+  }
+
+  // Same collision check as createAccount: case-insensitive against other
+  // *active* accounts, excluding this account itself.
+  const normalizedName = trimmedName.toLowerCase();
+  const activeUsersSnap = await db.collection(USERS_COLLECTION).where('isActive', '==', true).get();
+  const nameCollision = activeUsersSnap.docs.find(
+    (doc) => doc.id !== targetId && doc.data().name?.trim().toLowerCase() === normalizedName
+  );
+  if (nameCollision) {
+    throw new HttpsError('already-exists', 'A user with this name already exists.');
+  }
+
+  await userRef.update({ name: trimmedName });
+  return { name: trimmedName };
 });
 
 // Self-or-owner. tutorAvailability is Cloud-Functions-only for writes
@@ -1928,7 +2097,7 @@ exports.resetUserPin = onCall(async (request) => {
   if (!targetId) {
     throw new HttpsError('invalid-argument', 'userId is required.');
   }
-  if (!/^\d{4}$/.test(trimmedPin)) {
+  if (!isValidPinFormat(trimmedPin)) {
     throw new HttpsError('invalid-argument', 'PIN must be exactly 4 digits.');
   }
 
@@ -2047,6 +2216,83 @@ exports.updateMailchimpApiKey = onCall(async (request) => {
   await getSettingsRef().set({ hasMailchimpApiKey: true }, { merge: true });
 
   return { success: true };
+});
+
+// Shared by updateEmployeeRate and updateCustomerRate below — parses a
+// client-supplied rate into a bounded, finite non-negative number. Throws
+// rather than clamping-and-continuing so a mistyped rate (e.g. accidentally
+// leaving in a stray character, or transposing digits into something huge)
+// surfaces as a rejected save the admin notices immediately, instead of a
+// silently "corrected" number that doesn't match what they typed.
+const parseBoundedRate = (rawRate, label) => {
+  const rate = Number(rawRate);
+  if (!Number.isFinite(rate) || rate < 0) {
+    throw new HttpsError('invalid-argument', `${label} must be a non-negative number.`);
+  }
+  if (rate > MAX_SANE_HOURLY_RATE) {
+    throw new HttpsError('invalid-argument', `${label} of $${rate} is higher than the ${MAX_SANE_HOURLY_RATE}/hr sanity limit — double-check it wasn't a typo.`);
+  }
+  return rate;
+};
+
+// Owner-only. Employee pay rates directly determine payroll — previously
+// writable straight from the client with no server-side authorization at
+// all (firestore.rules had `rates/{rateId}` open to `allow write: if
+// true`, and this app has no Firebase Auth, so that meant literally
+// anyone with the app's public web config could set any employee's pay
+// rate to anything). Moved server-side the same way every other
+// financial/authorization-sensitive write in this app already is.
+exports.updateEmployeeRate = onCall(async (request) => {
+  const { employeeId, tutoringRate, teachingRate, adminRate, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedEmployeeId = String(employeeId || '').trim();
+  if (!trimmedEmployeeId) {
+    throw new HttpsError('invalid-argument', 'employeeId is required.');
+  }
+
+  const rateData = {
+    employeeId: trimmedEmployeeId,
+    tutoringRate: parseBoundedRate(tutoringRate, 'Tutoring rate'),
+    teachingRate: parseBoundedRate(teachingRate, 'Teaching rate'),
+    adminRate: parseBoundedRate(adminRate, 'Admin rate'),
+    updatedAt: new Date().toISOString(),
+    updatedBy: ownerUserId || null
+  };
+
+  await db.collection(RATES_COLLECTION).doc(trimmedEmployeeId).set(rateData, { merge: true });
+  return rateData;
+});
+
+// Owner-only. Customer billing rates feed directly into the customer
+// billing report (amounts shown to staff, emailed to families, exported as
+// PDF/CSV) — same "open to anyone" gap as employee rates above
+// (`customerRates/{rateId}` was `allow write: if true` with no Cloud
+// Function in front of it), now closed the same way.
+exports.updateCustomerRate = onCall(async (request) => {
+  const { studentId, studentName, rate, parentEmail, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedStudentId = String(studentId || '').trim();
+  if (!trimmedStudentId) {
+    throw new HttpsError('invalid-argument', 'studentId is required.');
+  }
+  const trimmedParentEmail = String(parentEmail || '').trim();
+  if (trimmedParentEmail && !isValidEmailFormat(trimmedParentEmail)) {
+    throw new HttpsError('invalid-argument', 'parentEmail does not look like a valid email address.');
+  }
+
+  const rateData = {
+    studentId: trimmedStudentId,
+    studentName: String(studentName || '').trim(),
+    rate: parseBoundedRate(rate, 'Rate'),
+    parentEmail: trimmedParentEmail,
+    updatedAt: new Date().toISOString(),
+    updatedBy: ownerUserId || null
+  };
+
+  await db.collection(CUSTOMER_RATES_COLLECTION).doc(trimmedStudentId).set(rateData);
+  return rateData;
 });
 
 // Owner-only. Same secureSettings/settings split as updateResendApiKey and
@@ -2387,22 +2633,83 @@ const QUICKBOOKS_PAYMENTS_API_BASE_URL = 'https://api.intuit.com';
 // this function (and every caller of it) must never receive or handle
 // those directly, only this token.
 //
-// ADDITIVE, NOT A REPLACE: this only ever POSTs a new card/bank account —
-// it never looks up or removes whatever was already on file. Once staff
-// can call this on a family that already has a completed payment method
-// (attachPaymentMethodForLead/resendPaymentMethodLink both now allow this,
-// as a deliberate "update" action), a family can end up with two payment
-// methods on file in QuickBooks: the stale one and the new one. Nothing
-// in this codebase currently deactivates/deletes the old one — that would
-// require QuickBooks Payments' list/delete-payment-method endpoints,
-// which (like this attach endpoint) should be verified against the live
-// connected account's actual API surface before being implemented. Until
-// then, staff should be told (see ClientIntake.jsx's confirm() prompts
-// before these actions) that "updating" a payment method here does not
-// remove the old one from QuickBooks.
+// BEST-EFFORT REPLACE, NOT PURELY ADDITIVE: before POSTing the new card/
+// bank account, this now tries to list and delete whatever cards/bank
+// accounts already exist on the customer, so "updating" a payment method
+// (attachPaymentMethodForLead/resendPaymentMethodLink both allow re-running
+// this on a family that already has one on file, as a deliberate "update"
+// action) doesn't leave a stale duplicate behind in QuickBooks.
+//
+// This cleanup step is DELIBERATELY NON-BLOCKING: it's wrapped so that any
+// failure (wrong endpoint shape, an unexpected response format, a
+// permissions issue) is caught and logged, never thrown — the new
+// attach still proceeds. That's not laziness, it's because the GET/DELETE
+// endpoint paths and response shapes below are, like the rest of this
+// integration, a best-effort reconstruction of QuickBooks Payments'
+// documented REST surface (list: GET .../cards or .../bank-accounts
+// returning an array; delete: DELETE .../cards/{id} or
+// .../bank-accounts/{id}) that could NOT be independently confirmed while
+// building this (Intuit's docs render as a JS-heavy page not fully
+// fetchable outside a browser). VERIFY BEFORE GOING LIVE, same as
+// quickbooksPaymentSdk.js's SDK_SCRIPT_URL warning: open the QuickBooks
+// Payments API reference for your connected account and confirm
+// listQuickbooksPaymentMethods/deleteQuickbooksPaymentMethod below match
+// the real list/delete shape. Until verified, treat this as "usually
+// cleans up the old one, but don't rely on it" — worst case (a failed
+// delete) is the same as before this change: two payment methods on file,
+// not a broken attach.
+const listQuickbooksPaymentMethods = async (customerId, type, accessToken) => {
+  const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
+  const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to list existing ${endpointPath}: ${await response.text()}`);
+  }
+  const body = await response.json();
+  // Response shape unconfirmed (see comment above) — accept either a bare
+  // array or an { [endpointPath]: [...] }-style wrapper, whichever this
+  // account's API actually returns.
+  return Array.isArray(body) ? body : (body?.[endpointPath] || []);
+};
+
+const deleteQuickbooksPaymentMethod = async (customerId, type, methodId, accessToken) => {
+  const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
+  const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}/${methodId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to delete existing ${endpointPath}/${methodId}: ${await response.text()}`);
+  }
+};
+
+// Attaches an already-tokenized card or bank account (from Intuit's Web
+// Payments SDK, run client-side on either the public payment page or the
+// staff phone-entry page) to a QuickBooks customer as a payment method on
+// file. `intuitToken` is a short-lived, single-use token Intuit's own SDK
+// produced — never a raw card number, CVV, or bank routing/account number;
+// this function (and every caller of it) must never receive or handle
+// those directly, only this token.
 const attachPaymentMethodToQuickbooksCustomer = async (customerId, intuitToken, type) => {
   const { accessToken } = await getValidQuickbooksAccessToken();
   const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
+
+  // Best-effort cleanup of whatever was on file before — see the long
+  // comment above for why this is wrapped to never block the attach below.
+  try {
+    const existing = await listQuickbooksPaymentMethods(customerId, type, accessToken);
+    for (const method of existing) {
+      const methodId = method?.id;
+      if (!methodId) continue;
+      await deleteQuickbooksPaymentMethod(customerId, type, methodId, accessToken).catch((deleteError) => {
+        console.error(`Non-blocking: failed to delete stale QuickBooks ${endpointPath} ${methodId} for customer ${customerId}:`, deleteError);
+      });
+    }
+  } catch (listError) {
+    console.error(`Non-blocking: failed to list existing QuickBooks ${endpointPath} for customer ${customerId}, skipping cleanup:`, listError);
+  }
 
   const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
     method: 'POST',
@@ -2838,25 +3145,35 @@ exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (r
   const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'scheduled').get();
   let requested = 0;
   let skipped = 0;
+  let failed = 0;
   for (const doc of snap.docs) {
-    const lead = doc.data();
-    const email = normalizeFamilyEmail(lead.contactEmail);
-    if (!email) {
-      skipped += 1;
-      continue;
-    }
-    const familyRef = getFamilyRef(email);
-    const familySnap = await familyRef.get();
-    const alreadyHandled = familySnap.exists && familySnap.data().paymentMethodStatus;
-    await ensureFamilyPaymentMethodRequested(lead);
-    if (alreadyHandled) {
-      skipped += 1;
-    } else {
-      requested += 1;
+    try {
+      const lead = doc.data();
+      const email = normalizeFamilyEmail(lead.contactEmail);
+      if (!email) {
+        skipped += 1;
+        continue;
+      }
+      const familyRef = getFamilyRef(email);
+      const familySnap = await familyRef.get();
+      const alreadyHandled = familySnap.exists && familySnap.data().paymentMethodStatus;
+      await ensureFamilyPaymentMethodRequested(lead);
+      if (alreadyHandled) {
+        skipped += 1;
+      } else {
+        requested += 1;
+      }
+    } catch (err) {
+      // Don't let one bad lead (e.g. a transient Firestore error) abort the
+      // whole migration run and lose the requested/skipped counts already
+      // tallied — this function is idempotent and safe to re-run, so log
+      // and move on to the next lead instead.
+      console.error(`backfillPaymentMethodRequests: failed to process lead ${doc.id}:`, err);
+      failed += 1;
     }
   }
 
-  return { totalScheduledLeads: snap.size, requested, skipped };
+  return { totalScheduledLeads: snap.size, requested, skipped, failed };
 });
 
 const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLinkToken) => {
@@ -3699,7 +4016,7 @@ exports.createLead = onCall(async (request) => {
   if (!trimmedContactName || !trimmedContactEmail || !trimmedStudentName) {
     throw new HttpsError('invalid-argument', 'contactName, contactEmail, and studentName are required.');
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedContactEmail)) {
+  if (!isValidEmailFormat(trimmedContactEmail)) {
     throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
   }
   // Same guard createAccount uses on its name field — studentName becomes
@@ -3799,6 +4116,69 @@ exports.createLead = onCall(async (request) => {
   await syncLeadToMailchimp(docRef.id, lead);
 
   return { id: docRef.id, ...lead };
+});
+
+// Owner-only. Corrects intake data entered wrong on the call (misheard
+// phone number, typo'd email, wrong student DOB/grade) — the fields here
+// are exactly the ones createLead accepts as free-form intake input.
+// Deliberately excludes status, linkedStudentId, and every lifecycle
+// timestamp (waiverSentAt, scheduledAt, lostAt, etc.) — those are owned by
+// the status-transition callables (markLeadLost, markLeadScheduled, etc.)
+// and must only change through those claim-then-act paths.
+exports.updateLead = onCall(async (request) => {
+  const {
+    leadId, contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
+    adminPin, ownerUserId, deviceId
+  } = request.data || {};
+
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  if (!trimmedLeadId) {
+    throw new HttpsError('invalid-argument', 'leadId is required.');
+  }
+
+  // Same validation createLead applies to these same fields.
+  const trimmedContactName = String(contactName || '').trim();
+  const trimmedContactEmail = String(contactEmail || '').trim();
+  const trimmedStudentName = String(studentName || '').trim();
+  if (!trimmedContactName || !trimmedContactEmail || !trimmedStudentName) {
+    throw new HttpsError('invalid-argument', 'contactName, contactEmail, and studentName are required.');
+  }
+  if (!isValidEmailFormat(trimmedContactEmail)) {
+    throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
+  }
+  // Same guard createLead uses — studentName isn't a Firestore doc id on
+  // the lead itself, but findOrCreateStudentForLead's slug logic assumes
+  // it never contains "/", so keep the two in sync.
+  if (trimmedStudentName.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Student name cannot contain "/".');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+  const leadSnap = await leadRef.get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+
+  // If studentName changed here, the linked student record (linkedStudentId)
+  // is intentionally left untouched — same reasoning updateAccountName's
+  // comment gives for renameStudent: the student doc's id was derived from
+  // the original name at creation, and historical time-entry/session
+  // records reference the student by id, not by name, so nothing downstream
+  // needs this to cascade. Staff can rename the student record separately
+  // via the Students page if the two should also match.
+  const updates = {
+    contactName: trimmedContactName,
+    contactPhone: String(contactPhone || '').trim(),
+    contactEmail: trimmedContactEmail,
+    studentName: trimmedStudentName,
+    studentDob: String(studentDob || '').trim(),
+    studentGrade: String(studentGrade || '').trim()
+  };
+
+  await leadRef.update(updates);
+  return { id: trimmedLeadId, ...updates };
 });
 
 // Owner-only. Claim-then-act: the transaction below contains only Firestore
@@ -4072,7 +4452,7 @@ exports.signWaiverByToken = onCall(async (request) => {
   const studentId = lead.linkedStudentId;
   const liabilityPath = `waivers/${studentId}/liability-${now.toMillis()}.pdf`;
   const photoConsentPath = `waivers/${studentId}/photo-consent-${now.toMillis()}.pdf`;
-  const bucket = admin.storage().bucket();
+  const bucket = getStorage().bucket();
 
   await Promise.all([
     bucket.file(liabilityPath).save(liabilityPdfBuffer, { contentType: 'application/pdf' }),
@@ -4198,7 +4578,7 @@ exports.getWaiverDownloadUrl = onCall(async (request) => {
     throw new HttpsError('not-found', 'This document has not been signed yet.');
   }
 
-  const [url] = await admin.storage().bucket().file(path).getSignedUrl({
+  const [url] = await getStorage().bucket().file(path).getSignedUrl({
     action: 'read',
     expires: Date.now() + 10 * 60 * 1000
   });
@@ -4367,8 +4747,24 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
       throw new HttpsError('not-found', 'Lead not found.');
     }
     const leadData = leadSnap.data();
+    // Retry path: a previous call already committed the 'scheduled' status
+    // for this exact tutor/time but never got as far as recording that the
+    // client confirmation email went out (network drop, Resend outage, or
+    // any error thrown after the transaction below but before
+    // confirmationEmailSentAt got set). Without this branch, retrying after
+    // such a failure hits the "no longer in a state that can be confirmed"
+    // error below even though the family may never have actually been
+    // notified — the owner would have no clean way to get that email sent.
+    if (
+      leadData.status === 'scheduled'
+      && !leadData.confirmationEmailSentAt
+      && leadData.scheduledAt === trimmedScheduledAt
+      && (leadData.scheduledTutorId || null) === (trimmedTutorId || null)
+    ) {
+      return { claimed: true, resending: true, lead: leadData };
+    }
     if (leadData.status !== 'new' && leadData.status !== 'waiver_sent') {
-      return { claimed: false, lead: leadData };
+      return { claimed: false, resending: false, lead: leadData };
     }
     transaction.update(leadRef, {
       status: 'scheduled',
@@ -4378,7 +4774,7 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
       scheduledAt: trimmedScheduledAt,
       confirmedAt: now
     });
-    return { claimed: true, lead: leadData };
+    return { claimed: true, resending: false, lead: leadData };
   });
 
   if (!claimed) {
@@ -4411,6 +4807,14 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
     toEmail: lead.contactEmail,
     subject: `You're booked: ${lead.studentName} with ${trimmedTutor}`,
     htmlBody: clientHtmlBody
+  });
+  // Recorded so a subsequent call (the retry branch above) can tell this
+  // email already went out and skip re-sending it, rather than the only
+  // record of success being "the function didn't throw" to a caller who
+  // may never have seen that response (tab closed, connection dropped
+  // right after Resend accepted it).
+  await leadRef.update({ confirmationEmailSentAt: new Date().toISOString() }).catch((updateError) => {
+    console.error(`Failed to record confirmation email send timestamp for lead ${trimmedLeadId}:`, updateError);
   });
 
   let tutorNotified = false;
@@ -4506,6 +4910,36 @@ exports.markLeadLost = onCall(async (request) => {
 
   await leadRef.update({ status: 'lost', lostAt: new Date().toISOString(), lostReason: 'manual' });
   await cancelLeadCalendarEvent(trimmedLeadId);
+  return { success: true };
+});
+
+// Owner-only. Undoes a misclick on Mark Lost, or reopens a family that
+// comes back after being marked lost. Only ever moves a lead OUT of
+// 'lost' — never used to "reactivate" a scheduled/tour_scheduled/canceled
+// lead, which have their own distinct semantics and their own paths back
+// to 'new' if that's ever needed. Always resets to 'new', the earliest
+// pipeline stage, rather than trying to guess/restore whatever stage the
+// lead was in right before it was marked lost — simplest, least
+// presumptuous choice, and staff can walk it forward again from there.
+exports.reactivateLead = onCall(async (request) => {
+  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const trimmedLeadId = String(leadId || '').trim();
+  if (!trimmedLeadId) {
+    throw new HttpsError('invalid-argument', 'leadId is required.');
+  }
+
+  const leadRef = getLeadRef(trimmedLeadId);
+  const leadSnap = await leadRef.get();
+  if (!leadSnap.exists) {
+    throw new HttpsError('not-found', 'Lead not found.');
+  }
+  if (leadSnap.data().status !== 'lost') {
+    throw new HttpsError('failed-precondition', 'Only a lead marked lost can be reactivated.');
+  }
+
+  await leadRef.update({ status: 'new', lostAt: null, lostReason: null });
   return { success: true };
 });
 

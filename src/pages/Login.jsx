@@ -106,6 +106,13 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   }, [rightPanel]);
 
   const handleNumberClick = (num) => {
+    // Without this guard, a fast double-tap on the 4th digit (common on a
+    // kiosk touchscreen) can both read the pre-update `pin` from the same
+    // stale render before React re-renders the disabled buttons below,
+    // firing handlePinEntry (and loginWithPin) twice for what the user
+    // experienced as one tap — burning two rate-limited attempts for a
+    // single login. Mirrors CreateAccount.jsx's equivalent guard.
+    if (loading) return;
     if (pin.length < 4) {
       const newPin = pin + num;
       setPin(newPin);
@@ -116,6 +123,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   };
 
   const handleBackspace = () => {
+    if (loading) return;
     setPin(pin.slice(0, -1));
   };
 
@@ -454,6 +462,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
             todayDate={getTodayInTimezone(roomTimezone)}
             timezone={roomTimezone}
             onBack={() => setRightPanel('pin')}
+            backLabel="Back to PIN Login"
           />
         )}
         </div>

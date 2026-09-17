@@ -6,14 +6,17 @@ import { getAllTutorAvailability } from '../services/tutorAvailabilityService';
 import { getAllAccounts } from '../services/authService';
 import { formatHourLabel } from '../services/roomsService';
 import { GRADE_LEVELS } from '../constants/gradeLevels';
+import { AVAILABILITY_DAYS as DAYS, AVAILABILITY_HOURS as HOURS } from '../constants/schedule';
 import { matchesTutor } from '../utils/tutorMatching';
 import {
   listLeads,
   createLead,
+  updateLead,
   sendWaiverEmail,
   markLeadScheduled,
   markLeadTourScheduled,
   markLeadLost,
+  reactivateLead,
   confirmLeadScheduling
 } from '../services/leadsService';
 import {
@@ -23,6 +26,7 @@ import {
   resendPaymentMethodLink
 } from '../services/paymentMethodService';
 import PaymentMethodFields from '../components/PaymentMethodFields';
+import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 
 const STATUS_LABELS = {
   new: 'New Lead',
@@ -43,17 +47,6 @@ const truncate = (value, maxLength) => {
   return str.length > maxLength ? `${str.slice(0, maxLength)}…` : str;
 };
 
-const DAYS = [
-  { key: 'mon', label: 'Mon' },
-  { key: 'tue', label: 'Tue' },
-  { key: 'wed', label: 'Wed' },
-  { key: 'thu', label: 'Thu' },
-  { key: 'fri', label: 'Fri' },
-  { key: 'sat', label: 'Sat' },
-  { key: 'sun', label: 'Sun' }
-];
-
-const HOURS = Array.from({ length: 12 }, (_, i) => 8 + i); // 8am - 7pm start times
 
 // Same Mon-first day remap `scheduleAtDayHour` uses (getDay(): 0=Sun), applied
 // in reverse: given a day-of-week key and an hour, find the next upcoming
@@ -121,29 +114,15 @@ const EMPTY_INTAKE_FORM = {
   notes: ''
 };
 
-const cardStyle = {
-  backgroundColor: 'white',
-  borderRadius: '12px',
-  padding: '20px',
-  boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-};
-
-const inputStyle = {
-  width: '100%',
-  padding: '10px 12px',
-  border: '1px solid #d1d5db',
-  borderRadius: '8px',
-  fontSize: '15px',
-  boxSizing: 'border-box',
-  outline: 'none'
-};
-
-const labelStyle = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 600,
-  color: '#374151',
-  marginBottom: '6px'
+// updateLead only accepts the intake-editable fields (not subject/reason/
+// availability/notes, which aren't part of the editable set it exposes).
+const EMPTY_EDIT_FORM = {
+  contactName: '',
+  contactPhone: '',
+  contactEmail: '',
+  studentName: '',
+  studentDob: '',
+  studentGrade: ''
 };
 
 const primaryButtonStyle = (disabled) => ({
@@ -180,6 +159,32 @@ const dangerButtonStyle = {
   cursor: 'pointer'
 };
 
+// The New Lead form is filled out live on a phone call, so losing it to
+// something the staffer didn't choose — the tab getting backgrounded long
+// enough for the browser/OS to discard and later reload it, or this
+// component remounting mid-call — would throw away real intake data with no
+// warning at all (the beforeunload guard below only covers a deliberate
+// close/navigate). Persisting to localStorage on every change lets the form
+// restore itself the moment the component mounts again.
+const INTAKE_DRAFT_STORAGE_KEY = 'timekiosk_newLeadDraft';
+
+const loadIntakeDraft = () => {
+  try {
+    const raw = localStorage.getItem(INTAKE_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    // Only pull in known fields — never trust arbitrary stored keys into state.
+    const restored = { ...EMPTY_INTAKE_FORM };
+    Object.keys(EMPTY_INTAKE_FORM).forEach((field) => {
+      if (typeof parsed[field] === 'string') restored[field] = parsed[field];
+    });
+    return restored;
+  } catch {
+    return null;
+  }
+};
+
 const ClientIntake = ({ user, onBack }) => {
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -195,8 +200,12 @@ const ClientIntake = ({ user, onBack }) => {
   const [activeTutors, setActiveTutors] = useState([]);
   const [tutorAvailability, setTutorAvailability] = useState([]);
 
-  const [intakeForm, setIntakeForm] = useState(EMPTY_INTAKE_FORM);
+  const [intakeForm, setIntakeForm] = useState(() => loadIntakeDraft() || EMPTY_INTAKE_FORM);
   const [savingIntake, setSavingIntake] = useState(false);
+  // Whether the initial state above actually came from a restored draft —
+  // captured once at mount so the notice below doesn't reappear as the user
+  // types (intakeForm changes on every keystroke).
+  const [restoredIntakeDraft] = useState(() => Boolean(loadIntakeDraft()));
 
   const [tourLead, setTourLead] = useState(null);
   const [tourAt, setTourAt] = useState('');
@@ -215,11 +224,17 @@ const ClientIntake = ({ user, onBack }) => {
   const [confirmLead, setConfirmLead] = useState(null);
   const [confirmTutorId, setConfirmTutorId] = useState('');
   const [confirmAt, setConfirmAt] = useState('');
+  const [confirmBaseline, setConfirmBaseline] = useState(null);
   const [confirmEditing, setConfirmEditing] = useState(false);
   const [savingConfirm, setSavingConfirm] = useState(false);
   const [confirmError, setConfirmError] = useState('');
 
   const [actionLeadId, setActionLeadId] = useState(null);
+
+  const [editLead, setEditLead] = useState(null);
+  const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
 
   const [paymentStatuses, setPaymentStatuses] = useState({});
 
@@ -227,6 +242,7 @@ const ClientIntake = ({ user, onBack }) => {
   const [phoneEntryType, setPhoneEntryType] = useState('card');
   const [phoneAccountName, setPhoneAccountName] = useState('');
   const [phoneAccountType, setPhoneAccountType] = useState('checking');
+  const [phoneEntryBaseline, setPhoneEntryBaseline] = useState(null);
   const [phoneFieldsHandle, setPhoneFieldsHandle] = useState(null);
   const [savingPhoneEntry, setSavingPhoneEntry] = useState(false);
   const [phoneEntryError, setPhoneEntryError] = useState('');
@@ -242,6 +258,7 @@ const ClientIntake = ({ user, onBack }) => {
   // no other way to isolate just those from the rest of the (otherwise
   // unfiltered/unsorted) scheduled list.
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
+  const [leadSearch, setLeadSearch] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -303,6 +320,13 @@ const ClientIntake = ({ user, onBack }) => {
     return unsubscribe;
   }, []);
 
+  useEffect(() => {
+    if (restoredIntakeDraft) {
+      setSuccess('Restored your in-progress New Lead form from before this page reloaded.');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const loadTutorRoster = useCallback(async () => {
     try {
       const [accounts, availability] = await Promise.all([getAllAccounts(), getAllTutorAvailability()]);
@@ -328,6 +352,53 @@ const ClientIntake = ({ user, onBack }) => {
 
   const handleIntakeChange = (field, value) => {
     setIntakeForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  // The New Lead form is filled out live, on the phone with a prospective
+  // client, and isn't persisted anywhere until "Submit New Lead" is
+  // clicked — so leaving this page (or closing the tab) silently throws
+  // away everything the staffer just took down. Warn before either happens.
+  const hasUnsavedIntakeForm = Object.entries(intakeForm).some(
+    ([field, value]) => value !== EMPTY_INTAKE_FORM[field]
+  );
+
+  useEffect(() => {
+    if (!hasUnsavedIntakeForm) return undefined;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedIntakeForm]);
+
+  // Keep the draft in localStorage in sync so a background-discarded tab (or
+  // this component remounting) can restore exactly what was typed — see
+  // loadIntakeDraft's comment above.
+  useEffect(() => {
+    try {
+      if (hasUnsavedIntakeForm) {
+        localStorage.setItem(INTAKE_DRAFT_STORAGE_KEY, JSON.stringify(intakeForm));
+      } else {
+        localStorage.removeItem(INTAKE_DRAFT_STORAGE_KEY);
+      }
+    } catch {
+      // Private-browsing/quota errors here shouldn't break the form itself.
+    }
+  }, [intakeForm, hasUnsavedIntakeForm]);
+
+  const handleBackClick = () => {
+    if (hasUnsavedIntakeForm && !window.confirm(
+      'You have an unsaved New Lead form. Leave this page and discard it?'
+    )) {
+      return;
+    }
+    try {
+      localStorage.removeItem(INTAKE_DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore — nothing user-visible depends on this succeeding.
+    }
+    onBack();
   };
 
   const startEditingScript = () => {
@@ -393,12 +464,18 @@ const ClientIntake = ({ user, onBack }) => {
         });
         setConfirmTutorId(pickedTutorForConfirm.id);
         setConfirmAt(pickedAtForConfirm);
+        setConfirmBaseline({ tutorId: pickedTutorForConfirm.id, at: pickedAtForConfirm });
         setConfirmEditing(false);
         setConfirmError('');
         if (waiverSent) {
           setSuccess(`Lead added and waiver sent — confirm the session with ${pickedTutorForConfirm.name}.`);
         } else {
-          setError(`Lead added, but the waiver email failed to send — send it manually, then confirm the session with ${pickedTutorForConfirm.name}.`);
+          // The Confirm Session modal opens in this same tick — a page-level
+          // banner would render underneath its full-viewport overlay and be
+          // completely invisible for as long as the modal is open (same
+          // reasoning as the alt-payment/edit-lead modals' in-modal error
+          // state). Use confirmError, which actually renders inside it.
+          setConfirmError('Lead added, but the waiver email failed to send — send it manually, then confirm the session below.');
         }
       } else {
         setSuccess('Lead added.');
@@ -409,6 +486,23 @@ const ClientIntake = ({ user, onBack }) => {
     } finally {
       setSavingIntake(false);
     }
+  };
+
+  // Backdrop click, Escape, the header ×, and the explicit "Close (leave
+  // unconfirmed)" button all route through this — the button's own label
+  // already tells the owner the lead stays unconfirmed, but if they've
+  // edited the tutor/time away from what was picked, silently dropping
+  // that edited selection on a stray tap deserves the same guard as the
+  // other confirm modals in this file.
+  const closeConfirmModal = () => {
+    const isDirty = confirmBaseline && (
+      confirmTutorId !== confirmBaseline.tutorId
+      || confirmAt !== confirmBaseline.at
+    );
+    if (isDirty && !window.confirm('Discard the edited tutor and/or time?')) {
+      return;
+    }
+    setConfirmLead(null);
   };
 
   const handleConfirmScheduling = async () => {
@@ -453,6 +547,12 @@ const ClientIntake = ({ user, onBack }) => {
   };
 
   const handleMarkLost = async (lead) => {
+    // Once marked lost, this lead shows no further action buttons in the
+    // list (there's no "reactivate" control), so a misclick here is a dead
+    // end short of asking an admin to fix it in Firestore directly.
+    if (!window.confirm(`Mark ${lead.contactName} as lost? This lead will no longer show any follow-up actions.`)) {
+      return;
+    }
     setActionLeadId(lead.id);
     setError('');
     try {
@@ -462,6 +562,86 @@ const ClientIntake = ({ user, onBack }) => {
     } catch (err) {
       console.error('Failed to mark lead lost:', err);
       setError(err.message || 'Failed to update lead.');
+    } finally {
+      setActionLeadId(null);
+    }
+  };
+
+  const openEditModal = (lead) => {
+    setEditLead(lead);
+    setEditForm({
+      contactName: lead.contactName || '',
+      contactPhone: lead.contactPhone || '',
+      contactEmail: lead.contactEmail || '',
+      studentName: lead.studentName || '',
+      studentDob: lead.studentDob || '',
+      studentGrade: lead.studentGrade || ''
+    });
+    setEditError('');
+  };
+
+  // Backdrop click, Escape, and Cancel all route here — same discard-guard
+  // pattern round 33 added to closeTourModal/closeScheduleModal in this
+  // file. No lead data is lost (the underlying record is untouched), but a
+  // staffer's just-typed correction (a re-heard phone number, a fixed
+  // typo) would otherwise vanish silently on a stray tap outside the modal.
+  const closeEditModal = () => {
+    if (savingEdit) return;
+    const hasUnsavedEdits = editLead && (
+      editForm.contactName !== (editLead.contactName || '')
+      || editForm.contactPhone !== (editLead.contactPhone || '')
+      || editForm.contactEmail !== (editLead.contactEmail || '')
+      || editForm.studentName !== (editLead.studentName || '')
+      || editForm.studentDob !== (editLead.studentDob || '')
+      || editForm.studentGrade !== (editLead.studentGrade || '')
+    );
+    if (hasUnsavedEdits && !window.confirm('Discard these changes?')) {
+      return;
+    }
+    setEditLead(null);
+  };
+
+  const handleEditChange = (field, value) => {
+    setEditForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editForm.contactName.trim() || !editForm.contactEmail.trim() || !editForm.studentName.trim()) {
+      setEditError('Contact name, contact email, and student name are required.');
+      return;
+    }
+    setSavingEdit(true);
+    setEditError('');
+    try {
+      await updateLead(editLead.id, editForm, user);
+      setSuccess(`${editForm.contactName}'s info updated.`);
+      setEditLead(null);
+      await refresh();
+    } catch (err) {
+      console.error('Failed to update lead:', err);
+      // Shown inside the modal, same reasoning as the alt-payment modal
+      // above — this modal sits on a full-viewport overlay, so a
+      // page-level banner underneath it would be invisible while open.
+      setEditError(err.message || 'Failed to save changes.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleReactivate = async (lead) => {
+    if (!window.confirm(`Reactivate ${lead.contactName}? This moves the lead back to "New Lead" so it can be worked again.`)) {
+      return;
+    }
+    setActionLeadId(lead.id);
+    setError('');
+    try {
+      await reactivateLead(lead.id, user);
+      setSuccess(`${lead.contactName} reactivated.`);
+      await refresh();
+    } catch (err) {
+      console.error('Failed to reactivate lead:', err);
+      setError(err.message || 'Failed to reactivate lead.');
     } finally {
       setActionLeadId(null);
     }
@@ -521,13 +701,16 @@ const ClientIntake = ({ user, onBack }) => {
       // This is family-scoped, not lead-scoped — sending a new link resets
       // the WHOLE family's status, so a sibling's row elsewhere on this
       // page will flip from "on file" back to "no payment method" too.
-      // Also, if they already have one on file, this doesn't replace it in
-      // QuickBooks — it adds a second payment method alongside the old
-      // one, which staff should know before firing it on a family that
-      // doesn't actually need a new card.
+      // Also, if they already have one on file: the server now attempts to
+      // remove the old payment method from QuickBooks before attaching the
+      // new one, but that cleanup step is best-effort (see the long
+      // comment on attachPaymentMethodToQuickbooksCustomer in
+      // functions/index.js for why it can't be guaranteed) — staff should
+      // still know a stale duplicate is possible before firing this on a
+      // family that doesn't actually need a new card.
       const currentStatus = await fetchCurrentPaymentStatus(lead);
       if (currentStatus === 'completed' && !window.confirm(
-        `${lead.contactName}'s family already has a payment method on file — this adds a new one instead of replacing it, and resets the "on file" status for any siblings too. Send anyway?`
+        `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too, and resets the "on file" status for any siblings. Send anyway?`
       )) {
         return;
       }
@@ -544,7 +727,7 @@ const ClientIntake = ({ user, onBack }) => {
   };
 
   const openPhoneEntryModal = async (lead) => {
-    // Same double-click and "adds, doesn't replace" reasoning as
+    // Same double-click and best-effort-replace reasoning as
     // handleResendPaymentLink above — actionLeadId is shared across both
     // buttons in this row, so only one of the two payment actions for a
     // given lead can be in flight at a time.
@@ -553,7 +736,7 @@ const ClientIntake = ({ user, onBack }) => {
     try {
       const currentStatus = await fetchCurrentPaymentStatus(lead);
       if (currentStatus === 'completed' && !window.confirm(
-        `${lead.contactName}'s family already has a payment method on file — this adds a new one instead of replacing it. Continue?`
+        `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too. Continue?`
       )) {
         return;
       }
@@ -564,8 +747,27 @@ const ClientIntake = ({ user, onBack }) => {
     setPhoneEntryType('card');
     setPhoneAccountName(lead.contactName || '');
     setPhoneAccountType('checking');
+    setPhoneEntryBaseline({ type: 'card', accountName: lead.contactName || '', accountType: 'checking' });
     setPhoneFieldsHandle(null);
     setPhoneEntryError('');
+  };
+
+  // Backdrop click, Escape, the header ×, and the explicit Cancel button all
+  // route through this. The card/bank number itself lives in Intuit's
+  // hosted iframe and isn't readable here, but a switched tab or an edited
+  // ACH account name/type is real staff-entered state that shouldn't vanish
+  // on a stray tap — same reasoning as closeAltPaymentModal above.
+  const closePhoneEntryModal = () => {
+    if (savingPhoneEntry) return;
+    const isDirty = phoneEntryBaseline && (
+      phoneEntryType !== phoneEntryBaseline.type
+      || phoneAccountName.trim() !== phoneEntryBaseline.accountName.trim()
+      || phoneAccountType !== phoneEntryBaseline.accountType
+    );
+    if (isDirty && !window.confirm('Discard this payment entry?')) {
+      return;
+    }
+    setPhoneEntryLead(null);
   };
 
   const handlePhoneEntrySubmit = async (e) => {
@@ -606,6 +808,17 @@ const ClientIntake = ({ user, onBack }) => {
     setAltPaymentError('');
   };
 
+  // Backdrop click, Escape, and Cancel all end up here — same reasoning as
+  // closeTourModal/closeScheduleModal: a typed note shouldn't vanish with
+  // no warning.
+  const closeAltPaymentModal = () => {
+    if (savingAltPayment) return;
+    if (altPaymentNote.trim() && !window.confirm('Discard this note?')) {
+      return;
+    }
+    setAltPaymentLead(null);
+  };
+
   const handleAltPaymentSubmit = async (e) => {
     e.preventDefault();
     if (savingAltPayment || !altPaymentNote.trim()) return;
@@ -633,6 +846,17 @@ const ClientIntake = ({ user, onBack }) => {
     setTourAt('');
   };
 
+  // Backdrop click, Escape, and Cancel all route here — closing without
+  // warning would silently discard a picked tour date/time, matching the
+  // discard-confirm pattern already used for the phone-script editor and
+  // the New Lead form.
+  const closeTourModal = () => {
+    if (tourAt && !window.confirm('Discard this tour date/time?')) {
+      return;
+    }
+    setTourLead(null);
+  };
+
   const handleScheduleTour = async (e) => {
     e.preventDefault();
     if (!tourAt) {
@@ -657,6 +881,16 @@ const ClientIntake = ({ user, onBack }) => {
     setScheduleLead(lead);
     setScheduleTutorId('');
     setScheduleAt('');
+  };
+
+  // Same reasoning as closeTourModal above — a staffer could pick a tutor
+  // and/or time before reflexively clicking outside the modal or hitting
+  // Escape, a very common gesture.
+  const closeScheduleModal = () => {
+    if ((scheduleTutorId || scheduleAt) && !window.confirm('Discard the selected tutor and/or time?')) {
+      return;
+    }
+    setScheduleLead(null);
   };
 
   // Derives { dayKey, hour } from a datetime-local value's actual local
@@ -787,19 +1021,29 @@ const ClientIntake = ({ user, onBack }) => {
             <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 4px' }}>Client Intake</h2>
             <p style={{ fontSize: '14px', opacity: 0.85, margin: 0 }}>Turn a phone call into a scheduled tutoring session</p>
           </div>
-          <button onClick={onBack} style={{ ...secondaryButtonStyle, backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: 'none' }}>
+          <button onClick={handleBackClick} style={{ ...secondaryButtonStyle, backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: 'none' }}>
             Back to Dashboard
           </button>
         </div>
 
         {(error || success) && (
+          // Sticky so it stays visible when an action taken on a lead card
+          // further down this long, single-page-scrolling list fires
+          // feedback — otherwise a staffer scrolled down would have no way
+          // to tell whether their click actually worked without scrolling
+          // back to the top.
           <div style={{
+            position: 'sticky',
+            top: '12px',
+            zIndex: 20,
             padding: '12px 16px',
             borderRadius: '8px',
             backgroundColor: error ? '#fef2f2' : '#f0fdf4',
+            border: error ? '1px solid #fecaca' : '1px solid #bbf7d0',
             color: error ? '#dc2626' : '#16a34a',
             fontSize: '14px',
-            fontWeight: 600
+            fontWeight: 600,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
           }}>
             {error || success}
           </div>
@@ -826,7 +1070,18 @@ const ClientIntake = ({ user, onBack }) => {
                   />
                   <p style={{ fontSize: '12px', color: '#9ca3af', margin: '6px 0 0' }}>One step per line.</p>
                   <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
-                    <button type="button" onClick={() => setEditingScript(false)} style={secondaryButtonStyle}>Cancel</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (scriptDraft !== phoneScript && !window.confirm('Discard your changes to the phone script?')) {
+                          return;
+                        }
+                        setEditingScript(false);
+                      }}
+                      style={secondaryButtonStyle}
+                    >
+                      Cancel
+                    </button>
                     <button type="button" onClick={handleSaveScript} disabled={savingScript} style={primaryButtonStyle(savingScript)}>
                       {savingScript ? 'Saving…' : 'Save Script'}
                     </button>
@@ -856,28 +1111,40 @@ const ClientIntake = ({ user, onBack }) => {
             <form onSubmit={handleCreateLead}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                 <div>
-                  <label style={labelStyle}>Contact Name *</label>
-                  <input style={inputStyle} value={intakeForm.contactName} onChange={(e) => handleIntakeChange('contactName', e.target.value)} required />
+                  <label style={labelStyle} htmlFor="intake-contact-name">Contact Name *</label>
+                  <input id="intake-contact-name" style={inputStyle} value={intakeForm.contactName} onChange={(e) => handleIntakeChange('contactName', e.target.value)} required />
                 </div>
                 <div>
-                  <label style={labelStyle}>Contact Phone</label>
-                  <input style={inputStyle} value={intakeForm.contactPhone} onChange={(e) => handleIntakeChange('contactPhone', e.target.value)} />
+                  <label style={labelStyle} htmlFor="intake-contact-phone">Contact Phone</label>
+                  <input id="intake-contact-phone" type="tel" style={inputStyle} value={intakeForm.contactPhone} onChange={(e) => handleIntakeChange('contactPhone', e.target.value)} />
                 </div>
                 <div>
-                  <label style={labelStyle}>Contact Email *</label>
-                  <input type="email" style={inputStyle} value={intakeForm.contactEmail} onChange={(e) => handleIntakeChange('contactEmail', e.target.value)} required />
+                  <label style={labelStyle} htmlFor="intake-contact-email">Contact Email *</label>
+                  <input id="intake-contact-email" type="email" style={inputStyle} value={intakeForm.contactEmail} onChange={(e) => handleIntakeChange('contactEmail', e.target.value)} required />
                 </div>
                 <div>
-                  <label style={labelStyle}>Student Name *</label>
-                  <input style={inputStyle} value={intakeForm.studentName} onChange={(e) => handleIntakeChange('studentName', e.target.value)} required />
+                  <label style={labelStyle} htmlFor="intake-student-name">Student Name *</label>
+                  <input id="intake-student-name" style={inputStyle} value={intakeForm.studentName} onChange={(e) => handleIntakeChange('studentName', e.target.value)} required />
                 </div>
                 <div>
-                  <label style={labelStyle}>Date of Birth</label>
-                  <input type="date" style={inputStyle} value={intakeForm.studentDob} onChange={(e) => handleIntakeChange('studentDob', e.target.value)} />
-                </div>
-                <div>
-                  <label style={labelStyle}>Student Grade</label>
+                  <label style={labelStyle} htmlFor="intake-student-dob">Date of Birth</label>
                   <input
+                    id="intake-student-dob"
+                    type="date"
+                    style={inputStyle}
+                    value={intakeForm.studentDob}
+                    // Neither this field nor createLead server-side validates
+                    // studentDob at all — without a max, staff could fat-finger
+                    // a future date (e.g. wrong century) and it would save
+                    // silently, then show up wrong on the waiver/consent forms.
+                    max={new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => handleIntakeChange('studentDob', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle} htmlFor="intake-student-grade">Student Grade</label>
+                  <input
+                    id="intake-student-grade"
                     style={inputStyle}
                     list="grade-levels-list"
                     value={intakeForm.studentGrade}
@@ -891,8 +1158,8 @@ const ClientIntake = ({ user, onBack }) => {
                   </datalist>
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={labelStyle}>Subject</label>
-                  <select style={inputStyle} value={intakeForm.subject} onChange={(e) => handleIntakeChange('subject', e.target.value)}>
+                  <label style={labelStyle} htmlFor="intake-subject">Subject</label>
+                  <select id="intake-subject" style={inputStyle} value={intakeForm.subject} onChange={(e) => handleIntakeChange('subject', e.target.value)}>
                     <option value="">Select a subject…</option>
                     {tutorSubjects.map((option) => (
                       <option key={option} value={option}>{option}</option>
@@ -907,9 +1174,13 @@ const ClientIntake = ({ user, onBack }) => {
                   )}
                 </div>
                 <div>
+                  {/* Groups two selects (day, hour) — a single htmlFor can only
+                      target one control, so each gets its own aria-label
+                      instead, with this text staying a plain visual heading. */}
                   <label style={labelStyle}>Availability</label>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                     <select
+                      aria-label="Availability day"
                       style={inputStyle}
                       value={availabilityDay}
                       onChange={(e) => {
@@ -928,6 +1199,7 @@ const ClientIntake = ({ user, onBack }) => {
                       ))}
                     </select>
                     <select
+                      aria-label="Availability time"
                       style={inputStyle}
                       value={availabilityHour}
                       onChange={(e) => {
@@ -948,17 +1220,18 @@ const ClientIntake = ({ user, onBack }) => {
                   </div>
                 </div>
                 <div>
-                  <label style={labelStyle}>Reason for Calling</label>
-                  <input style={inputStyle} value={intakeForm.reason} onChange={(e) => handleIntakeChange('reason', e.target.value)} />
+                  <label style={labelStyle} htmlFor="intake-reason">Reason for Calling</label>
+                  <input id="intake-reason" style={inputStyle} value={intakeForm.reason} onChange={(e) => handleIntakeChange('reason', e.target.value)} />
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <label style={labelStyle}>
+                  <label style={labelStyle} htmlFor="intake-notes">
                     Notes
                     {SUBJECTS_NEEDING_NOTES_DETAIL.includes(intakeForm.subject) && (
                       <span style={{ color: '#d97706' }}> — specify the {intakeForm.subject === 'Math' ? 'exact math course' : 'specific subject/need'} here</span>
                     )}
                   </label>
                   <textarea
+                    id="intake-notes"
                     style={{
                       ...inputStyle,
                       minHeight: '70px',
@@ -1024,6 +1297,15 @@ const ClientIntake = ({ user, onBack }) => {
                   <div
                     key={tutor.id}
                     onClick={() => handlePickTutorSlot(tutor)}
+                    role={canPickSlot ? 'button' : undefined}
+                    tabIndex={canPickSlot ? 0 : undefined}
+                    onKeyDown={canPickSlot ? (event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        handlePickTutorSlot(tutor);
+                      }
+                    } : undefined}
+                    aria-pressed={canPickSlot ? isPicked : undefined}
                     style={{
                       border: isPicked ? '2px solid #16a34a' : '1px solid #e5e7eb',
                       borderRadius: '8px',
@@ -1052,16 +1334,31 @@ const ClientIntake = ({ user, onBack }) => {
           )}
         </div>
 
-        <div>
-          <button onClick={refresh} style={secondaryButtonStyle} disabled={loading}>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button onClick={refresh} style={{ ...secondaryButtonStyle, cursor: loading ? 'default' : 'pointer', opacity: loading ? 0.6 : 1 }} disabled={loading}>
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
+          <input
+            type="text"
+            value={leadSearch}
+            onChange={(e) => setLeadSearch(e.target.value)}
+            placeholder="Search leads by name, student, email, or phone…"
+            aria-label="Search leads"
+            style={{ ...inputStyle, flex: '1 1 260px', maxWidth: '400px' }}
+          />
         </div>
 
         {STATUS_ORDER.map((status) => {
-          const visibleLeads = status === 'scheduled' && paymentStatusFilter !== 'all'
-            ? leadsByStatus[status].filter((lead) => getPaymentInfoForLead(lead).status === paymentStatusFilter)
+          const searchTerm = leadSearch.trim().toLowerCase();
+          const statusLeads = searchTerm
+            ? leadsByStatus[status].filter((lead) => (
+              [lead.contactName, lead.studentName, lead.contactEmail, lead.contactPhone]
+                .some((field) => String(field || '').toLowerCase().includes(searchTerm))
+            ))
             : leadsByStatus[status];
+          const visibleLeads = status === 'scheduled' && paymentStatusFilter !== 'all'
+            ? statusLeads.filter((lead) => getPaymentInfoForLead(lead).status === paymentStatusFilter)
+            : statusLeads;
           return (
           <div key={status} style={cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
@@ -1085,7 +1382,9 @@ const ClientIntake = ({ user, onBack }) => {
             </div>
             {visibleLeads.length === 0 ? (
               <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>
-                {status === 'scheduled' && paymentStatusFilter !== 'all' ? 'No leads match this filter.' : 'No leads in this stage.'}
+                {searchTerm
+                  ? 'No leads match your search.'
+                  : status === 'scheduled' && paymentStatusFilter !== 'all' ? 'No leads match this filter.' : 'No leads in this stage.'}
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -1166,12 +1465,20 @@ const ClientIntake = ({ user, onBack }) => {
                                 ? '#16a34a'
                                 : paymentInfo.status === 'declined_note' ? '#6b7280' : '#d97706',
                               fontSize: '12px',
-                              fontWeight: 700
+                              fontWeight: 700,
+                              // declinedNote is free-text staff typed in (no maxLength on
+                              // that input), so — same reasoning as the lastPaymentError
+                              // badge below — this needs its own wrap/width constraint or
+                              // a long note renders as one unbroken pill that overflows
+                              // the card horizontally, especially on mobile.
+                              maxWidth: paymentInfo.status === 'declined_note' ? '320px' : undefined,
+                              overflowWrap: paymentInfo.status === 'declined_note' ? 'anywhere' : undefined,
+                              wordBreak: paymentInfo.status === 'declined_note' ? 'break-word' : undefined
                             }}>
                               {paymentInfo.status === 'completed'
                                 ? '✅ Payment Method on File'
                                 : paymentInfo.status === 'declined_note'
-                                  ? `💳 Alternate payment: ${paymentInfo.declinedNote || 'noted'}`
+                                  ? `💳 Alternate payment: ${truncate(paymentInfo.declinedNote, 140) || 'noted'}`
                                   : paymentInfo.status === 'sent'
                                     ? '💳 Payment Method Link Sent'
                                     : '💳 No Payment Method on File'}
@@ -1209,6 +1516,21 @@ const ClientIntake = ({ user, onBack }) => {
                       })()}
                     </div>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {/* Available regardless of status — a misheard phone number or
+                          typo'd email/DOB/grade at intake can need correcting no
+                          matter what stage the lead is now in. */}
+                      <button onClick={() => openEditModal(lead)} style={secondaryButtonStyle}>
+                        Edit
+                      </button>
+                      {status === 'lost' && (
+                        <button
+                          onClick={() => handleReactivate(lead)}
+                          disabled={actionLeadId === lead.id}
+                          style={primaryButtonStyle(actionLeadId === lead.id)}
+                        >
+                          {actionLeadId === lead.id ? 'Reactivating…' : 'Reactivate'}
+                        </button>
+                      )}
                       {status === 'new' && (
                         <>
                           <button
@@ -1216,10 +1538,17 @@ const ClientIntake = ({ user, onBack }) => {
                             disabled={actionLeadId === lead.id}
                             style={primaryButtonStyle(actionLeadId === lead.id)}
                           >
-                            Send Waiver
+                            {actionLeadId === lead.id ? 'Sending…' : 'Send Waiver'}
                           </button>
                           <button onClick={() => openTourModal(lead)} style={secondaryButtonStyle}>
                             Schedule Tour
+                          </button>
+                          <button
+                            onClick={() => handleMarkLost(lead)}
+                            disabled={actionLeadId === lead.id}
+                            style={{ ...dangerButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
+                          >
+                            Mark Lost
                           </button>
                         </>
                       )}
@@ -1232,15 +1561,15 @@ const ClientIntake = ({ user, onBack }) => {
                             <button
                               onClick={() => handleResendWaiver(lead)}
                               disabled={actionLeadId === lead.id}
-                              style={secondaryButtonStyle}
+                              style={{ ...secondaryButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
                             >
-                              Resend Waiver Link
+                              {actionLeadId === lead.id ? 'Sending…' : 'Resend Waiver Link'}
                             </button>
                           )}
                           <button
                             onClick={() => handleMarkLost(lead)}
                             disabled={actionLeadId === lead.id}
-                            style={dangerButtonStyle}
+                            style={{ ...dangerButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
                           >
                             Mark Lost
                           </button>
@@ -1255,15 +1584,15 @@ const ClientIntake = ({ user, onBack }) => {
                             <button
                               onClick={() => handleResendWaiver(lead)}
                               disabled={actionLeadId === lead.id}
-                              style={secondaryButtonStyle}
+                              style={{ ...secondaryButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
                             >
-                              Resend Waiver Link
+                              {actionLeadId === lead.id ? 'Sending…' : 'Resend Waiver Link'}
                             </button>
                           )}
                           <button
                             onClick={() => handleMarkLost(lead)}
                             disabled={actionLeadId === lead.id}
-                            style={dangerButtonStyle}
+                            style={{ ...dangerButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
                           >
                             Mark Lost
                           </button>
@@ -1286,7 +1615,7 @@ const ClientIntake = ({ user, onBack }) => {
                           <button
                             onClick={() => handleResendPaymentLink(lead)}
                             disabled={actionLeadId === lead.id}
-                            style={secondaryButtonStyle}
+                            style={{ ...secondaryButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
                           >
                             Email Payment Link
                             {getPaymentInfoForLead(lead).status === 'completed'
@@ -1309,10 +1638,11 @@ const ClientIntake = ({ user, onBack }) => {
       </div>
 
       {/* Schedule Tour Modal */}
-      <Modal isOpen={!!tourLead} onClose={() => setTourLead(null)} title="Schedule Tour" size="sm">
+      <Modal isOpen={!!tourLead} onClose={closeTourModal} title="Schedule Tour" size="sm">
         <form onSubmit={handleScheduleTour}>
-          <label style={labelStyle}>Tour Date &amp; Time</label>
+          <label style={labelStyle} htmlFor="tour-at">Tour Date &amp; Time</label>
           <input
+            id="tour-at"
             type="datetime-local"
             style={inputStyle}
             value={tourAt}
@@ -1320,7 +1650,7 @@ const ClientIntake = ({ user, onBack }) => {
             required
           />
           <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-            <button type="button" onClick={() => setTourLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+            <button type="button" onClick={closeTourModal} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
             <button type="submit" disabled={savingTour} style={{ ...primaryButtonStyle(savingTour), flex: 1 }}>
               {savingTour ? 'Saving…' : 'Schedule Tour'}
             </button>
@@ -1329,7 +1659,7 @@ const ClientIntake = ({ user, onBack }) => {
       </Modal>
 
       {/* Mark Scheduled Modal */}
-      <Modal isOpen={!!scheduleLead} onClose={() => setScheduleLead(null)} title="Mark Scheduled" size="sm">
+      <Modal isOpen={!!scheduleLead} onClose={closeScheduleModal} title="Mark Scheduled" size="sm">
         {scheduleLead && !scheduleLead.waiverSigned && (
           <div style={{
             padding: '12px 14px',
@@ -1346,8 +1676,8 @@ const ClientIntake = ({ user, onBack }) => {
         )}
         <form onSubmit={handleMarkScheduled}>
           <div style={{ marginBottom: '14px' }}>
-            <label style={labelStyle}>Tutor</label>
-            <select style={inputStyle} value={scheduleTutorId} onChange={(e) => setScheduleTutorId(e.target.value)} required>
+            <label style={labelStyle} htmlFor="schedule-tutor">Tutor</label>
+            <select id="schedule-tutor" style={inputStyle} value={scheduleTutorId} onChange={(e) => setScheduleTutorId(e.target.value)} required>
               <option value="">Select a tutor…</option>
               {sortedTutorOptions.map(({ tutor, match }) => (
                 <option key={tutor.id} value={tutor.id}>
@@ -1357,8 +1687,9 @@ const ClientIntake = ({ user, onBack }) => {
             </select>
           </div>
           <div>
-            <label style={labelStyle}>Session Date &amp; Time</label>
+            <label style={labelStyle} htmlFor="schedule-at">Session Date &amp; Time</label>
             <input
+              id="schedule-at"
               type="datetime-local"
               style={inputStyle}
               value={scheduleAt}
@@ -1372,7 +1703,7 @@ const ClientIntake = ({ user, onBack }) => {
             </p>
           )}
           <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-            <button type="button" onClick={() => setScheduleLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
+            <button type="button" onClick={closeScheduleModal} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
             <button type="submit" disabled={savingSchedule} style={{ ...primaryButtonStyle(savingSchedule), flex: 1 }}>
               {savingSchedule ? 'Saving…' : 'Mark Scheduled'}
             </button>
@@ -1384,7 +1715,7 @@ const ClientIntake = ({ user, onBack }) => {
           created. Loops on Edit until the owner confirms the tutor actually
           agreed to the slot; only then does confirmLeadScheduling fire the
           client/tutor emails. */}
-      <Modal isOpen={!!confirmLead} onClose={() => setConfirmLead(null)} title="Confirm Session With Tutor" size="sm">
+      <Modal isOpen={!!confirmLead} onClose={closeConfirmModal} title="Confirm Session With Tutor" size="sm">
         {confirmLead && (
           <div>
             <p style={{ fontSize: '14px', color: '#374151', margin: '0 0 16px' }}>
@@ -1396,8 +1727,8 @@ const ClientIntake = ({ user, onBack }) => {
             {confirmEditing ? (
               <div>
                 <div style={{ marginBottom: '14px' }}>
-                  <label style={labelStyle}>Tutor</label>
-                  <select style={inputStyle} value={confirmTutorId} onChange={(e) => setConfirmTutorId(e.target.value)}>
+                  <label style={labelStyle} htmlFor="confirm-tutor">Tutor</label>
+                  <select id="confirm-tutor" style={inputStyle} value={confirmTutorId} onChange={(e) => setConfirmTutorId(e.target.value)}>
                     <option value="">Select a tutor…</option>
                     {confirmTutorOptions.map(({ tutor, match }) => (
                       <option key={tutor.id} value={tutor.id}>
@@ -1407,8 +1738,9 @@ const ClientIntake = ({ user, onBack }) => {
                   </select>
                 </div>
                 <div>
-                  <label style={labelStyle}>Session Date &amp; Time</label>
+                  <label style={labelStyle} htmlFor="confirm-at">Session Date &amp; Time</label>
                   <input
+                    id="confirm-at"
                     type="datetime-local"
                     style={inputStyle}
                     value={confirmAt}
@@ -1447,7 +1779,7 @@ const ClientIntake = ({ user, onBack }) => {
             )}
 
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" onClick={() => setConfirmLead(null)} style={{ ...secondaryButtonStyle, flex: 1 }}>
+              <button type="button" onClick={closeConfirmModal} style={{ ...secondaryButtonStyle, flex: 1 }}>
                 Close (leave unconfirmed)
               </button>
               <button
@@ -1456,7 +1788,7 @@ const ClientIntake = ({ user, onBack }) => {
                 disabled={savingConfirm || confirmEditing}
                 style={{ ...primaryButtonStyle(savingConfirm || confirmEditing), flex: 1 }}
               >
-                {savingConfirm ? 'Confirming…' : 'Confirm'}
+                {savingConfirm ? 'Confirming…' : 'Confirm Session'}
               </button>
             </div>
           </div>
@@ -1469,7 +1801,7 @@ const ClientIntake = ({ user, onBack }) => {
           token Intuit's SDK hands back after tokenizing. */}
       <Modal
         isOpen={!!phoneEntryLead}
-        onClose={() => { if (!savingPhoneEntry) setPhoneEntryLead(null); }}
+        onClose={closePhoneEntryModal}
         title="Enter Card by Phone"
         size="sm"
       >
@@ -1506,7 +1838,7 @@ const ClientIntake = ({ user, onBack }) => {
                 mid-save would let a payment method get attached after they
                 believed they'd cancelled it. */}
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" disabled={savingPhoneEntry} onClick={() => setPhoneEntryLead(null)} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingPhoneEntry ? 0.6 : 1 }}>Cancel</button>
+              <button type="button" disabled={savingPhoneEntry} onClick={closePhoneEntryModal} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingPhoneEntry ? 0.6 : 1 }}>Cancel</button>
               <button
                 type="submit"
                 disabled={savingPhoneEntry || !phoneFieldsHandle}
@@ -1526,7 +1858,7 @@ const ClientIntake = ({ user, onBack }) => {
       {/* Alternate Payment Note Modal */}
       <Modal
         isOpen={!!altPaymentLead}
-        onClose={() => { if (!savingAltPayment) setAltPaymentLead(null); }}
+        onClose={closeAltPaymentModal}
         title="Log Alternate Payment"
         size="sm"
       >
@@ -1539,18 +1871,85 @@ const ClientIntake = ({ user, onBack }) => {
               For {altPaymentLead.contactName} — a family can pay a different way, but we still note it so
               staff know something's arranged.
             </p>
-            <label style={labelStyle}>Note</label>
+            <label style={labelStyle} htmlFor="alt-payment-note">Note</label>
             <input
+              id="alt-payment-note"
               style={inputStyle}
               value={altPaymentNote}
               onChange={(e) => setAltPaymentNote(e.target.value)}
               placeholder="e.g. Pays by check"
+              maxLength={140}
               required
             />
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" disabled={savingAltPayment} onClick={() => setAltPaymentLead(null)} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingAltPayment ? 0.6 : 1 }}>Cancel</button>
+              <button type="button" disabled={savingAltPayment} onClick={closeAltPaymentModal} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingAltPayment ? 0.6 : 1 }}>Cancel</button>
               <button type="submit" disabled={savingAltPayment} style={{ ...primaryButtonStyle(savingAltPayment), flex: 1 }}>
                 {savingAltPayment ? 'Saving…' : 'Save Note'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Edit Lead Modal — corrects intake data entered wrong on the call.
+          Same fields/styling as the New Lead form; deliberately excludes
+          subject/reason/availability/notes and anything status-related,
+          which aren't part of what updateLead lets staff change. */}
+      <Modal
+        isOpen={!!editLead}
+        onClose={closeEditModal}
+        title="Edit Lead"
+        size="sm"
+      >
+        {editLead && (
+          <form onSubmit={handleSaveEdit}>
+            {editError && (
+              <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{editError}</div>
+            )}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div>
+                <label style={labelStyle} htmlFor="edit-lead-contact-name">Contact Name *</label>
+                <input id="edit-lead-contact-name" style={inputStyle} value={editForm.contactName} onChange={(e) => handleEditChange('contactName', e.target.value)} required />
+              </div>
+              <div>
+                <label style={labelStyle} htmlFor="edit-lead-contact-phone">Contact Phone</label>
+                <input id="edit-lead-contact-phone" type="tel" style={inputStyle} value={editForm.contactPhone} onChange={(e) => handleEditChange('contactPhone', e.target.value)} />
+              </div>
+              <div>
+                <label style={labelStyle} htmlFor="edit-lead-contact-email">Contact Email *</label>
+                <input id="edit-lead-contact-email" type="email" style={inputStyle} value={editForm.contactEmail} onChange={(e) => handleEditChange('contactEmail', e.target.value)} required />
+              </div>
+              <div>
+                <label style={labelStyle} htmlFor="edit-lead-student-name">Student Name *</label>
+                <input id="edit-lead-student-name" style={inputStyle} value={editForm.studentName} onChange={(e) => handleEditChange('studentName', e.target.value)} required />
+              </div>
+              <div>
+                <label style={labelStyle} htmlFor="edit-lead-student-dob">Date of Birth</label>
+                <input
+                  id="edit-lead-student-dob"
+                  type="date"
+                  style={inputStyle}
+                  value={editForm.studentDob}
+                  max={new Date().toISOString().slice(0, 10)}
+                  onChange={(e) => handleEditChange('studentDob', e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={labelStyle} htmlFor="edit-lead-student-grade">Student Grade</label>
+                <input
+                  id="edit-lead-student-grade"
+                  style={inputStyle}
+                  list="grade-levels-list"
+                  value={editForm.studentGrade}
+                  onChange={(e) => handleEditChange('studentGrade', e.target.value)}
+                  placeholder="Type to search…"
+                />
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
+              <button type="button" disabled={savingEdit} onClick={closeEditModal} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingEdit ? 0.6 : 1 }}>Cancel</button>
+              <button type="submit" disabled={savingEdit} style={{ ...primaryButtonStyle(savingEdit), flex: 1 }}>
+                {savingEdit ? 'Saving…' : 'Save Changes'}
               </button>
             </div>
           </form>

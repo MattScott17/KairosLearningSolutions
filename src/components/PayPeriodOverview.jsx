@@ -2,9 +2,17 @@ import { useState, useEffect, useCallback } from 'react';
 import { format, addDays } from 'date-fns';
 import { getEmployeeEntries, getCurrentPayPeriod } from '../services/timeEntriesService';
 import { getEmployeeRates } from '../services/ratesService';
-import { getSettings } from '../services/settingsService';
+import { cardStyle } from '../styles/common';
 
-const PayPeriodOverview = ({ employeeId }) => {
+// `settings` is passed down from Dashboard.jsx, which already keeps it
+// live via subscribeToSettings — this component used to do its own
+// one-shot getSettings() call instead, which meant if an admin changed
+// payPeriodStartDate/payPeriodLengthDays/timezone while an employee's
+// Dashboard tab was open, THIS card's "Current Pay Period" header and
+// totals stayed frozen on the old boundary while the rest of the
+// Dashboard (which reacts to the live subscription) moved on — two
+// different pay-period boundaries implied on the same screen at once.
+const PayPeriodOverview = ({ employeeId, settings }) => {
   const [stats, setStats] = useState({
     totalHours: 0,
     tutoringHours: 0,
@@ -18,11 +26,11 @@ const PayPeriodOverview = ({ employeeId }) => {
   const [payPeriod, setPayPeriod] = useState(null);
 
   const loadStats = useCallback(async () => {
+    if (!settings) return;
     setLoading(true);
     setError('');
     try {
-      const settings = await getSettings();
-      const pp = getCurrentPayPeriod(settings.payPeriodStartDate || null, settings.payPeriodLengthDays || null);
+      const pp = getCurrentPayPeriod(settings.payPeriodStartDate || null, settings.payPeriodLengthDays || null, settings.timezone);
       setPayPeriod(pp);
 
       // Exclude still-active (not yet clocked out) entries — matches the
@@ -73,18 +81,11 @@ const PayPeriodOverview = ({ employeeId }) => {
     } finally {
       setLoading(false);
     }
-  }, [employeeId]);
+  }, [employeeId, settings]);
 
   useEffect(() => {
     loadStats();
   }, [employeeId, loadStats]);
-
-  const cardStyle = {
-    backgroundColor: 'white',
-    borderRadius: '12px',
-    padding: '20px',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-  };
 
   if (loading || (!payPeriod && !error)) {
     return (

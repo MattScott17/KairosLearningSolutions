@@ -11,12 +11,18 @@ import {
   where
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { addDays, format, isAfter, isBefore } from 'date-fns';
+import { format, isAfter, isBefore } from 'date-fns';
 import { DateTime } from 'luxon';
-import { getCurrentDeviceId } from './authService';
+import { getCurrentDeviceId, ownerAuthArgs } from './authService';
 
 const TIME_ENTRIES_COLLECTION = 'timeEntries';
 const deleteTimeEntryCallable = httpsCallable(functions, 'deleteTimeEntry');
+// KEEP IN SYNC with MAX_HOURS_BEFORE_AUTO_CLOCKOUT in functions/index.js.
+// Can't be a shared import — this is a separate deployable from the Cloud
+// Functions runtime. The server copy is authoritative (it's what actually
+// closes an entry); this one only drives the client-side countdown/
+// deadline display. If they disagree, the UI shows a wrong cutoff time
+// while the server enforces a different one.
 const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
 const DEFAULT_PAY_PERIOD_START = '2025-01-26';
 const DEFAULT_PAY_PERIOD_LENGTH = 14;
@@ -65,18 +71,37 @@ export const getAutoClockOutMessage = (entry) => {
   return `You were automatically clocked out at ${effectiveTime} because your session reached the 12-hour limit.`;
 };
 
-const parseLocalDate = (dateStr) => {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  return new Date(y, m - 1, d);
-};
+// Midnight of dateStr AS OBSERVED IN `timezone` — unlike constructing a
+// plain `new Date(y, m-1, d)` (which anchors to whatever timezone the JS
+// runtime executing this code happens to be in), the Date this returns
+// represents the same absolute instant no matter where it's later read
+// back, which is what
+// getPayPeriodStart/getCurrentPayPeriod/getAllPayPeriods below need: a
+// pay-period boundary is a real Firestore-query cutoff for entry.clockIn
+// (an absolute timestamp), so it must be pinned to the business's
+// configured timezone, not the browser (or Cloud Function instance)'s own.
+const zonedMidnight = (dateStr, timezone) => (
+  DateTime.fromISO(dateStr, { zone: timezone }).startOf('day').toJSDate()
+);
 
 // A plain day-count step works for any payPeriodLengthDays (7, 14, or a
 // genuine custom value) — the previous version only special-cased 7/14 and
 // silently fell back to "one calendar month" for anything else, ignoring
 // the actual configured length entirely.
-const addPayPeriodLength = (date, lengthDays) => addDays(date, lengthDays);
+//
+// Done via luxon in `timezone` rather than date-fns' addDays: addDays
+// mutates via the JS Date object's local getDate()/setDate(), which
+// resolve in the EXECUTING RUNTIME's local timezone — not the business's.
+// Reinterpreting the instant in the business zone first (and doing the
+// day-arithmetic there) is also what correctly carries a period boundary
+// across a DST transition, which a fixed +/-24h offset would not.
+const addPayPeriodLength = (date, lengthDays, timezone) => (
+  DateTime.fromJSDate(date, { zone: timezone }).plus({ days: lengthDays }).toJSDate()
+);
 
-const subtractPayPeriodLength = (date, lengthDays) => addDays(date, -lengthDays);
+const subtractPayPeriodLength = (date, lengthDays, timezone) => (
+  DateTime.fromJSDate(date, { zone: timezone }).minus({ days: lengthDays }).toJSDate()
+);
 
 export const roundToNearest15 = (hours) => Math.floor(hours * 4) / 4;
 
@@ -251,8 +276,7 @@ export const deleteTimeEntry = async (entryId, reason, currentUser) => {
   const response = await deleteTimeEntryCallable({
     entryId,
     reason,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -269,8 +293,7 @@ export const editTimeEntry = async (entryId, updates, comment, editedBy, current
     comment,
     editedBy,
     adminPin,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -338,12 +361,17 @@ export const getAllEntries = async (startDate = null, endDate = null) => {
   }
 };
 
-export const getPayPeriodStart = (date = new Date(), referenceStartDate = null, payPeriodLengthDays = null) => {
+export const getPayPeriodStart = (date = new Date(), referenceStartDate = null, payPeriodLengthDays = null, timezone = DEFAULT_TIMEZONE) => {
   const lengthDays = resolvePayPeriodLength(payPeriodLengthDays);
-  let payPeriodStart = parseLocalDate(referenceStartDate || DEFAULT_PAY_PERIOD_START);
+  const tz = timezone || DEFAULT_TIMEZONE;
+  let payPeriodStart = zonedMidnight(referenceStartDate || DEFAULT_PAY_PERIOD_START, tz);
 
-  const target = new Date(date);
-  target.setHours(0, 0, 0, 0);
+  // "Today" per the business's configured timezone, not the browser's (or
+  // Cloud Function instance's) — the whole point of this function is to
+  // answer "which pay period does this business-timezone day fall in,"
+  // which a browser-local `target` would get wrong for anyone viewing
+  // payroll from a different timezone than the business.
+  const target = DateTime.fromJSDate(date, { zone: tz }).startOf('day').toJSDate();
 
   // Without this, a malformed `date` or `referenceStartDate` (e.g. a
   // corrupted Firestore settings doc, or an invalid clockIn string reaching
@@ -356,11 +384,11 @@ export const getPayPeriodStart = (date = new Date(), referenceStartDate = null, 
 
   if (isBefore(target, payPeriodStart)) {
     while (isAfter(payPeriodStart, target)) {
-      payPeriodStart = subtractPayPeriodLength(payPeriodStart, lengthDays);
+      payPeriodStart = subtractPayPeriodLength(payPeriodStart, lengthDays, tz);
     }
   } else {
     while (true) {
-      const nextPeriod = addPayPeriodLength(payPeriodStart, lengthDays);
+      const nextPeriod = addPayPeriodLength(payPeriodStart, lengthDays, tz);
       if (isAfter(nextPeriod, target) || nextPeriod.getTime() === target.getTime()) {
         if (nextPeriod.getTime() === target.getTime()) {
           payPeriodStart = nextPeriod;
@@ -371,43 +399,43 @@ export const getPayPeriodStart = (date = new Date(), referenceStartDate = null, 
     }
   }
 
-  return format(payPeriodStart, 'yyyy-MM-dd');
+  return DateTime.fromJSDate(payPeriodStart, { zone: tz }).toFormat('yyyy-MM-dd');
 };
 
-export const getCurrentPayPeriod = (referenceStartDate = null, payPeriodLengthDays = null) => {
+export const getCurrentPayPeriod = (referenceStartDate = null, payPeriodLengthDays = null, timezone = DEFAULT_TIMEZONE) => {
   const lengthDays = resolvePayPeriodLength(payPeriodLengthDays);
+  const tz = timezone || DEFAULT_TIMEZONE;
   const now = new Date();
-  const start = parseLocalDate(getPayPeriodStart(now, referenceStartDate, lengthDays));
-  const end = addPayPeriodLength(start, lengthDays);
+  const start = zonedMidnight(getPayPeriodStart(now, referenceStartDate, lengthDays, tz), tz);
+  const end = addPayPeriodLength(start, lengthDays, tz);
 
   return {
     start,
     end,
-    id: format(start, 'yyyy-MM-dd')
+    id: DateTime.fromJSDate(start, { zone: tz }).toFormat('yyyy-MM-dd')
   };
 };
 
-export const getCurrentPayPeriodEntries = async (referenceStartDate = null, payPeriodLengthDays = null) => {
-  const { start, end } = getCurrentPayPeriod(referenceStartDate, payPeriodLengthDays);
+export const getCurrentPayPeriodEntries = async (referenceStartDate = null, payPeriodLengthDays = null, timezone = DEFAULT_TIMEZONE) => {
+  const { start, end } = getCurrentPayPeriod(referenceStartDate, payPeriodLengthDays, timezone);
   return getAllEntries(start, end);
 };
 
-export const getAllPayPeriods = (referenceStartDate = null, payPeriodLengthDays = null) => {
+export const getAllPayPeriods = (referenceStartDate = null, payPeriodLengthDays = null, timezone = DEFAULT_TIMEZONE) => {
   const lengthDays = resolvePayPeriodLength(payPeriodLengthDays);
-  const refDate = parseLocalDate(referenceStartDate || DEFAULT_PAY_PERIOD_START);
-
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
+  const tz = timezone || DEFAULT_TIMEZONE;
+  const refDate = zonedMidnight(referenceStartDate || DEFAULT_PAY_PERIOD_START, tz);
+  const now = DateTime.now().setZone(tz).startOf('day').toJSDate();
 
   const periods = [];
   let periodStart = new Date(refDate);
 
   while (isBefore(periodStart, now) || periodStart.getTime() === now.getTime()) {
-    const periodEnd = addPayPeriodLength(periodStart, lengthDays);
+    const periodEnd = addPayPeriodLength(periodStart, lengthDays, tz);
     periods.push({
       start: new Date(periodStart),
       end: new Date(periodEnd),
-      id: format(periodStart, 'yyyy-MM-dd')
+      id: DateTime.fromJSDate(periodStart, { zone: tz }).toFormat('yyyy-MM-dd')
     });
     periodStart = periodEnd;
   }
@@ -426,8 +454,7 @@ export const createManualEntry = async (params, currentUser) => {
     clockOut: params.clockOut,
     notes: params.notes,
     createdBy: params.createdBy,
-    ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-    deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+    ...ownerAuthArgs(currentUser)
   });
   return response.data;
 };

@@ -1,13 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, lazy, Suspense } from 'react';
 import Login from './pages/Login';
-import CreateAccount from './pages/CreateAccount';
 import Dashboard from './pages/Dashboard';
-import AdminPanel from './pages/AdminPanel';
-import ClientIntake from './pages/ClientIntake';
-import Schedule from './pages/Schedule';
-import SignWaiver from './pages/SignWaiver';
-import AddPaymentMethod from './pages/AddPaymentMethod';
 import { logout, restoreSession, subscribeToAuthState } from './services/authService';
+
+// Lazy-loaded: none of these are needed for the everyday kiosk clock-in/out
+// path (Login + Dashboard above), so keeping them out of the initial bundle
+// means that path doesn't pay for react-big-calendar (Schedule) or
+// jsPDF/html2canvas (AdminPanel's billing/payroll PDF export, pulled in
+// transitively via customerEmailService/resendService) on first load.
+// SignWaiver/AddPaymentMethod get the same benefit for a different reason:
+// they're reached directly via an emailed link, never through the app's own
+// navigation, so a parent opening one had no reason to download the admin
+// panel or calendar code at all.
+const CreateAccount = lazy(() => import('./pages/CreateAccount'));
+const AdminPanel = lazy(() => import('./pages/AdminPanel'));
+const ClientIntake = lazy(() => import('./pages/ClientIntake'));
+const Schedule = lazy(() => import('./pages/Schedule'));
+const SignWaiver = lazy(() => import('./pages/SignWaiver'));
+const AddPaymentMethod = lazy(() => import('./pages/AddPaymentMethod'));
+
+const LoadingFallback = () => (
+  <div className="min-h-screen bg-gray-100 flex items-center justify-center">
+    <div className="text-2xl text-gray-600">Loading...</div>
+  </div>
+);
 
 const getSessionNotice = (reason) => {
   switch (reason) {
@@ -34,10 +50,18 @@ const isAddPaymentMethodRoute = window.location.pathname === '/add-payment-metho
 
 function App() {
   if (isSignWaiverRoute) {
-    return <SignWaiver />;
+    return (
+      <Suspense fallback={<LoadingFallback />}>
+        <SignWaiver />
+      </Suspense>
+    );
   }
   if (isAddPaymentMethodRoute) {
-    return <AddPaymentMethod />;
+    return (
+      <Suspense fallback={<LoadingFallback />}>
+        <AddPaymentMethod />
+      </Suspense>
+    );
   }
 
   return <AuthenticatedApp />;
@@ -163,53 +187,55 @@ function AuthenticatedApp() {
   }
 
   return (
-    <div className="app">
-      {currentView === 'login' && (
-        <Login
-          onLoginSuccess={handleLoginSuccess}
-          onCreateAccount={handleCreateAccountClick}
-          sessionNotice={sessionNotice}
-        />
-      )}
+    <Suspense fallback={<LoadingFallback />}>
+      <div className="app">
+        {currentView === 'login' && (
+          <Login
+            onLoginSuccess={handleLoginSuccess}
+            onCreateAccount={handleCreateAccountClick}
+            sessionNotice={sessionNotice}
+          />
+        )}
 
-      {currentView === 'create' && (
-        <CreateAccount
-          onSuccess={handleCreateAccountSuccess}
-          onCancel={handleCreateAccountCancel}
-        />
-      )}
+        {currentView === 'create' && (
+          <CreateAccount
+            onSuccess={handleCreateAccountSuccess}
+            onCancel={handleCreateAccountCancel}
+          />
+        )}
 
-      {currentView === 'dashboard' && currentUser && (
-        <Dashboard
-          user={currentUser}
-          onLogout={handleLogout}
-          onViewAdmin={handleViewAdmin}
-          onViewClientIntake={handleViewClientIntake}
-          onViewSchedule={handleViewSchedule}
-        />
-      )}
+        {currentView === 'dashboard' && currentUser && (
+          <Dashboard
+            user={currentUser}
+            onLogout={handleLogout}
+            onViewAdmin={handleViewAdmin}
+            onViewClientIntake={handleViewClientIntake}
+            onViewSchedule={handleViewSchedule}
+          />
+        )}
 
-      {currentView === 'admin' && currentUser && (
-        <AdminPanel
-          user={currentUser}
-          onBack={handleBackToDashboard}
-        />
-      )}
+        {currentView === 'admin' && currentUser && (
+          <AdminPanel
+            user={currentUser}
+            onBack={handleBackToDashboard}
+          />
+        )}
 
-      {currentView === 'clientIntake' && currentUser && (
-        <ClientIntake
-          user={currentUser}
-          onBack={handleBackToDashboard}
-        />
-      )}
+        {currentView === 'clientIntake' && currentUser && (
+          <ClientIntake
+            user={currentUser}
+            onBack={handleBackToDashboard}
+          />
+        )}
 
-      {currentView === 'schedule' && currentUser && (
-        <Schedule
-          user={currentUser}
-          onBack={handleBackToDashboard}
-        />
-      )}
-    </div>
+        {currentView === 'schedule' && currentUser && (
+          <Schedule
+            user={currentUser}
+            onBack={handleBackToDashboard}
+          />
+        )}
+      </div>
+    </Suspense>
   );
 }
 

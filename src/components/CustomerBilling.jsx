@@ -11,6 +11,8 @@ import {
 import { getAllEntries } from '../services/timeEntriesService';
 import { getActiveStudents } from '../services/studentsService';
 import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV } from '../services/customerEmailService';
+import { downloadCSV } from '../services/emailService';
+import { cardStyle, inputStyle } from '../styles/common';
 
 const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
   const [loading, setLoading] = useState(false);
@@ -18,6 +20,13 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   const [students, setStudents] = useState([]);
   const [showRatesModal, setShowRatesModal] = useState(false);
   const [editingRates, setEditingRates] = useState({});
+  // Snapshot of what's actually on the server, so Save can skip any student
+  // this admin never touched — without this, saving rewrites every
+  // student's rate from this (possibly stale) snapshot, silently reverting
+  // a concurrent edit another admin made in the meantime. Mirrors the same
+  // fix already applied to the employee-rates save in AdminPanel.jsx.
+  const [originalRates, setOriginalRates] = useState({});
+  const [rateSearch, setRateSearch] = useState('');
   const [totals, setTotals] = useState({ totalHours: 0, totalAmount: 0, totalStudents: 0 });
 
   const weekRange = useMemo(() => getCurrentWeek(timezone), [timezone]);
@@ -46,6 +55,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         };
       });
       setEditingRates(editing);
+      setOriginalRates(editing);
     } catch (err) {
       console.error('Error loading billing data:', err);
       onError('Failed to load billing data');
@@ -71,25 +81,86 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   const handleSaveRates = async () => {
     setLoading(true);
     try {
-      for (const student of students) {
+      // Only write students actually edited since the last load — writing
+      // every student from this (possibly stale) snapshot would silently
+      // revert a rate another admin saved concurrently.
+      const changedStudents = students.filter((student) => {
         const studentRate = editingRates[student.id];
-        if (studentRate) {
-          await updateCustomerRate(
+        if (!studentRate) return false;
+        const original = originalRates[student.id];
+        return !original
+          || String(original.rate) !== String(studentRate.rate)
+          || String(original.parentEmail) !== String(studentRate.parentEmail);
+      });
+
+      const results = await Promise.allSettled(
+        changedStudents.map((student) => (
+          updateCustomerRate(
             student.id,
             student.name,
-            studentRate.rate,
-            studentRate.parentEmail
-          );
-        }
+            editingRates[student.id].rate,
+            editingRates[student.id].parentEmail,
+            currentUser
+          )
+        ))
+      );
+
+      const failedStudentIds = new Set(
+        changedStudents
+          .filter((_student, index) => results[index].status === 'rejected')
+          .map((student) => student.id)
+      );
+
+      if (failedStudentIds.size > 0) {
+        // Don't reload/close on a partial failure — loadBillingData would
+        // rebuild editingRates/originalRates from the server, discarding
+        // the still-unsaved edits for the students that failed (the admin
+        // would have to remember and retype them). Mark the ones that DID
+        // save as the new baseline so retrying only resends what actually
+        // failed, and leave the modal open with everything else intact.
+        setOriginalRates((prev) => {
+          const next = { ...prev };
+          changedStudents.forEach((student) => {
+            if (!failedStudentIds.has(student.id)) {
+              next[student.id] = editingRates[student.id];
+            }
+          });
+          return next;
+        });
+        onError(`Failed to save ${failedStudentIds.size} of ${changedStudents.length} rate change(s) — those edits are still here, ready to retry.`);
+        return;
       }
+
       await loadBillingData();
       setShowRatesModal(false);
-      onSuccess('Customer rates updated successfully!');
+
+      if (changedStudents.length === 0) {
+        onSuccess('No rate changes to save.');
+      } else {
+        onSuccess('Customer rates updated successfully!');
+      }
     } catch {
       onError('Failed to save customer rates');
     } finally {
       setLoading(false);
     }
+  };
+
+  // Backdrop click, Escape, and the header × all route through Modal's
+  // onClose — an admin could have edited rates/emails for many students
+  // before closing, so discard those silently the same way the Cancel
+  // button below already asks about.
+  const closeRatesModal = () => {
+    const hasUnsavedRateEdits = Object.entries(editingRates).some(([studentId, rate]) => {
+      const original = originalRates[studentId];
+      return !original
+        || String(original.rate) !== String(rate.rate)
+        || String(original.parentEmail) !== String(rate.parentEmail);
+    });
+    if (hasUnsavedRateEdits && !window.confirm('Discard unsaved rate changes?')) {
+      return;
+    }
+    setShowRatesModal(false);
   };
 
   const handleSendEmail = async () => {
@@ -130,27 +201,11 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   const handleExportCSV = () => {
     try {
       const csv = generateCustomerBillingCSV(studentBilling);
-      // Prepend a UTF-8 BOM so Excel doesn't mangle accented/non-Latin characters.
-      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(blob);
-      link.setAttribute('href', url);
-      link.setAttribute('download', `customer-billing-${format(weekRange.start, 'yyyy-MM-dd')}.csv`);
-      link.style.visibility = 'hidden';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      downloadCSV(csv, `customer-billing-${format(weekRange.start, 'yyyy-MM-dd')}.csv`);
       onSuccess('CSV exported successfully!');
     } catch {
       onError('Failed to export CSV');
     }
-  };
-
-  const cardStyle = {
-    backgroundColor: 'white',
-    borderRadius: '12px',
-    padding: '20px',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
   };
 
   const actionBtnStyle = (bg) => ({
@@ -166,16 +221,6 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     textAlign: 'center',
     opacity: loading ? 0.6 : 1
   });
-
-  const inputStyle = {
-    width: '100%',
-    padding: '10px 12px',
-    border: '1px solid #d1d5db',
-    borderRadius: '8px',
-    fontSize: '15px',
-    boxSizing: 'border-box',
-    outline: 'none'
-  };
 
   const billingEntries = Object.values(studentBilling);
 
@@ -324,12 +369,24 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       {/* Customer Rates Modal */}
       <Modal
         isOpen={showRatesModal}
-        onClose={() => setShowRatesModal(false)}
+        onClose={closeRatesModal}
         title="Manage Customer Billing Rates"
         size="lg"
       >
+        {students.length > 8 && (
+          <input
+            type="text"
+            value={rateSearch}
+            onChange={(e) => setRateSearch(e.target.value)}
+            placeholder="Search students…"
+            aria-label="Search students"
+            style={{ ...inputStyle, marginBottom: '12px' }}
+          />
+        )}
         <div style={{ maxHeight: '60vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {students.map(student => (
+          {students
+            .filter((student) => student.name.toLowerCase().includes(rateSearch.trim().toLowerCase()))
+            .map(student => (
             <div key={student.id} style={{
               backgroundColor: '#f9fafb',
               padding: '14px 16px',
@@ -373,7 +430,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
         <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
           <button
-            onClick={() => setShowRatesModal(false)}
+            onClick={closeRatesModal}
             style={{
               flex: 1,
               padding: '12px',

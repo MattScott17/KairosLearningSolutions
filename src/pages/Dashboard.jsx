@@ -35,6 +35,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [newStudentFirstName, setNewStudentFirstName] = useState('');
   const [newStudentLastName, setNewStudentLastName] = useState('');
   const [notes, setNotes] = useState('');
+  const [addingStudent, setAddingStudent] = useState(false);
   const [now, setNow] = useState(new Date());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -50,6 +51,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   // UI flag, not something the server can check.
   const [verifiedAdminPin, setVerifiedAdminPin] = useState(null);
   const [clockActionCompleted, setClockActionCompleted] = useState(false);
+  const [editSubmitting, setEditSubmitting] = useState(false);
   const [settings, setSettings] = useState(null);
   const [showLogoutWarning, setShowLogoutWarning] = useState(false);
   const [logoutCountdown, setLogoutCountdown] = useState(10);
@@ -267,6 +269,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     // Skip auto logout for admin users
     if (isAdmin(user)) return;
 
+    // Don't arm (or keep showing) the countdown while the employee has
+    // unsaved text in a form — session notes, an auto-clock-out comment, or
+    // a new student's name. The warning overlay renders on top of every
+    // other modal, so without this it can hide an in-progress form and then
+    // silently sign out through it, discarding whatever was typed.
+    const formOpen = showNotesModal || showEditModal || showAddStudentModal;
+    if (formOpen) {
+      setShowLogoutWarning(false);
+      return;
+    }
+
     if (clockActionCompleted) {
       const warningTimeout = setTimeout(() => {
         setShowLogoutWarning(true);
@@ -282,7 +295,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         clearTimeout(logoutTimeout);
       };
     }
-  }, [clockActionCompleted, staySignedInTrigger, user, handleLogout]);
+  }, [clockActionCompleted, staySignedInTrigger, user, handleLogout, showNotesModal, showEditModal, showAddStudentModal]);
 
   // Targeted auto clock-out timeout — fires at the exact deadline instead of polling
   useEffect(() => {
@@ -384,6 +397,31 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setStudentSearch('');
   };
 
+  // Backdrop click, Escape, the header ×, and the explicit Cancel button all
+  // route through this — a stray tap on a touchscreen kiosk shouldn't
+  // silently wipe a name that's already been typed in.
+  const handleCloseAddStudentModal = () => {
+    if ((newStudentFirstName.trim() || newStudentLastName.trim()) && !window.confirm('Discard this new student?')) {
+      return;
+    }
+    setShowAddStudentModal(false);
+    setNewStudentFirstName('');
+    setNewStudentLastName('');
+  };
+
+  // Backdrop click, Escape, and the header × all route through Modal's
+  // onClose — none of them are a deliberate "Skip" choice, so silently
+  // wiping typed notes there (as opposed to the explicit Skip button) would
+  // lose real session notes to a stray tap on a touchscreen kiosk.
+  const handleCloseNotesModal = () => {
+    if (notes.trim() && !window.confirm('Discard these session notes?')) {
+      return;
+    }
+    setShowNotesModal(false);
+    setNotes('');
+    setClockInType(null);
+  };
+
   const handleNotesSubmit = async () => {
     setShowNotesModal(false);
     if (!activeEntry) {
@@ -419,6 +457,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             await loadMyEntries();
             setClockInType(null);
           }
+          // Only clear the typed notes once the clock-out that used them
+          // has actually landed — clearing them unconditionally (the old
+          // behavior) would silently lose real session notes if a network
+          // failure here left the employee needing to retry.
+          setNotes('');
         } catch (err) {
           setError(err.message);
         } finally {
@@ -426,11 +469,16 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           clockInInFlightRef.current = false;
         }
       } else {
-        // Regular clock out with notes
-        handleClockOutWithNotes(notes);
+        // Regular clock out with notes — await so a failure doesn't clear
+        // the notes below. handleClockOutWithNotes keeps activeEntry set
+        // on failure, so a retry reopens this modal with the typed text
+        // still there instead of an empty textarea.
+        const succeeded = await handleClockOutWithNotes(notes);
+        if (succeeded) {
+          setNotes('');
+        }
       }
     }
-    setNotes('');
   };
 
   const handleClockIn = async (type, studentId, studentName, sessionNotes) => {
@@ -460,8 +508,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setShowNotesModal(true);
   };
 
+  // Returns whether the clock-out actually landed, so callers that hold
+  // onto sessionNotes (the Session Notes modal) know whether it's safe to
+  // clear that state or whether it needs to survive for a retry.
   const handleClockOutWithNotes = async (sessionNotes) => {
-    if (!activeEntry) return;
+    if (!activeEntry) return false;
     setLoading(true);
     setError('');
     try {
@@ -470,8 +521,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setActiveEntry(null);
       await loadMyEntries();
       setClockActionCompleted(true);
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -522,6 +575,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setError('First and last name are required');
       return;
     }
+    if (addingStudent) return;
+    setAddingStudent(true);
     try {
       const student = await addStudent(newStudentFirstName, newStudentLastName, user.id);
       setStudents([...students, student]);
@@ -530,6 +585,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setShowAddStudentModal(false);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setAddingStudent(false);
     }
   };
 
@@ -553,6 +610,18 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     }
   };
 
+  // Backdrop click, Escape, the header ×, and the explicit Sign Out button
+  // all end up signing the employee out (there's no way to dismiss this
+  // modal and stay clocked in unverified) — but a comment already typed
+  // toward verifying the entry shouldn't vanish on a stray tap without at
+  // least a confirmation.
+  const handleCloseVerifyEntryModal = () => {
+    if (editComment.trim() && !window.confirm('Discard this comment and sign out?')) {
+      return;
+    }
+    handleLogout();
+  };
+
   const handleEditSubmit = async (e) => {
     e.preventDefault();
     if (!activeEntry) {
@@ -569,6 +638,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setError('Comment is required');
       return;
     }
+    if (editSubmitting) return;
+    setEditSubmitting(true);
     try {
       await editTimeEntry(activeEntry.id, { isAutoClockOut: false }, editComment, user.name, user, verifiedAdminPin);
       setShowEditModal(false);
@@ -580,6 +651,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setActiveEntry(null);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setEditSubmitting(false);
     }
   };
 
@@ -960,10 +1033,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             style={{
                               ...buttonStyle,
                               backgroundColor: '#4e6b35',
-                              color: 'white'
+                              color: 'white',
+                              opacity: loading ? 0.7 : 1
                             }}
                           >
-                            Tutoring
+                            {loading ? 'Clocking In…' : 'Tutoring'}
                           </button>
                           <button
                             onClick={() => handleClockInClick('teaching')}
@@ -971,10 +1045,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             style={{
                               ...buttonStyle,
                               backgroundColor: '#6b8e23',
-                              color: 'white'
+                              color: 'white',
+                              opacity: loading ? 0.7 : 1
                             }}
                           >
-                            Teaching
+                            {loading ? 'Clocking In…' : 'Teaching'}
                           </button>
                           <button
                             onClick={() => handleClockInClick('admin')}
@@ -982,10 +1057,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             style={{
                               ...buttonStyle,
                               backgroundColor: '#4b5563',
-                              color: 'white'
+                              color: 'white',
+                              opacity: loading ? 0.7 : 1
                             }}
                           >
-                            Admin
+                            {loading ? 'Clocking In…' : 'Admin'}
                           </button>
                         </div>
                       </>
@@ -1121,7 +1197,15 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                         })()}
                         <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid #e5e7eb' }}>
                           <button
-                            onClick={() => { setCurrentView('clockIn'); setShowAddStudentModal(true); }}
+                            // This only renders while currentView is already
+                            // 'studentSelect' — resetting it to 'clockIn'
+                            // here (as this used to) meant closing the Add
+                            // Student modal dropped staff all the way back
+                            // to the main dashboard mid-flow instead of the
+                            // student picker they were just on, forcing an
+                            // extra "Tutoring" click and re-search to find
+                            // the student they just added.
+                            onClick={() => setShowAddStudentModal(true)}
                             style={{ width: '100%', padding: '12px', background: 'none', border: 'none', color: '#4e6b35', fontWeight: 500, cursor: 'pointer', fontSize: '15px' }}
                           >
                             + Add New Student
@@ -1165,10 +1249,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                       style={{
                         ...buttonStyle,
                         backgroundColor: '#dc2626',
-                        color: 'white'
+                        color: 'white',
+                        opacity: loading ? 0.7 : 1
                       }}
                     >
-                      Clock Out
+                      {loading ? 'Please Wait…' : 'Clock Out'}
                     </button>
 
                     <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid #e5e7eb' }}>
@@ -1188,10 +1273,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             style={{
                               ...buttonStyle,
                               backgroundColor: t.color,
-                              color: 'white'
+                              color: 'white',
+                              opacity: loading ? 0.7 : 1
                             }}
                           >
-                            {t.type.charAt(0).toUpperCase() + t.type.slice(1)}
+                            {loading ? 'Please Wait…' : t.type.charAt(0).toUpperCase() + t.type.slice(1)}
                           </button>
                         ))}
                       </div>
@@ -1225,7 +1311,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#111827', marginBottom: '24px' }}>
                 Pay Period Overview
               </h2>
-              <PayPeriodOverview employeeId={user.id} />
+              <PayPeriodOverview employeeId={user.id} settings={settings} />
             </div>
           )}
 
@@ -1304,6 +1390,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                 todayDate={getTodayInTimezone(roomTimezone)}
                 timezone={roomTimezone}
                 onBack={() => setCurrentView('clockIn')}
+                backLabel="Back to Clock In"
               />
             </div>
           )}
@@ -1311,7 +1398,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       </div>
 
       {/* Modals */}
-      <Modal isOpen={showAddStudentModal} onClose={() => { setShowAddStudentModal(false); setNewStudentFirstName(''); setNewStudentLastName(''); }} title="Add New Student" size="sm">
+      <Modal isOpen={showAddStudentModal} onClose={handleCloseAddStudentModal} title="Add New Student" size="sm">
         <form onSubmit={handleAddStudent}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
             <div>
@@ -1339,15 +1426,15 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             </div>
           </div>
           <div style={{ display: 'flex', gap: '12px' }}>
-            <button type="button" onClick={() => { setShowAddStudentModal(false); setNewStudentFirstName(''); setNewStudentLastName(''); }} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: 'pointer' }}>Cancel</button>
-            <button type="submit" disabled={!newStudentFirstName.trim() || !newStudentLastName.trim()} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer', opacity: (!newStudentFirstName.trim() || !newStudentLastName.trim()) ? 0.5 : 1 }}>Add</button>
+            <button type="button" disabled={addingStudent} onClick={handleCloseAddStudentModal} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: addingStudent ? 'default' : 'pointer', opacity: addingStudent ? 0.6 : 1 }}>Cancel</button>
+            <button type="submit" disabled={addingStudent || !newStudentFirstName.trim() || !newStudentLastName.trim()} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: addingStudent ? 'default' : 'pointer', opacity: (addingStudent || !newStudentFirstName.trim() || !newStudentLastName.trim()) ? 0.5 : 1 }}>{addingStudent ? 'Adding…' : 'Add'}</button>
           </div>
         </form>
       </Modal>
 
       <Modal
         isOpen={showNotesModal}
-        onClose={() => { setShowNotesModal(false); setNotes(''); setClockInType(null); }}
+        onClose={handleCloseNotesModal}
         title="Session Notes"
         size="md"
       >
@@ -1433,7 +1520,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         </div>
       </Modal>
 
-      <Modal isOpen={showEditModal} onClose={() => handleLogout()} title="Verify Time Entry" size="md">
+      <Modal isOpen={showEditModal} onClose={handleCloseVerifyEntryModal} title="Verify Time Entry" size="md">
         <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: '#fefce8', border: '1px solid #fde68a', borderRadius: '12px' }}>
           <p style={{ color: '#92400e', fontWeight: 500 }}>
             {activeEntry ? getAutoClockOutMessage(activeEntry) : 'You were automatically clocked out.'}
@@ -1477,11 +1564,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             required
             style={{ width: '100%', padding: '12px 16px', border: '1px solid #d1d5db', borderRadius: '12px', fontSize: '16px', marginBottom: '16px', resize: 'none', boxSizing: 'border-box' }}
           />
-          <button type="submit" style={{ width: '100%', padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer', fontWeight: 500 }}>Confirm</button>
+          <button type="submit" disabled={editSubmitting} style={{ width: '100%', padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: editSubmitting ? 'default' : 'pointer', fontWeight: 500, opacity: editSubmitting ? 0.6 : 1 }}>{editSubmitting ? 'Saving…' : 'Confirm Time Entry'}</button>
         </form>
         <button
           type="button"
-          onClick={() => handleLogout()}
+          onClick={handleCloseVerifyEntryModal}
           style={{ width: '100%', marginTop: '12px', padding: '12px', border: 'none', background: 'none', color: '#6b7280', cursor: 'pointer', fontWeight: 500 }}
         >
           Sign Out
@@ -1700,6 +1787,31 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               <line x1="10" y1="4" x2="10" y2="22" />
             </svg>
             <span style={{ fontSize: '11px', fontWeight: 500 }}>Calendar</span>
+          </button>
+          <button
+            onClick={() => setCurrentView('floorplan')}
+            style={{
+              flex: 1,
+              background: 'none',
+              border: 'none',
+              padding: '8px 4px',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '2px',
+              color: currentView === 'floorplan' ? '#4e6b35' : '#6b7280'
+            }}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M3 7h18" />
+              <path d="M6 3h12" />
+              <path d="M6 11h12" />
+              <path d="M10 15h8" />
+              <path d="M10 19h8" />
+              <path d="M6 15v4" />
+            </svg>
+            <span style={{ fontSize: '11px', fontWeight: 500 }}>Rooms</span>
           </button>
           <button
             onClick={onViewSchedule}

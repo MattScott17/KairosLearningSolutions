@@ -10,6 +10,7 @@ import {
   getTodayInTimezone,
   getUpcomingBookings
 } from '../../services/roomsService';
+import { WEEKDAY_ABBREVIATIONS } from '../../constants/schedule';
 
 const recurrenceOptions = [
   { value: 'once', label: 'Once' },
@@ -20,7 +21,6 @@ const recurrenceOptions = [
   { value: 'custom', label: 'Custom' }
 ];
 
-const weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const bookableRooms = ROOMS.filter((room) => room.bookable);
 
 const formatSingleTime = (hour) => (
@@ -92,6 +92,9 @@ const FormSelect = ({ value, options, onChange, style, placeholder }) => {
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={selectedOption?.label ? `${placeholder || 'Select'}: ${selectedOption.label}` : placeholder}
         style={style}
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -116,7 +119,7 @@ const FormSelect = ({ value, options, onChange, style, placeholder }) => {
       </button>
 
       {open && (
-        <div style={dropdownMenuStyle}>
+        <div role="listbox" style={dropdownMenuStyle}>
           {options.map((option) => {
             const selected = String(option.value) === String(value);
 
@@ -124,6 +127,8 @@ const FormSelect = ({ value, options, onChange, style, placeholder }) => {
               <button
                 key={option.value}
                 type="button"
+                role="option"
+                aria-selected={selected}
                 onClick={() => {
                   onChange(option.value);
                   setOpen(false);
@@ -299,7 +304,12 @@ const AdminRoomsTab = ({
     }
   };
 
-  const handleCancelBooking = async (bookingId) => {
+  const handleCancelBooking = async (bookingId, booking) => {
+    const room = ROOMS.find((item) => item.id === booking?.roomId);
+    const label = room?.label || booking?.roomId || 'this room';
+    if (!window.confirm(`Cancel ${booking?.employeeName ? `${booking.employeeName}'s` : 'this'} booking for ${label}${booking?.date ? ` on ${booking.date}` : ''}? This cannot be undone.`)) {
+      return;
+    }
     setError('');
     try {
       await cancelRoomReservation({ bookingId, currentUser: user });
@@ -313,11 +323,19 @@ const AdminRoomsTab = ({
   return (
     <div style={{ display: 'grid', gap: '24px' }}>
       {(error || success) && (
+        // Sticky, same reasoning as AdminPanel's own alert banners — the
+        // Admin Blocks/Upcoming Bookings lists below can run long, and an
+        // action taken on a row near the bottom must not leave this
+        // confirmation scrolled out of view above.
         <div style={{
           ...cardStyle,
+          position: 'sticky',
+          top: '12px',
+          zIndex: 20,
           border: `1px solid ${error ? '#fecaca' : '#bbf7d0'}`,
           backgroundColor: error ? '#fef2f2' : '#f0fdf4',
-          color: error ? '#b91c1c' : '#166534'
+          color: error ? '#b91c1c' : '#166534',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
         }}>
           {error || success}
         </div>
@@ -420,6 +438,7 @@ const AdminRoomsTab = ({
                   <button
                     key={option.value}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => setForm((current) => ({ ...current, recurrenceType: option.value, recurrenceDays: option.value === 'custom' ? current.recurrenceDays : [] }))}
                     style={{
                       ...secondaryButtonStyle,
@@ -440,12 +459,13 @@ const AdminRoomsTab = ({
             <div>
               <label style={fieldLabelStyle}>Custom Days</label>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {weekdayLabels.map((label, index) => {
+              {WEEKDAY_ABBREVIATIONS.map((label, index) => {
                 const selected = form.recurrenceDays.includes(index);
                 return (
                   <button
                     key={label}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => {
                       setForm((current) => ({
                         ...current,
@@ -543,7 +563,7 @@ const AdminRoomsTab = ({
 
                   <button
                     type="button"
-                    onClick={() => handleCancelBooking(booking.id)}
+                    onClick={() => handleCancelBooking(booking.id, booking)}
                     style={{ ...secondaryButtonStyle, color: '#b91c1c' }}
                   >
                     Cancel

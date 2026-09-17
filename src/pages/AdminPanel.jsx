@@ -22,12 +22,13 @@ import {
 } from '../services/emailService';
 import { sendPayPeriodEmailResend } from '../services/resendService';
 import { getAllRates, updateEmployeeRates } from '../services/ratesService';
-import { getAllStudents, archiveStudent, reactivateStudent, getActiveStudents } from '../services/studentsService';
+import { getAllStudents, archiveStudent, reactivateStudent, renameStudent, getActiveStudents } from '../services/studentsService';
 import { getStudentWaiverFlags, getWaiverDownloadUrl } from '../services/waiverService';
-import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus, updateAccountEmail } from '../services/authService';
+import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus, updateAccountEmail, updateAccountName } from '../services/authService';
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
+import { cardStyle, inputStyle } from '../styles/common';
 
 const AdminPanel = ({ user, onBack }) => {
   const [entries, setEntries] = useState([]);
@@ -50,6 +51,9 @@ const AdminPanel = ({ user, onBack }) => {
   const [editingRates, setEditingRates] = useState({});
   const [editingEmailId, setEditingEmailId] = useState(null);
   const [editingEmailDraft, setEditingEmailDraft] = useState('');
+  const [editingAccountNameId, setEditingAccountNameId] = useState(null);
+  const [editingAccountNameDraft, setEditingAccountNameDraft] = useState('');
+  const [savingAccountNameId, setSavingAccountNameId] = useState(null);
   const [originalRates, setOriginalRates] = useState({});
   const [editingEntry, setEditingEntry] = useState(null);
   const [editClockIn, setEditClockIn] = useState('');
@@ -72,10 +76,14 @@ const AdminPanel = ({ user, onBack }) => {
   const [waiverFlags, setWaiverFlags] = useState({});
   const [downloadingWaiverKey, setDownloadingWaiverKey] = useState(null);
   const [studentFilter, setStudentFilter] = useState('all');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [editingStudentId, setEditingStudentId] = useState(null);
+  const [editingStudentDraft, setEditingStudentDraft] = useState('');
 
   // Account management state
   const [allAccounts, setAllAccounts] = useState([]);
   const [accountFilter, setAccountFilter] = useState('all');
+  const [accountSearch, setAccountSearch] = useState('');
 
   // Pay period history state
   const [showPayPeriodHistory, setShowPayPeriodHistory] = useState(false);
@@ -96,7 +104,7 @@ const AdminPanel = ({ user, onBack }) => {
 
   const isMobile = windowWidth <= 768;
 
-  const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+  const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone);
 
   // Declared here (before the mount effect below references it in a
   // dependency array) rather than further down with the other student-
@@ -120,6 +128,7 @@ const AdminPanel = ({ user, onBack }) => {
       }
     } catch (err) {
       console.error('Failed to load students:', err);
+      setError('Failed to load students. Please refresh and try again.');
     }
   }, [user]);
 
@@ -163,18 +172,39 @@ const AdminPanel = ({ user, onBack }) => {
   const loadEntries = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null);
+      const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone);
       setEntries(data.filter(entry => entry.clockOut));
     } catch {
       setError('Failed to load entries');
     } finally {
       setLoading(false);
     }
-  }, [settings?.payPeriodLengthDays, settings?.payPeriodStartDate]);
+  }, [settings?.payPeriodLengthDays, settings?.payPeriodStartDate, settings?.timezone]);
 
   useEffect(() => {
     loadEntries();
-  }, [settings?.payPeriodStartDate, settings?.payPeriodLengthDays, loadEntries]);
+  }, [settings?.payPeriodStartDate, settings?.payPeriodLengthDays, settings?.timezone, loadEntries]);
+
+  // Rate edits live in component state, so switching tabs doesn't lose them
+  // (the Rates tab keeps its draft even while another tab is showing) — but
+  // closing or refreshing the browser tab would silently discard them, since
+  // nothing is persisted until "Save Rates" is clicked. Warn before that.
+  useEffect(() => {
+    const hasUnsavedRateChanges = Object.entries(editingRates).some(([employeeId, empRates]) => {
+      const original = originalRates[employeeId];
+      return !original
+        || String(original.tutoringRate) !== String(empRates.tutoringRate)
+        || String(original.teachingRate) !== String(empRates.teachingRate)
+        || String(original.adminRate) !== String(empRates.adminRate);
+    });
+    if (!hasUnsavedRateChanges) return undefined;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [editingRates, originalRates]);
 
   const loadSettings = async () => {
     try {
@@ -221,6 +251,7 @@ const AdminPanel = ({ user, onBack }) => {
       setOriginalRates(editing);
     } catch (err) {
       console.error('Failed to load employees and rates:', err);
+      setError('Failed to load employees and pay rates. Please refresh and try again.');
     }
   };
 
@@ -250,7 +281,7 @@ const AdminPanel = ({ user, onBack }) => {
 
       const results = await Promise.allSettled(
         changedEntries.map(([employeeId, empRates]) => (
-          updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate, empRates.adminRate)
+          updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate, empRates.adminRate, user)
         ))
       );
 
@@ -312,6 +343,24 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
+  const handleSaveStudentName = async (studentId) => {
+    const [firstName, ...rest] = editingStudentDraft.trim().split(/\s+/);
+    const lastName = rest.join(' ');
+    if (!firstName || !lastName) {
+      setError('Enter both a first and last name');
+      return;
+    }
+    try {
+      await renameStudent(studentId, firstName, lastName);
+      setEditingStudentId(null);
+      await loadAllStudents();
+      setSuccess('Student name updated.');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to update student name');
+    }
+  };
+
   // Account management
   const loadAllAccounts = async () => {
     try {
@@ -322,10 +371,13 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
-  const handleDeactivateAccount = async (accountId) => {
+  const handleDeactivateAccount = async (accountId, accountName) => {
     if (accountId === user.id) {
       setError('You cannot deactivate your own account');
       setTimeout(() => setError(''), 3000);
+      return;
+    }
+    if (!window.confirm(`Deactivate ${accountName || 'this account'}? They'll be immediately signed out and won't be able to log in or clock in/out until reactivated.`)) {
       return;
     }
     try {
@@ -360,7 +412,39 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
-  const handleSaveAccountEmail = async (accountId) => {
+  const handleSaveAccountName = async (accountId) => {
+    const trimmedName = editingAccountNameDraft.trim();
+    if (!trimmedName) {
+      setError('Name is required');
+      return;
+    }
+    setSavingAccountNameId(accountId);
+    try {
+      await updateAccountName(accountId, trimmedName, user);
+      setEditingAccountNameId(null);
+      await loadAllAccounts();
+      setSuccess('Account name updated.');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to update account name');
+    } finally {
+      setSavingAccountNameId(null);
+    }
+  };
+
+  const handleSaveAccountEmail = async (accountId, previousEmail) => {
+    // Unlike handleSaveAccountName, this field is legitimately optional
+    // (accounts can have no email on file) — but the Save button here isn't
+    // a form submit, so the input's type="email" HTML5 validation never
+    // fires, and there's nothing stopping an accidental clear (a stray
+    // select-all-and-type, a fat-fingered backspace) from silently wiping
+    // out an email that was actually on file, breaking that account's
+    // notifications with no warning.
+    if (previousEmail && !editingEmailDraft.trim() && !window.confirm(
+      `Clear ${previousEmail} from this account? They won't receive booking/notification emails until a new one is added.`
+    )) {
+      return;
+    }
     try {
       await updateAccountEmail(accountId, editingEmailDraft, user);
       setEditingEmailId(null);
@@ -403,6 +487,17 @@ const AdminPanel = ({ user, onBack }) => {
       setEditClockOutDate('');
     }
     setEditComment('');
+  };
+
+  // Backdrop click, Escape, the header ×, and the Cancel button all end up
+  // here — "Reason for Edit" is required text the admin just typed, so
+  // discarding it with no warning (e.g. a stray tap outside the modal, or a
+  // fat-fingered double-click of Cancel) would lose real, non-trivial input.
+  const handleCloseEditEntry = () => {
+    if (editComment.trim() && !window.confirm('Discard this edit reason and close without saving?')) {
+      return;
+    }
+    setEditingEntry(null);
   };
 
   const handleSaveEdit = async () => {
@@ -465,21 +560,80 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
+  // Backdrop click, Escape, the header ×, and the Cancel button all end up
+  // here — this form has real typed edits (owner/notify emails, tutor
+  // subjects, API keys, pay period dates), so discarding them with no
+  // warning would repeat the exact gap round 33 fixed for the Edit Time
+  // Entry modal's comment field (see handleCloseEditEntry above).
+  const handleCloseSettingsModal = () => {
+    const isDirty = ownerEmail !== (settings?.ownerEmail || '')
+      || leadNotifyEmail !== (settings?.leadNotifyEmail || '')
+      || JSON.stringify(tutorSubjects) !== JSON.stringify(settings?.tutorSubjects || [])
+      || payPeriodStartDate !== (settings?.payPeriodStartDate || '2025-01-26')
+      || Number(payPeriodLengthDays) !== (settings?.payPeriodLengthDays || 14)
+      || resendApiKey.trim() !== ''
+      || quickbooksClientId.trim() !== ''
+      || quickbooksClientSecret.trim() !== '';
+
+    if (isDirty && !window.confirm('Discard these settings changes?')) {
+      return;
+    }
+    setShowSettingsModal(false);
+  };
+
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    // Both QuickBooks fields are required together — silently skipping the
+    // credential update when only one is filled in would save everything
+    // else and still show "Settings saved successfully!", leaving the admin
+    // to assume QuickBooks was configured when it wasn't touched at all.
+    if (Boolean(quickbooksClientId.trim()) !== Boolean(quickbooksClientSecret.trim())) {
+      setError('Enter both the QuickBooks Client ID and Client Secret (or leave both blank to leave QuickBooks unchanged).');
+      return;
+    }
     try {
-      // resendApiKey is intentionally excluded — it's write-only and goes
-      // through its own owner-gated Cloud Function, never through the
-      // publicly-readable settings doc.
-      const newSettings = {
-        ...settings,
+      // Only send the fields this form actually edits — `settings` was
+      // loaded once (a plain getDoc, not a live subscription), so spreading
+      // the rest of it into the write would silently re-save stale values
+      // for any field someone else changed elsewhere in the meantime (e.g.
+      // leadPhoneScript from ClientIntake, or hasResendApiKey/
+      // hasQuickbooksCredentials from a concurrent credentials update),
+      // clobbering that change even though this save never touched it.
+      // updateSettings writes with merge:true, so omitting a key here
+      // leaves it untouched in Firestore.
+      const editedFields = {
         ownerEmail,
         leadNotifyEmail,
         tutorSubjects,
         payPeriodStartDate,
         payPeriodLengthDays: Number(payPeriodLengthDays)
       };
-      await updateSettings(newSettings);
+
+      // Even among the fields THIS form edits, `settings` can be stale: two
+      // admins can both have the Settings tab open, one saves a change to
+      // (say) ownerEmail, then this admin — who loaded the page before that
+      // save and only meant to change payPeriodLengthDays — saves too,
+      // silently reverting ownerEmail back to the value they loaded. Re-fetch
+      // right before writing and warn if any field this save would touch has
+      // changed since load, mirroring TutorAvailabilityEditor's updatedAt
+      // check (settings has no updatedAt field, so compare the values
+      // directly).
+      const latestSettings = await getSettings();
+      const clobberedFields = Object.keys(editedFields).filter((key) => (
+        JSON.stringify(latestSettings[key] ?? null) !== JSON.stringify(settings?.[key] ?? null)
+      ));
+      if (clobberedFields.length > 0) {
+        const proceed = window.confirm(
+          'These settings were changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?'
+        );
+        if (!proceed) {
+          setError('Save cancelled. Reload to see the latest changes before saving.');
+          return;
+        }
+      }
+
+      const newSettings = { ...latestSettings, ...editedFields };
+      await updateSettings(editedFields);
 
       if (resendApiKey.trim()) {
         await updateResendApiKey(resendApiKey.trim(), user);
@@ -532,7 +686,8 @@ const AdminPanel = ({ user, onBack }) => {
     setError('');
     try {
       const result = await backfillPaymentMethodRequests(user);
-      setSuccess(`Checked ${result.totalScheduledLeads} scheduled lead(s): sent ${result.requested} new payment-method request(s), skipped ${result.skipped} already covered.`);
+      const failedSuffix = result.failed ? ` ${result.failed} lead(s) failed and were skipped — safe to run again.` : '';
+      setSuccess(`Checked ${result.totalScheduledLeads} scheduled lead(s): sent ${result.requested} new payment-method request(s), skipped ${result.skipped} already covered.${failedSuffix}`);
       setTimeout(() => setSuccess(''), 5000);
     } catch (err) {
       console.error('Failed to backfill payment method requests:', err);
@@ -571,11 +726,15 @@ const AdminPanel = ({ user, onBack }) => {
   };
 
   const handleExportCSV = () => {
-    const csv = generateCSV(entries);
-    const filename = `timesheet_${format(payPeriod.start, 'yyyy-MM-dd')}_to_${format(addDays(payPeriod.end, -1), 'yyyy-MM-dd')}.csv`;
-    downloadCSV(csv, filename);
-    setSuccess('CSV exported successfully!');
-    setTimeout(() => setSuccess(''), 3000);
+    try {
+      const csv = generateCSV(entries);
+      const filename = `timesheet_${format(payPeriod.start, 'yyyy-MM-dd')}_to_${format(addDays(payPeriod.end, -1), 'yyyy-MM-dd')}.csv`;
+      downloadCSV(csv, filename);
+      setSuccess('CSV exported successfully!');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch {
+      setError('Failed to export CSV. Nothing was downloaded — please try again.');
+    }
   };
 
   const handleDownloadHistoricalCSV = async (period) => {
@@ -609,11 +768,31 @@ const AdminPanel = ({ user, onBack }) => {
       setActiveStudents(students);
     } catch (err) {
       console.error('Failed to load active students:', err);
+      setError('Failed to load the student list. Please close this form and try again.');
     }
   };
 
   const handleAddEntryFormChange = (field, value) => {
     setAddEntryForm(prev => ({ ...prev, [field]: value }));
+  };
+
+  // Backdrop click, Escape, the header ×, and the Cancel button all end up
+  // here — same reasoning as handleCloseEditEntry/handleCloseSettingsModal:
+  // an admin who picked an employee/date/times (or typed notes) before
+  // deciding to close shouldn't lose that with no warning.
+  const handleCloseAddEntryModal = () => {
+    const isDirty = addEntryForm.employeeId !== ''
+      || addEntryForm.studentId !== ''
+      || addEntryForm.type !== 'tutoring'
+      || addEntryForm.notes.trim() !== ''
+      || addEntryForm.date !== format(new Date(), 'yyyy-MM-dd')
+      || addEntryForm.clockIn !== '09:00'
+      || addEntryForm.clockOut !== '10:00';
+
+    if (isDirty && !window.confirm('Discard this manual time entry?')) {
+      return;
+    }
+    setShowAddEntryModal(false);
   };
 
   const handleCreateManualEntry = async () => {
@@ -751,22 +930,6 @@ const AdminPanel = ({ user, onBack }) => {
     backgroundColor: '#f3f4f6',
     color: '#374151',
     border: '1px solid #d1d5db'
-  };
-
-  const cardStyle = {
-    backgroundColor: 'white',
-    borderRadius: '12px',
-    padding: '20px',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-  };
-
-  const inputStyle = {
-    width: '100%',
-    padding: '12px 16px',
-    border: '1px solid #d1d5db',
-    borderRadius: '8px',
-    fontSize: '14px',
-    boxSizing: 'border-box'
   };
 
   return (
@@ -1026,15 +1189,23 @@ const AdminPanel = ({ user, onBack }) => {
         {/* Content Area */}
         <div style={{ padding: isMobile ? '16px' : '24px 32px' }}>
           {/* Alerts */}
+          {/* Sticky within the scrolling Main Content panel — payroll/employee/
+              student/account lists here can run long, and an action taken on
+              a row far down the list must not leave the admin unsure whether
+              it worked because the confirmation scrolled out of view above. */}
           {error && (
             <div style={{
+              position: 'sticky',
+              top: '12px',
+              zIndex: 20,
               marginBottom: '20px',
               padding: '12px 16px',
               backgroundColor: '#fef2f2',
               border: '1px solid #fecaca',
               borderRadius: '8px',
               color: '#dc2626',
-              fontSize: '14px'
+              fontSize: '14px',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
             }}>
               {error}
             </div>
@@ -1042,13 +1213,17 @@ const AdminPanel = ({ user, onBack }) => {
 
           {success && (
             <div style={{
+              position: 'sticky',
+              top: '12px',
+              zIndex: 20,
               marginBottom: '20px',
               padding: '12px 16px',
               backgroundColor: '#f0fdf4',
               border: '1px solid #bbf7d0',
               borderRadius: '8px',
               color: '#16a34a',
-              fontSize: '14px'
+              fontSize: '14px',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
             }}>
               {success}
             </div>
@@ -1093,7 +1268,7 @@ const AdminPanel = ({ user, onBack }) => {
                                 min="0"
                                 value={editingRates[employee.id]?.[rate.key] || 0}
                                 onChange={(e) => handleRateChange(employee.id, rate.key, e.target.value)}
-                                style={{ ...inputStyle, padding: '10px 10px 10px 24px', fontSize: '15px', width: '100%', boxSizing: 'border-box' }}
+                                style={{ ...inputStyle, padding: '10px 10px 10px 24px', fontSize: '16px', width: '100%', boxSizing: 'border-box' }}
                               />
                             </div>
                           </div>
@@ -1135,7 +1310,7 @@ const AdminPanel = ({ user, onBack }) => {
                                   style={{
                                     ...inputStyle,
                                     padding: '10px 10px 10px 26px',
-                                    fontSize: '15px',
+                                    fontSize: '16px',
                                     width: '100%',
                                     boxSizing: 'border-box',
                                     textAlign: 'right',
@@ -1253,7 +1428,7 @@ const AdminPanel = ({ user, onBack }) => {
                           Click a pay period to download its CSV summary report.
                         </p>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '400px', overflowY: 'auto' }}>
-                          {getAllPayPeriods(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null).map((period, index) => {
+                          {getAllPayPeriods(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone).map((period, index) => {
                             const isCurrent = index === 0;
                             return (
                               <div
@@ -1314,7 +1489,7 @@ const AdminPanel = ({ user, onBack }) => {
                         padding: '12px 16px',
                         border: '1px solid #d1d5db',
                         borderRadius: '8px',
-                        fontSize: '14px',
+                        fontSize: '16px',
                         boxSizing: 'border-box',
                         backgroundColor: 'white'
                       }}
@@ -1634,9 +1809,18 @@ const AdminPanel = ({ user, onBack }) => {
                   ))}
                 </div>
               </div>
+              <input
+                type="text"
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+                placeholder="Search students..."
+                aria-label="Search students"
+                style={{ ...inputStyle, marginBottom: '12px' }}
+              />
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {allStudents
                   .filter(s => studentFilter === 'all' ? true : studentFilter === 'active' ? s.isActive : !s.isActive)
+                  .filter(s => s.name.toLowerCase().includes(studentSearch.trim().toLowerCase()))
                   .map(student => (
                     <div key={student.id} style={{
                       display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -1644,7 +1828,46 @@ const AdminPanel = ({ user, onBack }) => {
                       border: '1px solid #e5e7eb'
                     }}>
                       <div>
-                        <div style={{ fontSize: '14px', fontWeight: 600 }}>{student.name}</div>
+                        {editingStudentId === student.id ? (
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '4px' }}>
+                            <input
+                              type="text"
+                              value={editingStudentDraft}
+                              onChange={(e) => setEditingStudentDraft(e.target.value)}
+                              autoFocus
+                              style={{ fontSize: '16px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                            />
+                            <button
+                              onClick={() => handleSaveStudentName(student.id)}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: 'none', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer' }}
+                            >
+                              Save
+                            </button>
+                            <button
+                              onClick={() => setEditingStudentId(null)}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: 'white', cursor: 'pointer' }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div
+                            onClick={() => { setEditingStudentId(student.id); setEditingStudentDraft(student.name || ''); }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                setEditingStudentId(student.id);
+                                setEditingStudentDraft(student.name || '');
+                              }
+                            }}
+                            aria-label={`Edit name, ${student.name}`}
+                            style={{ fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
+                          >
+                            {student.name}
+                          </div>
+                        )}
                         <div style={{ fontSize: '12px', color: '#6b7280' }}>
                           Added {student.createdAt ? format(new Date(student.createdAt), 'MM/dd/yyyy') : 'N/A'}
                           {!student.isActive && <span style={{ color: '#dc2626', marginLeft: '8px' }}>Archived</span>}
@@ -1703,9 +1926,11 @@ const AdminPanel = ({ user, onBack }) => {
                       </div>
                     </div>
                   ))}
-                {allStudents.filter(s => studentFilter === 'all' ? true : studentFilter === 'active' ? s.isActive : !s.isActive).length === 0 && (
+                {allStudents
+                  .filter(s => studentFilter === 'all' ? true : studentFilter === 'active' ? s.isActive : !s.isActive)
+                  .filter(s => s.name.toLowerCase().includes(studentSearch.trim().toLowerCase())).length === 0 && (
                   <div style={{ textAlign: 'center', color: '#6b7280', padding: '24px', fontSize: '14px' }}>
-                    No {studentFilter !== 'all' ? studentFilter : ''} students found.
+                    {studentSearch.trim() ? 'No students match your search.' : `No ${studentFilter !== 'all' ? studentFilter : ''} students found.`}
                   </div>
                 )}
               </div>
@@ -1739,9 +1964,18 @@ const AdminPanel = ({ user, onBack }) => {
                   ))}
                 </div>
               </div>
+              <input
+                type="text"
+                value={accountSearch}
+                onChange={(e) => setAccountSearch(e.target.value)}
+                placeholder="Search accounts..."
+                aria-label="Search accounts"
+                style={{ ...inputStyle, marginBottom: '12px' }}
+              />
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {allAccounts
                   .filter(a => accountFilter === 'all' ? true : accountFilter === 'active' ? a.isActive !== false : a.isActive === false)
+                  .filter(a => a.name.toLowerCase().includes(accountSearch.trim().toLowerCase()))
                   .map(account => (
                     <div key={account.id} style={{
                       display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -1749,14 +1983,54 @@ const AdminPanel = ({ user, onBack }) => {
                       border: '1px solid #e5e7eb'
                     }}>
                       <div>
-                        <div style={{ fontSize: '14px', fontWeight: 600 }}>
-                          {account.name}
-                          {account.role === 'owner' && (
-                            <span style={{ fontSize: '11px', color: '#6b7280', marginLeft: '8px', fontWeight: 400 }}>
-                              (Owner)
-                            </span>
-                          )}
-                        </div>
+                        {editingAccountNameId === account.id ? (
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '4px' }}>
+                            <input
+                              type="text"
+                              value={editingAccountNameDraft}
+                              onChange={(e) => setEditingAccountNameDraft(e.target.value)}
+                              autoFocus
+                              disabled={savingAccountNameId === account.id}
+                              style={{ fontSize: '16px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                            />
+                            <button
+                              onClick={() => handleSaveAccountName(account.id)}
+                              disabled={savingAccountNameId === account.id}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: 'none', backgroundColor: '#4e6b35', color: 'white', cursor: savingAccountNameId === account.id ? 'default' : 'pointer' }}
+                            >
+                              {savingAccountNameId === account.id ? 'Saving…' : 'Save'}
+                            </button>
+                            <button
+                              onClick={() => setEditingAccountNameId(null)}
+                              disabled={savingAccountNameId === account.id}
+                              style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: 'white', cursor: savingAccountNameId === account.id ? 'default' : 'pointer' }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div
+                            onClick={() => { setEditingAccountNameId(account.id); setEditingAccountNameDraft(account.name || ''); }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                setEditingAccountNameId(account.id);
+                                setEditingAccountNameDraft(account.name || '');
+                              }
+                            }}
+                            aria-label={`Edit name, ${account.name}`}
+                            style={{ fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
+                          >
+                            {account.name}
+                            {account.role === 'owner' && (
+                              <span style={{ fontSize: '11px', color: '#6b7280', marginLeft: '8px', fontWeight: 400 }}>
+                                (Owner)
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <div style={{ fontSize: '12px', color: '#6b7280' }}>
                           Created {account.createdAt ? format(new Date(account.createdAt), 'MM/dd/yyyy') : 'N/A'}
                           {account.isActive === false && <span style={{ color: '#dc2626', marginLeft: '8px' }}>Inactive</span>}
@@ -1769,10 +2043,10 @@ const AdminPanel = ({ user, onBack }) => {
                               onChange={(e) => setEditingEmailDraft(e.target.value)}
                               placeholder="email@example.com"
                               autoFocus
-                              style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                              style={{ fontSize: '16px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
                             />
                             <button
-                              onClick={() => handleSaveAccountEmail(account.id)}
+                              onClick={() => handleSaveAccountEmail(account.id, account.email)}
                               style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '6px', border: 'none', backgroundColor: '#4e6b35', color: 'white', cursor: 'pointer' }}
                             >
                               Save
@@ -1787,6 +2061,16 @@ const AdminPanel = ({ user, onBack }) => {
                         ) : (
                           <div
                             onClick={() => { setEditingEmailId(account.id); setEditingEmailDraft(account.email || ''); }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                setEditingEmailId(account.id);
+                                setEditingEmailDraft(account.email || '');
+                              }
+                            }}
+                            aria-label={account.email ? `Edit email, ${account.email}` : 'No email — click to add'}
                             style={{ fontSize: '12px', color: account.email ? '#374151' : '#9ca3af', marginTop: '4px', cursor: 'pointer' }}
                           >
                             {account.email || 'No email — click to add'}
@@ -1820,7 +2104,7 @@ const AdminPanel = ({ user, onBack }) => {
                         )}
                         {account.id !== user.id && (
                           <button
-                            onClick={() => account.isActive !== false ? handleDeactivateAccount(account.id) : handleReactivateAccount(account.id)}
+                            onClick={() => account.isActive !== false ? handleDeactivateAccount(account.id, account.name) : handleReactivateAccount(account.id)}
                             style={{
                               padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
                               cursor: 'pointer', border: '1px solid',
@@ -1861,7 +2145,7 @@ const AdminPanel = ({ user, onBack }) => {
       {/* Settings Modal */}
       <Modal
         isOpen={showSettingsModal}
-        onClose={() => setShowSettingsModal(false)}
+        onClose={handleCloseSettingsModal}
         title="Admin Settings"
         size="md"
       >
@@ -1869,7 +2153,7 @@ const AdminPanel = ({ user, onBack }) => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             <div>
               <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Owner Email
+                Owner Email <span style={{ color: '#dc2626' }}>*</span>
               </label>
               <input
                 type="email"
@@ -2084,7 +2368,7 @@ const AdminPanel = ({ user, onBack }) => {
                 </div>
                 {(() => {
                   try {
-                    const current = getCurrentPayPeriod(payPeriodStartDate, payPeriodLengthDays);
+                    const current = getCurrentPayPeriod(payPeriodStartDate, payPeriodLengthDays, settings?.timezone);
                     const len = payPeriodLengthDays || 14;
                     const stepForward = (d) => len === 7 ? addWeeks(d, 1) : len === 14 ? addWeeks(d, 2) : addMonths(d, 1);
                     const periods = [{ start: current.start, end: current.end, label: 'Current' }];
@@ -2128,7 +2412,7 @@ const AdminPanel = ({ user, onBack }) => {
           <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
             <button
               type="button"
-              onClick={() => setShowSettingsModal(false)}
+              onClick={handleCloseSettingsModal}
               style={{ ...secondaryButtonStyle, flex: 1 }}
             >
               Cancel
@@ -2143,7 +2427,7 @@ const AdminPanel = ({ user, onBack }) => {
       {/* Edit Time Entry Modal */}
       <Modal
         isOpen={!!editingEntry}
-        onClose={() => setEditingEntry(null)}
+        onClose={handleCloseEditEntry}
         title="Edit Time Entry"
         size="md"
       >
@@ -2232,7 +2516,7 @@ const AdminPanel = ({ user, onBack }) => {
 
             <div style={{ display: 'flex', gap: '12px' }}>
               <button
-                onClick={() => setEditingEntry(null)}
+                onClick={handleCloseEditEntry}
                 style={{ ...secondaryButtonStyle, flex: 1 }}
               >
                 Cancel
@@ -2277,7 +2561,7 @@ const AdminPanel = ({ user, onBack }) => {
       {/* Add Manual Entry Modal */}
       <Modal
         isOpen={showAddEntryModal}
-        onClose={() => setShowAddEntryModal(false)}
+        onClose={handleCloseAddEntryModal}
         title="Add Manual Time Entry"
         size="lg"
       >
@@ -2427,7 +2711,7 @@ const AdminPanel = ({ user, onBack }) => {
           {/* Action Buttons */}
           <div style={{ display: 'flex', gap: '12px' }}>
             <button
-              onClick={() => setShowAddEntryModal(false)}
+              onClick={handleCloseAddEntryModal}
               style={{ ...secondaryButtonStyle, flex: 1 }}
             >
               Cancel

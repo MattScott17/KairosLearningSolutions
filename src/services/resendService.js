@@ -3,7 +3,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
-import { getCurrentDeviceId } from './authService';
+import { ownerAuthArgs } from './authService';
 import { escapeHtml } from './emailUtils';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
@@ -275,8 +275,7 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
       htmlBody,
       pdfBase64,
       pdfFilename: `pay-period-${format(start, 'yyyy-MM-dd')}.pdf`,
-      ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-      deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+      ...ownerAuthArgs(currentUser)
     });
 
     return response.data;

@@ -29,6 +29,7 @@ const reactivateAccountCallable = httpsCallable(functions, 'reactivateAccount');
 const resetUserPinCallable = httpsCallable(functions, 'resetUserPin');
 const setTutorStatusCallable = httpsCallable(functions, 'setTutorStatus');
 const updateAccountEmailCallable = httpsCallable(functions, 'updateAccountEmail');
+const updateAccountNameCallable = httpsCallable(functions, 'updateAccountName');
 const endSessionCallable = httpsCallable(functions, 'endSession');
 
 const createDeviceId = () => {
@@ -84,24 +85,61 @@ export const clearStoredAuth = () => {
   localStorage.removeItem('currentUser');
 };
 
+// Cloud Functions callables reject with a server-thrown HttpsError's own
+// message for validation/auth failures (e.g. "Invalid PIN or inactive
+// account.", "PIN already exists...") — those are safe and meaningful to
+// show as-is. Anything outside that known set (a dropped kiosk wifi
+// connection, a cold-start timeout, a genuine internal error) surfaces as a
+// raw SDK error whose message isn't written for an end user ("internal",
+// "deadline-exceeded", etc.) and — worse — reads just like a plain
+// wrong-PIN rejection, leaving someone unsure whether their PIN was wrong
+// or the network dropped, and prone to hammering retries that just burn
+// their attempt budget. Translate anything else into an explicit
+// "try again" prompt instead.
+const KNOWN_AUTH_ERROR_CODES = new Set([
+  'functions/invalid-argument',
+  'functions/already-exists',
+  'functions/failed-precondition',
+  'functions/not-found',
+  'functions/permission-denied',
+  'functions/resource-exhausted'
+]);
+
+const describeAuthCallError = (error, fallbackMessage) => {
+  if (KNOWN_AUTH_ERROR_CODES.has(error?.code)) {
+    return new Error(error.message || fallbackMessage);
+  }
+
+  console.error('Auth call failed:', error);
+  return new Error('Unable to reach the server. Please check your connection and try again.');
+};
+
 export const createAccount = async (name, pin, email) => {
   const deviceId = getDeviceId();
-  const response = await createAccountCallable({ name, pin, deviceId, email });
-  const user = response.data;
+  try {
+    const response = await createAccountCallable({ name, pin, deviceId, email });
+    const user = response.data;
 
-  storeAuthState(user.id);
+    storeAuthState(user.id);
 
-  return user;
+    return user;
+  } catch (error) {
+    throw describeAuthCallError(error, 'Failed to create account.');
+  }
 };
 
 export const loginWithPin = async (pin) => {
   const deviceId = getDeviceId();
-  const response = await loginWithPinCallable({ pin, deviceId });
-  const user = response.data;
+  try {
+    const response = await loginWithPinCallable({ pin, deviceId });
+    const user = response.data;
 
-  storeAuthState(user.id);
+    storeAuthState(user.id);
 
-  return user;
+    return user;
+  } catch (error) {
+    throw describeAuthCallError(error, 'Invalid PIN or inactive account.');
+  }
 };
 
 export const verifyAdminPin = async (pin) => {
@@ -164,8 +202,17 @@ export const restoreSession = async () => {
 
     return sanitizeUser(userSnap.id, userData);
   } catch (error) {
+    // A read/write above failing (offline device, cold-start timeout, a
+    // dropped kiosk wifi connection while the app was launching) is not the
+    // same thing as a session that's actually invalid — every genuine
+    // invalidation above (missing user/session, inactive account, claimed
+    // by another device) already clears storage itself before returning.
+    // Clearing it here too would force a perfectly valid, still-active
+    // session into a full PIN re-entry just because the very first network
+    // round-trip on launch hiccuped — leaving the app on the login screen
+    // is enough; the stored auth stays put so the next launch (or an
+    // eventual reconnect) can resume the session normally.
     console.error('Error restoring session:', error);
-    clearStoredAuth();
     return null;
   }
 };
@@ -272,6 +319,30 @@ export const logout = async (userId, options = {}) => {
 
 export const getCurrentDeviceId = () => getDeviceId();
 
+// Shared shape every session-authorized Cloud Functions callable expects
+// for its ownerUserId/deviceId args. Previously redefined identically (by
+// convention/comment, not a shared import) as a local `authArgs` helper in
+// leadsService.js, calendarService.js, paymentMethodService.js, and
+// waiverService.js, plus inlined 6 more times in this file — ~10 copies of
+// an authorization-critical shape kept in sync by hand, with no compiler
+// signal if a future change (e.g. adding a request id) missed one.
+export const staffAuthArgs = (currentUser) => ({
+  ownerUserId: currentUser?.id || null,
+  deviceId: currentUser ? getCurrentDeviceId() : null
+});
+
+// Same shape, but only stamps an identity when the session is actually an
+// owner — used by callables that are owner-only server-side regardless, so
+// a non-owner's id/device would just be rejected there; passing null here
+// instead keeps the client from asserting an identity the server wouldn't
+// accept. Was duplicated inline ~12 times across billingService.js,
+// ratesService.js, roomsService.js, customerEmailService.js,
+// timeEntriesService.js, settingsService.js, and resendService.js.
+export const ownerAuthArgs = (currentUser) => ({
+  ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
+  deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+});
+
 export const isAdmin = (user) => {
   return user && user.role === 'owner';
 };
@@ -285,15 +356,19 @@ export const getAllAccounts = async () => {
     }));
   } catch (error) {
     console.error('Error getting all accounts:', error);
-    return [];
+    // Rethrow rather than returning [] — see getAllStudents/getAllRates/
+    // getAllCustomerRates for the same reasoning: a silent empty result
+    // here is indistinguishable from "no accounts exist" and would make
+    // the Accounts tab and the intake tutor picker look correctly empty
+    // when the read actually failed.
+    throw error;
   }
 };
 
 export const deactivateAccount = async (userId, currentUser) => {
   const response = await deactivateAccountCallable({
     userId,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -301,28 +376,33 @@ export const deactivateAccount = async (userId, currentUser) => {
 export const reactivateAccount = async (userId, currentUser) => {
   const response = await reactivateAccountCallable({
     userId,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };
 
 export const resetUserPin = async (userId, newPin, currentUser) => {
-  const response = await resetUserPinCallable({
-    userId,
-    newPin,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
-  });
-  return response.data;
+  try {
+    const response = await resetUserPinCallable({
+      userId,
+      newPin,
+      ...staffAuthArgs(currentUser)
+    });
+    return response.data;
+  } catch (error) {
+    // This is the escape hatch for an employee who is already locked out —
+    // if a network hiccup here surfaces as a cryptic raw error, the admin
+    // may not realize the reset didn't actually go through, leaving the
+    // employee still stuck.
+    throw describeAuthCallError(error, 'Failed to reset PIN.');
+  }
 };
 
 export const setTutorStatus = async (userId, isTutor, currentUser) => {
   const response = await setTutorStatusCallable({
     userId,
     isTutor,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };
@@ -331,8 +411,20 @@ export const updateAccountEmail = async (userId, email, currentUser) => {
   const response = await updateAccountEmailCallable({
     userId,
     email,
-    ownerUserId: currentUser?.id || null,
-    deviceId: currentUser ? getCurrentDeviceId() : null
+    ...staffAuthArgs(currentUser)
+  });
+  return response.data;
+};
+
+// Corrects a typo'd name entered at account creation. See updateAccountName
+// in functions/index.js for why this has to go through a Cloud Function
+// (the users collection is Cloud-Functions-only for writes) rather than
+// the direct updateDoc used by studentsService.js's renameStudent.
+export const updateAccountName = async (userId, name, currentUser) => {
+  const response = await updateAccountNameCallable({
+    accountId: userId,
+    name,
+    ...staffAuthArgs(currentUser)
   });
   return response.data;
 };

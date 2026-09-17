@@ -26,3 +26,8 @@ dist-ssr
 # Local Firebase CLI cache and Playwright test-run artifacts
 .firebase/
 .playwright-cli/
+test-results/
+playwright-report/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

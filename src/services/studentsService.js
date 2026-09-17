@@ -62,8 +62,11 @@ export const getActiveStudents = async () => {
     return students;
   } catch (error) {
     console.error('Error getting students:', error);
-    // Return empty array if there's an error (like missing index)
-    return [];
+    // Rethrow rather than returning [] — a silent empty list here is
+    // indistinguishable from "no active students" and would make a billing
+    // report or admin student list look correctly empty when the read
+    // actually failed.
+    throw error;
   }
 };
 
@@ -100,7 +103,8 @@ export const getAllStudents = async () => {
     }));
   } catch (error) {
     console.error('Error getting all students:', error);
-    return [];
+    // Rethrow rather than returning [] — see getActiveStudents above.
+    throw error;
   }
 };
 
@@ -115,6 +119,32 @@ export const archiveStudent = async (studentId) => {
     });
   } catch (error) {
     console.error('Error archiving student:', error);
+    throw error;
+  }
+};
+
+/**
+ * Rename a student (correct a typo'd name entered at creation). Only the
+ * display name fields are updated — the doc's id (derived from the
+ * original name at creation) intentionally stays put, and past time
+ * entries keep their own already-stored studentName so historical records
+ * aren't silently rewritten.
+ */
+export const renameStudent = async (studentId, firstName, lastName) => {
+  try {
+    const trimmedFirst = firstName.trim();
+    const trimmedLast = lastName.trim();
+    if (!trimmedFirst || !trimmedLast) {
+      throw new Error('First and last name are required');
+    }
+    const studentRef = doc(db, STUDENTS_COLLECTION, studentId);
+    await updateDoc(studentRef, {
+      name: `${trimmedFirst} ${trimmedLast}`,
+      firstName: trimmedFirst,
+      lastName: trimmedLast
+    });
+  } catch (error) {
+    console.error('Error renaming student:', error);
     throw error;
   }
 };

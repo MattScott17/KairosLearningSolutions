@@ -1,14 +1,6 @@
 import { useState } from 'react';
 import TutorAvailabilityEditor from './TutorAvailabilityEditor';
-
-// Matches AdminPanel.jsx's local cardStyle exactly, so admin tab cards look
-// consistent — AdminPanel doesn't export it, so this is kept in sync by hand.
-const cardStyle = {
-  backgroundColor: 'white',
-  borderRadius: '12px',
-  padding: '20px',
-  boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
-};
+import { cardStyle } from '../../styles/common';
 
 /**
  * Owner-only view of every active tutor's availability and subjects, so an
@@ -19,8 +11,21 @@ const cardStyle = {
 const AdminTutorsTab = ({ allAccounts, user }) => {
   const [expandedTutorId, setExpandedTutorId] = useState(null);
   const [editingTutorId, setEditingTutorId] = useState(null);
+  // Which tutor's editor (if any) currently has unsaved edits — set via
+  // TutorAvailabilityEditor's onDirtyChange below. Only one tutor's editor
+  // is ever mounted in edit mode at a time, but View/Edit clicks on OTHER
+  // rows would unmount it to show a different tutor, silently discarding
+  // whatever wasn't saved — this is what lets those clicks warn first.
+  const [dirtyTutorId, setDirtyTutorId] = useState(null);
 
   const activeTutors = allAccounts.filter((account) => account.isTutor && account.isActive !== false);
+
+  const confirmDiscardIfDirty = (targetTutorId) => {
+    if (dirtyTutorId && dirtyTutorId !== targetTutorId) {
+      return window.confirm('You have unsaved availability changes for another tutor. Discard them?');
+    }
+    return true;
+  };
 
   return (
     <div style={{ ...cardStyle }}>
@@ -41,9 +46,13 @@ const AdminTutorsTab = ({ allAccounts, user }) => {
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
                     onClick={() => {
-                      setExpandedTutorId(isExpanded ? null : tutor.id);
+                      const nextExpandedId = isExpanded ? null : tutor.id;
+                      if (!confirmDiscardIfDirty(nextExpandedId)) return;
+                      setExpandedTutorId(nextExpandedId);
                       setEditingTutorId(null);
                     }}
+                    aria-expanded={isExpanded}
+                    aria-label={`${isExpanded ? 'Hide' : 'View'} availability for ${tutor.name}`}
                     style={{
                       padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
                       cursor: 'pointer', border: '1px solid #d1d5db', backgroundColor: '#f9fafb', color: '#374151'
@@ -53,6 +62,7 @@ const AdminTutorsTab = ({ allAccounts, user }) => {
                   </button>
                   <button
                     onClick={() => {
+                      if (!confirmDiscardIfDirty(tutor.id)) return;
                       setEditingTutorId(isEditing ? null : tutor.id);
                       setExpandedTutorId(tutor.id);
                     }}
@@ -71,6 +81,10 @@ const AdminTutorsTab = ({ allAccounts, user }) => {
                     employeeId={tutor.id}
                     currentUser={user}
                     readOnly={!isEditing}
+                    onDirtyChange={(dirty) => setDirtyTutorId((prev) => {
+                      if (dirty) return tutor.id;
+                      return prev === tutor.id ? null : prev;
+                    })}
                   />
                 </div>
               )}

@@ -1,6 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
-import { getCurrentDeviceId } from './authService';
+import { staffAuthArgs as authArgs } from './authService';
 
 // getWaiverSigningContext/signWaiverByToken are this app's first-ever
 // unauthenticated callables — the token itself is the authorization, so no
@@ -11,11 +11,6 @@ const getWaiverSigningContextCallable = httpsCallable(functions, 'getWaiverSigni
 const signWaiverByTokenCallable = httpsCallable(functions, 'signWaiverByToken');
 const getWaiverDownloadUrlCallable = httpsCallable(functions, 'getWaiverDownloadUrl');
 const getStudentWaiverFlagsCallable = httpsCallable(functions, 'getStudentWaiverFlags');
-
-const authArgs = (currentUser) => ({
-  ownerUserId: currentUser?.id || null,
-  deviceId: currentUser ? getCurrentDeviceId() : null
-});
 
 export const getWaiverSigningContext = async (token) => {
   const response = await getWaiverSigningContextCallable({ token });

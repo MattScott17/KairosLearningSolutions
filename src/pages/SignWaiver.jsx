@@ -1,7 +1,10 @@
 import { useState, useEffect } from 'react';
 import { getWaiverSigningContext, signWaiverByToken } from '../services/waiverService';
 import KairosLogo from '../components/KairosLogo';
+import { inputStyle as sharedInputStyle, labelStyle } from '../styles/common';
 
+// SignWaiver has its own cardStyle (wider padding + maxWidth to center the
+// form) rather than the shared one used elsewhere.
 const cardStyle = {
   backgroundColor: 'white',
   borderRadius: '12px',
@@ -11,23 +14,13 @@ const cardStyle = {
   margin: '0 auto'
 };
 
+// This form stacks label/input pairs directly inside a card with no `gap`
+// on the surrounding container, so marginBottom here still does real
+// vertical-rhythm work between fields — kept as a local override rather
+// than baked into the shared constant.
 const inputStyle = {
-  width: '100%',
-  padding: '12px 14px',
-  border: '1px solid #d1d5db',
-  borderRadius: '8px',
-  fontSize: '16px',
-  boxSizing: 'border-box',
-  outline: 'none',
+  ...sharedInputStyle,
   marginBottom: '14px'
-};
-
-const labelStyle = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 600,
-  color: '#374151',
-  marginBottom: '6px'
 };
 
 const paragraphStyle = { fontSize: '14px', color: '#374151', lineHeight: 1.6, marginBottom: '12px' };
@@ -106,6 +99,15 @@ const SignWaiver = () => {
       setError('Please complete the Liability Release Waiver fields and signature.');
       return;
     }
+    // This is the emergency contact number staff would use if something
+    // happened to the student — neither this form's `tel` input nor the
+    // signWaiverByToken callable check its format (only that it's
+    // non-empty), so a garbage value ("n/a", a stray letter) would
+    // otherwise be silently accepted as a real, dialable number.
+    if (emergencyPhone.trim().replace(/\D/g, '').length < 7) {
+      setError('Please enter a valid emergency phone number.');
+      return;
+    }
     if (photoVideoConsent === null || !photoConsentSignedName.trim()) {
       setError('Please choose a photo/video consent option and sign the consent form.');
       return;
@@ -178,14 +180,15 @@ const SignWaiver = () => {
 
           <p style={paragraphStyle}><strong>Student Name:</strong> {context.studentName}</p>
 
-          <label style={labelStyle}>Health Insurance Company *</label>
-          <input style={inputStyle} value={healthInsuranceCompany} onChange={(e) => setHealthInsuranceCompany(e.target.value)} required />
+          <label style={labelStyle} htmlFor="waiver-insurance-company">Health Insurance Company *</label>
+          <input id="waiver-insurance-company" style={inputStyle} value={healthInsuranceCompany} onChange={(e) => setHealthInsuranceCompany(e.target.value)} required />
 
-          <label style={labelStyle}>Policy Number *</label>
-          <input style={inputStyle} value={healthInsurancePolicyNumber} onChange={(e) => setHealthInsurancePolicyNumber(e.target.value)} required />
+          <label style={labelStyle} htmlFor="waiver-policy-number">Policy Number *</label>
+          <input id="waiver-policy-number" style={inputStyle} value={healthInsurancePolicyNumber} onChange={(e) => setHealthInsurancePolicyNumber(e.target.value)} required />
 
-          <label style={labelStyle}>Best Phone Number (in case of emergency) *</label>
+          <label style={labelStyle} htmlFor="waiver-emergency-phone">Best Phone Number (in case of emergency) *</label>
           <input
+            id="waiver-emergency-phone"
             style={inputStyle}
             type="tel"
             value={emergencyPhone}
@@ -227,8 +230,8 @@ const SignWaiver = () => {
             allergic reaction, snake bite etc.
           </p>
 
-          <label style={labelStyle}>Type your full name to sign *</label>
-          <input style={signatureInputStyle} value={liabilitySignedName} onChange={(e) => setLiabilitySignedName(e.target.value)} placeholder="Your full name" required />
+          <label style={labelStyle} htmlFor="waiver-liability-signature">Type your full name to sign *</label>
+          <input id="waiver-liability-signature" style={signatureInputStyle} value={liabilitySignedName} onChange={(e) => setLiabilitySignedName(e.target.value)} placeholder="Your full name" required />
         </div>
 
         {/* Photo and Video Consent Form */}
@@ -277,8 +280,8 @@ const SignWaiver = () => {
             form and agree to its terms.
           </p>
 
-          <label style={labelStyle}>Type your full name to sign *</label>
-          <input style={signatureInputStyle} value={photoConsentSignedName} onChange={(e) => setPhotoConsentSignedName(e.target.value)} placeholder="Your full name" required />
+          <label style={labelStyle} htmlFor="waiver-photo-consent-signature">Type your full name to sign *</label>
+          <input id="waiver-photo-consent-signature" style={signatureInputStyle} value={photoConsentSignedName} onChange={(e) => setPhotoConsentSignedName(e.target.value)} placeholder="Your full name" required />
         </div>
 
         <div style={cardStyle}>

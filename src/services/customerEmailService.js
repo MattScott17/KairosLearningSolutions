@@ -3,7 +3,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
-import { getCurrentDeviceId } from './authService';
+import { ownerAuthArgs } from './authService';
 import { escapeHtml, escapeCsvCell } from './emailUtils';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
@@ -256,8 +256,7 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
       pdfBase64,
       pdfFilename: `customer-billing-${format(start, 'yyyy-MM-dd')}.pdf`,
       fromEmail: centerInfo?.fromEmail,
-      ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
-      deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null
+      ...ownerAuthArgs(currentUser)
     });
 
     return response.data;

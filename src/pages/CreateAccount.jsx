@@ -98,6 +98,12 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
 
   const handleBackspace = () => {
     if (loading) return;
+    // A backspace here means the 4th digit that armed the pending
+    // auto-advance/auto-submit timeout (150ms) is about to be undone — if
+    // that timeout isn't also cancelled, it still fires 150ms later with
+    // the stale (already-corrected-away) PIN, moving to the wrong step or
+    // submitting a PIN the user just tried to fix.
+    clearTimeout(pendingAdvanceTimeoutRef.current);
     if (step === 3 && confirmPin.length > 0) {
       setConfirmPin(confirmPin.slice(0, -1));
     } else if (step === 3 && confirmPin.length === 0) {
@@ -127,10 +133,16 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
       const user = await createAccount(name.trim(), pin, email.trim());
       onSuccess(user);
     } catch (err) {
-      setError(err.message || 'Failed to create account');
+      const message = err.message || 'Failed to create account';
+      setError(message);
       setPin('');
       setConfirmPin('');
-      setStep(2);
+      // A server rejection about the name or email (e.g. "A user with this
+      // name already exists.") can't be fixed by re-entering a PIN — send
+      // the user back to step 1, where those fields actually live, instead
+      // of stranding them on the PIN screen with no way to correct it short
+      // of hitting Back and restarting the whole flow.
+      setStep(/name|email/i.test(message) ? 1 : 2);
       clearErrorSoon();
     } finally {
       setLoading(false);

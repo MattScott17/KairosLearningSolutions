@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { mountCardFields, mountBankFields } from '../services/quickbooksPaymentSdk';
+import { inputStyle as sharedInputStyle, labelStyle } from '../styles/common';
 
 // Shared by the public /add-payment-method page and the staff phone-entry
 // modal — one form, one mount lifecycle, instead of two hand-copied
@@ -9,23 +10,13 @@ import { mountCardFields, mountBankFields } from '../services/quickbooksPaymentS
 // never a card number, CVC, or bank account/routing number.
 let mountCounter = 0;
 
+// This form stacks label/input pairs directly with no `gap` on the
+// surrounding container, so marginBottom here still does real
+// vertical-rhythm work between fields — kept as a local override rather
+// than baked into the shared constant.
 const inputStyle = {
-  width: '100%',
-  padding: '12px 14px',
-  border: '1px solid #d1d5db',
-  borderRadius: '8px',
-  fontSize: '16px',
-  boxSizing: 'border-box',
-  outline: 'none',
+  ...sharedInputStyle,
   marginBottom: '14px'
-};
-
-const labelStyle = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 600,
-  color: '#374151',
-  marginBottom: '6px'
 };
 
 // minHeight 44px meets Apple/Google's minimum recommended touch target —
@@ -159,22 +150,26 @@ const PaymentMethodFields = ({
 
       {paymentType === 'card' ? (
         <>
-          <label style={labelStyle}>Card Number *</label>
-          <div id={`${idPrefix}-card-number`} style={hostedFieldContainerStyle} />
+          {/* These containers hold Intuit's hosted-field iframes, not real
+              <input> elements, so htmlFor (which only targets actual form
+              controls) wouldn't associate anything — aria-labelledby is the
+              correct technique for labeling a non-form-control container. */}
+          <label id={`${idPrefix}-card-number-label`} style={labelStyle}>Card Number *</label>
+          <div id={`${idPrefix}-card-number`} aria-labelledby={`${idPrefix}-card-number-label`} style={hostedFieldContainerStyle} />
 
           <div style={{ display: 'flex', gap: '10px' }}>
             <div style={{ flex: 1 }}>
-              <label style={labelStyle}>Expiration *</label>
-              <div id={`${idPrefix}-card-expiry`} style={hostedFieldContainerStyle} />
+              <label id={`${idPrefix}-card-expiry-label`} style={labelStyle}>Expiration *</label>
+              <div id={`${idPrefix}-card-expiry`} aria-labelledby={`${idPrefix}-card-expiry-label`} style={hostedFieldContainerStyle} />
             </div>
             <div style={{ flex: 1 }}>
-              <label style={labelStyle}>CVC *</label>
-              <div id={`${idPrefix}-card-cvc`} style={hostedFieldContainerStyle} />
+              <label id={`${idPrefix}-card-cvc-label`} style={labelStyle}>CVC *</label>
+              <div id={`${idPrefix}-card-cvc`} aria-labelledby={`${idPrefix}-card-cvc-label`} style={hostedFieldContainerStyle} />
             </div>
           </div>
 
-          <label style={labelStyle}>Billing Zip Code *</label>
-          <div id={`${idPrefix}-card-postal`} style={hostedFieldContainerStyle} />
+          <label id={`${idPrefix}-card-postal-label`} style={labelStyle}>Billing Zip Code *</label>
+          <div id={`${idPrefix}-card-postal`} aria-labelledby={`${idPrefix}-card-postal-label`} style={hostedFieldContainerStyle} />
         </>
       ) : (
         <>
@@ -187,11 +182,11 @@ const PaymentMethodFields = ({
             required
           />
 
-          <label style={labelStyle}>Routing Number *</label>
-          <div id={`${idPrefix}-bank-routing`} style={hostedFieldContainerStyle} />
+          <label id={`${idPrefix}-bank-routing-label`} style={labelStyle}>Routing Number *</label>
+          <div id={`${idPrefix}-bank-routing`} aria-labelledby={`${idPrefix}-bank-routing-label`} style={hostedFieldContainerStyle} />
 
-          <label style={labelStyle}>Account Number *</label>
-          <div id={`${idPrefix}-bank-account`} style={hostedFieldContainerStyle} />
+          <label id={`${idPrefix}-bank-account-label`} style={labelStyle}>Account Number *</label>
+          <div id={`${idPrefix}-bank-account`} aria-labelledby={`${idPrefix}-bank-account-label`} style={hostedFieldContainerStyle} />
 
           <label style={labelStyle} htmlFor={`${idPrefix}-account-type`}>Account Type</label>
           <select
