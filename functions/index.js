@@ -44,6 +44,17 @@ const CALENDAR_EVENT_WINDOW_DAYS_FUTURE = 120;
 const CALENDAR_COLORS = { session: '#4e6b35', tour: '#2563eb', freeform: '#7c3aed' };
 const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
 const APP_BASE_URL = 'https://kairostimetracker.web.app';
+// Branding for outbound transactional email (see buildBrandedEmailHtml below).
+// Logo is served from public/kairos-logo.png — a copy of functions/assets/
+// kairos-logo.png (already the canonical, already-correctly-sized logo the
+// waiver PDFs embed), not src/assets/kairos-logo.png, which is 28x larger and
+// sized for the app UI, not an email header.
+const EMAIL_BRAND_COLOR = '#4e6b35';
+const EMAIL_LOGO_URL = `${APP_BASE_URL}/kairos-logo.png`;
+const EMAIL_BUSINESS_NAME = 'Kairos Learning Solutions';
+const EMAIL_FOOTER_ADDRESS = '836 S Main St, Salinas, CA 93901';
+const EMAIL_FOOTER_PHONE = '(831) 500-2520';
+const EMAIL_FOOTER_CONTACT_EMAIL = 'operations@kairoslearningsolutions.com';
 const WAIVER_SIGN_TOKEN_TTL_DAYS = 15;
 const STUDENTS_WAIVERS_COLLECTION = 'studentWaivers';
 const FAMILIES_COLLECTION = 'families';
