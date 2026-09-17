@@ -1060,10 +1060,14 @@ const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) 
 
   return `
     <html>
+      <head><meta charset="utf-8" /></head>
       <body style="margin: 0; padding: 24px 16px; background-color: #f4f6f2; font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
         <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width: 560px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb;">
           <tr>
-            <td style="padding: 24px 32px 20px; background-color: ${EMAIL_BRAND_COLOR}; text-align: center;">
+            <td style="height: 6px; background-color: ${EMAIL_BRAND_COLOR}; font-size: 0; line-height: 0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="padding: 24px 32px 20px; background-color: #ffffff; text-align: center;">
               <img src="${EMAIL_LOGO_URL}" alt="${EMAIL_BUSINESS_NAME}" style="height: 40px; width: auto;" />
             </td>
           </tr>

@@ -145,11 +145,17 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
     const htmlBody = `
       <html>
         <head>
+          <meta charset="utf-8" />
           <style>
             body {
               font-family: Arial, sans-serif;
               color: #333;
               line-height: 1.6;
+            }
+            .logo-header {
+              background-color: #ffffff;
+              padding: 16px 20px 8px;
+              text-align: center;
             }
             .header {
               background-color: #4e6b35;
@@ -193,8 +199,10 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
           </style>
         </head>
         <body>
+          <div class="logo-header">
+            <img src="https://kairostimetracker.web.app/kairos-logo.png" alt="Kairos Learning Solutions" style="height: 40px;" />
+          </div>
           <div class="header">
-            <img src="https://kairostimetracker.web.app/kairos-logo.png" alt="Kairos Learning Solutions" style="height: 40px; margin-bottom: 10px;" />
             <h1>Weekly Customer Billing Report</h1>
             <p>${dateRange}</p>
           </div>
