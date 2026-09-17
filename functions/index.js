@@ -1133,7 +1133,13 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
   }
 
   const body = {
-    from: fromEmail || 'Time Tracker <onboarding@resend.dev>',
+    // The display name ("Kairos Learning Solutions") is just an email
+    // header and isn't tied to domain verification, so it's safe to brand
+    // now — but the address itself has to stay onboarding@resend.dev
+    // (Resend's shared sandbox domain) until a real kairoslearningsolutions.com
+    // sending domain is verified in Resend; sending from an unverified
+    // domain gets rejected outright.
+    from: fromEmail || 'Kairos Learning Solutions <onboarding@resend.dev>',
     to: [toEmail],
     subject,
     html: htmlBody
