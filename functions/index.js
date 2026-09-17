@@ -1036,7 +1036,7 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
 const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) => {
   const ctaHtml = (ctaText && ctaUrl)
     ? `
-      <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 20px 0;">
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 28px 0;">
         <tr>
           <td style="border-radius: 6px; background-color: ${EMAIL_BRAND_COLOR};">
             <a href="${ctaUrl}" style="display: inline-block; padding: 12px 28px; font-size: 16px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 6px;">${ctaText}</a>
@@ -1050,15 +1050,18 @@ const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) 
   // plus contact info — not a separate grey/bordered footer block set apart
   // from the message. Matches the reference marketing email's sign-off
   // style: same white background and body copy as the rest of the message,
-  // just visually separated by a thin rule.
+  // just visually separated by a thin rule. Each line is its own <p> (not
+  // <br />-joined) so the 1.6 line-height applies with real paragraph
+  // spacing between them — a single <br/>-joined block came out visually
+  // cramped, all four lines packed tight with no breathing room.
   const signOffHtml = variant === 'full'
     ? `
-      <p style="margin: 28px 0 0; padding-top: 20px; border-top: 1px solid #e5e7eb;">
-        The ${EMAIL_BUSINESS_NAME} Team<br />
-        ${EMAIL_FOOTER_CONTACT_EMAIL}<br />
-        ${EMAIL_FOOTER_PHONE}<br />
-        ${EMAIL_FOOTER_ADDRESS}
-      </p>
+      <div style="margin-top: 32px; padding-top: 24px; border-top: 1px solid #e5e7eb;">
+        <p style="margin: 0 0 8px;">The ${EMAIL_BUSINESS_NAME} Team</p>
+        <p style="margin: 0 0 4px;">${EMAIL_FOOTER_CONTACT_EMAIL}</p>
+        <p style="margin: 0 0 4px;">${EMAIL_FOOTER_PHONE}</p>
+        <p style="margin: 0;">${EMAIL_FOOTER_ADDRESS}</p>
+      </div>
     `
     : '';
 
@@ -1076,7 +1079,7 @@ const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) 
             </td>
           </tr>
           <tr>
-            <td style="padding: 0 32px 32px;">
+            <td style="padding: 8px 32px 32px;">
               ${bodyHtml}
               ${ctaHtml}
               ${signOffHtml}
