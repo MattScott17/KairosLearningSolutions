@@ -171,10 +171,11 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
               line-height: 1.6;
             }
             .header {
-              background-color: #2563eb;
+              background-color: #4e6b35;
               color: white;
               padding: 20px;
               border-radius: 5px;
+              text-align: center;
             }
             .summary {
               background-color: #f3f4f6;
@@ -207,13 +208,14 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
               border-bottom: 1px solid #e5e7eb;
             }
             th {
-              background-color: #2563eb;
+              background-color: #4e6b35;
               color: white;
             }
           </style>
         </head>
         <body>
           <div class="header">
+            <img src="https://kairostimetracker.web.app/kairos-logo.png" alt="Kairos Learning Solutions" style="height: 40px; margin-bottom: 10px;" />
             <h1>Pay Period Report</h1>
             <p>${dateRange}</p>
           </div>
