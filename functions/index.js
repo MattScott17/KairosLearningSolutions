@@ -3254,17 +3254,15 @@ exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (r
 
 const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLinkToken) => {
   const link = `${APP_BASE_URL}/add-payment-method?token=${paymentLinkToken}`;
-  const htmlBody = `
-    <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
-      <p>Hi ${escapeHtml(contactName)},</p>
-      <p>To hold your tutoring spot, we ask every family to keep a payment method on file.
-      You can securely add a card or bank account here:</p>
-      <p><a href="${link}">${link}</a></p>
-      <p><strong>You will not be charged today or automatically billed</strong> — this just keeps a
-      payment method on file for when it's needed.</p>
-      <p>If you'd prefer to pay a different way, just let the office know — we just need something on file.</p>
-    </body></html>
+  const bodyHtml = `
+    <p>Hi ${escapeHtml(contactName)},</p>
+    <p>To hold your tutoring spot, we ask every family to keep a payment method on file.
+    You can securely add a card or bank account below.</p>
+    <p><strong>You will not be charged today or automatically billed</strong> — this just keeps a
+    payment method on file for when it's needed.</p>
+    <p>If you'd prefer to pay a different way, just let the office know — we just need something on file.</p>
   `;
+  const htmlBody = buildBrandedEmailHtml({ bodyHtml, ctaText: 'Add Payment Method', ctaUrl: link });
   // Returns Resend's response (which carries its own message id) so
   // callers can persist it on the family doc — otherwise, weeks later,
   // "did this actually send" is unanswerable once Cloud Functions logs
@@ -4336,14 +4334,12 @@ exports.sendWaiverEmail = onCall(async (request) => {
   }
 
   const signingUrl = `${APP_BASE_URL}/sign-waiver?token=${waiverSignToken}`;
-  const htmlBody = `
-    <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
-      <p>Hi ${escapeHtml(lead.contactName)},</p>
-      <p>Thanks for calling about tutoring for ${escapeHtml(lead.studentName)}! To hold this spot, please
-      complete the waiver and consent forms using the secure link below within 15 days:</p>
-      <p><a href="${signingUrl}">${signingUrl}</a></p>
-    </body></html>
+  const waiverBodyHtml = `
+    <p>Hi ${escapeHtml(lead.contactName)},</p>
+    <p>Thanks for calling about tutoring for ${escapeHtml(lead.studentName)}! To hold this spot, please
+    complete the waiver and consent forms using the secure link below within 15 days.</p>
   `;
+  const htmlBody = buildBrandedEmailHtml({ bodyHtml: waiverBodyHtml, ctaText: 'Complete Your Waiver', ctaUrl: signingUrl });
 
   try {
     await sendEmailViaResend({
@@ -4599,12 +4595,10 @@ exports.signWaiverByToken = onCall(async (request) => {
     const settings = settingsSnap.exists ? settingsSnap.data() : {};
     const ownerEmail = settings.leadNotifyEmail || settings.ownerEmail;
 
-    const emailBody = `
-      <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
-        <p>${escapeHtml(lead.studentName)}'s Liability Release Waiver and Photo/Video Consent form have been
-        signed. Both are attached as PDFs.</p>
-      </body></html>
-    `;
+    const emailBody = buildBrandedEmailHtml({
+      bodyHtml: `<p>${escapeHtml(lead.studentName)}'s Liability Release Waiver and Photo/Video Consent form have been
+        signed. Both are attached as PDFs.</p>`
+    });
 
     const emailPromises = [
       sendEmailViaResend({
@@ -4754,15 +4748,16 @@ exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
       const settings = settingsSnap.exists ? settingsSnap.data() : {};
       const notifyEmail = settings.leadNotifyEmail || settings.ownerEmail;
       if (notifyEmail) {
-        const htmlBody = `
-          <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+        const htmlBody = buildBrandedEmailHtml({
+          variant: 'lighter',
+          bodyHtml: `
             <p>${escapeHtml(lead.studentName)} (contact: ${escapeHtml(lead.contactName)}, ${escapeHtml(lead.contactPhone)})
             has been scheduled for their first tutoring session.</p>
             <p><strong>Tutor:</strong> ${escapeHtml(trimmedTutor)}<br/>
             <strong>Time:</strong> ${escapeHtml(trimmedScheduledAt)}</p>
             <p>This is a first-time student — give ${escapeHtml(lead.contactPhone)} a personal call.</p>
-          </body></html>
-        `;
+          `
+        });
         await sendEmailViaResend({
           toEmail: notifyEmail,
           subject: `First session scheduled: ${lead.studentName}`,
@@ -4866,16 +4861,16 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
        If this doesn't work, please call the office and we'll find a new time.</p>`
     : '';
 
-  const clientHtmlBody = `
-    <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+  const clientHtmlBody = buildBrandedEmailHtml({
+    bodyHtml: `
       <p>Hi ${escapeHtml(lead.contactName)},</p>
       <p>${escapeHtml(lead.studentName)} is booked for tutoring with <strong>${escapeHtml(trimmedTutor)}</strong>
       at <strong>${displayScheduledAt}</strong>.</p>
       ${changedNotice}
       <p>This is contingent on completing your waiver/enrollment paperwork within 24 hours of this email —
       if you haven't already, please reply or call us back to get that done.</p>
-    </body></html>
-  `;
+    `
+  });
 
   // Primary outcome — if this fails, the function throws and the owner
   // sees a real error, since the lead is now scheduled with nobody told.
@@ -4896,13 +4891,14 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
   let tutorNotified = false;
   if (trimmedTutorEmail) {
     try {
-      const tutorHtmlBody = `
-        <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+      const tutorHtmlBody = buildBrandedEmailHtml({
+        variant: 'lighter',
+        bodyHtml: `
           <p>You're confirmed for a tutoring session with ${escapeHtml(lead.studentName)}
           at <strong>${displayScheduledAt}</strong>.</p>
           <p>Subject: ${escapeHtml(lead.subject || 'Not specified')}</p>
-        </body></html>
-      `;
+        `
+      });
       await sendEmailViaResend({
         toEmail: trimmedTutorEmail,
         subject: `Session confirmed: ${lead.studentName}`,
@@ -5075,13 +5071,13 @@ exports.sendLeadWaiverReminders = onSchedule(
         });
 
         if (claimed) {
-          const htmlBody = `
-            <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+          const htmlBody = buildBrandedEmailHtml({
+            bodyHtml: `
               <p>Hi ${escapeHtml(lead.contactName)},</p>
               <p>This is a reminder to complete the waiver for ${escapeHtml(lead.studentName)} so we can
               save their tutoring spot. Please reply to this email or give us a call back.</p>
-            </body></html>
-          `;
+            `
+          });
           try {
             await sendEmailViaResend({
               toEmail: lead.contactEmail,
@@ -5165,14 +5161,14 @@ exports.sendConfirmedSessionEscalation = onSchedule(
         });
 
         if (claimed) {
-          const htmlBody = `
-            <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+          const htmlBody = buildBrandedEmailHtml({
+            bodyHtml: `
               <p>Hi ${escapeHtml(lead.contactName)},</p>
               <p>This is a reminder to complete the waiver for ${escapeHtml(lead.studentName)}'s tutoring session
               with ${escapeHtml(lead.scheduledTutor || 'your tutor')}. If we don't hear back within 24 hours,
               we'll need to release this time slot.</p>
-            </body></html>
-          `;
+            `
+          });
           try {
             await sendEmailViaResend({
               toEmail: lead.contactEmail,
@@ -5199,14 +5195,15 @@ exports.sendConfirmedSessionEscalation = onSchedule(
         });
 
         if (claimed) {
-          const cancelHtmlBody = (recipientLabel) => `
-            <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+          const cancelHtmlBody = (recipientLabel, variant = 'full') => buildBrandedEmailHtml({
+            variant,
+            bodyHtml: `
               <p>${recipientLabel}</p>
               <p>The tutoring session for ${escapeHtml(lead.studentName)} scheduled with
               ${escapeHtml(lead.scheduledTutor || 'the tutor')} at ${escapeHtml(formatScheduledAtForEmail(lead.scheduledAt))}
               has been canceled because the waiver/enrollment paperwork was never completed.</p>
-            </body></html>
-          `;
+            `
+          });
           // The client cancellation email is the primary outcome here — if it
           // fails, roll the 'canceled' claim back to 'scheduled' (matching
           // the reminder tier's rollback-on-failure above) so the lead stays
@@ -5234,7 +5231,7 @@ exports.sendConfirmedSessionEscalation = onSchedule(
               await sendEmailViaResend({
                 toEmail: lead.scheduledTutorEmail,
                 subject: `Session canceled: ${lead.studentName}`,
-                htmlBody: cancelHtmlBody('Hi,')
+                htmlBody: cancelHtmlBody('Hi,', 'lighter')
               });
             } catch (error) {
               console.error(`Cancellation email to tutor failed for ${leadRef.id}:`, error);
