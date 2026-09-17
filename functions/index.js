@@ -1050,9 +1050,10 @@ const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) 
     ? `
       <tr>
         <td style="padding: 24px 32px; background-color: #f4f6f2; border-top: 1px solid #e5e7eb; font-size: 12px; color: #6b7280; line-height: 1.6;">
-          <p style="margin: 0 0 4px; font-weight: 600; color: #374151;">${EMAIL_BUSINESS_NAME}</p>
-          <p style="margin: 0 0 2px;">${EMAIL_FOOTER_ADDRESS}</p>
-          <p style="margin: 0 0 2px;">${EMAIL_FOOTER_PHONE} &middot; ${EMAIL_FOOTER_CONTACT_EMAIL}</p>
+          <p style="margin: 0 0 4px; font-weight: 600; color: #374151;">The ${EMAIL_BUSINESS_NAME} Team</p>
+          <p style="margin: 0 0 2px;">${EMAIL_FOOTER_CONTACT_EMAIL}</p>
+          <p style="margin: 0 0 2px;">${EMAIL_FOOTER_PHONE}</p>
+          <p style="margin: 8px 0 0;">${EMAIL_FOOTER_ADDRESS}</p>
         </td>
       </tr>
     `
