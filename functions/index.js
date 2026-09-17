@@ -1015,6 +1015,71 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
   };
 });
 
+// Shared branded shell for every transactional email this file sends —
+// wraps caller-supplied inner content (already escaped by the caller via
+// escapeHtml(), same as before this helper existed) with the Kairos logo,
+// brand-green header accent, an optional CTA button, and (variant: 'full'
+// only) a footer with business contact info. Table-based layout with only
+// inline styles, no <style> block — many email clients (Outlook in
+// particular) strip <head> styles or don't support flexbox/grid, so this
+// intentionally does not follow the app's own React/CSS conventions.
+//
+// variant: 'full' (default) — family-facing emails, includes the footer.
+// variant: 'lighter' — staff/tutor-facing notifications, logo header only,
+// no footer (these are internal, not a first impression, and per product
+// decision don't need the business contact block repeated on every one).
+//
+// No unsubscribe/preferences link, ever — these are transactional emails
+// triggered by a specific action (a booking, a signature, a reminder), not
+// a marketing list; unlike the reference campaign email this was modeled
+// on, CAN-SPAM's unsubscribe requirement doesn't apply here.
+const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) => {
+  const ctaHtml = (ctaText && ctaUrl)
+    ? `
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 20px 0;">
+        <tr>
+          <td style="border-radius: 6px; background-color: ${EMAIL_BRAND_COLOR};">
+            <a href="${ctaUrl}" style="display: inline-block; padding: 12px 28px; font-size: 16px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 6px;">${ctaText}</a>
+          </td>
+        </tr>
+      </table>
+    `
+    : '';
+
+  const footerHtml = variant === 'full'
+    ? `
+      <tr>
+        <td style="padding: 24px 32px; background-color: #f4f6f2; border-top: 1px solid #e5e7eb; font-size: 12px; color: #6b7280; line-height: 1.6;">
+          <p style="margin: 0 0 4px; font-weight: 600; color: #374151;">${EMAIL_BUSINESS_NAME}</p>
+          <p style="margin: 0 0 2px;">${EMAIL_FOOTER_ADDRESS}</p>
+          <p style="margin: 0 0 2px;">${EMAIL_FOOTER_PHONE} &middot; ${EMAIL_FOOTER_CONTACT_EMAIL}</p>
+        </td>
+      </tr>
+    `
+    : '';
+
+  return `
+    <html>
+      <body style="margin: 0; padding: 24px 16px; background-color: #f4f6f2; font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width: 560px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb;">
+          <tr>
+            <td style="padding: 24px 32px 20px; background-color: ${EMAIL_BRAND_COLOR}; text-align: center;">
+              <img src="${EMAIL_LOGO_URL}" alt="${EMAIL_BUSINESS_NAME}" style="height: 40px; width: auto;" />
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 28px 32px;">
+              ${bodyHtml}
+              ${ctaHtml}
+            </td>
+          </tr>
+          ${footerHtml}
+        </table>
+      </body>
+    </html>
+  `;
+};
+
 // Internal helper — NOT exported/callable. Holds the actual Resend-calling
 // logic so it can be reused by both the client-triggered sendReportEmail
 // callable (below, which stays owner-gated via getAuthorizedOwner) and
