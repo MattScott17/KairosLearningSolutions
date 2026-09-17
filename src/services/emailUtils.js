@@ -1,3 +1,10 @@
+// Stable, unhashed URL for the branded-email logo (functions/index.js's
+// buildBrandedEmailHtml uses the same file, copied to public/kairos-logo.png
+// — see that file's own comment for why it can't be the bundler-hashed
+// src/assets/ copy). Shared here so the report-email builders below don't
+// each hardcode the same URL string.
+export const EMAIL_LOGO_URL = 'https://kairostimetracker.web.app/kairos-logo.png';
+
 // Free-text fields (names, notes, reasons) end up interpolated into HTML
 // email bodies; escape them so a value can't inject markup/attributes.
 export const escapeHtml = (value) => String(value)

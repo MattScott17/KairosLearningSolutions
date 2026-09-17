@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
 import { ownerAuthArgs } from './authService';
-import { escapeHtml, escapeCsvCell } from './emailUtils';
+import { escapeHtml, escapeCsvCell, EMAIL_LOGO_URL } from './emailUtils';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
 
@@ -18,7 +18,7 @@ export const generateCustomerBillingPDF = (studentBilling, weekRange, centerInfo
 
   // Title
   doc.setFontSize(20);
-  doc.setTextColor(37, 99, 235); // Blue
+  doc.setTextColor(78, 107, 53); // Brand green
   doc.text('Weekly Tutoring Summary', 14, 20);
 
   doc.setFontSize(12);
@@ -65,7 +65,7 @@ export const generateCustomerBillingPDF = (studentBilling, weekRange, centerInfo
     }
 
     // Student header
-    doc.setFillColor(37, 99, 235);
+    doc.setFillColor(78, 107, 53); // Brand green
     doc.setTextColor(255, 255, 255);
     doc.rect(14, yPos, 182, 10, 'F');
 
@@ -200,7 +200,7 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
         </head>
         <body>
           <div class="logo-header">
-            <img src="https://kairostimetracker.web.app/kairos-logo.png" alt="Kairos Learning Solutions" style="height: 40px;" />
+            <img src="${EMAIL_LOGO_URL}" alt="Kairos Learning Solutions" style="height: 40px;" />
           </div>
           <div class="header">
             <h1>Weekly Customer Billing Report</h1>
