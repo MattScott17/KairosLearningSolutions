@@ -4348,7 +4348,7 @@ exports.sendWaiverEmail = onCall(async (request) => {
   const waiverBodyHtml = `
     <p>Hi ${escapeHtml(lead.contactName)},</p>
     <p>Thanks for calling about tutoring for ${escapeHtml(lead.studentName)}! To hold this spot, please
-    complete the waiver and consent forms using the secure link below within 15 days.</p>
+    complete the waiver and consent forms using the secure link below.</p>
   `;
   const htmlBody = buildBrandedEmailHtml({ bodyHtml: waiverBodyHtml, ctaText: 'Complete Your Waiver', ctaUrl: signingUrl });
 
