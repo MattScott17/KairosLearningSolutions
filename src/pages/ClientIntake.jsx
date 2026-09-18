@@ -511,6 +511,8 @@ const ClientIntake = ({ user, onBack }) => {
       return;
     }
     const tutor = activeTutors.find((t) => t.id === confirmTutorId);
+    // Same reasoning as handleMarkScheduled's justScheduledLead capture.
+    const justConfirmedLead = confirmLead;
     setSavingConfirm(true);
     setConfirmError('');
     try {
@@ -523,6 +525,8 @@ const ClientIntake = ({ user, onBack }) => {
         setSuccess(`Session confirmed with ${tutor?.name || 'the tutor'}.`);
       }
       await refresh();
+      // Straight into card capture — see handleMarkScheduled's comment.
+      openPhoneEntryModal(justConfirmedLead);
     } catch (err) {
       console.error('Failed to confirm lead scheduling:', err);
       setConfirmError(err.message || 'Failed to confirm scheduling. You can retry.');
@@ -956,12 +960,21 @@ const ClientIntake = ({ user, onBack }) => {
       return;
     }
     const tutorName = selectedTutorOption?.tutor.name || '';
+    // Captured before setScheduleLead(null) clears it — needed afterward to
+    // open the card-entry prompt for this same lead.
+    const justScheduledLead = scheduleLead;
     setSavingSchedule(true);
     try {
       await markLeadScheduled(scheduleLead.id, tutorName, scheduleTutorId, scheduleAt, user);
       setSuccess(`${scheduleLead.contactName} scheduled with ${tutorName}.`);
       setScheduleLead(null);
       await refresh();
+      // Straight into card capture rather than requiring a separate click
+      // later — that later click is exactly the moment staff forget and the
+      // family's already hung up. The automatic email link still goes out
+      // as a fallback regardless, so closing this prompt (Cancel) is a safe
+      // "they'll do it themselves" skip, not a dead end.
+      openPhoneEntryModal(justScheduledLead);
     } catch (err) {
       console.error('Failed to mark lead scheduled:', err);
       setError(err.message || 'Failed to schedule session.');
