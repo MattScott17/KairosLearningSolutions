@@ -28,14 +28,17 @@ import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, set
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
-import { cardStyle, inputStyle } from '../styles/common';
+import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../styles/common';
 
 const AdminPanel = ({ user, onBack }) => {
   const [entries, setEntries] = useState([]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [activeTab, setActiveTab] = useState('payroll');
+  // Where to return on Cancel — the tab the admin was actually on before
+  // one of the settings entry points (gear icon, or the "configure this
+  // first" redirects in handleSendEmail) switched them to 'settings'.
+  const [previousTab, setPreviousTab] = useState('payroll');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [leadNotifyEmail, setLeadNotifyEmail] = useState('');
   const [tutorSubjects, setTutorSubjects] = useState([]);
@@ -560,25 +563,46 @@ const AdminPanel = ({ user, onBack }) => {
     }
   };
 
-  // Backdrop click, Escape, the header ×, and the Cancel button all end up
-  // here — this form has real typed edits (owner/notify emails, tutor
-  // subjects, API keys, pay period dates), so discarding them with no
-  // warning would repeat the exact gap round 33 fixed for the Edit Time
-  // Entry modal's comment field (see handleCloseEditEntry above).
-  const handleCloseSettingsModal = () => {
-    const isDirty = ownerEmail !== (settings?.ownerEmail || '')
+  const isSettingsDirty = () => (
+    ownerEmail !== (settings?.ownerEmail || '')
       || leadNotifyEmail !== (settings?.leadNotifyEmail || '')
       || JSON.stringify(tutorSubjects) !== JSON.stringify(settings?.tutorSubjects || [])
       || payPeriodStartDate !== (settings?.payPeriodStartDate || '2025-01-26')
       || Number(payPeriodLengthDays) !== (settings?.payPeriodLengthDays || 14)
       || resendApiKey.trim() !== ''
       || quickbooksClientId.trim() !== ''
-      || quickbooksClientSecret.trim() !== '';
+      || quickbooksClientSecret.trim() !== ''
+  );
 
-    if (isDirty && !window.confirm('Discard these settings changes?')) {
+  // The Cancel button ends up here — this form has real typed edits
+  // (owner/notify emails, tutor subjects, API keys, pay period dates), so
+  // discarding them with no warning would repeat the exact gap round 33
+  // fixed for the Edit Time Entry modal's comment field (see
+  // handleCloseEditEntry above).
+  const handleCancelSettings = () => {
+    if (isSettingsDirty() && !window.confirm('Discard these settings changes?')) {
       return;
     }
-    setShowSettingsModal(false);
+    setActiveTab(previousTab);
+  };
+
+  // Used by the gear icon and the "configure this first" redirects below —
+  // remembers where the admin was so Cancel can return them there instead
+  // of always landing on payroll.
+  const openSettingsTab = () => {
+    setPreviousTab((current) => (activeTab === 'settings' ? current : activeTab));
+    setActiveTab('settings');
+  };
+
+  // The main tab-bar buttons stay live while the Settings tab is open (it's
+  // not a modal anymore, so there's no backdrop blocking them) — route them
+  // through the same dirty-check as Cancel instead of letting them switch
+  // tabs (and silently discard unsaved settings edits) directly.
+  const requestTabChange = (nextTab) => {
+    if (activeTab === 'settings' && isSettingsDirty() && !window.confirm('Discard these settings changes?')) {
+      return;
+    }
+    setActiveTab(nextTab);
   };
 
   const handleSaveSettings = async (e) => {
@@ -649,7 +673,6 @@ const AdminPanel = ({ user, onBack }) => {
       }
 
       setSettings(newSettings);
-      setShowSettingsModal(false);
       setSuccess('Settings saved successfully!');
       setTimeout(() => setSuccess(''), 3000);
     } catch {
@@ -700,13 +723,13 @@ const AdminPanel = ({ user, onBack }) => {
   const handleSendEmail = async () => {
     if (!ownerEmail) {
       setError('Please set owner email in settings first');
-      setShowSettingsModal(true);
+      openSettingsTab();
       return;
     }
 
     if (!settings?.hasResendApiKey) {
       setError('Please set Resend API key in settings first');
-      setShowSettingsModal(true);
+      openSettingsTab();
       return;
     }
 
@@ -777,7 +800,7 @@ const AdminPanel = ({ user, onBack }) => {
   };
 
   // Backdrop click, Escape, the header ×, and the Cancel button all end up
-  // here — same reasoning as handleCloseEditEntry/handleCloseSettingsModal:
+  // here — same reasoning as handleCloseEditEntry/handleCancelSettings:
   // an admin who picked an employee/date/times (or typed notes) before
   // deciding to close shouldn't lose that with no warning.
   const handleCloseAddEntryModal = () => {
@@ -1072,11 +1095,12 @@ const AdminPanel = ({ user, onBack }) => {
             </div>
           </div>
           <button
-            onClick={() => setShowSettingsModal(true)}
+            onClick={openSettingsTab}
             aria-label="Admin settings"
             style={{
-              background: 'none',
+              background: activeTab === 'settings' ? 'rgba(255,255,255,0.22)' : 'none',
               border: 'none',
+              borderRadius: '8px',
               color: 'white',
               cursor: 'pointer',
               padding: '12px',
@@ -1114,7 +1138,7 @@ const AdminPanel = ({ user, onBack }) => {
               return (
                 <button
                   key={tab}
-                  onClick={() => setActiveTab(tab)}
+                  onClick={() => requestTabChange(tab)}
                   style={{
                     padding: isMobile ? '8px 14px' : '8px 14px',
                     borderRadius: '8px',
@@ -1173,9 +1197,10 @@ const AdminPanel = ({ user, onBack }) => {
               CSV
             </button>
             {!isMobile && (
-              <button onClick={() => setShowSettingsModal(true)} aria-label="Admin settings" style={{
+              <button onClick={openSettingsTab} aria-label="Admin settings" style={{
                 ...secondaryButtonStyle,
-                padding: '9px 11px'
+                padding: '9px 11px',
+                ...(activeTab === 'settings' ? { backgroundColor: '#4e6b35', color: 'white', border: '1px solid #4e6b35' } : {})
               }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ display: 'block' }}>
                   <circle cx="12" cy="12" r="3" />
@@ -1233,7 +1258,7 @@ const AdminPanel = ({ user, onBack }) => {
           {activeTab === 'rates' && (
             <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Employee Hourly Rates</h3>
+                <h3 style={cardHeaderTitleStyle}>Employee Hourly Rates</h3>
                 <button
                   onClick={handleSaveRates}
                   disabled={loading}
@@ -1786,7 +1811,7 @@ const AdminPanel = ({ user, onBack }) => {
           {activeTab === 'students' && (
             <div style={{ ...cardStyle }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Student Management</h3>
+                <h3 style={cardHeaderTitleStyle}>Student Management</h3>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   {['all', 'active', 'archived'].map(filter => (
                     <button
@@ -1941,7 +1966,7 @@ const AdminPanel = ({ user, onBack }) => {
           {activeTab === 'accounts' && (
             <div style={{ ...cardStyle }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Account Management</h3>
+                <h3 style={cardHeaderTitleStyle}>Account Management</h3>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   {['all', 'active', 'inactive'].map(filter => (
                     <button
@@ -2139,290 +2164,290 @@ const AdminPanel = ({ user, onBack }) => {
               timezone={settings?.timezone || 'America/New_York'}
             />
           )}
-        </div>
-      </div>
 
-      {/* Settings Modal */}
-      <Modal
-        isOpen={showSettingsModal}
-        onClose={handleCloseSettingsModal}
-        title="Admin Settings"
-        size="md"
-      >
-        <form onSubmit={handleSaveSettings}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            <div>
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Owner Email <span style={{ color: '#dc2626' }}>*</span>
-              </label>
-              <input
-                type="email"
-                value={ownerEmail}
-                onChange={(e) => setOwnerEmail(e.target.value)}
-                style={inputStyle}
-                placeholder="owner@example.com"
-                required
-              />
-              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
-                Email where pay period reports will be sent
-              </p>
-            </div>
+          {/* Settings Tab */}
+          {activeTab === 'settings' && (
+            <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
+              <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
+                <h3 style={cardHeaderTitleStyle}>Admin Settings</h3>
+              </div>
+              <form onSubmit={handleSaveSettings} style={{ padding: '20px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                      Owner Email <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <input
+                      type="email"
+                      value={ownerEmail}
+                      onChange={(e) => setOwnerEmail(e.target.value)}
+                      style={inputStyle}
+                      placeholder="owner@example.com"
+                      required
+                    />
+                    <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                      Email where pay period reports will be sent
+                    </p>
+                  </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Lead Notification Email
-              </label>
-              <input
-                type="email"
-                value={leadNotifyEmail}
-                onChange={(e) => setLeadNotifyEmail(e.target.value)}
-                style={inputStyle}
-                placeholder="owner@example.com"
-              />
-              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
-                Where first-session notifications are sent (defaults to Owner Email if blank)
-              </p>
-            </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                      Lead Notification Email
+                    </label>
+                    <input
+                      type="email"
+                      value={leadNotifyEmail}
+                      onChange={(e) => setLeadNotifyEmail(e.target.value)}
+                      style={inputStyle}
+                      placeholder="owner@example.com"
+                    />
+                    <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                      Where first-session notifications are sent (defaults to Owner Email if blank)
+                    </p>
+                  </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Manage Subjects
-              </label>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
-                {tutorSubjects.map((subject) => (
-                  <span
-                    key={subject}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '4px 10px',
-                      borderRadius: '999px',
-                      backgroundColor: '#f0fdf4',
-                      color: '#16a34a',
-                      fontSize: '13px',
-                      fontWeight: 600
-                    }}
-                  >
-                    {subject}
+                  <div>
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                      Manage Subjects
+                    </label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                      {tutorSubjects.map((subject) => (
+                        <span
+                          key={subject}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '4px 10px',
+                            borderRadius: '999px',
+                            backgroundColor: '#f0fdf4',
+                            color: '#16a34a',
+                            fontSize: '13px',
+                            fontWeight: 600
+                          }}
+                        >
+                          {subject}
+                          <button
+                            type="button"
+                            onClick={() => setTutorSubjects((prev) => prev.filter((s) => s !== subject))}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#16a34a', fontWeight: 700, padding: 0, lineHeight: 1 }}
+                            aria-label={`Remove ${subject}`}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <input
+                        type="text"
+                        value={newSubject}
+                        onChange={(e) => setNewSubject(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return;
+                          e.preventDefault();
+                          const trimmed = newSubject.trim();
+                          if (trimmed && !tutorSubjects.includes(trimmed)) {
+                            setTutorSubjects((prev) => [...prev, trimmed]);
+                          }
+                          setNewSubject('');
+                        }}
+                        style={inputStyle}
+                        placeholder="Add a subject…"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const trimmed = newSubject.trim();
+                          if (trimmed && !tutorSubjects.includes(trimmed)) {
+                            setTutorSubjects((prev) => [...prev, trimmed]);
+                          }
+                          setNewSubject('');
+                        }}
+                        style={{
+                          padding: '10px 16px', borderRadius: '8px', border: 'none', fontSize: '14px', fontWeight: 600,
+                          cursor: 'pointer', backgroundColor: '#4e6b35', color: 'white', whiteSpace: 'nowrap'
+                        }}
+                      >
+                        Add
+                      </button>
+                    </div>
+                    <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                      Shared by tutor availability and the Client Intake subject dropdown
+                    </p>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                      Resend API Key {settings?.hasResendApiKey && <span style={{ color: '#16a34a', fontWeight: 400 }}>(configured)</span>}
+                    </label>
+                    <input
+                      type="password"
+                      value={resendApiKey}
+                      onChange={(e) => setResendApiKey(e.target.value)}
+                      style={inputStyle}
+                      placeholder={settings?.hasResendApiKey ? 'Leave blank to keep current key' : 're_...'}
+                    />
+                    <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                      Get your API key from resend.com/api-keys
+                    </p>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                      QuickBooks Client ID {settings?.hasQuickbooksCredentials && <span style={{ color: '#16a34a', fontWeight: 400 }}>(configured)</span>}
+                    </label>
+                    <input
+                      type="password"
+                      value={quickbooksClientId}
+                      onChange={(e) => setQuickbooksClientId(e.target.value)}
+                      style={inputStyle}
+                      placeholder={settings?.hasQuickbooksCredentials ? 'Leave blank to keep current' : 'Client ID from the Intuit Developer dashboard'}
+                    />
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px', marginTop: '10px' }}>
+                      QuickBooks Client Secret
+                    </label>
+                    <input
+                      type="password"
+                      value={quickbooksClientSecret}
+                      onChange={(e) => setQuickbooksClientSecret(e.target.value)}
+                      style={inputStyle}
+                      placeholder={settings?.hasQuickbooksCredentials ? 'Leave blank to keep current' : 'Client Secret from the Intuit Developer dashboard'}
+                    />
+                    <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px', marginBottom: '10px' }}>
+                      Get these from developer.intuit.com under your app's Keys and credentials. Save settings
+                      after entering both, then use the button below to connect.
+                    </p>
                     <button
                       type="button"
-                      onClick={() => setTutorSubjects((prev) => prev.filter((s) => s !== subject))}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#16a34a', fontWeight: 700, padding: 0, lineHeight: 1 }}
-                      aria-label={`Remove ${subject}`}
+                      onClick={handleConnectQuickbooks}
+                      disabled={connectingQuickbooks || !settings?.hasQuickbooksCredentials}
+                      style={{ ...secondaryButtonStyle, opacity: (connectingQuickbooks || !settings?.hasQuickbooksCredentials) ? 0.6 : 1 }}
                     >
-                      ×
+                      {settings?.hasQuickbooksConnection ? 'Reconnect to QuickBooks' : 'Connect to QuickBooks'}
+                      {settings?.hasQuickbooksConnection && <span style={{ color: '#16a34a', fontWeight: 400 }}> (connected)</span>}
                     </button>
-                  </span>
-                ))}
-              </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <input
-                  type="text"
-                  value={newSubject}
-                  onChange={(e) => setNewSubject(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter') return;
-                    e.preventDefault();
-                    const trimmed = newSubject.trim();
-                    if (trimmed && !tutorSubjects.includes(trimmed)) {
-                      setTutorSubjects((prev) => [...prev, trimmed]);
-                    }
-                    setNewSubject('');
-                  }}
-                  style={inputStyle}
-                  placeholder="Add a subject…"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const trimmed = newSubject.trim();
-                    if (trimmed && !tutorSubjects.includes(trimmed)) {
-                      setTutorSubjects((prev) => [...prev, trimmed]);
-                    }
-                    setNewSubject('');
-                  }}
-                  style={{
-                    padding: '10px 16px', borderRadius: '8px', border: 'none', fontSize: '14px', fontWeight: 600,
-                    cursor: 'pointer', backgroundColor: '#4e6b35', color: 'white', whiteSpace: 'nowrap'
-                  }}
-                >
-                  Add
-                </button>
-              </div>
-              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
-                Shared by tutor availability and the Client Intake subject dropdown
-              </p>
-            </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Resend API Key {settings?.hasResendApiKey && <span style={{ color: '#16a34a', fontWeight: 400 }}>(configured)</span>}
-              </label>
-              <input
-                type="password"
-                value={resendApiKey}
-                onChange={(e) => setResendApiKey(e.target.value)}
-                style={inputStyle}
-                placeholder={settings?.hasResendApiKey ? 'Leave blank to keep current key' : 're_...'}
-              />
-              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
-                Get your API key from resend.com/api-keys
-              </p>
-            </div>
+                    {settings?.hasQuickbooksConnection && (
+                      <>
+                        <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '14px', marginBottom: '6px' }}>
+                          One-time step: families already scheduled before this feature existed were never
+                          automatically asked for a payment method. Run this once to ask any of them who
+                          haven't already been asked, declined, or completed one — safe to run more than once.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleBackfillPaymentRequests}
+                          disabled={backfillingPaymentRequests}
+                          style={{ ...secondaryButtonStyle, opacity: backfillingPaymentRequests ? 0.6 : 1 }}
+                        >
+                          {backfillingPaymentRequests ? 'Sending…' : 'Ask Existing Scheduled Families for a Payment Method'}
+                        </button>
+                      </>
+                    )}
+                  </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                QuickBooks Client ID {settings?.hasQuickbooksCredentials && <span style={{ color: '#16a34a', fontWeight: 400 }}>(configured)</span>}
-              </label>
-              <input
-                type="password"
-                value={quickbooksClientId}
-                onChange={(e) => setQuickbooksClientId(e.target.value)}
-                style={inputStyle}
-                placeholder={settings?.hasQuickbooksCredentials ? 'Leave blank to keep current' : 'Client ID from the Intuit Developer dashboard'}
-              />
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px', marginTop: '10px' }}>
-                QuickBooks Client Secret
-              </label>
-              <input
-                type="password"
-                value={quickbooksClientSecret}
-                onChange={(e) => setQuickbooksClientSecret(e.target.value)}
-                style={inputStyle}
-                placeholder={settings?.hasQuickbooksCredentials ? 'Leave blank to keep current' : 'Client Secret from the Intuit Developer dashboard'}
-              />
-              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px', marginBottom: '10px' }}>
-                Get these from developer.intuit.com under your app's Keys and credentials. Save settings
-                after entering both, then use the button below to connect.
-              </p>
-              <button
-                type="button"
-                onClick={handleConnectQuickbooks}
-                disabled={connectingQuickbooks || !settings?.hasQuickbooksCredentials}
-                style={{ ...secondaryButtonStyle, opacity: (connectingQuickbooks || !settings?.hasQuickbooksCredentials) ? 0.6 : 1 }}
-              >
-                {settings?.hasQuickbooksConnection ? 'Reconnect to QuickBooks' : 'Connect to QuickBooks'}
-                {settings?.hasQuickbooksConnection && <span style={{ color: '#16a34a', fontWeight: 400 }}> (connected)</span>}
-              </button>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                      Pay Period Length
+                    </label>
+                    <select
+                      value={payPeriodLengthDays}
+                      onChange={(e) => setPayPeriodLengthDays(Number(e.target.value))}
+                      style={inputStyle}
+                    >
+                      <option value={7}>Weekly (7 days)</option>
+                      <option value={14}>Bi-weekly (14 days)</option>
+                      <option value={30}>Monthly</option>
+                    </select>
+                  </div>
 
-              {settings?.hasQuickbooksConnection && (
-                <>
-                  <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '14px', marginBottom: '6px' }}>
-                    One-time step: families already scheduled before this feature existed were never
-                    automatically asked for a payment method. Run this once to ask any of them who
-                    haven't already been asked, declined, or completed one — safe to run more than once.
-                  </p>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+                      Pay Period Reference Date
+                    </label>
+                    <input
+                      type="date"
+                      value={payPeriodStartDate}
+                      onChange={(e) => setPayPeriodStartDate(e.target.value)}
+                      style={inputStyle}
+                    />
+                    <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                      Pick a Sunday — pay periods run every 2 weeks starting on Sunday. All other periods are calculated from this date.
+                    </p>
+                  </div>
+
+                  {/* Live preview of calculated pay periods */}
+                  {payPeriodStartDate && (
+                    <div style={{
+                      padding: '14px 16px',
+                      backgroundColor: '#f0fdf4',
+                      border: '1px solid #bbf7d0',
+                      borderRadius: '8px'
+                    }}>
+                      <div style={{ fontSize: '13px', fontWeight: 600, color: '#166534', marginBottom: '10px' }}>
+                        Preview — Upcoming Pay Periods
+                      </div>
+                      {(() => {
+                        try {
+                          const current = getCurrentPayPeriod(payPeriodStartDate, payPeriodLengthDays, settings?.timezone);
+                          const len = payPeriodLengthDays || 14;
+                          const stepForward = (d) => len === 7 ? addWeeks(d, 1) : len === 14 ? addWeeks(d, 2) : addMonths(d, 1);
+                          const periods = [{ start: current.start, end: current.end, label: 'Current' }];
+                          let nextStart = current.end;
+                          for (let i = 0; i < 3; i++) {
+                            const nextEnd = stepForward(nextStart);
+                            periods.push({ start: new Date(nextStart), end: new Date(nextEnd) });
+                            nextStart = nextEnd;
+                          }
+                          return periods.map((p, i) => (
+                            <div key={i} style={{
+                              fontSize: '13px',
+                              color: '#374151',
+                              padding: '4px 0',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px'
+                            }}>
+                              <span style={{ fontWeight: 500 }}>
+                                {format(p.start, 'MMM d, yyyy')} — {format(addDays(p.end, -1), 'MMM d, yyyy')}
+                              </span>
+                              {p.label && (
+                                <span style={{
+                                  fontSize: '10px', fontWeight: 600,
+                                  padding: '1px 6px', backgroundColor: '#4e6b35', color: 'white',
+                                  borderRadius: '8px'
+                                }}>
+                                  {p.label}
+                                </span>
+                              )}
+                            </div>
+                          ));
+                        } catch {
+                          return <div style={{ fontSize: '13px', color: '#dc2626' }}>Invalid date</div>;
+                        }
+                      })()}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
                   <button
                     type="button"
-                    onClick={handleBackfillPaymentRequests}
-                    disabled={backfillingPaymentRequests}
-                    style={{ ...secondaryButtonStyle, opacity: backfillingPaymentRequests ? 0.6 : 1 }}
+                    onClick={handleCancelSettings}
+                    style={{ ...secondaryButtonStyle, flex: 1 }}
                   >
-                    {backfillingPaymentRequests ? 'Sending…' : 'Ask Existing Scheduled Families for a Payment Method'}
+                    Cancel
                   </button>
-                </>
-              )}
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Pay Period Length
-              </label>
-              <select
-                value={payPeriodLengthDays}
-                onChange={(e) => setPayPeriodLengthDays(Number(e.target.value))}
-                style={inputStyle}
-              >
-                <option value={7}>Weekly (7 days)</option>
-                <option value={14}>Bi-weekly (14 days)</option>
-                <option value={30}>Monthly</option>
-              </select>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-                Pay Period Reference Date
-              </label>
-              <input
-                type="date"
-                value={payPeriodStartDate}
-                onChange={(e) => setPayPeriodStartDate(e.target.value)}
-                style={inputStyle}
-              />
-              <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
-                Pick a Sunday — pay periods run every 2 weeks starting on Sunday. All other periods are calculated from this date.
-              </p>
-            </div>
-
-            {/* Live preview of calculated pay periods */}
-            {payPeriodStartDate && (
-              <div style={{
-                padding: '14px 16px',
-                backgroundColor: '#f0fdf4',
-                border: '1px solid #bbf7d0',
-                borderRadius: '8px'
-              }}>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: '#166534', marginBottom: '10px' }}>
-                  Preview — Upcoming Pay Periods
+                  <button type="submit" style={{ ...primaryButtonStyle, flex: 1 }}>
+                    Save Settings
+                  </button>
                 </div>
-                {(() => {
-                  try {
-                    const current = getCurrentPayPeriod(payPeriodStartDate, payPeriodLengthDays, settings?.timezone);
-                    const len = payPeriodLengthDays || 14;
-                    const stepForward = (d) => len === 7 ? addWeeks(d, 1) : len === 14 ? addWeeks(d, 2) : addMonths(d, 1);
-                    const periods = [{ start: current.start, end: current.end, label: 'Current' }];
-                    let nextStart = current.end;
-                    for (let i = 0; i < 3; i++) {
-                      const nextEnd = stepForward(nextStart);
-                      periods.push({ start: new Date(nextStart), end: new Date(nextEnd) });
-                      nextStart = nextEnd;
-                    }
-                    return periods.map((p, i) => (
-                      <div key={i} style={{
-                        fontSize: '13px',
-                        color: '#374151',
-                        padding: '4px 0',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px'
-                      }}>
-                        <span style={{ fontWeight: 500 }}>
-                          {format(p.start, 'MMM d, yyyy')} — {format(addDays(p.end, -1), 'MMM d, yyyy')}
-                        </span>
-                        {p.label && (
-                          <span style={{
-                            fontSize: '10px', fontWeight: 600,
-                            padding: '1px 6px', backgroundColor: '#4e6b35', color: 'white',
-                            borderRadius: '8px'
-                          }}>
-                            {p.label}
-                          </span>
-                        )}
-                      </div>
-                    ));
-                  } catch {
-                    return <div style={{ fontSize: '13px', color: '#dc2626' }}>Invalid date</div>;
-                  }
-                })()}
-              </div>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
-            <button
-              type="button"
-              onClick={handleCloseSettingsModal}
-              style={{ ...secondaryButtonStyle, flex: 1 }}
-            >
-              Cancel
-            </button>
-            <button type="submit" style={{ ...primaryButtonStyle, flex: 1 }}>
-              Save Settings
-            </button>
-          </div>
-        </form>
-      </Modal>
+              </form>
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Edit Time Entry Modal */}
       <Modal
