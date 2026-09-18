@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
 import { ownerAuthArgs } from './authService';
-import { escapeHtml, escapeCsvCell } from './emailUtils';
+import { escapeHtml, escapeCsvCell, EMAIL_LOGO_URL } from './emailUtils';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
 
@@ -18,7 +18,7 @@ export const generateCustomerBillingPDF = (studentBilling, weekRange, centerInfo
 
   // Title
   doc.setFontSize(20);
-  doc.setTextColor(37, 99, 235); // Blue
+  doc.setTextColor(78, 107, 53); // Brand green
   doc.text('Weekly Tutoring Summary', 14, 20);
 
   doc.setFontSize(12);
@@ -65,7 +65,7 @@ export const generateCustomerBillingPDF = (studentBilling, weekRange, centerInfo
     }
 
     // Student header
-    doc.setFillColor(37, 99, 235);
+    doc.setFillColor(78, 107, 53); // Brand green
     doc.setTextColor(255, 255, 255);
     doc.rect(14, yPos, 182, 10, 'F');
 
@@ -99,7 +99,7 @@ export const generateCustomerBillingPDF = (studentBilling, weekRange, centerInfo
       head: [['Date', 'Time', 'Tutor', 'Hours', 'Notes']],
       body: sessionData,
       theme: 'striped',
-      headStyles: { fillColor: [37, 99, 235] },
+      headStyles: { fillColor: [78, 107, 53] },
       margin: { left: 14, right: 14 },
       styles: { fontSize: 9 }
     });
@@ -145,17 +145,24 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
     const htmlBody = `
       <html>
         <head>
+          <meta charset="utf-8" />
           <style>
             body {
               font-family: Arial, sans-serif;
               color: #333;
               line-height: 1.6;
             }
+            .logo-header {
+              background-color: #ffffff;
+              padding: 16px 20px 8px;
+              text-align: center;
+            }
             .header {
-              background-color: #2563eb;
+              background-color: #4e6b35;
               color: white;
               padding: 20px;
               border-radius: 5px;
+              text-align: center;
             }
             .summary {
               background-color: #f3f4f6;
@@ -180,7 +187,7 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
               border-bottom: 1px solid #e5e7eb;
             }
             th {
-              background-color: #2563eb;
+              background-color: #4e6b35;
               color: white;
             }
             .total {
@@ -192,6 +199,9 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
           </style>
         </head>
         <body>
+          <div class="logo-header">
+            <img src="${EMAIL_LOGO_URL}" alt="Kairos Learning Solutions" style="height: 40px;" />
+          </div>
           <div class="header">
             <h1>Weekly Customer Billing Report</h1>
             <p>${dateRange}</p>

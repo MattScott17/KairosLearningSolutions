@@ -56,7 +56,21 @@ const CALENDAR_EVENT_WINDOW_DAYS_PAST = 31;
 const CALENDAR_EVENT_WINDOW_DAYS_FUTURE = 120;
 const CALENDAR_COLORS = { session: '#4e6b35', tour: '#2563eb', freeform: '#7c3aed' };
 const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
+// KEEP IN SYNC with EMAIL_LOGO_URL in src/services/emailUtils.js — that's a
+// separate client-side package with no import access to this constant, so
+// its hardcoded domain has to be updated by hand if this one ever changes.
 const APP_BASE_URL = 'https://time-kiosk.vercel.app';
+// Branding for outbound transactional email (see buildBrandedEmailHtml below).
+// Logo is served from public/kairos-logo.png — a copy of functions/assets/
+// kairos-logo.png (already the canonical, already-correctly-sized logo the
+// waiver PDFs embed), not src/assets/kairos-logo.png, which is 28x larger and
+// sized for the app UI, not an email header.
+const EMAIL_BRAND_COLOR = '#4e6b35';
+const EMAIL_LOGO_URL = `${APP_BASE_URL}/kairos-logo.png`;
+const EMAIL_BUSINESS_NAME = 'Kairos Learning Solutions';
+const EMAIL_FOOTER_ADDRESS = '836 S Main St, Salinas, CA 93901';
+const EMAIL_FOOTER_PHONE = '(831) 500-2520';
+const EMAIL_FOOTER_CONTACT_EMAIL = 'operations@kairoslearningsolutions.com';
 const WAIVER_SIGN_TOKEN_TTL_DAYS = 15;
 const STUDENTS_WAIVERS_COLLECTION = 'studentWaivers';
 const FAMILIES_COLLECTION = 'families';
@@ -1066,6 +1080,82 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
   };
 });
 
+// Shared branded shell for every transactional email this file sends —
+// wraps caller-supplied inner content (already escaped by the caller via
+// escapeHtml(), same as before this helper existed) with the Kairos logo,
+// brand-green header accent, an optional CTA button, and (variant: 'full'
+// only) a footer with business contact info. Table-based layout with only
+// inline styles, no <style> block — many email clients (Outlook in
+// particular) strip <head> styles or don't support flexbox/grid, so this
+// intentionally does not follow the app's own React/CSS conventions.
+//
+// variant: 'full' (default) — family-facing emails, includes the footer.
+// variant: 'lighter' — staff/tutor-facing notifications, logo header only,
+// no footer (these are internal, not a first impression, and per product
+// decision don't need the business contact block repeated on every one).
+//
+// No unsubscribe/preferences link, ever — these are transactional emails
+// triggered by a specific action (a booking, a signature, a reminder), not
+// a marketing list; unlike the reference campaign email this was modeled
+// on, CAN-SPAM's unsubscribe requirement doesn't apply here.
+const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) => {
+  const ctaHtml = (ctaText && ctaUrl)
+    ? `
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 28px 0;">
+        <tr>
+          <td style="border-radius: 6px; background-color: ${EMAIL_BRAND_COLOR};">
+            <a href="${ctaUrl}" style="display: inline-block; padding: 12px 28px; font-size: 16px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 6px;">${ctaText}</a>
+          </td>
+        </tr>
+      </table>
+    `
+    : '';
+
+  // A closing signature within the message itself — "Best, The Kairos Team"
+  // plus contact info — not a separate grey/bordered footer block set apart
+  // from the message. Matches the reference marketing email's sign-off
+  // style: same white background and body copy as the rest of the message,
+  // just visually separated by a thin rule. Each line is its own <p> (not
+  // <br />-joined) so the 1.6 line-height applies with real paragraph
+  // spacing between them — a single <br/>-joined block came out visually
+  // cramped, all four lines packed tight with no breathing room.
+  const signOffHtml = variant === 'full'
+    ? `
+      <div style="margin-top: 32px; padding-top: 24px; border-top: 1px solid #e5e7eb;">
+        <p style="margin: 0 0 8px;">The ${EMAIL_BUSINESS_NAME} Team</p>
+        <p style="margin: 0 0 4px;">${EMAIL_FOOTER_CONTACT_EMAIL}</p>
+        <p style="margin: 0 0 4px;">${EMAIL_FOOTER_PHONE}</p>
+        <p style="margin: 0;">${EMAIL_FOOTER_ADDRESS}</p>
+      </div>
+    `
+    : '';
+
+  return `
+    <html>
+      <head><meta charset="utf-8" /></head>
+      <body style="margin: 0; padding: 24px 16px; background-color: #f4f6f2; font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width: 560px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb;">
+          <tr>
+            <td style="height: 6px; background-color: ${EMAIL_BRAND_COLOR}; font-size: 0; line-height: 0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="padding: 24px 32px 20px; background-color: #ffffff; text-align: center;">
+              <img src="${EMAIL_LOGO_URL}" alt="${EMAIL_BUSINESS_NAME}" style="height: 40px; width: auto;" />
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 32px 32px;">
+              ${bodyHtml}
+              ${ctaHtml}
+              ${signOffHtml}
+            </td>
+          </tr>
+        </table>
+      </body>
+    </html>
+  `;
+};
+
 // Internal helper — NOT exported/callable. Holds the actual Resend-calling
 // logic so it can be reused by both the client-triggered sendReportEmail
 // callable (below, which stays owner-gated via getAuthorizedOwner) and
@@ -1108,7 +1198,13 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
   }
 
   const body = {
-    from: fromEmail || 'Time Tracker <onboarding@resend.dev>',
+    // The display name ("Kairos Learning Solutions") is just an email
+    // header and isn't tied to domain verification, so it's safe to brand
+    // now — but the address itself has to stay onboarding@resend.dev
+    // (Resend's shared sandbox domain) until a real kairoslearningsolutions.com
+    // sending domain is verified in Resend; sending from an unverified
+    // domain gets rejected outright.
+    from: fromEmail || 'Kairos Learning Solutions <onboarding@resend.dev>',
     to: [toEmail],
     subject,
     html: htmlBody
@@ -3247,17 +3343,15 @@ exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (r
 
 const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLinkToken) => {
   const link = `${APP_BASE_URL}/add-payment-method?token=${paymentLinkToken}`;
-  const htmlBody = `
-    <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
-      <p>Hi ${escapeHtml(contactName)},</p>
-      <p>To hold your tutoring spot, we ask every family to keep a payment method on file.
-      You can securely add a card or bank account here:</p>
-      <p><a href="${link}">${link}</a></p>
-      <p><strong>You will not be charged today or automatically billed</strong> — this just keeps a
-      payment method on file for when it's needed.</p>
-      <p>If you'd prefer to pay a different way, just let the office know — we just need something on file.</p>
-    </body></html>
+  const bodyHtml = `
+    <p>Hi ${escapeHtml(contactName)},</p>
+    <p>To hold your tutoring spot, we ask every family to keep a payment method on file.
+    You can securely add a card or bank account below.</p>
+    <p><strong>You will not be charged today or automatically billed</strong> — this just keeps a
+    payment method on file for when it's needed.</p>
+    <p>If you'd prefer to pay a different way, just let the office know — we just need something on file.</p>
   `;
+  const htmlBody = buildBrandedEmailHtml({ bodyHtml, ctaText: 'Add Payment Method', ctaUrl: link });
   // Returns Resend's response (which carries its own message id) so
   // callers can persist it on the family doc — otherwise, weeks later,
   // "did this actually send" is unanswerable once Cloud Functions logs
@@ -4329,14 +4423,12 @@ exports.sendWaiverEmail = onCall(async (request) => {
   }
 
   const signingUrl = `${APP_BASE_URL}/sign-waiver?token=${waiverSignToken}`;
-  const htmlBody = `
-    <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
-      <p>Hi ${escapeHtml(lead.contactName)},</p>
-      <p>Thanks for calling about tutoring for ${escapeHtml(lead.studentName)}! To hold this spot, please
-      complete the waiver and consent forms using the secure link below within 15 days:</p>
-      <p><a href="${signingUrl}">${signingUrl}</a></p>
-    </body></html>
+  const waiverBodyHtml = `
+    <p>Hi ${escapeHtml(lead.contactName)},</p>
+    <p>Thanks for calling about tutoring for ${escapeHtml(lead.studentName)}! To hold this spot, please
+    complete the waiver and consent forms using the secure link below.</p>
   `;
+  const htmlBody = buildBrandedEmailHtml({ bodyHtml: waiverBodyHtml, ctaText: 'Complete Your Waiver', ctaUrl: signingUrl });
 
   try {
     await sendEmailViaResend({
@@ -4598,12 +4690,10 @@ exports.signWaiverByToken = onCall(async (request) => {
     const settings = settingsSnap.exists ? settingsSnap.data() : {};
     const ownerEmail = settings.leadNotifyEmail || settings.ownerEmail;
 
-    const emailBody = `
-      <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
-        <p>${escapeHtml(lead.studentName)}'s Liability Release Waiver and Photo/Video Consent form have been
-        signed. Both are attached as PDFs.</p>
-      </body></html>
-    `;
+    const emailBody = buildBrandedEmailHtml({
+      bodyHtml: `<p>${escapeHtml(lead.studentName)}'s Liability Release Waiver and Photo/Video Consent form have been
+        signed. Both are attached as PDFs.</p>`
+    });
 
     const emailPromises = [
       sendEmailViaResend({
@@ -4753,15 +4843,16 @@ exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
       const settings = settingsSnap.exists ? settingsSnap.data() : {};
       const notifyEmail = settings.leadNotifyEmail || settings.ownerEmail;
       if (notifyEmail) {
-        const htmlBody = `
-          <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+        const htmlBody = buildBrandedEmailHtml({
+          variant: 'lighter',
+          bodyHtml: `
             <p>${escapeHtml(lead.studentName)} (contact: ${escapeHtml(lead.contactName)}, ${escapeHtml(lead.contactPhone)})
             has been scheduled for their first tutoring session.</p>
             <p><strong>Tutor:</strong> ${escapeHtml(trimmedTutor)}<br/>
             <strong>Time:</strong> ${escapeHtml(trimmedScheduledAt)}</p>
             <p>This is a first-time student — give ${escapeHtml(lead.contactPhone)} a personal call.</p>
-          </body></html>
-        `;
+          `
+        });
         await sendEmailViaResend({
           toEmail: notifyEmail,
           subject: `First session scheduled: ${lead.studentName}`,
@@ -4865,16 +4956,16 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
        If this doesn't work, please call the office and we'll find a new time.</p>`
     : '';
 
-  const clientHtmlBody = `
-    <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+  const clientHtmlBody = buildBrandedEmailHtml({
+    bodyHtml: `
       <p>Hi ${escapeHtml(lead.contactName)},</p>
       <p>${escapeHtml(lead.studentName)} is booked for tutoring with <strong>${escapeHtml(trimmedTutor)}</strong>
       at <strong>${displayScheduledAt}</strong>.</p>
       ${changedNotice}
       <p>This is contingent on completing your waiver/enrollment paperwork within 24 hours of this email —
       if you haven't already, please reply or call us back to get that done.</p>
-    </body></html>
-  `;
+    `
+  });
 
   // Primary outcome — if this fails, the function throws and the owner
   // sees a real error, since the lead is now scheduled with nobody told.
@@ -4895,13 +4986,14 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
   let tutorNotified = false;
   if (trimmedTutorEmail) {
     try {
-      const tutorHtmlBody = `
-        <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+      const tutorHtmlBody = buildBrandedEmailHtml({
+        variant: 'lighter',
+        bodyHtml: `
           <p>You're confirmed for a tutoring session with ${escapeHtml(lead.studentName)}
           at <strong>${displayScheduledAt}</strong>.</p>
           <p>Subject: ${escapeHtml(lead.subject || 'Not specified')}</p>
-        </body></html>
-      `;
+        `
+      });
       await sendEmailViaResend({
         toEmail: trimmedTutorEmail,
         subject: `Session confirmed: ${lead.studentName}`,
@@ -5074,13 +5166,13 @@ exports.sendLeadWaiverReminders = onSchedule(
         });
 
         if (claimed) {
-          const htmlBody = `
-            <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+          const htmlBody = buildBrandedEmailHtml({
+            bodyHtml: `
               <p>Hi ${escapeHtml(lead.contactName)},</p>
               <p>This is a reminder to complete the waiver for ${escapeHtml(lead.studentName)} so we can
               save their tutoring spot. Please reply to this email or give us a call back.</p>
-            </body></html>
-          `;
+            `
+          });
           try {
             await sendEmailViaResend({
               toEmail: lead.contactEmail,
@@ -5164,14 +5256,14 @@ exports.sendConfirmedSessionEscalation = onSchedule(
         });
 
         if (claimed) {
-          const htmlBody = `
-            <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+          const htmlBody = buildBrandedEmailHtml({
+            bodyHtml: `
               <p>Hi ${escapeHtml(lead.contactName)},</p>
               <p>This is a reminder to complete the waiver for ${escapeHtml(lead.studentName)}'s tutoring session
               with ${escapeHtml(lead.scheduledTutor || 'your tutor')}. If we don't hear back within 24 hours,
               we'll need to release this time slot.</p>
-            </body></html>
-          `;
+            `
+          });
           try {
             await sendEmailViaResend({
               toEmail: lead.contactEmail,
@@ -5198,14 +5290,15 @@ exports.sendConfirmedSessionEscalation = onSchedule(
         });
 
         if (claimed) {
-          const cancelHtmlBody = (recipientLabel) => `
-            <html><body style="font-family: Arial, sans-serif; color:#333; line-height:1.6;">
+          const cancelHtmlBody = (recipientLabel, variant = 'full') => buildBrandedEmailHtml({
+            variant,
+            bodyHtml: `
               <p>${recipientLabel}</p>
               <p>The tutoring session for ${escapeHtml(lead.studentName)} scheduled with
               ${escapeHtml(lead.scheduledTutor || 'the tutor')} at ${escapeHtml(formatScheduledAtForEmail(lead.scheduledAt))}
               has been canceled because the waiver/enrollment paperwork was never completed.</p>
-            </body></html>
-          `;
+            `
+          });
           // The client cancellation email is the primary outcome here — if it
           // fails, roll the 'canceled' claim back to 'scheduled' (matching
           // the reminder tier's rollback-on-failure above) so the lead stays
@@ -5233,7 +5326,7 @@ exports.sendConfirmedSessionEscalation = onSchedule(
               await sendEmailViaResend({
                 toEmail: lead.scheduledTutorEmail,
                 subject: `Session canceled: ${lead.studentName}`,
-                htmlBody: cancelHtmlBody('Hi,')
+                htmlBody: cancelHtmlBody('Hi,', 'lighter')
               });
             } catch (error) {
               console.error(`Cancellation email to tutor failed for ${leadRef.id}:`, error);

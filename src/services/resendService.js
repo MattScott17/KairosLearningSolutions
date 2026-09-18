@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
 import { ownerAuthArgs } from './authService';
-import { escapeHtml } from './emailUtils';
+import { escapeHtml, EMAIL_LOGO_URL } from './emailUtils';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
 
@@ -18,7 +18,7 @@ export const generatePayPeriodPDF = (employeeData, payPeriod) => {
 
   // Title
   doc.setFontSize(20);
-  doc.setTextColor(37, 99, 235); // Blue
+  doc.setTextColor(78, 107, 53); // Brand green
   doc.text('Pay Period Report', 14, 20);
 
   doc.setFontSize(12);
@@ -164,17 +164,24 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
     const htmlBody = `
       <html>
         <head>
+          <meta charset="utf-8" />
           <style>
             body {
               font-family: Arial, sans-serif;
               color: #333;
               line-height: 1.6;
             }
+            .logo-header {
+              background-color: #ffffff;
+              padding: 16px 20px 8px;
+              text-align: center;
+            }
             .header {
-              background-color: #2563eb;
+              background-color: #4e6b35;
               color: white;
               padding: 20px;
               border-radius: 5px;
+              text-align: center;
             }
             .summary {
               background-color: #f3f4f6;
@@ -207,12 +214,15 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
               border-bottom: 1px solid #e5e7eb;
             }
             th {
-              background-color: #2563eb;
+              background-color: #4e6b35;
               color: white;
             }
           </style>
         </head>
         <body>
+          <div class="logo-header">
+            <img src="${EMAIL_LOGO_URL}" alt="Kairos Learning Solutions" style="height: 40px;" />
+          </div>
           <div class="header">
             <h1>Pay Period Report</h1>
             <p>${dateRange}</p>
