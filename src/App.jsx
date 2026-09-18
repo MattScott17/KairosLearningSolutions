@@ -218,6 +218,7 @@ function AuthenticatedApp() {
           <AdminPanel
             user={currentUser}
             onBack={handleBackToDashboard}
+            onViewClientIntake={handleViewClientIntake}
           />
         )}
 

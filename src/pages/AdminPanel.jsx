@@ -24,13 +24,13 @@ import { sendPayPeriodEmailResend } from '../services/resendService';
 import { getAllRates, updateEmployeeRates } from '../services/ratesService';
 import { getAllStudents, archiveStudent, reactivateStudent, renameStudent, getActiveStudents } from '../services/studentsService';
 import { getStudentWaiverFlags, getWaiverDownloadUrl } from '../services/waiverService';
-import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus, updateAccountEmail, updateAccountName } from '../services/authService';
+import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus, updateAccountEmail, updateAccountName, isAdmin } from '../services/authService';
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { cardStyle, inputStyle } from '../styles/common';
 
-const AdminPanel = ({ user, onBack }) => {
+const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   const [entries, setEntries] = useState([]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -1001,6 +1001,30 @@ const AdminPanel = ({ user, onBack }) => {
               </svg>
               Room Settings
             </button>
+            {isAdmin(user) && onViewClientIntake && (
+              <button
+                onClick={onViewClientIntake}
+                style={{
+                  width: '100%',
+                  padding: '14px 16px',
+                  backgroundColor: 'rgba(255,255,255,0.1)',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '10px',
+                  fontSize: '15px',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                  marginBottom: '12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  transition: 'background-color 0.15s'
+                }}
+              >
+                Client Intake
+              </button>
+            )}
             <button
               onClick={onBack}
               style={{
