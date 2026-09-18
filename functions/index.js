@@ -6,6 +6,8 @@ const { getFirestore } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { setGlobalOptions } = require('firebase-functions/v2');
+const { defineSecret } = require('firebase-functions/params');
 const { DateTime } = require('luxon');
 const { RRule } = require('rrule');
 const crypto = require('crypto');
@@ -13,6 +15,18 @@ const { buildLiabilityWaiverPdf, buildPhotoConsentPdf } = require('./waiverPdfTe
 
 admin.initializeApp();
 const db = getFirestore();
+
+// Encrypts the QuickBooks access/refresh tokens at rest (see
+// encryptQuickbooksToken/decryptQuickbooksToken below) so a Firestore-level
+// data exposure alone wouldn't hand over live QuickBooks credentials — a
+// second layer behind the secureSettings collection's own
+// allow-read/write-if-false rule. Held in Secret Manager, not Firestore,
+// so the key never sits next to the data it protects. Bound globally
+// (rather than per-function) so every v2 function in this file — current
+// and future — gets it injected without individually opting in and
+// risking a silent gap.
+const QUICKBOOKS_TOKEN_ENCRYPTION_KEY = defineSecret('QUICKBOOKS_TOKEN_ENCRYPTION_KEY');
+setGlobalOptions({ secrets: [QUICKBOOKS_TOKEN_ENCRYPTION_KEY] });
 
 const SETTINGS_COLLECTION = 'settings';
 const SETTINGS_DOC = 'appSettings';
@@ -43,7 +57,7 @@ const CALENDAR_EVENT_WINDOW_DAYS_PAST = 31;
 const CALENDAR_EVENT_WINDOW_DAYS_FUTURE = 120;
 const CALENDAR_COLORS = { session: '#4e6b35', tour: '#2563eb', freeform: '#7c3aed' };
 const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
-const APP_BASE_URL = 'https://kairostimetracker.web.app';
+const APP_BASE_URL = 'https://time-kiosk.vercel.app';
 const WAIVER_SIGN_TOKEN_TTL_DAYS = 15;
 const STUDENTS_WAIVERS_COLLECTION = 'studentWaivers';
 const FAMILIES_COLLECTION = 'families';
@@ -55,6 +69,55 @@ const QUICKBOOKS_TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens
 const QUICKBOOKS_API_BASE_URL = 'https://quickbooks.api.intuit.com';
 const QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS = 120;
 const QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS = 30;
+const QUICKBOOKS_TOKEN_ENCRYPTION_ALGORITHM = 'aes-256-gcm';
+const QUICKBOOKS_TOKEN_ENCRYPTION_IV_LENGTH = 12;
+const QUICKBOOKS_TOKEN_ENCRYPTION_VERSION_PREFIX = 'v1';
+
+// The Secret Manager value can be any operator-chosen passphrase (no fixed
+// length requirement) — hashing it to 32 bytes gives aes-256-gcm the exact
+// key length it requires regardless of what was actually typed in.
+const getQuickbooksTokenEncryptionKey = () => (
+  crypto.createHash('sha256').update(QUICKBOOKS_TOKEN_ENCRYPTION_KEY.value()).digest()
+);
+
+// Encrypts a QuickBooks access/refresh token before it's ever written to
+// Firestore — see the comment on QUICKBOOKS_TOKEN_ENCRYPTION_KEY above for
+// why. A fresh random IV per call (required for GCM's security guarantees;
+// reusing an IV with the same key breaks confidentiality) plus the auth
+// tag are stored alongside the ciphertext since both are needed to decrypt
+// and neither is secret on its own.
+const encryptQuickbooksToken = (plaintext) => {
+  const iv = crypto.randomBytes(QUICKBOOKS_TOKEN_ENCRYPTION_IV_LENGTH);
+  const cipher = crypto.createCipheriv(QUICKBOOKS_TOKEN_ENCRYPTION_ALGORITHM, getQuickbooksTokenEncryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return [
+    QUICKBOOKS_TOKEN_ENCRYPTION_VERSION_PREFIX,
+    iv.toString('base64'),
+    authTag.toString('base64'),
+    ciphertext.toString('base64')
+  ].join(':');
+};
+
+// Inverse of encryptQuickbooksToken. Throws (rather than returning
+// something silently wrong) if the stored value isn't in the expected
+// versioned format — e.g. a pre-encryption plaintext token left over from
+// before this was added — so a caller can't accidentally treat garbage
+// bytes as a usable access token.
+const decryptQuickbooksToken = (stored) => {
+  const parts = String(stored || '').split(':');
+  if (parts.length !== 4 || parts[0] !== QUICKBOOKS_TOKEN_ENCRYPTION_VERSION_PREFIX) {
+    throw new Error('Stored QuickBooks token is not in the expected encrypted format.');
+  }
+  const [, ivB64, authTagB64, ciphertextB64] = parts;
+  const decipher = crypto.createDecipheriv(
+    QUICKBOOKS_TOKEN_ENCRYPTION_ALGORITHM,
+    getQuickbooksTokenEncryptionKey(),
+    Buffer.from(ivB64, 'base64')
+  );
+  decipher.setAuthTag(Buffer.from(authTagB64, 'base64'));
+  return Buffer.concat([decipher.update(Buffer.from(ciphertextB64, 'base64')), decipher.final()]).toString('utf8');
+};
 const RATES_COLLECTION = 'rates';
 const CUSTOMER_RATES_COLLECTION = 'customerRates';
 // Sanity ceiling for an hourly rate, not a real business limit — this
@@ -2414,8 +2477,8 @@ exports.quickbooksOAuthCallback = onRequest(async (req, res) => {
     const expiresAt = DateTime.utc().plus({ seconds: tokenData.expires_in }).toISO();
 
     await getSecureSettingsRef().set({
-      quickbooksAccessToken: tokenData.access_token,
-      quickbooksRefreshToken: tokenData.refresh_token,
+      quickbooksAccessToken: encryptQuickbooksToken(tokenData.access_token),
+      quickbooksRefreshToken: encryptQuickbooksToken(tokenData.refresh_token),
       quickbooksRealmId: String(realmId),
       quickbooksTokenExpiresAt: expiresAt
     }, { merge: true });
@@ -2450,10 +2513,15 @@ const getValidQuickbooksAccessToken = async () => {
   const expiresAt = secureData.quickbooksTokenExpiresAt ? DateTime.fromISO(secureData.quickbooksTokenExpiresAt) : null;
   const stillValid = expiresAt && expiresAt.minus({ seconds: QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS }) > DateTime.utc();
   if (stillValid) {
-    return { accessToken: secureData.quickbooksAccessToken, realmId: secureData.quickbooksRealmId };
+    return { accessToken: decryptQuickbooksToken(secureData.quickbooksAccessToken), realmId: secureData.quickbooksRealmId };
   }
 
-  const previousRefreshToken = secureData.quickbooksRefreshToken;
+  // Compared against the still-encrypted Firestore value below (a
+  // ciphertext, not the token itself) to detect whether another caller
+  // already won the refresh race — only the plaintext needs decrypting,
+  // to actually send in the refresh_token grant request.
+  const previousEncryptedRefreshToken = secureData.quickbooksRefreshToken;
+  const previousRefreshToken = decryptQuickbooksToken(previousEncryptedRefreshToken);
   const basicAuth = Buffer.from(`${secureData.quickbooksClientId}:${secureData.quickbooksClientSecret}`).toString('base64');
   const refreshResponse = await fetch(QUICKBOOKS_TOKEN_URL, {
     method: 'POST',
@@ -2474,18 +2542,20 @@ const getValidQuickbooksAccessToken = async () => {
   }
   const refreshData = await refreshResponse.json();
   const newExpiresAt = DateTime.utc().plus({ seconds: refreshData.expires_in }).toISO();
+  const encryptedNewAccessToken = encryptQuickbooksToken(refreshData.access_token);
+  const encryptedNewRefreshToken = encryptQuickbooksToken(refreshData.refresh_token);
 
   return db.runTransaction(async (transaction) => {
     const freshSnap = await transaction.get(getSecureSettingsRef());
     const freshData = freshSnap.exists ? freshSnap.data() : {};
-    if (freshData.quickbooksRefreshToken !== previousRefreshToken) {
+    if (freshData.quickbooksRefreshToken !== previousEncryptedRefreshToken) {
       // Another caller already refreshed first — their result is already
       // stored and valid; use it instead of persisting ours.
-      return { accessToken: freshData.quickbooksAccessToken, realmId: freshData.quickbooksRealmId };
+      return { accessToken: decryptQuickbooksToken(freshData.quickbooksAccessToken), realmId: freshData.quickbooksRealmId };
     }
     transaction.set(getSecureSettingsRef(), {
-      quickbooksAccessToken: refreshData.access_token,
-      quickbooksRefreshToken: refreshData.refresh_token,
+      quickbooksAccessToken: encryptedNewAccessToken,
+      quickbooksRefreshToken: encryptedNewRefreshToken,
       quickbooksTokenExpiresAt: newExpiresAt
     }, { merge: true });
     return { accessToken: refreshData.access_token, realmId: freshData.quickbooksRealmId };
