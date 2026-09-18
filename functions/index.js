@@ -9,7 +9,6 @@ const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https')
 const { DateTime } = require('luxon');
 const { RRule } = require('rrule');
 const crypto = require('crypto');
-const { buildLiabilityWaiverPdf, buildPhotoConsentPdf } = require('./waiverPdfTemplates');
 
 admin.initializeApp();
 const db = getFirestore();
@@ -4425,6 +4424,12 @@ exports.signWaiverByToken = onCall(async (request) => {
   const now = DateTime.utc();
   const nowIso = now.toISO();
   const signedDateDisplay = now.toFormat('MMMM d, yyyy');
+
+  // Loaded lazily (not at module scope) since it pulls in react and
+  // @react-pdf/renderer — heavy to initialize and only needed by this one
+  // callable. Requiring it at the top of index.js would make every callable
+  // in this file (including loginWithPin) pay that init cost on cold start.
+  const { buildLiabilityWaiverPdf, buildPhotoConsentPdf } = require('./waiverPdfTemplates');
 
   // Both PDFs must succeed before anything is written — a partial failure
   // here must never leave a "signed" record with a missing document.
