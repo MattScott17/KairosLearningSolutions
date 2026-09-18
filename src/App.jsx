@@ -18,6 +18,8 @@ const ClientIntake = lazy(() => import('./pages/ClientIntake'));
 const Schedule = lazy(() => import('./pages/Schedule'));
 const SignWaiver = lazy(() => import('./pages/SignWaiver'));
 const AddPaymentMethod = lazy(() => import('./pages/AddPaymentMethod'));
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const TermsOfService = lazy(() => import('./pages/TermsOfService'));
 
 const LoadingFallback = () => (
   <div className="min-h-screen bg-gray-100 flex items-center justify-center">
@@ -47,6 +49,8 @@ const getSessionNotice = (reason) => {
 // app, so it must never depend on any of that machinery running first.
 const isSignWaiverRoute = window.location.pathname === '/sign-waiver';
 const isAddPaymentMethodRoute = window.location.pathname === '/add-payment-method';
+const isPrivacyPolicyRoute = window.location.pathname === '/privacy-policy';
+const isTermsOfServiceRoute = window.location.pathname === '/terms';
 
 function App() {
   if (isSignWaiverRoute) {
@@ -60,6 +64,20 @@ function App() {
     return (
       <Suspense fallback={<LoadingFallback />}>
         <AddPaymentMethod />
+      </Suspense>
+    );
+  }
+  if (isPrivacyPolicyRoute) {
+    return (
+      <Suspense fallback={<LoadingFallback />}>
+        <PrivacyPolicy />
+      </Suspense>
+    );
+  }
+  if (isTermsOfServiceRoute) {
+    return (
+      <Suspense fallback={<LoadingFallback />}>
+        <TermsOfService />
       </Suspense>
     );
   }
