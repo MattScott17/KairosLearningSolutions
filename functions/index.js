@@ -56,6 +56,9 @@ const CALENDAR_EVENT_WINDOW_DAYS_PAST = 31;
 const CALENDAR_EVENT_WINDOW_DAYS_FUTURE = 120;
 const CALENDAR_COLORS = { session: '#4e6b35', tour: '#2563eb', freeform: '#7c3aed' };
 const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
+// KEEP IN SYNC with EMAIL_LOGO_URL in src/services/emailUtils.js — that's a
+// separate client-side package with no import access to this constant, so
+// its hardcoded domain has to be updated by hand if this one ever changes.
 const APP_BASE_URL = 'https://time-kiosk.vercel.app';
 // Branding for outbound transactional email (see buildBrandedEmailHtml below).
 // Logo is served from public/kairos-logo.png — a copy of functions/assets/
