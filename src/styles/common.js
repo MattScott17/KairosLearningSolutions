@@ -10,6 +10,16 @@ export const cardStyle = {
   boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
 };
 
+// The <h3> title inside a cardStyle panel's header row (AdminPanel's
+// rates/students/accounts/settings tabs) — the wrapping header <div> varies
+// per tab (some right-align a button, some don't), but this inner title
+// style was byte-identical in all four before being pulled out here.
+export const cardHeaderTitleStyle = {
+  fontSize: '16px',
+  fontWeight: 600,
+  margin: 0
+};
+
 export const labelStyle = {
   display: 'block',
   fontSize: '13px',

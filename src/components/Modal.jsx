@@ -9,6 +9,8 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
   const dialogRef = useRef(null);
   const previouslyFocusedRef = useRef(null);
   const instanceIdRef = useRef(Symbol('modal'));
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -30,7 +32,7 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
       if (event.key === 'Escape') {
         if (openModalStack[openModalStack.length - 1] !== instanceId) return;
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -62,7 +64,7 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
         previouslyFocusedRef.current.focus();
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
