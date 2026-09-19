@@ -26,6 +26,7 @@ import {
   resendPaymentMethodLink
 } from '../services/paymentMethodService';
 import PaymentMethodFields from '../components/PaymentMethodFields';
+import useConfirm from '../hooks/useConfirm';
 import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 
 const STATUS_LABELS = {
@@ -186,6 +187,7 @@ const loadIntakeDraft = () => {
 };
 
 const ClientIntake = ({ user, onBack }) => {
+  const confirm = useConfirm();
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -387,10 +389,13 @@ const ClientIntake = ({ user, onBack }) => {
     }
   }, [intakeForm, hasUnsavedIntakeForm]);
 
-  const handleBackClick = () => {
-    if (hasUnsavedIntakeForm && !window.confirm(
-      'You have an unsaved New Lead form. Leave this page and discard it?'
-    )) {
+  const handleBackClick = async () => {
+    if (hasUnsavedIntakeForm && !(await confirm({
+      title: 'Discard new lead?',
+      message: 'You have an unsaved New Lead form. Leave this page and discard it?',
+      confirmLabel: 'Discard',
+      tone: 'discard'
+    }))) {
       return;
     }
     try {
@@ -494,12 +499,12 @@ const ClientIntake = ({ user, onBack }) => {
   // edited the tutor/time away from what was picked, silently dropping
   // that edited selection on a stray tap deserves the same guard as the
   // other confirm modals in this file.
-  const closeConfirmModal = () => {
+  const closeConfirmModal = async () => {
     const isDirty = confirmBaseline && (
       confirmTutorId !== confirmBaseline.tutorId
       || confirmAt !== confirmBaseline.at
     );
-    if (isDirty && !window.confirm('Discard the edited tutor and/or time?')) {
+    if (isDirty && !(await confirm({ title: 'Discard changes?', message: 'Discard the edited tutor and/or time?', tone: 'discard' }))) {
       return;
     }
     setConfirmLead(null);
@@ -554,7 +559,12 @@ const ClientIntake = ({ user, onBack }) => {
     // Once marked lost, this lead shows no further action buttons in the
     // list (there's no "reactivate" control), so a misclick here is a dead
     // end short of asking an admin to fix it in Firestore directly.
-    if (!window.confirm(`Mark ${lead.contactName} as lost? This lead will no longer show any follow-up actions.`)) {
+    if (!(await confirm({
+      title: 'Mark lead as lost?',
+      message: `Mark ${lead.contactName} as lost? This lead will no longer show any follow-up actions.`,
+      confirmLabel: 'Mark as lost',
+      tone: 'danger'
+    }))) {
       return;
     }
     setActionLeadId(lead.id);
@@ -589,7 +599,7 @@ const ClientIntake = ({ user, onBack }) => {
   // file. No lead data is lost (the underlying record is untouched), but a
   // staffer's just-typed correction (a re-heard phone number, a fixed
   // typo) would otherwise vanish silently on a stray tap outside the modal.
-  const closeEditModal = () => {
+  const closeEditModal = async () => {
     if (savingEdit) return;
     const hasUnsavedEdits = editLead && (
       editForm.contactName !== (editLead.contactName || '')
@@ -599,7 +609,7 @@ const ClientIntake = ({ user, onBack }) => {
       || editForm.studentDob !== (editLead.studentDob || '')
       || editForm.studentGrade !== (editLead.studentGrade || '')
     );
-    if (hasUnsavedEdits && !window.confirm('Discard these changes?')) {
+    if (hasUnsavedEdits && !(await confirm({ title: 'Discard changes?', message: 'Discard these changes?', tone: 'discard' }))) {
       return;
     }
     setEditLead(null);
@@ -634,7 +644,11 @@ const ClientIntake = ({ user, onBack }) => {
   };
 
   const handleReactivate = async (lead) => {
-    if (!window.confirm(`Reactivate ${lead.contactName}? This moves the lead back to "New Lead" so it can be worked again.`)) {
+    if (!(await confirm({
+      title: 'Reactivate lead?',
+      message: `Reactivate ${lead.contactName}? This moves the lead back to "New Lead" so it can be worked again.`,
+      confirmLabel: 'Reactivate'
+    }))) {
       return;
     }
     setActionLeadId(lead.id);
@@ -713,9 +727,11 @@ const ClientIntake = ({ user, onBack }) => {
       // still know a stale duplicate is possible before firing this on a
       // family that doesn't actually need a new card.
       const currentStatus = await fetchCurrentPaymentStatus(lead);
-      if (currentStatus === 'completed' && !window.confirm(
-        `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too, and resets the "on file" status for any siblings. Send anyway?`
-      )) {
+      if (currentStatus === 'completed' && !(await confirm({
+        title: 'Payment method already on file',
+        message: `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too, and resets the "on file" status for any siblings. Send anyway?`,
+        confirmLabel: 'Send anyway'
+      }))) {
         return;
       }
       setError('');
@@ -739,9 +755,11 @@ const ClientIntake = ({ user, onBack }) => {
     setActionLeadId(lead.id);
     try {
       const currentStatus = await fetchCurrentPaymentStatus(lead);
-      if (currentStatus === 'completed' && !window.confirm(
-        `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too. Continue?`
-      )) {
+      if (currentStatus === 'completed' && !(await confirm({
+        title: 'Payment method already on file',
+        message: `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too. Continue?`,
+        confirmLabel: 'Continue'
+      }))) {
         return;
       }
     } finally {
@@ -761,14 +779,14 @@ const ClientIntake = ({ user, onBack }) => {
   // hosted iframe and isn't readable here, but a switched tab or an edited
   // ACH account name/type is real staff-entered state that shouldn't vanish
   // on a stray tap — same reasoning as closeAltPaymentModal above.
-  const closePhoneEntryModal = () => {
+  const closePhoneEntryModal = async () => {
     if (savingPhoneEntry) return;
     const isDirty = phoneEntryBaseline && (
       phoneEntryType !== phoneEntryBaseline.type
       || phoneAccountName.trim() !== phoneEntryBaseline.accountName.trim()
       || phoneAccountType !== phoneEntryBaseline.accountType
     );
-    if (isDirty && !window.confirm('Discard this payment entry?')) {
+    if (isDirty && !(await confirm({ title: 'Discard payment entry?', message: 'Discard this payment entry?', tone: 'discard' }))) {
       return;
     }
     setPhoneEntryLead(null);
@@ -815,9 +833,9 @@ const ClientIntake = ({ user, onBack }) => {
   // Backdrop click, Escape, and Cancel all end up here — same reasoning as
   // closeTourModal/closeScheduleModal: a typed note shouldn't vanish with
   // no warning.
-  const closeAltPaymentModal = () => {
+  const closeAltPaymentModal = async () => {
     if (savingAltPayment) return;
-    if (altPaymentNote.trim() && !window.confirm('Discard this note?')) {
+    if (altPaymentNote.trim() && !(await confirm({ title: 'Discard note?', message: 'Discard this note?', tone: 'discard' }))) {
       return;
     }
     setAltPaymentLead(null);
@@ -854,8 +872,8 @@ const ClientIntake = ({ user, onBack }) => {
   // warning would silently discard a picked tour date/time, matching the
   // discard-confirm pattern already used for the phone-script editor and
   // the New Lead form.
-  const closeTourModal = () => {
-    if (tourAt && !window.confirm('Discard this tour date/time?')) {
+  const closeTourModal = async () => {
+    if (tourAt && !(await confirm({ title: 'Discard tour time?', message: 'Discard this tour date/time?', tone: 'discard' }))) {
       return;
     }
     setTourLead(null);
@@ -890,8 +908,8 @@ const ClientIntake = ({ user, onBack }) => {
   // Same reasoning as closeTourModal above — a staffer could pick a tutor
   // and/or time before reflexively clicking outside the modal or hitting
   // Escape, a very common gesture.
-  const closeScheduleModal = () => {
-    if ((scheduleTutorId || scheduleAt) && !window.confirm('Discard the selected tutor and/or time?')) {
+  const closeScheduleModal = async () => {
+    if ((scheduleTutorId || scheduleAt) && !(await confirm({ title: 'Discard selection?', message: 'Discard the selected tutor and/or time?', tone: 'discard' }))) {
       return;
     }
     setScheduleLead(null);
@@ -1085,8 +1103,8 @@ const ClientIntake = ({ user, onBack }) => {
                   <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (scriptDraft !== phoneScript && !window.confirm('Discard your changes to the phone script?')) {
+                      onClick={async () => {
+                        if (scriptDraft !== phoneScript && !(await confirm({ title: 'Discard script changes?', message: 'Discard your changes to the phone script?', tone: 'discard' }))) {
                           return;
                         }
                         setEditingScript(false);

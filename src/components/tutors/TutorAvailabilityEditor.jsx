@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import useConfirm from '../../hooks/useConfirm';
 import { formatHourLabel } from '../../services/roomsService';
 import { subscribeToSettings } from '../../services/settingsService';
 import { getTutorAvailability, updateTutorAvailability } from '../../services/tutorAvailabilityService';
@@ -29,6 +30,7 @@ const useIsMobile = () => {
  * always explicit, never assumed to be the logged-in user.
  */
 const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, onDirtyChange }) => {
+  const confirm = useConfirm();
   const isMobile = useIsMobile();
   const [weeklyAvailability, setWeeklyAvailability] = useState(emptyWeeklyAvailability());
   const [subjects, setSubjects] = useState([]);
@@ -157,9 +159,11 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
       // overwrites it, instead of silently clobbering their changes.
       const latest = await getTutorAvailability(employeeId);
       if ((latest.updatedAt || null) !== loadedUpdatedAt) {
-        const proceed = window.confirm(
-          "This tutor's availability was changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?"
-        );
+        const proceed = await confirm({
+          title: 'Overwrite changes?',
+          message: "This tutor's availability was changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?",
+          confirmLabel: 'Overwrite'
+        });
         if (!proceed) {
           setError('Save cancelled. Reload to see the latest changes before saving.');
           return;

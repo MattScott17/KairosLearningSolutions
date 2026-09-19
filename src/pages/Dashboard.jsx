@@ -22,10 +22,12 @@ import { subscribeToActiveStudents, addStudent } from '../services/studentsServi
 import { verifyAdminPin, isAdmin } from '../services/authService';
 import { getSettings, subscribeToSettings } from '../services/settingsService';
 import { getTodayInTimezone, normalizeTimezone, subscribeToRoomData } from '../services/roomsService';
+import useConfirm from '../hooks/useConfirm';
 
 const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 
 const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSchedule }) => {
+  const confirm = useConfirm();
   const [activeEntry, setActiveEntry] = useState(null);
   const [students, setStudents] = useState([]);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -400,8 +402,12 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   // Backdrop click, Escape, the header ×, and the explicit Cancel button all
   // route through this — a stray tap on a touchscreen kiosk shouldn't
   // silently wipe a name that's already been typed in.
-  const handleCloseAddStudentModal = () => {
-    if ((newStudentFirstName.trim() || newStudentLastName.trim()) && !window.confirm('Discard this new student?')) {
+  const handleCloseAddStudentModal = async () => {
+    if ((newStudentFirstName.trim() || newStudentLastName.trim()) && !(await confirm({
+      title: 'Discard new student?',
+      message: 'Discard this new student?',
+      tone: 'discard'
+    }))) {
       return;
     }
     setShowAddStudentModal(false);
@@ -413,8 +419,12 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   // onClose — none of them are a deliberate "Skip" choice, so silently
   // wiping typed notes there (as opposed to the explicit Skip button) would
   // lose real session notes to a stray tap on a touchscreen kiosk.
-  const handleCloseNotesModal = () => {
-    if (notes.trim() && !window.confirm('Discard these session notes?')) {
+  const handleCloseNotesModal = async () => {
+    if (notes.trim() && !(await confirm({
+      title: 'Discard session notes?',
+      message: 'Discard these session notes?',
+      tone: 'discard'
+    }))) {
       return;
     }
     setShowNotesModal(false);
@@ -615,8 +625,13 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   // modal and stay clocked in unverified) — but a comment already typed
   // toward verifying the entry shouldn't vanish on a stray tap without at
   // least a confirmation.
-  const handleCloseVerifyEntryModal = () => {
-    if (editComment.trim() && !window.confirm('Discard this comment and sign out?')) {
+  const handleCloseVerifyEntryModal = async () => {
+    if (editComment.trim() && !(await confirm({
+      title: 'Discard comment?',
+      message: 'Discard this comment and sign out?',
+      confirmLabel: 'Discard and sign out',
+      tone: 'discard'
+    }))) {
       return;
     }
     handleLogout();

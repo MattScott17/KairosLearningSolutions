@@ -28,9 +28,11 @@ import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, set
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
+import useConfirm from '../hooks/useConfirm';
 import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../styles/common';
 
 const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
+  const confirm = useConfirm();
   const [entries, setEntries] = useState([]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -322,7 +324,12 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   };
 
   const handleArchiveStudent = async (studentId, studentName) => {
-    if (!window.confirm(`Archive ${studentName || 'this student'}? They'll be hidden from active pickers until reactivated.`)) {
+    if (!(await confirm({
+      title: 'Archive student?',
+      message: `Archive ${studentName || 'this student'}? They'll be hidden from active pickers until reactivated.`,
+      confirmLabel: 'Archive',
+      tone: 'danger',
+    }))) {
       return;
     }
     try {
@@ -380,7 +387,12 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
       setTimeout(() => setError(''), 3000);
       return;
     }
-    if (!window.confirm(`Deactivate ${accountName || 'this account'}? They'll be immediately signed out and won't be able to log in or clock in/out until reactivated.`)) {
+    if (!(await confirm({
+      title: 'Deactivate account?',
+      message: `Deactivate ${accountName || 'this account'}? They'll be immediately signed out and won't be able to log in or clock in/out until reactivated.`,
+      confirmLabel: 'Deactivate',
+      tone: 'danger',
+    }))) {
       return;
     }
     try {
@@ -443,9 +455,12 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
     // select-all-and-type, a fat-fingered backspace) from silently wiping
     // out an email that was actually on file, breaking that account's
     // notifications with no warning.
-    if (previousEmail && !editingEmailDraft.trim() && !window.confirm(
-      `Clear ${previousEmail} from this account? They won't receive booking/notification emails until a new one is added.`
-    )) {
+    if (previousEmail && !editingEmailDraft.trim() && !(await confirm({
+      title: 'Clear email?',
+      message: `Clear ${previousEmail} from this account? They won't receive booking/notification emails until a new one is added.`,
+      confirmLabel: 'Clear email',
+      tone: 'danger',
+    }))) {
       return;
     }
     try {
@@ -496,8 +511,12 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   // here — "Reason for Edit" is required text the admin just typed, so
   // discarding it with no warning (e.g. a stray tap outside the modal, or a
   // fat-fingered double-click of Cancel) would lose real, non-trivial input.
-  const handleCloseEditEntry = () => {
-    if (editComment.trim() && !window.confirm('Discard this edit reason and close without saving?')) {
+  const handleCloseEditEntry = async () => {
+    if (editComment.trim() && !(await confirm({
+      title: 'Discard edit reason?',
+      message: 'Discard this edit reason and close without saving?',
+      tone: 'discard',
+    }))) {
       return;
     }
     setEditingEntry(null);
@@ -539,7 +558,12 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   };
 
   const handleDeleteEntry = async (entry) => {
-    if (!window.confirm(`Are you sure you want to permanently delete this time entry for ${entry.employeeName} on ${format(new Date(entry.clockIn), 'MMM d, yyyy')}? This cannot be undone.`)) {
+    if (!(await confirm({
+      title: 'Delete time entry?',
+      message: `Are you sure you want to permanently delete this time entry for ${entry.employeeName} on ${format(new Date(entry.clockIn), 'MMM d, yyyy')}? This cannot be undone.`,
+      confirmLabel: 'Delete entry',
+      tone: 'danger',
+    }))) {
       return;
     }
     const reason = window.prompt('Reason for deleting this entry (required for the audit log):');
@@ -579,8 +603,12 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   // discarding them with no warning would repeat the exact gap round 33
   // fixed for the Edit Time Entry modal's comment field (see
   // handleCloseEditEntry above).
-  const handleCancelSettings = () => {
-    if (isSettingsDirty() && !window.confirm('Discard these settings changes?')) {
+  const handleCancelSettings = async () => {
+    if (isSettingsDirty() && !(await confirm({
+      title: 'Discard settings changes?',
+      message: 'Discard these settings changes?',
+      tone: 'discard',
+    }))) {
       return;
     }
     setActiveTab(previousTab);
@@ -598,8 +626,12 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   // not a modal anymore, so there's no backdrop blocking them) — route them
   // through the same dirty-check as Cancel instead of letting them switch
   // tabs (and silently discard unsaved settings edits) directly.
-  const requestTabChange = (nextTab) => {
-    if (activeTab === 'settings' && isSettingsDirty() && !window.confirm('Discard these settings changes?')) {
+  const requestTabChange = async (nextTab) => {
+    if (activeTab === 'settings' && isSettingsDirty() && !(await confirm({
+      title: 'Discard settings changes?',
+      message: 'Discard these settings changes?',
+      tone: 'discard',
+    }))) {
       return;
     }
     setActiveTab(nextTab);
@@ -647,9 +679,11 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
         JSON.stringify(latestSettings[key] ?? null) !== JSON.stringify(settings?.[key] ?? null)
       ));
       if (clobberedFields.length > 0) {
-        const proceed = window.confirm(
-          'These settings were changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?'
-        );
+        const proceed = await confirm({
+          title: 'Overwrite newer settings?',
+          message: 'These settings were changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?',
+          confirmLabel: 'Overwrite',
+        });
         if (!proceed) {
           setError('Save cancelled. Reload to see the latest changes before saving.');
           return;
@@ -700,9 +734,11 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   // family that hasn't already been asked/declined/completed. Safe to run
   // more than once; it no-ops for families already covered.
   const handleBackfillPaymentRequests = async () => {
-    if (!window.confirm(
-      'This sends a payment-method-on-file email to every currently scheduled family that hasn\'t already been asked (or already has one on file, or already told staff they\'ll pay a different way). Families already covered are skipped automatically. Continue?'
-    )) {
+    if (!(await confirm({
+      title: 'Send payment-method requests?',
+      message: 'This sends a payment-method-on-file email to every currently scheduled family that hasn\'t already been asked (or already has one on file, or already told staff they\'ll pay a different way). Families already covered are skipped automatically. Continue?',
+      confirmLabel: 'Send emails',
+    }))) {
       return;
     }
     setBackfillingPaymentRequests(true);
@@ -803,7 +839,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   // here — same reasoning as handleCloseEditEntry/handleCancelSettings:
   // an admin who picked an employee/date/times (or typed notes) before
   // deciding to close shouldn't lose that with no warning.
-  const handleCloseAddEntryModal = () => {
+  const handleCloseAddEntryModal = async () => {
     const isDirty = addEntryForm.employeeId !== ''
       || addEntryForm.studentId !== ''
       || addEntryForm.type !== 'tutoring'
@@ -812,7 +848,11 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
       || addEntryForm.clockIn !== '09:00'
       || addEntryForm.clockOut !== '10:00';
 
-    if (isDirty && !window.confirm('Discard this manual time entry?')) {
+    if (isDirty && !(await confirm({
+      title: 'Discard manual entry?',
+      message: 'Discard this manual time entry?',
+      tone: 'discard',
+    }))) {
       return;
     }
     setShowAddEntryModal(false);
@@ -855,9 +895,11 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
         // (e.g. meant 5pm, typed 5am) than a genuine overnight shift for a
         // tutoring center, so confirm before silently creating a 12+ hour
         // entry instead of the couple-hour session the admin likely meant.
-        const proceed = window.confirm(
-          'Clock out time is before clock in time. This will be recorded as an overnight shift ending the next day. Continue?'
-        );
+        const proceed = await confirm({
+          title: 'Overnight shift?',
+          message: 'Clock out time is before clock in time. This will be recorded as an overnight shift ending the next day. Continue?',
+          confirmLabel: 'Record overnight',
+        });
         if (!proceed) {
           setLoading(false);
           return;
@@ -869,9 +911,11 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
         // A future-dated entry is almost always a typo'd date rather than a
         // deliberate pre-credit, so confirm before silently adding hours to
         // a pay period that hasn't happened yet.
-        const proceed = window.confirm(
-          `This entry is dated in the future (${addEntryForm.date}). Continue?`
-        );
+        const proceed = await confirm({
+          title: 'Future-dated entry?',
+          message: `This entry is dated in the future (${addEntryForm.date}). Continue?`,
+          confirmLabel: 'Add entry',
+        });
         if (!proceed) {
           setLoading(false);
           return;
