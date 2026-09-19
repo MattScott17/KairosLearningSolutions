@@ -1,10 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { format } from 'date-fns';
 import Modal from '../components/Modal';
 import PINPad from '../components/PINPad';
 import CalendarView from '../components/CalendarView';
 import PayPeriodOverview from '../components/PayPeriodOverview';
-import KairosLogo from '../components/KairosLogo';
 import FloorPlan from '../components/rooms/FloorPlan';
 import TutorAvailabilityEditor from '../components/tutors/TutorAvailabilityEditor';
 import {
@@ -23,6 +21,16 @@ import { verifyAdminPin, isAdmin } from '../services/authService';
 import { getSettings, subscribeToSettings } from '../services/settingsService';
 import { getTodayInTimezone, normalizeTimezone, subscribeToRoomData } from '../services/roomsService';
 import useConfirm from '../hooks/useConfirm';
+import Sidebar from '../components/dashboard/Sidebar';
+import MobileBottomNav from '../components/dashboard/MobileBottomNav';
+import ClockInMenu from '../components/dashboard/ClockInMenu';
+import StudentSelect from '../components/dashboard/StudentSelect';
+import SessionView from '../components/dashboard/SessionView';
+import AddStudentModal from '../components/dashboard/AddStudentModal';
+import SessionNotesModal from '../components/dashboard/SessionNotesModal';
+import VerifyEntryModal from '../components/dashboard/VerifyEntryModal';
+import ClockOutConfirmModal from '../components/dashboard/ClockOutConfirmModal';
+import LogoutWarning from '../components/dashboard/LogoutWarning';
 import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 
@@ -678,6 +686,46 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setEditSubmitting(false);
     }
   };
+  const handleSkipNotes = async () => {
+    setShowNotesModal(false);
+    setNotes('');
+    if (activeEntry) {
+      const switchMatch = clockInType?.match(/^switchTo(\w+)$/);
+      if (switchMatch) {
+        if (clockInInFlightRef.current) return;
+        clockInInFlightRef.current = true;
+        const targetType = switchMatch[1].toLowerCase();
+        setLoading(true);
+        try {
+          if (targetType === 'tutoring') {
+            await clockOut(activeEntry.id, null);
+            setActiveEntry(null);
+            setClockInType('tutoring');
+            setCurrentView('studentSelect');
+          } else {
+            await clockOut(activeEntry.id, null);
+            // Clear immediately: if clockIn below fails, the UI
+            // shouldn't keep showing a session Firestore already closed.
+            setActiveEntry(null);
+            await loadMyEntries();
+            const entry = await clockIn(user.id, user.name, targetType, null, null, null);
+            setActiveEntry(entry);
+            await loadMyEntries();
+            setClockInType(null);
+          }
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setLoading(false);
+          clockInInFlightRef.current = false;
+        }
+      } else {
+        // Skip notes but still clock out
+        handleClockOutWithNotes(null);
+      }
+    }
+  };
+
 
   const getElapsedTime = () => {
     if (!activeEntry || !activeEntry.clockIn) return '00:00:00';
@@ -692,40 +740,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   };
 
-  const hour = now.getHours();
-  const minute = now.getMinutes().toString().padStart(2, '0');
-  const isPM = hour >= 12;
-  const displayHour = hour % 12 || 12;
-
-  // Tablet-optimized button style with large touch targets
-  const navItemStyle = (active) => ({
-    width: '100%',
-    minHeight: '48px',
-    padding: '12px 16px',
-    boxSizing: 'border-box',
-    backgroundColor: active ? 'white' : 'rgba(255,255,255,0.1)',
-    color: active ? '#4e6b35' : 'white',
-    border: 'none',
-    borderLeft: `4px solid ${active ? '#8fbc3f' : 'transparent'}`,
-    borderRadius: '10px',
-    textAlign: 'left',
-    cursor: 'pointer',
-    fontSize: '15px',
-    fontWeight: active ? 700 : 500,
-    transition: 'background-color 0.15s'
-  });
-
-  const buttonStyle = {
-    width: '100%',
-    padding: '28px 24px',
-    borderRadius: '16px',
-    border: 'none',
-    fontSize: '28px',
-    fontWeight: 600,
-    cursor: 'pointer',
-    transition: 'background-color 0.15s',
-    WebkitTapHighlightColor: 'transparent'
-  };
 
   // Show rotation prompt on tablet in portrait mode
   if (isTablet && isPortrait) {
@@ -776,137 +790,19 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       overflow: 'hidden'
     }}>
       {/* Left Panel - optimized for tablet */}
-      <div style={{
-        width: isMobile ? '100%' : isDesktop ? '400px' : '300px',
-        height: isMobile ? 'auto' : '100vh',
-        backgroundColor: '#4e6b35',
-        color: 'white',
-        padding: isMobile ? '20px' : isDesktop ? '32px' : '24px',
-        display: 'flex',
-        flexDirection: 'column',
-        flexShrink: 0,
-        overflow: 'hidden',
-        boxSizing: 'border-box'
-      }}>
-        <div style={{
-          display: 'flex',
-          flexDirection: isMobile ? 'row' : 'column',
-          justifyContent: isMobile ? 'space-between' : 'flex-start',
-          alignItems: isMobile ? 'center' : 'flex-start'
-        }}>
-          <div>
-            <div style={{ fontSize: isMobile ? '16px' : isDesktop ? '20px' : '18px', opacity: 0.8 }}>
-              {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
-            </div>
-            <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
-              <span style={{ fontSize: isMobile ? '56px' : isDesktop ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
-                {displayHour}:{minute}
-              </span>
-              <span style={{ fontSize: isMobile ? '22px' : isDesktop ? '36px' : '28px', marginLeft: '8px', opacity: 0.8 }}>
-                {isPM ? 'pm' : 'am'}
-              </span>
-            </div>
-          </div>
-
-          {/* Clock In Status - inline on mobile */}
-          {activeEntry && isMobile && (
-            <div style={{
-              padding: '12px 16px',
-              backgroundColor: 'rgba(255,255,255,0.1)',
-              borderRadius: '12px',
-              textAlign: 'right'
-            }}>
-              <div style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '1px', color: '#8fbc3f' }}>
-                Clocked In
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 300, fontFamily: 'monospace', marginTop: '4px' }}>
-                {getElapsedTime()}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Clock In Status - block on tablet/desktop */}
-        {activeEntry && !isMobile && (
-          <div style={{
-            marginTop: '24px',
-            padding: '18px',
-            backgroundColor: 'rgba(255,255,255,0.1)',
-            borderRadius: '12px'
-          }}>
-            <div style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '1px', color: '#8fbc3f' }}>
-              Clocked In
-            </div>
-            <div style={{ fontSize: isDesktop ? '36px' : '32px', fontWeight: 300, fontFamily: 'monospace', marginTop: '8px' }}>
-              {getElapsedTime()}
-            </div>
-            <div style={{ fontSize: '14px', opacity: 0.8, marginTop: '8px', textTransform: 'capitalize' }}>
-              {activeEntry.type}{activeEntry.studentName && ` • ${activeEntry.studentName}`}
-            </div>
-          </div>
-        )}
-
-        {/* Quick Actions */}
-        {!isMobile && (
-          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <button
-              onClick={() => setCurrentView('floorplan')} aria-current={currentView === 'floorplan' ? 'page' : undefined}
-              style={navItemStyle(currentView === 'floorplan')}
-            >
-              Room Availability
-            </button>
-            <button
-              onClick={() => setCurrentView('payPeriod')} aria-current={currentView === 'payPeriod' ? 'page' : undefined}
-              style={navItemStyle(currentView === 'payPeriod')}
-            >
-              View Pay Period
-            </button>
-            <button
-              onClick={() => setCurrentView('calendar')} aria-current={currentView === 'calendar' ? 'page' : undefined}
-              style={navItemStyle(currentView === 'calendar')}
-            >
-              View Calendar
-            </button>
-            <button
-              onClick={onViewSchedule}
-              style={navItemStyle(false)}
-            >
-              Company Schedule
-            </button>
-            {user.isTutor && (
-              <button
-              onClick={() => setCurrentView('availability')} aria-current={currentView === 'availability' ? 'page' : undefined}
-              style={navItemStyle(currentView === 'availability')}
-            >
-                My Availability
-              </button>
-            )}
-            {isAdmin(user) && (
-              <button
-              onClick={onViewAdmin}
-              style={navItemStyle(false)}
-            >
-                Admin Panel
-              </button>
-            )}
-            {isAdmin(user) && (
-              <button
-              onClick={onViewClientIntake}
-              style={navItemStyle(false)}
-            >
-                Client Intake
-              </button>
-            )}
-          </div>
-        )}
-
-        {!isMobile && (
-          <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
-            <KairosLogo size="sm" className="brightness-0 invert" />
-            <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.9 }}>Time Tracker Kiosk</p>
-          </div>
-        )}
-      </div>
+      <Sidebar
+        user={user}
+        now={now}
+        activeEntry={activeEntry}
+        elapsed={getElapsedTime()}
+        isMobile={isMobile}
+        isDesktop={isDesktop}
+        currentView={currentView}
+        setCurrentView={setCurrentView}
+        onViewSchedule={onViewSchedule}
+        onViewAdmin={onViewAdmin}
+        onViewClientIntake={onViewClientIntake}
+      />
 
       {/* Right Panel */}
       <div style={{ flex: 1, backgroundColor: '#f9fafb', display: 'flex', flexDirection: 'column', minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto', position: 'relative', paddingBottom: isMobile ? '70px' : 0 }}>
@@ -979,279 +875,30 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                 {!activeEntry ? (
                   <div>
                     {currentView === 'clockIn' ? (
-                      <>
-                        <h2 style={{
-                          textAlign: 'center',
-                          fontSize: '32px',
-                          fontWeight: 700,
-                          color: '#111827',
-                          marginBottom: '32px'
-                        }}>
-                          Clock In
-                        </h2>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                          <button
-                            onClick={() => handleClockInClick('tutoring')}
-                            disabled={loading}
-                            style={{
-                              ...buttonStyle,
-                              backgroundColor: '#4e6b35',
-                              color: 'white',
-                              opacity: loading ? 0.7 : 1
-                            }}
-                          >
-                            {loading ? 'Clocking In…' : 'Tutoring'}
-                          </button>
-                          <button
-                            onClick={() => handleClockInClick('teaching')}
-                            disabled={loading}
-                            style={{
-                              ...buttonStyle,
-                              backgroundColor: '#4e6b35',
-                              color: 'white',
-                              opacity: loading ? 0.7 : 1
-                            }}
-                          >
-                            {loading ? 'Clocking In…' : 'Teaching'}
-                          </button>
-                          <button
-                            onClick={() => handleClockInClick('admin')}
-                            disabled={loading}
-                            style={{
-                              ...buttonStyle,
-                              backgroundColor: '#4e6b35',
-                              color: 'white',
-                              opacity: loading ? 0.7 : 1
-                            }}
-                          >
-                            {loading ? 'Clocking In…' : 'Admin'}
-                          </button>
-                        </div>
-                      </>
+                      <ClockInMenu loading={loading} onClockIn={handleClockInClick} />
                     ) : (
-                      <>
-                        <button
-                          onClick={handleBackToClockIn}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: '#4b5563',
-                            fontSize: '14px',
-                            cursor: 'pointer',
-                            marginBottom: '16px',
-                            padding: '0 12px 0 0', minHeight: '44px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px'
-                          }}
-                        >
-                          ← Back
-                        </button>
-                        <h2 style={{
-                          textAlign: 'center',
-                          fontSize: '24px',
-                          fontWeight: 700,
-                          color: '#111827',
-                          marginBottom: '24px'
-                        }}>
-                          Select Student
-                        </h2>
-                        <div style={{
-                          position: 'relative',
-                          marginBottom: '16px'
-                        }}>
-                          <span style={{
-                            position: 'absolute',
-                            left: '14px',
-                            top: '50%',
-                            transform: 'translateY(-50%)',
-                            color: '#6b7280',
-                            display: 'flex',
-                            pointerEvents: 'none'
-                          }}>
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                              <circle cx="11" cy="11" r="7" />
-                              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                            </svg>
-                          </span>
-                          <input
-                            type="text"
-                            value={studentSearch}
-                            onChange={(e) => setStudentSearch(e.target.value)}
-                            placeholder="Search students..."
-                            aria-label="Search students"
-                            autoFocus
-                            style={{
-                              width: '100%',
-                              padding: '14px 16px 14px 42px',
-                              border: '2px solid #4e6b35',
-                              borderRadius: '12px',
-                              fontSize: '17px',
-                              boxSizing: 'border-box',
-                              outline: 'none',
-                              backgroundColor: '#f9fafb'
-                            }}
-                          />
-                        </div>
-                        {(() => {
-                          const filtered = students
-                            .filter(student => student.name.toLowerCase().includes(studentSearch.toLowerCase()));
-                          const recentSet = new Set(recentStudentIds);
-                          const recentFiltered = recentStudentIds
-                            .map(id => filtered.find(s => s.id === id))
-                            .filter(Boolean);
-                          const otherFiltered = filtered.filter(s => !recentSet.has(s.id));
-                          const showRecentLabel = recentFiltered.length > 0 && !studentSearch;
-                          return (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
-                              {showRecentLabel && (
-                                <div style={{ fontSize: '12px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px 4px 0' }}>
-                                  Recent
-                                </div>
-                              )}
-                              {recentFiltered.map((student) => (
-                                <button
-                                  key={student.id}
-                                  onClick={() => handleStudentSelect(student)}
-                                  disabled={loading}
-                                  style={{
-                                    width: '100%',
-                                    padding: '16px 20px',
-                                    textAlign: 'left',
-                                    backgroundColor: showRecentLabel ? '#f0fdf4' : 'white',
-                                    border: showRecentLabel ? '1px solid #bbf7d0' : '1px solid #e5e7eb',
-                                    borderRadius: '12px',
-                                    cursor: 'pointer',
-                                    fontSize: '16px',
-                                    fontWeight: 500,
-                                    transition: 'all 0.15s'
-                                  }}
-                                >
-                                  {student.name}
-                                </button>
-                              ))}
-                              {showRecentLabel && otherFiltered.length > 0 && (
-                                <div style={{ fontSize: '12px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px', padding: '8px 4px 0' }}>
-                                  All Students
-                                </div>
-                              )}
-                              {otherFiltered.map((student) => (
-                                <button
-                                  key={student.id}
-                                  onClick={() => handleStudentSelect(student)}
-                                  disabled={loading}
-                                  style={{
-                                    width: '100%',
-                                    padding: '16px 20px',
-                                    textAlign: 'left',
-                                    backgroundColor: 'white',
-                                    border: '1px solid #e5e7eb',
-                                    borderRadius: '12px',
-                                    cursor: 'pointer',
-                                    fontSize: '16px',
-                                    fontWeight: 500,
-                                    transition: 'all 0.15s'
-                                  }}
-                                >
-                                  {student.name}
-                                </button>
-                              ))}
-                              {filtered.length === 0 && (
-                                <div style={{ textAlign: 'center', color: '#6b7280', padding: '16px', fontSize: '14px' }}>
-                                  No students match "{studentSearch}"
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()}
-                        <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid #e5e7eb' }}>
-                          <button
-                            // This only renders while currentView is already
-                            // 'studentSelect' — resetting it to 'clockIn'
-                            // here (as this used to) meant closing the Add
-                            // Student modal dropped staff all the way back
-                            // to the main dashboard mid-flow instead of the
-                            // student picker they were just on, forcing an
-                            // extra "Tutoring" click and re-search to find
-                            // the student they just added.
-                            onClick={() => setShowAddStudentModal(true)}
-                            style={{ width: '100%', padding: '12px', background: 'none', border: 'none', color: '#4e6b35', fontWeight: 500, cursor: 'pointer', fontSize: '15px' }}
-                          >
-                            + Add New Student
-                          </button>
-                        </div>
-                      </>
+                      <StudentSelect
+                      students={students}
+                      recentStudentIds={recentStudentIds}
+                      studentSearch={studentSearch}
+                      setStudentSearch={setStudentSearch}
+                      loading={loading}
+                      onBack={handleBackToClockIn}
+                      onSelect={handleStudentSelect}
+                      // This only renders while currentView is already
+                      // 'studentSelect' — resetting it to 'clockIn' here
+                      // would drop staff back to the main dashboard mid-flow.
+                      onAddStudent={() => setShowAddStudentModal(true)}
+                      />
                     )}
                   </div>
                 ) : (
-                  <div style={{ textAlign: 'center' }}>
-                    <div style={{
-                      width: '96px',
-                      height: '96px',
-                      margin: '0 auto 24px',
-                      borderRadius: '50%',
-                      backgroundColor: 'rgba(143, 188, 63, 0.2)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}>
-                      <div style={{
-                        width: '16px',
-                        height: '16px',
-                        borderRadius: '50%',
-                        backgroundColor: '#6b8e23',
-                        animation: 'pulse 2s infinite'
-                      }} />
-                    </div>
-                    <h2 style={{ fontSize: '24px', fontWeight: 600, color: '#111827', marginBottom: '8px' }}>
-                      Session in Progress
-                    </h2>
-                    <p style={{ color: '#6b7280', textTransform: 'capitalize', marginBottom: '4px' }}>
-                      {activeEntry.type}{activeEntry.studentName && ` with ${activeEntry.studentName}`}
-                    </p>
-                    <p style={{ color: '#6b7280', fontSize: '14px', marginBottom: '32px' }}>
-                      Started at {format(new Date(activeEntry.clockIn), 'h:mm a')}
-                    </p>
-                    <button
-                      onClick={() => setShowClockOutConfirm(true)}
-                      disabled={loading}
-                      style={{
-                        ...buttonStyle,
-                        backgroundColor: '#dc2626',
-                        color: 'white',
-                        opacity: loading ? 0.7 : 1
-                      }}
-                    >
-                      {loading ? 'Please Wait…' : 'Clock Out'}
-                    </button>
-
-                    <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid #e5e7eb' }}>
-                      <p style={{ color: '#6b7280', fontSize: '14px', marginBottom: '12px' }}>
-                        or switch to
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {[
-                          { type: 'tutoring', color: '#4e6b35' },
-                          { type: 'teaching', color: '#4e6b35' },
-                          { type: 'admin', color: '#4e6b35' }
-                        ].filter(t => t.type !== activeEntry.type).map(t => (
-                          <button
-                            key={t.type}
-                            onClick={() => handleSwitchType(t.type)}
-                            disabled={loading}
-                            style={{
-                              ...buttonStyle,
-                              backgroundColor: t.color,
-                              color: 'white',
-                              opacity: loading ? 0.7 : 1
-                            }}
-                          >
-                            {loading ? 'Please Wait…' : t.type.charAt(0).toUpperCase() + t.type.slice(1)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                  <SessionView
+                    activeEntry={activeEntry}
+                    loading={loading}
+                    onClockOut={() => setShowClockOutConfirm(true)}
+                    onSwitch={handleSwitchType}
+                  />
                 )}
               </div>
             </div>
@@ -1367,524 +1014,68 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       </div>
 
       {/* Modals */}
-      <Modal isOpen={showAddStudentModal} onClose={handleCloseAddStudentModal} title="Add New Student" size="sm">
-        <form onSubmit={handleAddStudent}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
-            <div>
-              <label htmlFor="new-student-first-name" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>First Name *</label>
-              <input
-                id="new-student-first-name"
-                type="text"
-                value={newStudentFirstName}
-                onChange={(e) => setNewStudentFirstName(e.target.value)}
-                placeholder="First name"
-                autoFocus
-                style={{ width: '100%', padding: '12px 16px', border: '1px solid #d1d5db', borderRadius: '12px', fontSize: '16px', boxSizing: 'border-box' }}
-              />
-            </div>
-            <div>
-              <label htmlFor="new-student-last-name" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>Last Name *</label>
-              <input
-                id="new-student-last-name"
-                type="text"
-                value={newStudentLastName}
-                onChange={(e) => setNewStudentLastName(e.target.value)}
-                placeholder="Last name"
-                style={{ width: '100%', padding: '12px 16px', border: '1px solid #d1d5db', borderRadius: '12px', fontSize: '16px', boxSizing: 'border-box' }}
-              />
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: '12px' }}>
-            <button type="button" disabled={addingStudent} onClick={handleCloseAddStudentModal} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: addingStudent ? 'default' : 'pointer', opacity: addingStudent ? 0.6 : 1 }}>Cancel</button>
-            <button type="submit" disabled={addingStudent || !newStudentFirstName.trim() || !newStudentLastName.trim()} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: addingStudent ? 'default' : 'pointer', opacity: (addingStudent || !newStudentFirstName.trim() || !newStudentLastName.trim()) ? 0.5 : 1 }}>{addingStudent ? 'Adding…' : 'Add'}</button>
-          </div>
-        </form>
-      </Modal>
+      <AddStudentModal
+        isOpen={showAddStudentModal}
+        onClose={handleCloseAddStudentModal}
+        onSubmit={handleAddStudent}
+        firstName={newStudentFirstName}
+        setFirstName={setNewStudentFirstName}
+        lastName={newStudentLastName}
+        setLastName={setNewStudentLastName}
+        adding={addingStudent}
+      />
 
-      <Modal
+      <SessionNotesModal
         isOpen={showNotesModal}
         onClose={handleCloseNotesModal}
-        title="Session Notes"
-        size="md"
-      >
-        {activeEntry && (
-          <p style={{ fontSize: '14px', color: '#6b7280', marginBottom: '16px' }}>
-            {activeEntry.type === 'tutoring'
-              ? `Add notes about your tutoring session with ${activeEntry.studentName}`
-              : `Add notes about your ${activeEntry.type} session`}
-          </p>
-        )}
-        <textarea
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="What did you work on today? (optional)"
-          rows="4"
-          style={{ width: '100%', padding: '12px 16px', border: '1px solid #d1d5db', borderRadius: '12px', fontSize: '16px', marginBottom: '24px', resize: 'none', boxSizing: 'border-box' }}
-        />
-        <div style={{ display: 'flex', gap: '12px' }}>
-          <button
-            disabled={loading}
-            onClick={async () => {
-              setShowNotesModal(false);
-              setNotes('');
-              if (activeEntry) {
-                const switchMatch = clockInType?.match(/^switchTo(\w+)$/);
-                if (switchMatch) {
-                  if (clockInInFlightRef.current) return;
-                  clockInInFlightRef.current = true;
-                  const targetType = switchMatch[1].toLowerCase();
-                  setLoading(true);
-                  try {
-                    if (targetType === 'tutoring') {
-                      await clockOut(activeEntry.id, null);
-                      setActiveEntry(null);
-                      setClockInType('tutoring');
-                      setCurrentView('studentSelect');
-                    } else {
-                      await clockOut(activeEntry.id, null);
-                      // Clear immediately: if clockIn below fails, the UI
-                      // shouldn't keep showing a session Firestore already closed.
-                      setActiveEntry(null);
-                      await loadMyEntries();
-                      const entry = await clockIn(user.id, user.name, targetType, null, null, null);
-                      setActiveEntry(entry);
-                      await loadMyEntries();
-                      setClockInType(null);
-                    }
-                  } catch (err) {
-                    setError(err.message);
-                  } finally {
-                    setLoading(false);
-                    clockInInFlightRef.current = false;
-                  }
-                } else {
-                  // Skip notes but still clock out
-                  handleClockOutWithNotes(null);
-                }
-              }
-            }}
-            style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: 'pointer' }}
-          >
-            Skip
-          </button>
-          <button
-            disabled={loading}
-            onClick={handleNotesSubmit}
-            style={{
-              flex: 1,
-              padding: '12px',
-              border: 'none',
-              borderRadius: '12px',
-              backgroundColor: clockInType?.startsWith('switchTo') ? (
-                clockInType === 'switchToTutoring' ? '#4e6b35' : clockInType === 'switchToAdmin' ? '#4b5563' : '#6b8e23'
-              ) : '#dc2626',
-              color: 'white',
-              cursor: 'pointer'
-            }}
-          >
-            {clockInType?.startsWith('switchTo')
-              ? `Switch to ${clockInType.replace('switchTo', '').replace(/^./, c => c.toUpperCase()).replace(/([a-z])([A-Z])/g, '$1 $2')}`
-              : 'Clock Out'}
-          </button>
-        </div>
-      </Modal>
+        activeEntry={activeEntry}
+        notes={notes}
+        setNotes={setNotes}
+        clockInType={clockInType}
+        loading={loading}
+        onSkip={handleSkipNotes}
+        onSubmit={handleNotesSubmit}
+      />
 
-      <Modal isOpen={showEditModal} onClose={handleCloseVerifyEntryModal} title="Verify Time Entry" size="md">
-        <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: '#fefce8', border: '1px solid #fde68a', borderRadius: '12px' }}>
-          <p style={{ color: '#92400e', fontWeight: 500 }}>
-            {activeEntry ? getAutoClockOutMessage(activeEntry) : 'You were automatically clocked out.'}
-          </p>
-        </div>
-        <p style={{ marginBottom: '16px', fontSize: '13px', color: '#6b7280' }}>
-          No admin available right now? You can sign out and verify this the next time you log in.
-        </p>
-        {activeEntry && (
-          <div style={{ marginBottom: '24px', fontSize: '14px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6' }}>
-              <span style={{ color: '#6b7280' }}>Type</span>
-              <span style={{ fontWeight: 500, textTransform: 'capitalize' }}>{activeEntry.type}</span>
-            </div>
-            {activeEntry.studentName && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6' }}>
-                <span style={{ color: '#6b7280' }}>Student</span>
-                <span style={{ fontWeight: 500 }}>{activeEntry.studentName}</span>
-              </div>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6' }}>
-              <span style={{ color: '#6b7280' }}>Clock In</span>
-              <span style={{ fontWeight: 500 }}>{format(new Date(activeEntry.clockIn), 'h:mm a')}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6' }}>
-              <span style={{ color: '#6b7280' }}>Clock Out</span>
-              <span style={{ fontWeight: 500 }}>{format(new Date(activeEntry.clockOut), 'h:mm a')}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0' }}>
-              <span style={{ color: '#6b7280' }}>Total Hours</span>
-              <span style={{ fontWeight: 500 }}>{activeEntry.totalHours}h</span>
-            </div>
-          </div>
-        )}
-        <form onSubmit={handleEditSubmit}>
-          <textarea
-            value={editComment}
-            onChange={(e) => setEditComment(e.target.value)}
-            placeholder="Add a comment (required)"
-            rows="3"
-            required
-            style={{ width: '100%', padding: '12px 16px', border: '1px solid #d1d5db', borderRadius: '12px', fontSize: '16px', marginBottom: '16px', resize: 'none', boxSizing: 'border-box' }}
-          />
-          <button type="submit" disabled={editSubmitting} style={{ width: '100%', padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: editSubmitting ? 'default' : 'pointer', fontWeight: 500, opacity: editSubmitting ? 0.6 : 1 }}>{editSubmitting ? 'Saving…' : 'Confirm Time Entry'}</button>
-        </form>
-        <button
-          type="button"
-          onClick={handleCloseVerifyEntryModal}
-          style={{ width: '100%', marginTop: '12px', padding: '12px', border: 'none', background: 'none', color: '#6b7280', cursor: 'pointer', fontWeight: 500 }}
-        >
-          Sign Out
-        </button>
-      </Modal>
+      <VerifyEntryModal
+        isOpen={showEditModal}
+        onClose={handleCloseVerifyEntryModal}
+        activeEntry={activeEntry}
+        message={activeEntry ? getAutoClockOutMessage(activeEntry) : 'You were automatically clocked out.'}
+        comment={editComment}
+        setComment={setEditComment}
+        onSubmit={handleEditSubmit}
+        submitting={editSubmitting}
+      />
 
       <Modal isOpen={showAdminPinModal} onClose={() => setShowAdminPinModal(false)} title="Admin PIN Required" size="sm">
         <PINPad onComplete={handleAdminPinSubmit} variant="kiosk" disabled={adminPinChecking} />
       </Modal>
 
       {/* Clock Out Confirmation Modal */}
-      <Modal isOpen={showClockOutConfirm} onClose={() => setShowClockOutConfirm(false)} title="Clock Out" size="sm">
-        <p style={{ color: '#6b7280', marginBottom: '24px', textAlign: 'center' }}>
-          Are you sure you want to clock out?
-        </p>
-        {activeEntry && (
-          <div style={{
-            marginBottom: '24px',
-            padding: '16px',
-            backgroundColor: '#f9fafb',
-            borderRadius: '12px',
-            textAlign: 'center'
-          }}>
-            <div style={{ fontSize: '24px', fontWeight: 600, fontFamily: 'monospace', color: '#111827' }}>
-              {getElapsedTime()}
-            </div>
-            <div style={{ fontSize: '14px', color: '#6b7280', marginTop: '4px', textTransform: 'capitalize' }}>
-              {activeEntry.type}{activeEntry.studentName && ` with ${activeEntry.studentName}`}
-            </div>
-          </div>
-        )}
-        <div style={{ display: 'flex', gap: '12px' }}>
-          <button
-            onClick={() => setShowClockOutConfirm(false)}
-            style={{
-              flex: 1,
-              padding: '14px',
-              border: '1px solid #d1d5db',
-              borderRadius: '12px',
-              background: 'white',
-              cursor: 'pointer',
-              fontSize: '16px',
-              fontWeight: 500
-            }}
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleClockOut}
-            style={{
-              flex: 1,
-              padding: '14px',
-              border: 'none',
-              borderRadius: '12px',
-              backgroundColor: '#dc2626',
-              color: 'white',
-              cursor: 'pointer',
-              fontSize: '16px',
-              fontWeight: 600
-            }}
-          >
-            Clock Out
-          </button>
-        </div>
-      </Modal>
+      <ClockOutConfirmModal
+        isOpen={showClockOutConfirm}
+        onClose={() => setShowClockOutConfirm(false)}
+        onConfirm={handleClockOut}
+        activeEntry={activeEntry}
+        elapsed={getElapsedTime()}
+      />
 
       {/* Logout Warning Modal */}
       {showLogoutWarning && (
-        <div role="alertdialog" aria-modal="true" aria-labelledby="logout-warning-title" aria-describedby="logout-warning-desc" style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000
-        }}>
-          <div style={{
-            backgroundColor: 'white',
-            borderRadius: '20px',
-            padding: '32px',
-            textAlign: 'center',
-            maxWidth: '320px',
-            width: '90%',
-            boxShadow: '0 20px 40px rgba(0,0,0,0.2)'
-          }}>
-            <div style={{
-              width: '80px',
-              height: '80px',
-              margin: '0 auto 20px',
-              borderRadius: '50%',
-              backgroundColor: '#fef3c7',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <span aria-hidden="true" style={{ fontSize: '36px', fontWeight: 700, color: '#b45309' }}>
-                {logoutCountdown}
-              </span>
-            </div>
-            <h3 id="logout-warning-title" style={{
-              fontSize: '20px',
-              fontWeight: 600,
-              color: '#111827',
-              marginBottom: '8px'
-            }}>
-              Returning To Login Soon
-            </h3>
-            <p id="logout-warning-desc" style={{
-              fontSize: '14px',
-              color: '#4b5563',
-              marginBottom: '24px'
-            }}>
-              This screen will return to the PIN page in {logoutCountdown} second{logoutCountdown !== 1 ? 's' : ''}. Your time entry will stay active until you clock out.
-            </p>
-            {/* Announce only at 10s, 5s and 0-1s rather than every tick */}
-            <span
-              aria-live="polite"
-              style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}
-            >
-              {[10, 5, 1, 0].includes(logoutCountdown) ? `${logoutCountdown} second${logoutCountdown !== 1 ? 's' : ''} until this screen returns to the PIN page` : ''}
-            </span>
-            <button
-              onClick={handleStaySignedIn}
-              autoFocus
-              style={{
-                width: '100%',
-                padding: '14px 24px',
-                backgroundColor: '#4e6b35',
-                color: 'white',
-                border: 'none',
-                borderRadius: '12px',
-                fontSize: '16px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              Stay Signed In
-            </button>
-          </div>
-        </div>
+        <LogoutWarning secondsLeft={logoutCountdown} onStay={handleStaySignedIn} />
       )}
 
       {/* Mobile Bottom Nav */}
       {isMobile && (
-        <div style={{
-          position: 'fixed',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          backgroundColor: 'white',
-          borderTop: '1px solid #e5e7eb',
-          display: 'flex',
-          justifyContent: 'space-around',
-          padding: '8px 0',
-          paddingBottom: 'max(8px, env(safe-area-inset-bottom))',
-          zIndex: 50
-        }}>
-          <button
-            onClick={() => setCurrentView('clockIn')}
-            style={{
-              flex: 1,
-              background: 'none',
-              border: 'none',
-              padding: '8px 4px',
-              cursor: 'pointer',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '2px',
-              color: currentView === 'clockIn' || currentView === 'studentSelect' ? '#4e6b35' : '#6b7280'
-            }}
-          >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="12 6 12 12 16 14" />
-            </svg>
-            <span style={{ fontSize: '11px', fontWeight: 500 }}>Clock</span>
-          </button>
-          <button
-            onClick={() => setCurrentView('payPeriod')}
-            style={{
-              flex: 1,
-              background: 'none',
-              border: 'none',
-              padding: '8px 4px',
-              cursor: 'pointer',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '2px',
-              color: currentView === 'payPeriod' ? '#4e6b35' : '#6b7280'
-            }}
-          >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-            </svg>
-            <span style={{ fontSize: '11px', fontWeight: 500 }}>Pay Period</span>
-          </button>
-          <button
-            onClick={() => setCurrentView('calendar')}
-            style={{
-              flex: 1,
-              background: 'none',
-              border: 'none',
-              padding: '8px 4px',
-              cursor: 'pointer',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '2px',
-              color: currentView === 'calendar' ? '#4e6b35' : '#6b7280'
-            }}
-          >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-              <line x1="10" y1="4" x2="10" y2="22" />
-            </svg>
-            <span style={{ fontSize: '11px', fontWeight: 500 }}>Calendar</span>
-          </button>
-          <button
-            onClick={() => setCurrentView('floorplan')}
-            style={{
-              flex: 1,
-              background: 'none',
-              border: 'none',
-              padding: '8px 4px',
-              cursor: 'pointer',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '2px',
-              color: currentView === 'floorplan' ? '#4e6b35' : '#6b7280'
-            }}
-          >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M3 7h18" />
-              <path d="M6 3h12" />
-              <path d="M6 11h12" />
-              <path d="M10 15h8" />
-              <path d="M10 19h8" />
-              <path d="M6 15v4" />
-            </svg>
-            <span style={{ fontSize: '11px', fontWeight: 500 }}>Rooms</span>
-          </button>
-          <button
-            onClick={onViewSchedule}
-            style={{
-              flex: 1,
-              background: 'none',
-              border: 'none',
-              padding: '8px 4px',
-              cursor: 'pointer',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '2px',
-              color: '#6b7280'
-            }}
-          >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-              <circle cx="8" cy="15" r="1.5" />
-              <circle cx="16" cy="15" r="1.5" />
-            </svg>
-            <span style={{ fontSize: '11px', fontWeight: 500 }}>Schedule</span>
-          </button>
-          {user.isTutor && (
-            <button
-              onClick={() => setCurrentView('availability')}
-              style={{
-                flex: 1,
-                background: 'none',
-                border: 'none',
-                padding: '8px 4px',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '2px',
-                color: currentView === 'availability' ? '#4e6b35' : '#6b7280'
-              }}
-            >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                <line x1="3" y1="10" x2="21" y2="10" />
-                <line x1="8" y1="14" x2="8" y2="14" strokeLinecap="round" />
-                <line x1="12" y1="14" x2="12" y2="14" strokeLinecap="round" />
-                <line x1="16" y1="14" x2="16" y2="14" strokeLinecap="round" />
-              </svg>
-              <span style={{ fontSize: '11px', fontWeight: 500 }}>Availability</span>
-            </button>
-          )}
-          {isAdmin(user) && (
-            <button
-              onClick={onViewAdmin}
-              style={{
-                flex: 1,
-                background: 'none',
-                border: 'none',
-                padding: '8px 4px',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '2px',
-                color: '#6b7280'
-              }}
-            >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-              <span style={{ fontSize: '11px', fontWeight: 500 }}>Admin</span>
-            </button>
-          )}
-          {isAdmin(user) && (
-            <button
-              onClick={onViewClientIntake}
-              style={{
-                flex: 1,
-                background: 'none',
-                border: 'none',
-                padding: '8px 4px',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '2px',
-                color: '#6b7280'
-              }}
-            >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
-              </svg>
-              <span style={{ fontSize: '11px', fontWeight: 500 }}>Intake</span>
-            </button>
-          )}
-        </div>
+        <MobileBottomNav
+          user={user}
+          currentView={currentView}
+          setCurrentView={setCurrentView}
+          onViewSchedule={onViewSchedule}
+          onViewAdmin={onViewAdmin}
+          onViewClientIntake={onViewClientIntake}
+        />
       )}
 
       <style>{`
