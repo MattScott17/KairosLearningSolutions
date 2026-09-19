@@ -13,8 +13,8 @@ const NAV_CSS = `
 
 const sideButtonStyle = {
   width: '100%',
-  minHeight: '48px',
-  padding: '12px 16px',
+  minHeight: '44px',
+  padding: '10px 16px',
   backgroundColor: 'rgba(255,255,255,0.1)',
   color: 'white',
   border: 'none',
@@ -23,7 +23,7 @@ const sideButtonStyle = {
   fontWeight: 500,
   fontFamily: 'inherit',
   cursor: 'pointer',
-  marginBottom: '10px',
+  marginBottom: '8px',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -51,7 +51,7 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewCl
       height: '100vh',
       backgroundColor: '#4e6b35',
       color: 'white',
-      padding: '24px 20px',
+      padding: '16px 20px',
       display: 'flex',
       flexDirection: 'column',
       flexShrink: 0,
@@ -64,14 +64,14 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewCl
           {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
         </div>
         <div style={{ marginTop: '4px', display: 'flex', alignItems: 'baseline' }}>
-          <span style={{ fontSize: '60px', fontWeight: 300, letterSpacing: '-2px' }}>
+          <span style={{ fontSize: '48px', fontWeight: 300, letterSpacing: '-2px' }}>
             {hour % 12 || 12}:{minute}
           </span>
           <span style={{ fontSize: '24px', marginLeft: '8px', opacity: 0.8 }}>
             {hour >= 12 ? 'pm' : 'am'}
           </span>
         </div>
-        <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+        <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
           <div style={{ fontSize: '12px', opacity: 0.7, marginBottom: '4px' }}>Pay Period</div>
           <div style={{ fontSize: '16px', fontWeight: 500 }}>
             {format(payPeriod.start, 'MMM d')} - {format(addDays(payPeriod.end, -1), 'MMM d')}
@@ -82,8 +82,8 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewCl
       <nav
         aria-label="Admin sections"
         style={{
-          flex: 1, minHeight: 0, overflowY: 'auto', margin: '16px 0',
-          padding: '16px 0', borderTop: '1px solid rgba(255,255,255,0.2)', borderBottom: '1px solid rgba(255,255,255,0.2)',
+          flex: 1, minHeight: 0, overflowY: 'auto', margin: '12px 0',
+          padding: '12px 0', borderTop: '1px solid rgba(255,255,255,0.2)', borderBottom: '1px solid rgba(255,255,255,0.2)',
           display: 'flex', flexDirection: 'column', gap: '4px'
         }}
       >
@@ -98,8 +98,8 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewCl
               onClick={() => onNavigate(section.id)}
               style={{
                 width: '100%',
-                minHeight: '44px',
-                padding: '10px 16px',
+                minHeight: '42px',
+                padding: '8px 16px',
                 textAlign: 'left',
                 fontSize: '15px',
                 fontWeight: active ? 700 : 500,

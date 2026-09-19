@@ -89,7 +89,7 @@ const EmployeeEntriesCard = ({ group, expanded, onToggle, onEditEntry }) => {
         <div style={{ minWidth: 0 }}>
           <h3 style={{ fontSize: '18px', fontWeight: 600, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.name}</h3>
           <p style={{ fontSize: '14px', opacity: 0.8, margin: '4px 0 0' }}>
-            {totalHours.toFixed(2)} hours ({group.entries.length} entries)
+            {totalHours.toFixed(2)} hours ({group.entries.length} {group.entries.length === 1 ? 'entry' : 'entries'})
           </p>
         </div>
         <svg

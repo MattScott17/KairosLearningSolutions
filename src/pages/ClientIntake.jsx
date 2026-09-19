@@ -161,6 +161,9 @@ const ClientIntake = ({ user, onBack }) => {
   const { isMobile, isTablet } = useBreakpoint();
   // Touch targets: shared Button md (44px) on tablets/phones, sm on desktop.
   const btnSize = isTablet ? 'md' : 'sm';
+  // On desktop the two script cards share one sticky card container, so they
+  // drop their own chrome (the container supplies radius/shadow/background).
+  const stickyCard = isTablet ? cardStyle : { ...cardStyle, border: 'none', boxShadow: 'none', borderRadius: 0, backgroundColor: 'transparent' };
   // Phones show one pipeline status at a time; the phone script can collapse.
   const [statusView, setStatusView] = useState('new');
   const [scriptOpen, setScriptOpen] = useState(true);
@@ -1083,16 +1086,22 @@ const ClientIntake = ({ user, onBack }) => {
         <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div style={{
             flex: '1 1 380px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '20px',
             // Desktop: keep the script/checklist in view while the staffer
-            // scrolls the pipeline mid-call. Narrow screens use the
-            // collapsible script section instead.
-            ...(!isTablet ? { position: 'sticky', top: '16px', maxHeight: 'calc(100vh - 32px)', overflowY: 'auto', alignSelf: 'flex-start' } : {}),
+            // scrolls the pipeline mid-call. The card look (radius, shadow,
+            // background) lives on this container with overflow hidden; the
+            // inner body scrolls, so the card never looks clipped.
+            ...(!isTablet
+              ? { position: 'sticky', top: '16px', alignSelf: 'flex-start', overflow: 'hidden', borderRadius: '12px', backgroundColor: 'white', boxShadow: cardStyle.boxShadow }
+              : {}),
             ...(isMobile ? { flexBasis: '100%' } : {})
           }}>
-            <div style={cardStyle}>
+          <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: isTablet ? '20px' : 0,
+            ...(!isTablet ? { maxHeight: 'calc(100vh - 32px)', overflowY: 'auto' } : {})
+          }}>
+            <div style={stickyCard}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: (!isTablet || scriptOpen) ? '12px' : 0 }}>
                 <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0 }}>Phone Script</h3>
                 <div style={{ display: 'flex', gap: '8px' }}>
@@ -1143,7 +1152,7 @@ const ClientIntake = ({ user, onBack }) => {
               )}
             </div>
 
-            <div style={cardStyle}>
+            <div style={isTablet ? stickyCard : { ...stickyCard, borderTop: '1px solid #e5e7eb' }}>
               <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 12px' }}>What To Do</h3>
               <ol style={{ margin: 0, paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {OPERATIONS_CHECKLIST.map((step, idx) => (
@@ -1151,6 +1160,7 @@ const ClientIntake = ({ user, onBack }) => {
                 ))}
               </ol>
             </div>
+          </div>
           </div>
 
           <div style={{ ...cardStyle, flex: '1 1 420px' }}>

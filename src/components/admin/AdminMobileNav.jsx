@@ -7,17 +7,24 @@ const fade = (side) => ({
   top: 0,
   bottom: 0,
   [side]: 0,
-  width: '28px',
+  width: '56px',
   pointerEvents: 'none',
-  background: `linear-gradient(to ${side === 'right' ? 'right' : 'left'}, rgba(255,255,255,0), #ffffff 85%)`,
+  background: `linear-gradient(to ${side === 'right' ? 'right' : 'left'}, rgba(255,255,255,0), #ffffff 62%)`,
   display: 'flex',
   alignItems: 'center',
   justifyContent: side === 'right' ? 'flex-end' : 'flex-start',
+  boxSizing: 'border-box',
   color: '#6b7280',
-  fontSize: '18px',
+  fontSize: '22px',
   fontWeight: 700,
-  padding: '0 4px'
+  padding: '0 8px'
 });
+
+const chevron = {
+  width: '26px', height: '26px', borderRadius: '50%', backgroundColor: 'white', border: '1px solid #d1d5db',
+  boxShadow: '0 1px 3px rgba(0,0,0,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+  color: '#374151', fontSize: '18px', lineHeight: 1, paddingBottom: '2px'
+};
 
 // Phone/small-tablet navigation: compact green header (Back + title + pay
 // period) and a horizontally scrollable strip of ALL sections. Fades with a
@@ -81,7 +88,7 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack }) => {
           ref={scrollRef}
           onScroll={measure}
           aria-label="Admin sections"
-          style={{ display: 'flex', gap: '6px', overflowX: 'auto', padding: '8px 16px', scrollbarWidth: 'none' }}
+          style={{ display: 'flex', gap: '6px', overflowX: 'auto', padding: '8px 16px', scrollbarWidth: 'none', scrollSnapType: 'x proximity', scrollPaddingLeft: '16px', scrollPaddingRight: '56px' }}
         >
           {ADMIN_SECTIONS.map((section) => {
             const active = activeTab === section.id;
@@ -95,7 +102,7 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack }) => {
                   padding: '8px 16px', minHeight: '44px', borderRadius: '8px', border: 'none', fontSize: '14px',
                   fontWeight: active ? 700 : 500, fontFamily: 'inherit', cursor: 'pointer',
                   backgroundColor: active ? '#4e6b35' : '#f3f4f6', color: active ? 'white' : '#4b5563',
-                  whiteSpace: 'nowrap', flexShrink: 0
+                  whiteSpace: 'nowrap', flexShrink: 0, scrollSnapAlign: 'start'
                 }}
               >
                 {section.label}
@@ -103,8 +110,8 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack }) => {
             );
           })}
         </nav>
-        {edges.left && <div style={fade('left')} aria-hidden="true">‹</div>}
-        {edges.right && <div style={fade('right')} aria-hidden="true">›</div>}
+        {edges.left && <div style={fade('left')} aria-hidden="true"><span style={chevron}>‹</span></div>}
+        {edges.right && <div style={fade('right')} aria-hidden="true"><span style={chevron}>›</span></div>}
       </div>
     </div>
   );

@@ -249,8 +249,9 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
                     gap: '6px',
                     padding: '4px 4px 4px 12px',
                     borderRadius: '999px',
-                    backgroundColor: '#f0fdf4',
-                    color: '#16a34a',
+                    backgroundColor: '#f0f5e8',
+                    border: '1px solid #d5e3c0',
+                    color: '#3d5429',
                     fontSize: '13px',
                     fontWeight: 600
                   }}
@@ -260,7 +261,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
                     type="button"
                     onClick={() => setTutorSubjects((prev) => prev.filter((s) => s !== subject))}
                     style={{
-                      background: 'none', border: 'none', cursor: 'pointer', color: '#16a34a', fontWeight: 700,
+                      background: 'none', border: 'none', cursor: 'pointer', color: '#3d5429', fontWeight: 700,
                       lineHeight: 1, fontSize: '16px', minWidth: touch ? '36px' : '28px', minHeight: touch ? '36px' : '28px'
                     }}
                     aria-label={`Remove ${subject}`}
