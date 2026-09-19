@@ -267,13 +267,14 @@ const chunkArray = (items, size) => {
   return chunks;
 };
 
+const resolveAppTimezone = (settingsData) => {
+  const rawTimezone = settingsData?.timezone || DEFAULT_TIMEZONE;
+  return DateTime.now().setZone(rawTimezone).isValid ? rawTimezone : DEFAULT_TIMEZONE;
+};
+
 const getAppTimezone = async () => {
   const settingsSnap = await getSettingsRef().get();
-  const rawTimezone = settingsSnap.exists && settingsSnap.data().timezone
-    ? settingsSnap.data().timezone
-    : DEFAULT_TIMEZONE;
-
-  return DateTime.now().setZone(rawTimezone).isValid ? rawTimezone : DEFAULT_TIMEZONE;
+  return resolveAppTimezone(settingsSnap.exists ? settingsSnap.data() : null);
 };
 
 const getAutoClockOutDetails = (clockInISO, timezone) => {
@@ -397,14 +398,17 @@ const assertPinAttemptsAllowed = async (baseKey, pin) => {
 const recordPinAttemptResult = async (baseKey, pin, succeeded) => {
   const pinRef = db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:pin:${pin}`));
 
+  // A success just resets the counter to a constant, so it needs no
+  // read-modify-write transaction — a plain set saves a round trip on every
+  // login.
+  if (succeeded) {
+    await pinRef.set({ count: 0, lockedUntil: 0, updatedAt: Date.now() });
+    return;
+  }
+
   await db.runTransaction(async (transaction) => {
     const snap = await transaction.get(pinRef);
     const state = snap.exists ? snap.data() : { count: 0, lockedUntil: 0 };
-
-    if (succeeded) {
-      transaction.set(pinRef, { count: 0, lockedUntil: 0, updatedAt: Date.now() });
-      return;
-    }
 
     const count = (state.count || 0) + 1;
     const lockedUntil = count >= MAX_PIN_ATTEMPTS
@@ -483,17 +487,24 @@ const recordCreateAccountAttempt = async (rateLimitKey) => {
 // app), so the PIN itself must never live there — the pins collection is
 // Cloud-Functions-only (denied to clients in firestore.rules), keeping PINs
 // out of reach even though usernames/roles stay visible.
-const getUserByPin = async (pin, { requireOwner = false, rateLimitKey = null } = {}) => {
+//
+// `recordSuccess: false` lets a caller that has its own follow-up write (e.g.
+// loginWithPin's session activation) run the success bookkeeping concurrently
+// with it instead of serially before it; the caller then owns calling
+// recordPinAttemptResult(rateLimitKey, pin, true).
+const getUserByPin = async (pin, { requireOwner = false, rateLimitKey = null, recordSuccess = true } = {}) => {
   const trimmedPin = String(pin || '').trim();
   if (!trimmedPin) {
     throw new HttpsError('invalid-argument', 'PIN is required.');
   }
 
-  if (rateLimitKey) {
-    await assertPinAttemptsAllowed(rateLimitKey, trimmedPin);
-  }
-
-  const pinSnap = await db.collection(PINS_COLLECTION).doc(trimmedPin).get();
+  // The lockout check and the pin lookup are independent reads — run them
+  // together. A locked-out caller still gets the lockout error (the lookup
+  // result is simply discarded).
+  const [, pinSnap] = await Promise.all([
+    rateLimitKey ? assertPinAttemptsAllowed(rateLimitKey, trimmedPin) : null,
+    db.collection(PINS_COLLECTION).doc(trimmedPin).get()
+  ]);
   const userId = pinSnap.exists ? pinSnap.data().userId : null;
   const userSnap = userId ? await db.collection(USERS_COLLECTION).doc(userId).get() : null;
   const userData = userSnap && userSnap.exists ? userSnap.data() : null;
@@ -509,7 +520,7 @@ const getUserByPin = async (pin, { requireOwner = false, rateLimitKey = null } =
     throw new HttpsError('permission-denied', requireOwner ? 'Invalid admin PIN.' : 'Invalid PIN or inactive account.');
   }
 
-  if (rateLimitKey) await recordPinAttemptResult(rateLimitKey, trimmedPin, true);
+  if (rateLimitKey && recordSuccess) await recordPinAttemptResult(rateLimitKey, trimmedPin, true);
 
   return {
     id: userSnap.id,
@@ -1548,11 +1559,12 @@ exports.clockIn = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'Invalid entry type.');
   }
 
-  await assertActiveEmployeeSession(employeeId, deviceId);
-
-  const timezone = await getAppTimezone();
-  const settingsSnap = await getSettingsRef().get();
+  const [, settingsSnap] = await Promise.all([
+    assertActiveEmployeeSession(employeeId, deviceId),
+    getSettingsRef().get()
+  ]);
   const settingsData = settingsSnap.exists ? settingsSnap.data() : {};
+  const timezone = resolveAppTimezone(settingsData);
   const payPeriodStart = getPayPeriodStartServer(
     DateTime.utc(),
     settingsData.payPeriodStartDate,
@@ -1918,9 +1930,13 @@ const createDocIdFromName = (name) => name.trim().toLowerCase().replace(/\s+/g, 
 // client-side Firestore query, which had no server-side lockout at all.
 exports.loginWithPin = onCall(async (request) => {
   const { pin, deviceId } = request.data || {};
-  const user = await getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const rateLimitKey = getRateLimitKeyFromRequest(request);
+  const user = await getUserByPin(pin, { rateLimitKey, recordSuccess: false });
 
-  await db.runTransaction((transaction) => activateSessionInTransaction(transaction, user.id, deviceId));
+  await Promise.all([
+    rateLimitKey ? recordPinAttemptResult(rateLimitKey, String(pin).trim(), true) : null,
+    db.runTransaction((transaction) => activateSessionInTransaction(transaction, user.id, deviceId))
+  ]);
 
   return {
     id: user.id,
@@ -3765,9 +3781,10 @@ const assertValidCalendarEventTemplate = ({ title, startHour, durationMinutes })
 // their own assigned sessions.
 exports.listCalendarEvents = onCall(async (request) => {
   const { pin, ownerUserId, deviceId } = request.data || {};
-  const user = await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
-
-  const timezone = await getAppTimezone();
+  const [user, timezone] = await Promise.all([
+    getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) }),
+    getAppTimezone()
+  ]);
   const windowStart = DateTime.now().setZone(timezone).minus({ days: CALENDAR_EVENT_WINDOW_DAYS_PAST }).toUTC().toISO();
   const windowEnd = DateTime.now().setZone(timezone).plus({ days: CALENDAR_EVENT_WINDOW_DAYS_FUTURE }).toUTC().toISO();
 

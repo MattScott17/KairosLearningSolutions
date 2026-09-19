@@ -31,3 +31,13 @@ export const escapeCsvCell = (cell) => {
   }
   return `"${value.replace(/"/g, '""')}"`;
 };
+
+// jsPDF (+ html2canvas/dompurify it pulls in) is ~450 KB — loaded only when a
+// PDF is actually generated so it isn't part of the admin panel's initial load.
+export const loadPdfLibs = async () => {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable')
+  ]);
+  return { jsPDF, autoTable };
+};

@@ -13,7 +13,7 @@ import {
 import { httpsCallable } from 'firebase/functions';
 import { format, isAfter, isBefore } from 'date-fns';
 import { DateTime } from 'luxon';
-import { getCurrentDeviceId, ownerAuthArgs } from './authService';
+import { getCurrentDeviceId, keepFunctionsWarm, ownerAuthArgs } from './authService';
 
 const TIME_ENTRIES_COLLECTION = 'timeEntries';
 const deleteTimeEntryCallable = httpsCallable(functions, 'deleteTimeEntry');
@@ -124,6 +124,10 @@ const clockInCallable = httpsCallable(functions, 'clockIn');
 const clockOutCallable = httpsCallable(functions, 'clockOut');
 const createManualEntryCallable = httpsCallable(functions, 'createManualEntry');
 const editTimeEntryCallable = httpsCallable(functions, 'editTimeEntry');
+
+// Warms clockIn/clockOut while the Dashboard is open — see keepFunctionsWarm
+// for why an empty-payload ping is safe (both reject it before touching data).
+export const keepClockFunctionsWarm = () => keepFunctionsWarm([clockInCallable, clockOutCallable]);
 
 export const clockIn = async (
   employeeId,

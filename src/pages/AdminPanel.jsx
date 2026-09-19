@@ -26,13 +26,12 @@ import { getAllStudents, archiveStudent, reactivateStudent, renameStudent, getAc
 import { getStudentWaiverFlags, getWaiverDownloadUrl } from '../services/waiverService';
 import { getAllAccounts, deactivateAccount, reactivateAccount, resetUserPin, setTutorStatus, updateAccountEmail, updateAccountName, isAdmin } from '../services/authService';
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '../firebase/config';
 import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../styles/common';
 
 const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   const [entries, setEntries] = useState([]);
   const [settings, setSettings] = useState(null);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('payroll');
   // Where to return on Cancel — the tab the admin was actually on before
@@ -167,9 +166,8 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
 
   useEffect(() => {
     loadSettings();
-    loadEmployeesAndRates();
     loadAllStudents();
-    loadAllAccounts();
+    loadEmployeesAndRates();
   }, [loadAllStudents]);
 
   const loadEntries = useCallback(async () => {
@@ -184,9 +182,13 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
     }
   }, [settings?.payPeriodLengthDays, settings?.payPeriodStartDate, settings?.timezone]);
 
+  // Wait for settings before the first load: with settings still null the pay
+  // period falls back to defaults, so loading now just fetches the wrong
+  // period and then refetches as soon as settings arrive.
   useEffect(() => {
+    if (!settingsLoaded) return;
     loadEntries();
-  }, [settings?.payPeriodStartDate, settings?.payPeriodLengthDays, settings?.timezone, loadEntries]);
+  }, [settingsLoaded, settings?.payPeriodStartDate, settings?.payPeriodLengthDays, settings?.timezone, loadEntries]);
 
   // Rate edits live in component state, so switching tabs doesn't lose them
   // (the Rates tab keeps its draft even while another tab is showing) — but
@@ -223,16 +225,17 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
       setPayPeriodLengthDays(data.payPeriodLengthDays || 14);
     } catch (err) {
       console.error('Failed to load settings:', err);
+    } finally {
+      setSettingsLoaded(true);
     }
   };
 
+  // The Accounts tab and the pay-rates editor both need the users collection,
+  // so a single read feeds both (this used to be two identical reads on mount).
   const loadEmployeesAndRates = async () => {
     try {
-      const usersSnapshot = await getDocs(collection(db, 'users'));
-      const employeesList = usersSnapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
+      const employeesList = await getAllAccounts();
+      setAllAccounts(employeesList);
       setEmployees(employeesList);
 
       const ratesData = await getAllRates();
