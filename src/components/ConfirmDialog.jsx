@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
-import ConfirmContext from './confirmContext';
+import ConfirmContext, { PromptContext } from './confirmContext';
 import Modal from './Modal';
 import Button from './ui/Button';
+import { inputStyle, labelStyle } from '../styles/common';
 
 // Promise-based replacement for window.confirm:
 //   const confirm = useConfirm();
@@ -25,12 +26,85 @@ export const ConfirmProvider = ({ children }) => {
     if (resolve) resolve(result);
   };
 
+  // Text-input variant: prompt({ title, message, label, inputMode, maxLength,
+  // confirmLabel, validate }) resolves to the entered string, or null on cancel.
+  // validate(value) may return an error string to keep the dialog open.
+  const [promptRequest, setPromptRequest] = useState(null);
+  const [promptValue, setPromptValue] = useState('');
+  const [promptError, setPromptError] = useState('');
+  const promptResolverRef = useRef(null);
+
+  const prompt = useCallback((options) => new Promise((resolve) => {
+    if (promptResolverRef.current) promptResolverRef.current(null);
+    promptResolverRef.current = resolve;
+    setPromptValue('');
+    setPromptError('');
+    setPromptRequest(options);
+  }), []);
+
+  const settlePrompt = (value) => {
+    const resolve = promptResolverRef.current;
+    promptResolverRef.current = null;
+    setPromptRequest(null);
+    if (resolve) resolve(value);
+  };
+
+  const submitPrompt = (e) => {
+    e.preventDefault();
+    const error = promptRequest?.validate ? promptRequest.validate(promptValue) : '';
+    if (error) {
+      setPromptError(error);
+      return;
+    }
+    settlePrompt(promptValue);
+  };
+
   const tone = request?.tone || 'default';
   const isDiscard = request?.tone === 'discard';
 
   return (
     <ConfirmContext.Provider value={confirm}>
+      <PromptContext.Provider value={prompt}>
       {children}
+      <Modal
+        isOpen={Boolean(promptRequest)}
+        onClose={() => settlePrompt(null)}
+        title={promptRequest?.title || 'Enter a value'}
+        size="sm"
+        zIndex={70}
+      >
+        {promptRequest && (
+          <form onSubmit={submitPrompt} noValidate>
+            {promptRequest.message && (
+              <p style={{ margin: '0 0 16px', fontSize: '16px', lineHeight: 1.5, color: '#374151' }}>
+                {promptRequest.message}
+              </p>
+            )}
+            <label style={labelStyle} htmlFor="prompt-dialog-input">{promptRequest.label || 'Value'}</label>
+            <input
+              id="prompt-dialog-input"
+              autoFocus
+              value={promptValue}
+              inputMode={promptRequest.inputMode}
+              maxLength={promptRequest.maxLength}
+              autoComplete="off"
+              aria-invalid={Boolean(promptError)}
+              aria-describedby={promptError ? 'prompt-dialog-error' : undefined}
+              onChange={(e) => { setPromptValue(e.target.value); setPromptError(''); }}
+              style={inputStyle}
+            />
+            {promptError && (
+              <div id="prompt-dialog-error" role="alert" style={{ color: '#991b1b', fontSize: '14px', marginTop: '8px' }}>
+                {promptError}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
+              <Button variant="secondary" size="lg" style={{ flex: 1 }} onClick={() => settlePrompt(null)}>Cancel</Button>
+              <Button type="submit" size="lg" style={{ flex: 1 }}>{promptRequest.confirmLabel || 'OK'}</Button>
+            </div>
+          </form>
+        )}
+      </Modal>
       <Modal
         isOpen={Boolean(request)}
         onClose={() => settle(false)}
@@ -57,6 +131,7 @@ export const ConfirmProvider = ({ children }) => {
           {request?.message}
         </p>
       </Modal>
+      </PromptContext.Provider>
     </ConfirmContext.Provider>
   );
 };
