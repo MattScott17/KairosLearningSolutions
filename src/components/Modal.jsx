@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
+import useBreakpoint from '../hooks/useBreakpoint';
 
 // Shared stack of currently-open modal instances so that when several are
 // stacked (e.g. a booking modal opened from a room-detail modal), Escape
 // closes only the topmost one instead of every open modal at once.
 let openModalStack = [];
 
-const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
+const Modal = ({ isOpen, onClose, title, children, footer, size = 'md', zIndex = 50 }) => {
+  const { isMobile } = useBreakpoint();
   const dialogRef = useRef(null);
   const previouslyFocusedRef = useRef(null);
   const instanceIdRef = useRef(Symbol('modal'));
@@ -37,6 +39,7 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
       }
 
       if (event.key !== 'Tab') return;
+      if (openModalStack[openModalStack.length - 1] !== instanceId) return;
       const node = dialogRef.current;
       if (!node) return;
       const focusable = Array.from(node.querySelectorAll(focusableSelector))
@@ -82,11 +85,13 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
       left: 0,
       right: 0,
       bottom: 0,
-      zIndex: 50,
+      zIndex,
       display: 'flex',
-      alignItems: 'center',
+      // Bottom sheet on phones: easier thumb reach, and the sticky header/footer
+      // keep the title and actions visible while the body scrolls.
+      alignItems: isMobile ? 'flex-end' : 'center',
       justifyContent: 'center',
-      padding: '16px'
+      padding: isMobile ? 0 : '16px'
     }}>
       {/* Backdrop */}
       <div
@@ -112,12 +117,14 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
         style={{
           position: 'relative',
           backgroundColor: 'white',
-          borderRadius: '16px',
+          borderRadius: isMobile ? '16px 16px 0 0' : '16px',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
           width: '100%',
-          maxWidth: sizeWidths[size],
-          maxHeight: '90vh',
-          overflowY: 'auto'
+          maxWidth: isMobile ? '100%' : sizeWidths[size],
+          maxHeight: isMobile ? '92vh' : '90vh',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden'
         }}
       >
         {/* Header */}
@@ -126,8 +133,9 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '24px',
-            borderBottom: '1px solid #e5e7eb'
+            padding: '16px 16px 16px 24px',
+            borderBottom: '1px solid #e5e7eb',
+            flexShrink: 0
           }}>
             <h3 style={{
               fontSize: '20px',
@@ -141,11 +149,12 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
               style={{
                 background: 'none',
                 border: 'none',
-                color: '#9ca3af',
-                fontSize: '24px',
+                color: '#4b5563',
+                fontSize: '28px',
                 fontWeight: 700,
                 cursor: 'pointer',
-                padding: '10px',
+                minWidth: '44px',
+                minHeight: '44px',
                 lineHeight: 1
               }}
             >
@@ -155,9 +164,19 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
         )}
 
         {/* Content */}
-        <div style={{ padding: '24px' }}>
+        <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }}>
           {children}
         </div>
+
+        {footer && (
+          <div style={{
+            padding: '16px 24px',
+            borderTop: '1px solid #e5e7eb',
+            flexShrink: 0
+          }}>
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );
