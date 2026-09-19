@@ -5,6 +5,7 @@ import 'react-big-calendar/lib/css/react-big-calendar.css';
 import { DateTime } from 'luxon';
 import { RRule } from 'rrule';
 import Modal from '../components/Modal';
+import Notice from '../components/ui/Notice';
 import {
   listCalendarEvents,
   createCalendarEvent,
@@ -132,6 +133,7 @@ const Schedule = ({ user, onBack }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [loadError, setLoadError] = useState(false);
   const [view, setView] = useState(Views.WEEK);
   const [date, setDate] = useState(new Date());
 
@@ -180,12 +182,13 @@ const Schedule = ({ user, onBack }) => {
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const data = await listCalendarEvents(user);
       setEvents(data);
     } catch (err) {
       console.error('Failed to load calendar events:', err);
-      setError('Failed to load the schedule.');
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -568,26 +571,22 @@ const Schedule = ({ user, onBack }) => {
           </div>
         </div>
 
+        {loadError && (
+          <Notice tone="error" onRetry={refresh}>Failed to load the schedule.</Notice>
+        )}
+
         {(error || success) && (
           // Sticky, same reasoning as ClientIntake's banner — a room
           // reservation or event action can be taken from a calendar event
           // that's well down the page, so this needs to stay visible
           // through a scroll rather than only appearing at the top.
-          <div style={{
-            position: 'sticky',
-            top: '12px',
-            zIndex: 20,
-            padding: '12px 16px',
-            borderRadius: '8px',
-            backgroundColor: error ? '#fef2f2' : '#f0fdf4',
-            border: error ? '1px solid #fecaca' : '1px solid #bbf7d0',
-            color: error ? '#dc2626' : '#16a34a',
-            fontSize: '14px',
-            fontWeight: 600,
-            boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
-          }}>
+          <Notice
+            tone={error ? 'error' : 'success'}
+            onDismiss={() => { setError(''); setSuccess(''); }}
+            style={{ position: 'sticky', top: '12px', zIndex: 20, fontWeight: 600, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}
+          >
             {error || success}
-          </div>
+          </Notice>
         )}
 
         <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '13px', color: '#6b7280' }}>
@@ -598,7 +597,7 @@ const Schedule = ({ user, onBack }) => {
 
         <div style={{ ...cardStyle, height: '75vh', minHeight: '500px' }}>
           {loading ? (
-            <p style={{ textAlign: 'center', color: '#9ca3af' }}>Loading schedule…</p>
+            <p style={{ textAlign: 'center', color: '#6b7280' }}>Loading schedule…</p>
           ) : (
             <Calendar
               localizer={localizer}
@@ -643,7 +642,7 @@ const Schedule = ({ user, onBack }) => {
                   </button>
                 </div>
               ) : !eventHourRange(selectedEvent) ? (
-                <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>
+                <p style={{ fontSize: '13px', color: '#6b7280', margin: 0 }}>
                   This event spans midnight and can't be room-reserved.
                 </p>
               ) : (

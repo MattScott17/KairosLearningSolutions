@@ -23,6 +23,8 @@ import { verifyAdminPin, isAdmin } from '../services/authService';
 import { getSettings, subscribeToSettings } from '../services/settingsService';
 import { getTodayInTimezone, normalizeTimezone, subscribeToRoomData } from '../services/roomsService';
 import useConfirm from '../hooks/useConfirm';
+import Button from '../components/ui/Button';
+import Notice from '../components/ui/Notice';
 
 const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 
@@ -41,6 +43,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [now, setNow] = useState(new Date());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [entriesLoadFailed, setEntriesLoadFailed] = useState(false);
+  const [recentLoadFailed, setRecentLoadFailed] = useState(false);
   const [myEntries, setMyEntries] = useState([]);
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 
@@ -103,8 +107,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     try {
       const entries = await getEmployeeEntries(user.id);
       setMyEntries(entries);
+      setEntriesLoadFailed(false);
     } catch (err) {
       console.error('Error loading entries:', err);
+      setEntriesLoadFailed(true);
     }
   }, [user.id]);
 
@@ -121,8 +127,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         }
       }
       setRecentStudentIds(recent);
+      setRecentLoadFailed(false);
     } catch (err) {
       console.error('Error loading recent students:', err);
+      setRecentLoadFailed(true);
     }
   }, [user.id]);
 
@@ -436,7 +444,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setShowNotesModal(false);
     if (!activeEntry) {
       setError('This session was already closed, so your notes were not saved.');
-      setTimeout(() => setError(''), 4000);
+      setTimeout(() => setError(''), 8000);
       setNotes('');
       return;
     }
@@ -610,11 +618,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         setShowAdminPinModal(false);
       } else {
         setError('Invalid admin PIN');
-        setTimeout(() => setError(''), 3000);
+        setTimeout(() => setError(''), 8000);
       }
     } catch (err) {
       setError(err.message || 'Invalid admin PIN');
-      setTimeout(() => setError(''), 4000);
+      setTimeout(() => setError(''), 8000);
     } finally {
       setAdminPinChecking(false);
     }
@@ -642,7 +650,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     if (!activeEntry) {
       setShowEditModal(false);
       setError('This entry no longer exists');
-      setTimeout(() => setError(''), 3000);
+      setTimeout(() => setError(''), 8000);
       return;
     }
     if (!adminPinVerified) {
@@ -690,6 +698,23 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const displayHour = hour % 12 || 12;
 
   // Tablet-optimized button style with large touch targets
+  const navItemStyle = (active) => ({
+    width: '100%',
+    minHeight: '48px',
+    padding: '12px 16px',
+    boxSizing: 'border-box',
+    backgroundColor: active ? 'white' : 'rgba(255,255,255,0.1)',
+    color: active ? '#4e6b35' : 'white',
+    border: 'none',
+    borderLeft: `4px solid ${active ? '#8fbc3f' : 'transparent'}`,
+    borderRadius: '10px',
+    textAlign: 'left',
+    cursor: 'pointer',
+    fontSize: '15px',
+    fontWeight: active ? 700 : 500,
+    transition: 'background-color 0.15s'
+  });
+
   const buttonStyle = {
     width: '100%',
     padding: '28px 24px',
@@ -825,124 +850,50 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         {!isMobile && (
           <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <button
-              onClick={() => setCurrentView('floorplan')}
-              style={{
-                width: '100%',
-                padding: '14px 16px',
-                backgroundColor: 'rgba(255,255,255,0.15)',
-                color: 'white',
-                border: '1px solid rgba(255,255,255,0.3)',
-                borderRadius: '12px',
-                fontSize: '15px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
+              onClick={() => setCurrentView('floorplan')} aria-current={currentView === 'floorplan' ? 'page' : undefined}
+              style={navItemStyle(currentView === 'floorplan')}
             >
               Room Availability
             </button>
             <button
-              onClick={() => setCurrentView('payPeriod')}
-              style={{
-                width: '100%',
-                padding: '14px 16px',
-                backgroundColor: currentView === 'payPeriod' ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.1)',
-                border: 'none',
-                borderRadius: '10px',
-                color: 'white',
-                textAlign: 'left',
-                cursor: 'pointer',
-                fontSize: '15px',
-                transition: 'background-color 0.15s'
-              }}
+              onClick={() => setCurrentView('payPeriod')} aria-current={currentView === 'payPeriod' ? 'page' : undefined}
+              style={navItemStyle(currentView === 'payPeriod')}
             >
               View Pay Period
             </button>
             <button
-              onClick={() => setCurrentView('calendar')}
-              style={{
-                width: '100%',
-                padding: '14px 16px',
-                backgroundColor: currentView === 'calendar' ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.1)',
-                border: 'none',
-                borderRadius: '10px',
-                color: 'white',
-                textAlign: 'left',
-                cursor: 'pointer',
-                fontSize: '15px',
-                transition: 'background-color 0.15s'
-              }}
+              onClick={() => setCurrentView('calendar')} aria-current={currentView === 'calendar' ? 'page' : undefined}
+              style={navItemStyle(currentView === 'calendar')}
             >
               View Calendar
             </button>
             <button
               onClick={onViewSchedule}
-              style={{
-                width: '100%',
-                padding: '14px 16px',
-                backgroundColor: 'rgba(255,255,255,0.1)',
-                border: 'none',
-                borderRadius: '10px',
-                color: 'white',
-                textAlign: 'left',
-                cursor: 'pointer',
-                fontSize: '15px',
-                transition: 'background-color 0.15s'
-              }}
+              style={navItemStyle(false)}
             >
               Company Schedule
             </button>
             {user.isTutor && (
               <button
-                onClick={() => setCurrentView('availability')}
-                style={{
-                  width: '100%',
-                  padding: '14px 16px',
-                  backgroundColor: currentView === 'availability' ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.1)',
-                  border: 'none',
-                  borderRadius: '10px',
-                  color: 'white',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  fontSize: '15px',
-                  transition: 'background-color 0.15s'
-                }}
-              >
+              onClick={() => setCurrentView('availability')} aria-current={currentView === 'availability' ? 'page' : undefined}
+              style={navItemStyle(currentView === 'availability')}
+            >
                 My Availability
               </button>
             )}
             {isAdmin(user) && (
               <button
-                onClick={onViewAdmin}
-                style={{
-                  width: '100%',
-                  padding: '14px 16px',
-                  backgroundColor: 'rgba(255,255,255,0.1)',
-                  border: 'none',
-                  borderRadius: '10px',
-                  color: 'white',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  fontSize: '15px'
-                }}
-              >
+              onClick={onViewAdmin}
+              style={navItemStyle(false)}
+            >
                 Admin Panel
               </button>
             )}
             {isAdmin(user) && (
               <button
-                onClick={onViewClientIntake}
-                style={{
-                  width: '100%',
-                  padding: '14px 16px',
-                  backgroundColor: 'rgba(255,255,255,0.1)',
-                  border: 'none',
-                  borderRadius: '10px',
-                  color: 'white',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  fontSize: '15px'
-                }}
-              >
+              onClick={onViewClientIntake}
+              style={navItemStyle(false)}
+            >
                 Client Intake
               </button>
             )}
@@ -952,7 +903,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         {!isMobile && (
           <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
             <KairosLogo size="sm" className="brightness-0 invert" />
-            <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Time Tracker Kiosk</p>
+            <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.9 }}>Time Tracker Kiosk</p>
           </div>
         )}
       </div>
@@ -981,38 +932,35 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               {activeEntry ? 'You are currently clocked in' : 'Ready to clock in?'}
             </p>
           </div>
-          <button
-            onClick={() => handleLogout()}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#6b7280',
-              fontWeight: 500,
-              cursor: 'pointer',
-              fontSize: '15px',
-              padding: '8px 12px'
-            }}
-          >
+          <Button variant="secondary" onClick={() => handleLogout()} style={{ flexShrink: 0 }}>
             Sign Out
-          </button>
+          </Button>
         </div>
 
-        {/* Error */}
-        {error && (
+        {/* Errors (in-flow, below the absolutely-positioned header) */}
+        {(error || (entriesLoadFailed && currentView === 'calendar') || (recentLoadFailed && currentView === 'studentSelect')) && (
           <div style={{
-            position: 'absolute',
-            top: isMobile ? '60px' : '70px',
-            left: isMobile ? '16px' : '32px',
-            right: isMobile ? '16px' : '32px',
-            padding: '12px 16px',
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
-            borderRadius: '8px',
-            color: '#dc2626',
-            fontSize: '14px',
-            zIndex: 10
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            marginTop: isMobile ? '76px' : '88px',
+            padding: isMobile ? '0 16px' : '0 32px',
+            position: 'relative',
+            zIndex: 5
           }}>
-            {error}
+            {error && (
+              <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>
+            )}
+            {entriesLoadFailed && currentView === 'calendar' && (
+              <Notice tone="error" onRetry={loadMyEntries}>
+                Couldn't load your time entries. The calendar may be out of date.
+              </Notice>
+            )}
+            {recentLoadFailed && currentView === 'studentSelect' && (
+              <Notice tone="error" onRetry={loadRecentStudents}>
+                Couldn't load your recent students. You can still search below.
+              </Notice>
+            )}
           </div>
         )}
 
@@ -1059,7 +1007,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             disabled={loading}
                             style={{
                               ...buttonStyle,
-                              backgroundColor: '#6b8e23',
+                              backgroundColor: '#4e6b35',
                               color: 'white',
                               opacity: loading ? 0.7 : 1
                             }}
@@ -1071,7 +1019,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             disabled={loading}
                             style={{
                               ...buttonStyle,
-                              backgroundColor: '#4b5563',
+                              backgroundColor: '#4e6b35',
                               color: 'white',
                               opacity: loading ? 0.7 : 1
                             }}
@@ -1087,11 +1035,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                           style={{
                             background: 'none',
                             border: 'none',
-                            color: '#6b7280',
+                            color: '#4b5563',
                             fontSize: '14px',
                             cursor: 'pointer',
                             marginBottom: '16px',
-                            padding: '4px 0',
+                            padding: '0 12px 0 0', minHeight: '44px',
                             display: 'flex',
                             alignItems: 'center',
                             gap: '4px'
@@ -1117,15 +1065,21 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                             left: '14px',
                             top: '50%',
                             transform: 'translateY(-50%)',
-                            color: '#9ca3af',
-                            fontSize: '18px',
+                            color: '#6b7280',
+                            display: 'flex',
                             pointerEvents: 'none'
-                          }}>&#x1F50D;</span>
+                          }}>
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <circle cx="11" cy="11" r="7" />
+                              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                            </svg>
+                          </span>
                           <input
                             type="text"
                             value={studentSearch}
                             onChange={(e) => setStudentSearch(e.target.value)}
                             placeholder="Search students..."
+                            aria-label="Search students"
                             autoFocus
                             style={{
                               width: '100%',
@@ -1255,7 +1209,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                     <p style={{ color: '#6b7280', textTransform: 'capitalize', marginBottom: '4px' }}>
                       {activeEntry.type}{activeEntry.studentName && ` with ${activeEntry.studentName}`}
                     </p>
-                    <p style={{ color: '#9ca3af', fontSize: '14px', marginBottom: '32px' }}>
+                    <p style={{ color: '#6b7280', fontSize: '14px', marginBottom: '32px' }}>
                       Started at {format(new Date(activeEntry.clockIn), 'h:mm a')}
                     </p>
                     <button
@@ -1272,14 +1226,14 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                     </button>
 
                     <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid #e5e7eb' }}>
-                      <p style={{ color: '#9ca3af', fontSize: '14px', marginBottom: '12px' }}>
+                      <p style={{ color: '#6b7280', fontSize: '14px', marginBottom: '12px' }}>
                         or switch to
                       </p>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {[
                           { type: 'tutoring', color: '#4e6b35' },
-                          { type: 'teaching', color: '#6b8e23' },
-                          { type: 'admin', color: '#4b5563' }
+                          { type: 'teaching', color: '#4e6b35' },
+                          { type: 'admin', color: '#4e6b35' }
                         ].filter(t => t.type !== activeEntry.type).map(t => (
                           <button
                             key={t.type}
@@ -1311,11 +1265,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#6b7280',
+                  color: '#4b5563',
                   fontSize: '14px',
                   cursor: 'pointer',
                   marginBottom: '20px',
-                  padding: '4px 0',
+                  padding: '0 12px 0 0', minHeight: '44px',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '4px'
@@ -1339,11 +1293,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                   style={{
                     background: 'none',
                     border: 'none',
-                    color: '#6b7280',
+                    color: '#4b5563',
                     fontSize: '14px',
                     cursor: 'pointer',
                     marginBottom: '16px',
-                    padding: '4px 0',
+                    padding: '0 12px 0 0', minHeight: '44px',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '4px'
@@ -1364,11 +1318,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#6b7280',
+                  color: '#4b5563',
                   fontSize: '14px',
                   cursor: 'pointer',
                   marginBottom: '20px',
-                  padding: '4px 0',
+                  padding: '0 12px 0 0', minHeight: '44px',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '4px'
@@ -1652,7 +1606,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
 
       {/* Logout Warning Modal */}
       {showLogoutWarning && (
-        <div style={{
+        <div role="alertdialog" aria-modal="true" aria-labelledby="logout-warning-title" aria-describedby="logout-warning-desc" style={{
           position: 'fixed',
           top: 0,
           left: 0,
@@ -1683,11 +1637,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               alignItems: 'center',
               justifyContent: 'center'
             }}>
-              <span style={{ fontSize: '36px', fontWeight: 700, color: '#d97706' }}>
+              <span aria-hidden="true" style={{ fontSize: '36px', fontWeight: 700, color: '#b45309' }}>
                 {logoutCountdown}
               </span>
             </div>
-            <h3 style={{
+            <h3 id="logout-warning-title" style={{
               fontSize: '20px',
               fontWeight: 600,
               color: '#111827',
@@ -1695,15 +1649,23 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             }}>
               Returning To Login Soon
             </h3>
-            <p style={{
+            <p id="logout-warning-desc" style={{
               fontSize: '14px',
-              color: '#6b7280',
+              color: '#4b5563',
               marginBottom: '24px'
             }}>
-              This screen will return to the PIN page in {logoutCountdown} second{logoutCountdown !== 1 ? 's' : ' '}. Your time entry will stay active until you clock out.
+              This screen will return to the PIN page in {logoutCountdown} second{logoutCountdown !== 1 ? 's' : ''}. Your time entry will stay active until you clock out.
             </p>
+            {/* Announce only at 10s, 5s and 0-1s rather than every tick */}
+            <span
+              aria-live="polite"
+              style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}
+            >
+              {[10, 5, 1, 0].includes(logoutCountdown) ? `${logoutCountdown} second${logoutCountdown !== 1 ? 's' : ''} until this screen returns to the PIN page` : ''}
+            </span>
             <button
               onClick={handleStaySignedIn}
+              autoFocus
               style={{
                 width: '100%',
                 padding: '14px 24px',
