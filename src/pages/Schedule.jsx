@@ -20,10 +20,28 @@ import { getSettings } from '../services/settingsService';
 import { isAdmin } from '../services/authService';
 import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 
-// Week/day views only span operating hours instead of the full 24h, which
-// otherwise wastes ~40% of the grid on empty overnight rows.
-const CALENDAR_MIN_TIME = new Date(1970, 0, 1, OPERATING_HOURS.start, 0);
-const CALENDAR_MAX_TIME = new Date(1970, 0, 1, OPERATING_HOURS.end, 0);
+// Week/day views default to operating hours instead of the full 24h, which
+// otherwise wastes ~40% of the grid on empty overnight rows. The window is
+// widened to fit any loaded event (long events, legacy events, or a viewer
+// whose browser timezone differs from the business's — the grid lays out in
+// browser-local time) so nothing gets clipped out of the time grid.
+const getCalendarTimeRange = (events) => {
+  let startHour = OPERATING_HOURS.start;
+  let endHour = OPERATING_HOURS.end;
+  events.forEach(({ start, end }) => {
+    if (start.toDateString() !== end.toDateString()) {
+      startHour = 0;
+      endHour = 24;
+      return;
+    }
+    startHour = Math.min(startHour, start.getHours());
+    endHour = Math.max(endHour, end.getHours() + (end.getMinutes() > 0 ? 1 : 0));
+  });
+  return {
+    min: new Date(1970, 0, 1, startHour, 0),
+    max: endHour >= 24 ? new Date(1970, 0, 1, 23, 59) : new Date(1970, 0, 1, endHour, 0)
+  };
+};
 
 const localizer = luxonLocalizer(DateTime, { firstDayOfWeek: 1 }); // Monday-first, matching this app's DAYS convention elsewhere
 
@@ -213,6 +231,8 @@ const Schedule = ({ user, onBack }) => {
     start: new Date(event.start),
     end: new Date(event.end)
   })), [events]);
+
+  const calendarTimeRange = useMemo(() => getCalendarTimeRange(calendarEvents), [calendarEvents]);
 
   const eventPropGetter = useCallback((event) => ({
     style: {
@@ -602,9 +622,9 @@ const Schedule = ({ user, onBack }) => {
               onNavigate={setDate}
               onSelectEvent={openDetail}
               eventPropGetter={eventPropGetter}
-              min={CALENDAR_MIN_TIME}
-              max={CALENDAR_MAX_TIME}
-              scrollToTime={CALENDAR_MIN_TIME}
+              min={calendarTimeRange.min}
+              max={calendarTimeRange.max}
+              scrollToTime={calendarTimeRange.min}
               style={{ height: '100%' }}
               popup
             />
