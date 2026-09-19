@@ -83,7 +83,7 @@ export const ConfirmProvider = ({ children }) => {
             <label style={labelStyle} htmlFor="prompt-dialog-input">{promptRequest.label || 'Value'}</label>
             <input
               id="prompt-dialog-input"
-              autoFocus
+              data-autofocus=""
               value={promptValue}
               inputMode={promptRequest.inputMode}
               maxLength={promptRequest.maxLength}

@@ -25,8 +25,11 @@ const Modal = ({ isOpen, onClose, title, children, footer, size = 'md', zIndex =
     const focusFirst = () => {
       const node = dialogRef.current;
       if (!node) return;
+      // An element marked data-autofocus (e.g. the prompt dialog's input) wins
+      // over the header close button, which is otherwise first in DOM order.
+      const preferred = node.querySelector('[data-autofocus]');
       const focusable = node.querySelectorAll(focusableSelector);
-      (focusable[0] || node).focus();
+      (preferred || focusable[0] || node).focus();
     };
     focusFirst();
 

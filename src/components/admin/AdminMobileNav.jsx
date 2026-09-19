@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { format, addDays } from 'date-fns';
+import { ADMIN_SECTIONS } from './adminSections';
+
+const fade = (side) => ({
+  position: 'absolute',
+  top: 0,
+  bottom: 0,
+  [side]: 0,
+  width: '28px',
+  pointerEvents: 'none',
+  background: `linear-gradient(to ${side === 'right' ? 'right' : 'left'}, rgba(255,255,255,0), #ffffff 85%)`,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: side === 'right' ? 'flex-end' : 'flex-start',
+  color: '#6b7280',
+  fontSize: '18px',
+  fontWeight: 700,
+  padding: '0 4px'
+});
+
+// Phone/small-tablet navigation: compact green header (Back + title + pay
+// period) and a horizontally scrollable strip of ALL sections. Fades with a
+// chevron on whichever edge has more content make the scroll discoverable;
+// the active tab is scrolled into view.
+const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack }) => {
+  const scrollRef = useRef(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  const measure = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setEdges({
+      left: el.scrollLeft > 4,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+    });
+  }, []);
+
+  useEffect(() => {
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [measure]);
+
+  useEffect(() => {
+    const active = scrollRef.current?.querySelector('[aria-current="page"]');
+    if (active?.scrollIntoView) active.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [activeTab]);
+
+  return (
+    <div style={{ flexShrink: 0 }}>
+      <div style={{
+        backgroundColor: '#4e6b35', color: 'white', padding: '8px 16px', display: 'flex',
+        justifyContent: 'space-between', alignItems: 'center', gap: '8px'
+      }}>
+        <button
+          type="button"
+          onClick={onBack}
+          style={{
+            background: 'none', border: 'none', color: 'white', fontSize: '14px', fontWeight: 500,
+            fontFamily: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px',
+            minHeight: '44px', minWidth: '64px', padding: 0
+          }}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M15 19l-7-7 7-7" />
+          </svg>
+          Back
+        </button>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: '14px', fontWeight: 600 }}>Admin Panel</div>
+          <div style={{ fontSize: '11px', opacity: 0.8 }}>
+            {format(payPeriod.start, 'MMM d')} - {format(addDays(payPeriod.end, -1), 'MMM d')}
+          </div>
+        </div>
+        <div style={{ minWidth: '64px' }} aria-hidden="true" />
+      </div>
+
+      <div style={{ position: 'relative', backgroundColor: 'white', borderBottom: '1px solid #e5e7eb' }}>
+        <nav
+          ref={scrollRef}
+          onScroll={measure}
+          aria-label="Admin sections"
+          style={{ display: 'flex', gap: '6px', overflowX: 'auto', padding: '8px 16px', scrollbarWidth: 'none' }}
+        >
+          {ADMIN_SECTIONS.map((section) => {
+            const active = activeTab === section.id;
+            return (
+              <button
+                key={section.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => onNavigate(section.id)}
+                style={{
+                  padding: '8px 16px', minHeight: '44px', borderRadius: '8px', border: 'none', fontSize: '14px',
+                  fontWeight: active ? 700 : 500, fontFamily: 'inherit', cursor: 'pointer',
+                  backgroundColor: active ? '#4e6b35' : '#f3f4f6', color: active ? 'white' : '#4b5563',
+                  whiteSpace: 'nowrap', flexShrink: 0
+                }}
+              >
+                {section.label}
+              </button>
+            );
+          })}
+        </nav>
+        {edges.left && <div style={fade('left')} aria-hidden="true">‹</div>}
+        {edges.right && <div style={fade('right')} aria-hidden="true">›</div>}
+      </div>
+    </div>
+  );
+};
+
+export default AdminMobileNav;
