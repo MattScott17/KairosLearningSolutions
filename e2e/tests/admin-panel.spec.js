@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('every admin tab renders without erroring', async ({ page }) => {
-  await expect(page.getByRole('button', { name: 'Manage Employee Hours' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Manage Employee Hours' })).toBeVisible();
 
   for (const tabName of ['Rates', 'Billing', 'Students', 'Accounts', 'Tutors']) {
     await page.getByRole('button', { name: tabName, exact: true }).click();
