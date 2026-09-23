@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Calendar, luxonLocalizer, Views } from 'react-big-calendar';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
+import '../styles/schedule-calendar.css';
 import { DateTime } from 'luxon';
 import { RRule } from 'rrule';
 import Modal from '../components/Modal';
@@ -18,6 +19,29 @@ import {
 import { getSettings } from '../services/settingsService';
 import { isAdmin } from '../services/authService';
 import { cardStyle, inputStyle, labelStyle } from '../styles/common';
+
+// Week/day views default to operating hours instead of the full 24h, which
+// otherwise wastes ~40% of the grid on empty overnight rows. The window is
+// widened to fit any loaded event (long events, legacy events, or a viewer
+// whose browser timezone differs from the business's — the grid lays out in
+// browser-local time) so nothing gets clipped out of the time grid.
+const getCalendarTimeRange = (events) => {
+  let startHour = OPERATING_HOURS.start;
+  let endHour = OPERATING_HOURS.end;
+  events.forEach(({ start, end }) => {
+    if (start.toDateString() !== end.toDateString()) {
+      startHour = 0;
+      endHour = 24;
+      return;
+    }
+    startHour = Math.min(startHour, start.getHours());
+    endHour = Math.max(endHour, end.getHours() + (end.getMinutes() > 0 ? 1 : 0));
+  });
+  return {
+    min: new Date(1970, 0, 1, startHour, 0),
+    max: endHour >= 24 ? new Date(1970, 0, 1, 23, 59) : new Date(1970, 0, 1, endHour, 0)
+  };
+};
 
 const localizer = luxonLocalizer(DateTime, { firstDayOfWeek: 1 }); // Monday-first, matching this app's DAYS convention elsewhere
 
@@ -207,6 +231,8 @@ const Schedule = ({ user, onBack }) => {
     start: new Date(event.start),
     end: new Date(event.end)
   })), [events]);
+
+  const calendarTimeRange = useMemo(() => getCalendarTimeRange(calendarEvents), [calendarEvents]);
 
   const eventPropGetter = useCallback((event) => ({
     style: {
@@ -573,13 +599,13 @@ const Schedule = ({ user, onBack }) => {
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '13px', color: '#6b7280' }}>
+        <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', fontSize: '14px', color: '#4b5563', margin: '4px 0 8px' }}>
           <span><span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#4e6b35', marginRight: '6px' }} />Tutoring Sessions</span>
           <span><span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#2563eb', marginRight: '6px' }} />Tours</span>
           <span><span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#7c3aed', marginRight: '6px' }} />Company Events</span>
         </div>
 
-        <div style={{ ...cardStyle, height: '75vh', minHeight: '500px' }}>
+        <div className="schedule-calendar" style={{ ...cardStyle, height: '80vh', minHeight: '760px' }}>
           {loading ? (
             <p style={{ textAlign: 'center', color: '#9ca3af' }}>Loading schedule…</p>
           ) : (
@@ -596,6 +622,9 @@ const Schedule = ({ user, onBack }) => {
               onNavigate={setDate}
               onSelectEvent={openDetail}
               eventPropGetter={eventPropGetter}
+              min={calendarTimeRange.min}
+              max={calendarTimeRange.max}
+              scrollToTime={calendarTimeRange.min}
               style={{ height: '100%' }}
               popup
             />
