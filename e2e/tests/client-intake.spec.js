@@ -8,13 +8,15 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('button', { name: 'Client Intake' }).click();
 });
 
-test('a new lead appears in the New Lead column after submitting', async ({ page }) => {
+test('a new lead appears in the Leads tab after submitting', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Contact Name' }).fill('Playwright Test Parent');
   await page.locator('input[type="email"]').first().fill('playwright-test@example.com');
   await page.getByRole('textbox', { name: 'Student Name' }).fill('Playwright Test Kid');
 
   await page.getByRole('button', { name: 'Add Lead' }).click();
 
+  // The list lives on its own tab, not under the form.
+  await page.getByRole('tab', { name: /^Leads/ }).click();
   await expect(page.getByText('Playwright Test Parent')).toBeVisible();
   await expect(page.getByText('Playwright Test Kid')).toBeVisible();
 });
