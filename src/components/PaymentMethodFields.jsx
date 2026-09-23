@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { mountCardFields, mountBankFields } from '../services/quickbooksPaymentSdk';
 import { inputStyle as sharedInputStyle, labelStyle } from '../styles/common';
+import Button from './ui/Button';
+import { OfficeContact } from './PublicShell';
 
 // Shared by the public /add-payment-method page and the staff phone-entry
 // modal — one form, one mount lifecycle, instead of two hand-copied
@@ -37,6 +39,10 @@ const tabButtonStyle = (active) => ({
 // Intuit's hosted iframe renders inside this container to whatever size it
 // needs — the fixed height/border here is just a placeholder frame so the
 // form doesn't jump once the SDK mounts into it.
+// The container is a plain div wrapping a cross-origin iframe, so the global
+// :focus-visible ring never fires on it — :focus-within (see FOCUS_CSS) does.
+const FOCUS_CSS = '.pm-hosted:focus-within{outline:2px solid #4e6b35;outline-offset:1px;border-color:#4e6b35 !important}';
+
 const hostedFieldContainerStyle = {
   ...inputStyle,
   padding: 0,
@@ -51,7 +57,8 @@ const PaymentMethodFields = ({
   accountType,
   onAccountTypeChange,
   onReady,
-  onError
+  onError,
+  onRetry
 }) => {
   const idPrefixRef = useRef(null);
   if (!idPrefixRef.current) {
@@ -65,10 +72,15 @@ const PaymentMethodFields = ({
   // boxes for however long that external script takes on a slow
   // connection, indistinguishable from a broken form.
   const [mounting, setMounting] = useState(true);
+  // Set when the hosted fields failed to load; the Retry button bumps
+  // `attempt`, which re-runs the mount effect below.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setMounting(true);
+    setFailed(false);
 
     const mount = async () => {
       try {
@@ -107,6 +119,7 @@ const PaymentMethodFields = ({
       } catch (err) {
         if (!cancelled) {
           setMounting(false);
+          setFailed(true);
           onError(err);
         }
       }
@@ -119,33 +132,59 @@ const PaymentMethodFields = ({
       handleRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paymentType, idPrefix]);
+  }, [paymentType, idPrefix, attempt]);
 
   return (
     <>
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '14px' }}>
-        <button
-          type="button"
-          aria-pressed={paymentType === 'card'}
-          style={tabButtonStyle(paymentType === 'card')}
-          onClick={() => onTypeChange('card')}
-        >
-          Credit / Debit Card
-        </button>
-        <button
-          type="button"
-          aria-pressed={paymentType === 'ach'}
-          style={tabButtonStyle(paymentType === 'ach')}
-          onClick={() => onTypeChange('ach')}
-        >
-          Bank Account (ACH)
-        </button>
+      <style>{FOCUS_CSS}</style>
+      <div
+        role="radiogroup"
+        aria-label="Payment type"
+        style={{ display: 'flex', gap: '10px', marginBottom: '14px' }}
+        onKeyDown={(e) => {
+          if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) {
+            e.preventDefault();
+            const next = paymentType === 'card' ? 'ach' : 'card';
+            onTypeChange(next);
+            e.currentTarget.querySelector(`[data-type="${next}"]`)?.focus();
+          }
+        }}
+      >
+        {[['card', 'Credit / Debit Card'], ['ach', 'Bank Account (ACH)']].map(([type, text]) => (
+          <button
+            key={type}
+            type="button"
+            role="radio"
+            data-type={type}
+            aria-checked={paymentType === type}
+            tabIndex={paymentType === type ? 0 : -1}
+            style={tabButtonStyle(paymentType === type)}
+            onClick={() => onTypeChange(type)}
+          >
+            {text}
+          </button>
+        ))}
       </div>
 
       {mounting && (
-        <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '10px' }}>
+        <p role="status" style={{ fontSize: '13px', color: '#4b5563', marginBottom: '10px' }}>
           Loading secure payment fields…
         </p>
+      )}
+
+      {failed && (
+        <div style={{ marginBottom: '14px', fontSize: '14px', color: '#374151' }}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              if (onRetry) onRetry();
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Retry loading payment form
+          </Button>
+          <p style={{ margin: '8px 0 0' }}>Still not working? Contact the office: <OfficeContact /></p>
+        </div>
       )}
 
       {paymentType === 'card' ? (
@@ -155,21 +194,21 @@ const PaymentMethodFields = ({
               controls) wouldn't associate anything — aria-labelledby is the
               correct technique for labeling a non-form-control container. */}
           <label id={`${idPrefix}-card-number-label`} style={labelStyle}>Card Number *</label>
-          <div id={`${idPrefix}-card-number`} aria-labelledby={`${idPrefix}-card-number-label`} style={hostedFieldContainerStyle} />
+          <div id={`${idPrefix}-card-number`} aria-labelledby={`${idPrefix}-card-number-label`} className="pm-hosted" style={hostedFieldContainerStyle} />
 
           <div style={{ display: 'flex', gap: '10px' }}>
             <div style={{ flex: 1 }}>
               <label id={`${idPrefix}-card-expiry-label`} style={labelStyle}>Expiration *</label>
-              <div id={`${idPrefix}-card-expiry`} aria-labelledby={`${idPrefix}-card-expiry-label`} style={hostedFieldContainerStyle} />
+              <div id={`${idPrefix}-card-expiry`} aria-labelledby={`${idPrefix}-card-expiry-label`} className="pm-hosted" style={hostedFieldContainerStyle} />
             </div>
             <div style={{ flex: 1 }}>
               <label id={`${idPrefix}-card-cvc-label`} style={labelStyle}>CVC *</label>
-              <div id={`${idPrefix}-card-cvc`} aria-labelledby={`${idPrefix}-card-cvc-label`} style={hostedFieldContainerStyle} />
+              <div id={`${idPrefix}-card-cvc`} aria-labelledby={`${idPrefix}-card-cvc-label`} className="pm-hosted" style={hostedFieldContainerStyle} />
             </div>
           </div>
 
           <label id={`${idPrefix}-card-postal-label`} style={labelStyle}>Billing Zip Code *</label>
-          <div id={`${idPrefix}-card-postal`} aria-labelledby={`${idPrefix}-card-postal-label`} style={hostedFieldContainerStyle} />
+          <div id={`${idPrefix}-card-postal`} aria-labelledby={`${idPrefix}-card-postal-label`} className="pm-hosted" style={hostedFieldContainerStyle} />
         </>
       ) : (
         <>
@@ -183,10 +222,10 @@ const PaymentMethodFields = ({
           />
 
           <label id={`${idPrefix}-bank-routing-label`} style={labelStyle}>Routing Number *</label>
-          <div id={`${idPrefix}-bank-routing`} aria-labelledby={`${idPrefix}-bank-routing-label`} style={hostedFieldContainerStyle} />
+          <div id={`${idPrefix}-bank-routing`} aria-labelledby={`${idPrefix}-bank-routing-label`} className="pm-hosted" style={hostedFieldContainerStyle} />
 
           <label id={`${idPrefix}-bank-account-label`} style={labelStyle}>Account Number *</label>
-          <div id={`${idPrefix}-bank-account`} aria-labelledby={`${idPrefix}-bank-account-label`} style={hostedFieldContainerStyle} />
+          <div id={`${idPrefix}-bank-account`} aria-labelledby={`${idPrefix}-bank-account-label`} className="pm-hosted" style={hostedFieldContainerStyle} />
 
           <label style={labelStyle} htmlFor={`${idPrefix}-account-type`}>Account Type</label>
           <select

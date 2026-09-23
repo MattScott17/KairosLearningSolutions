@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import useConfirm from '../hooks/useConfirm';
 import { format } from 'date-fns';
 import Modal from './Modal';
 import {
@@ -15,6 +16,7 @@ import { downloadCSV } from '../services/emailService';
 import { cardStyle, inputStyle } from '../styles/common';
 
 const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
+  const confirm = useConfirm();
   const [loading, setLoading] = useState(false);
   const [studentBilling, setStudentBilling] = useState({});
   const [students, setStudents] = useState([]);
@@ -150,14 +152,18 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   // onClose — an admin could have edited rates/emails for many students
   // before closing, so discard those silently the same way the Cancel
   // button below already asks about.
-  const closeRatesModal = () => {
+  const closeRatesModal = async () => {
     const hasUnsavedRateEdits = Object.entries(editingRates).some(([studentId, rate]) => {
       const original = originalRates[studentId];
       return !original
         || String(original.rate) !== String(rate.rate)
         || String(original.parentEmail) !== String(rate.parentEmail);
     });
-    if (hasUnsavedRateEdits && !window.confirm('Discard unsaved rate changes?')) {
+    if (hasUnsavedRateEdits && !(await confirm({
+      title: 'Discard rate changes?',
+      message: 'Discard unsaved rate changes?',
+      tone: 'discard'
+    }))) {
       return;
     }
     setShowRatesModal(false);

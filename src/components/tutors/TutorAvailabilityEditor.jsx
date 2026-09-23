@@ -1,9 +1,18 @@
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import useConfirm from '../../hooks/useConfirm';
+import Button from '../ui/Button';
+import Notice from '../ui/Notice';
 import { formatHourLabel } from '../../services/roomsService';
 import { subscribeToSettings } from '../../services/settingsService';
 import { getTutorAvailability, updateTutorAvailability } from '../../services/tutorAvailabilityService';
 import { GRADE_LEVELS } from '../../constants/gradeLevels';
 import { AVAILABILITY_DAYS as DAYS, AVAILABILITY_HOURS as HOURS } from '../../constants/schedule';
+
+const FULL_DAY_NAMES = {
+  mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday'
+};
+
+const selectStyle = { padding: '8px 10px', borderRadius: '8px', border: '1px solid #d1d5db', minHeight: '44px', fontSize: '15px' };
 
 const emptyWeeklyAvailability = () => (
   DAYS.reduce((acc, { key }) => ({ ...acc, [key]: [] }), {})
@@ -29,6 +38,7 @@ const useIsMobile = () => {
  * always explicit, never assumed to be the logged-in user.
  */
 const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, onDirtyChange }) => {
+  const confirm = useConfirm();
   const isMobile = useIsMobile();
   const [weeklyAvailability, setWeeklyAvailability] = useState(emptyWeeklyAvailability());
   const [subjects, setSubjects] = useState([]);
@@ -120,6 +130,58 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
     });
   };
 
+  // Drag-to-paint: pointer-down on a cell decides paint mode (select vs
+  // clear, from that cell's current state), then dragging across other
+  // cells applies the same mode. Keyboard activation (click with detail 0)
+  // still toggles a single cell.
+  const paintRef = useRef(null);
+
+  const setHour = (dayKey, hour, value) => {
+    setWeeklyAvailability((prev) => {
+      const hours = prev[dayKey] || [];
+      if (hours.includes(hour) === value) return prev;
+      const nextHours = value
+        ? [...hours, hour].sort((a, b) => a - b)
+        : hours.filter((h) => h !== hour);
+      return { ...prev, [dayKey]: nextHours };
+    });
+  };
+
+  const handleCellPointerDown = (e, dayKey, hour, isSelected) => {
+    // Touch/pen: a tap toggles on click (so a finger that starts scrolling the
+    // page doesn't flip a cell); only mouse drag-paints.
+    if (readOnly || e.pointerType !== 'mouse' || e.button !== 0) return;
+    setSaved(false);
+    paintRef.current = { value: !isSelected, last: `${dayKey}-${hour}` };
+    setHour(dayKey, hour, !isSelected);
+  };
+
+  const handleGridPointerMove = (e) => {
+    const paint = paintRef.current;
+    if (!paint) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const cell = el && el.closest ? el.closest('[data-avail-cell]') : null;
+    if (!cell) return;
+    const { day, hour } = cell.dataset;
+    const key = `${day}-${hour}`;
+    if (key === paint.last) return;
+    paint.last = key;
+    setHour(day, Number(hour), paint.value);
+  };
+
+  const endPaint = () => {
+    paintRef.current = null;
+  };
+
+  useEffect(() => {
+    window.addEventListener('pointerup', endPaint);
+    window.addEventListener('pointercancel', endPaint);
+    return () => {
+      window.removeEventListener('pointerup', endPaint);
+      window.removeEventListener('pointercancel', endPaint);
+    };
+  }, []);
+
   const addSubjectRow = () => {
     if (readOnly) return;
     setSaved(false);
@@ -157,9 +219,11 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
       // overwrites it, instead of silently clobbering their changes.
       const latest = await getTutorAvailability(employeeId);
       if ((latest.updatedAt || null) !== loadedUpdatedAt) {
-        const proceed = window.confirm(
-          "This tutor's availability was changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?"
-        );
+        const proceed = await confirm({
+          title: 'Overwrite changes?',
+          message: "This tutor's availability was changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?",
+          confirmLabel: 'Overwrite'
+        });
         if (!proceed) {
           setError('Save cancelled. Reload to see the latest changes before saving.');
           return;
@@ -193,21 +257,14 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
   };
 
   if (loading) {
-    return <div style={{ padding: '16px', color: '#6b7280' }}>Loading availability…</div>;
+    return <div role="status" style={{ padding: '16px', color: '#6b7280' }}>Loading availability…</div>;
   }
 
   if (loadError) {
     return (
-      <div style={{ padding: '16px', color: '#dc2626' }}>
-        Couldn't load availability. Saving now could overwrite an existing schedule, so editing is disabled.{' '}
-        <button
-          type="button"
-          onClick={loadAvailability}
-          style={{ background: 'none', border: 'none', color: '#2563eb', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
-        >
-          Retry
-        </button>
-      </div>
+      <Notice tone="error" onRetry={loadAvailability}>
+        Couldn't load availability. Saving now could overwrite an existing schedule, so editing is disabled.
+      </Notice>
     );
   }
 
@@ -216,11 +273,15 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
       <div>
         <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '12px' }}>Weekly Availability</h3>
         <div style={{ overflowX: 'auto', paddingBottom: isMobile ? '8px' : 0 }}>
-          <div style={{
+          <div
+            onPointerMove={handleGridPointerMove}
+            style={{
             display: 'grid',
             gridTemplateColumns: `70px repeat(${DAYS.length}, minmax(48px, 1fr))`,
             gap: '2px',
-            minWidth: isMobile ? '560px' : 'auto'
+            minWidth: isMobile ? '560px' : 'auto',
+            userSelect: 'none',
+            WebkitUserSelect: 'none'
           }}>
             <div />
             {DAYS.map((day) => (
@@ -230,7 +291,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
             ))}
             {HOURS.map((hour) => (
               <Fragment key={hour}>
-                <div style={{ fontSize: '11px', color: '#6b7280', display: 'flex', alignItems: 'center' }} title={formatHourLabel(hour)}>
+                <div style={{ fontSize: '12px', color: '#6b7280', display: 'flex', alignItems: 'center' }} title={formatHourLabel(hour)}>
                   {formatHourLabel(hour).split(' - ')[0]}
                 </div>
                 {DAYS.map((day) => {
@@ -239,17 +300,32 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
                     <button
                       key={`${day.key}-${hour}`}
                       type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
+                      aria-label={`${FULL_DAY_NAMES[day.key] || day.label} ${formatHourLabel(hour).split(' - ')[0]}`}
+                      data-avail-cell=""
+                      data-day={day.key}
+                      data-hour={hour}
                       disabled={readOnly}
-                      onClick={() => toggleHour(day.key, hour)}
+                      onPointerDown={(e) => handleCellPointerDown(e, day.key, hour, isSelected)}
+                      onClick={(e) => {
+                        // Mouse is handled on pointer-down (so drag can
+                        // paint); keyboard (detail 0) and touch/pen taps
+                        // toggle here.
+                        const pointerType = e.nativeEvent.pointerType;
+                        if (e.detail === 0 || pointerType === 'touch' || pointerType === 'pen') {
+                          toggleHour(day.key, hour);
+                        }
+                      }}
                       style={{
-                        height: '28px',
-                        border: '1px solid #e5e7eb',
+                        height: '44px',
+                        minWidth: '44px',
+                        border: '1px solid #d1d5db',
                         borderRadius: '4px',
                         backgroundColor: isSelected ? '#4e6b35' : '#f9fafb',
-                        cursor: readOnly ? 'default' : 'pointer'
+                        cursor: readOnly ? 'default' : 'pointer',
+                        touchAction: 'manipulation'
                       }}
-                      aria-pressed={isSelected}
-                      aria-label={`${day.label} ${formatHourLabel(hour)}, ${isSelected ? 'available' : 'not available'}`}
                     />
                   );
                 })}
@@ -268,7 +344,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
                 value={row.subject}
                 disabled={readOnly}
                 onChange={(e) => updateSubjectRow(index, 'subject', e.target.value)}
-                style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db', minWidth: '140px' }}
+                style={{ ...selectStyle, minWidth: '140px' }}
               >
                 {/* If this row's saved subject was since renamed/removed from
                     the owner-editable list (or settings just hasn't loaded
@@ -286,7 +362,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
                 value={row.gradeMin}
                 disabled={readOnly}
                 onChange={(e) => updateSubjectRow(index, 'gradeMin', e.target.value)}
-                style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                style={selectStyle}
               >
                 {GRADE_LEVELS.map((grade) => (
                   <option key={grade} value={grade}>{grade}</option>
@@ -297,20 +373,21 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
                 value={row.gradeMax}
                 disabled={readOnly}
                 onChange={(e) => updateSubjectRow(index, 'gradeMax', e.target.value)}
-                style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                style={selectStyle}
               >
                 {GRADE_LEVELS.map((grade) => (
                   <option key={grade} value={grade}>{grade}</option>
                 ))}
               </select>
               {!readOnly && (
-                <button
-                  type="button"
+                <Button
+                  variant="dangerSoft"
+                  size="md"
                   onClick={() => removeSubjectRow(index)}
-                  style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: '13px' }}
+                  aria-label={`Remove ${row.subject || 'subject'} row`}
                 >
                   Remove
-                </button>
+                </Button>
               )}
             </div>
           ))}
@@ -320,26 +397,27 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
               onClick={addSubjectRow}
               style={{
                 alignSelf: 'flex-start',
-                padding: '6px 14px',
-                borderRadius: '6px',
-                border: '1px dashed #9ca3af',
+                padding: '10px 18px',
+                minHeight: '44px',
+                borderRadius: '8px',
+                border: '1px dashed #6b7280',
                 backgroundColor: 'transparent',
                 color: '#4e6b35',
                 cursor: 'pointer',
-                fontSize: '13px'
+                fontSize: '15px'
               }}
             >
               + Add Subject
             </button>
           )}
           {subjects.length === 0 && readOnly && (
-            <div style={{ color: '#9ca3af', fontSize: '13px' }}>No subjects set.</div>
+            <div style={{ color: '#6b7280', fontSize: '13px' }}>No subjects set.</div>
           )}
         </div>
       </div>
 
       {error && (
-        <div style={{ color: '#dc2626', fontSize: '13px' }}>{error}</div>
+        <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>
       )}
 
       {!readOnly && (
@@ -350,6 +428,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
           style={{
             alignSelf: 'flex-start',
             padding: '10px 24px',
+            minHeight: '44px',
             borderRadius: '8px',
             border: 'none',
             backgroundColor: '#4e6b35',

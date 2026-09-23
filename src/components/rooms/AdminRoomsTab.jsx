@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import useConfirm from '../../hooks/useConfirm';
 import {
   ROOMS,
   cancelRoomReservation,
@@ -165,6 +166,7 @@ const AdminRoomsTab = ({
   secondaryButtonStyle,
   timezone
 }) => {
+  const confirm = useConfirm();
   const [bookings, setBookings] = useState([]);
   const [rules, setRules] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -290,7 +292,12 @@ const AdminRoomsTab = ({
 
   const handleDeleteRule = async (ruleId, rule) => {
     const label = rule?.title || 'this room block';
-    if (!window.confirm(`Delete "${label}"? This removes it and all its upcoming instances (up to 90 days out). This cannot be undone.`)) {
+    if (!(await confirm({
+      title: 'Delete room block?',
+      message: `Delete "${label}"? This removes it and all its upcoming instances (up to 90 days out). This cannot be undone.`,
+      confirmLabel: 'Delete',
+      tone: 'danger'
+    }))) {
       return;
     }
 
@@ -307,7 +314,12 @@ const AdminRoomsTab = ({
   const handleCancelBooking = async (bookingId, booking) => {
     const room = ROOMS.find((item) => item.id === booking?.roomId);
     const label = room?.label || booking?.roomId || 'this room';
-    if (!window.confirm(`Cancel ${booking?.employeeName ? `${booking.employeeName}'s` : 'this'} booking for ${label}${booking?.date ? ` on ${booking.date}` : ''}? This cannot be undone.`)) {
+    if (!(await confirm({
+      title: 'Cancel booking?',
+      message: `Cancel ${booking?.employeeName ? `${booking.employeeName}'s` : 'this'} booking for ${label}${booking?.date ? ` on ${booking.date}` : ''}? This cannot be undone.`,
+      confirmLabel: 'Cancel booking',
+      tone: 'danger'
+    }))) {
       return;
     }
     setError('');

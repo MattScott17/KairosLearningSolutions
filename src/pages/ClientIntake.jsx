@@ -26,6 +26,11 @@ import {
   resendPaymentMethodLink
 } from '../services/paymentMethodService';
 import PaymentMethodFields from '../components/PaymentMethodFields';
+import useConfirm from '../hooks/useConfirm';
+import useBreakpoint from '../hooks/useBreakpoint';
+import Button from '../components/ui/Button';
+import Notice from '../components/ui/Notice';
+import EmptyState from '../components/ui/EmptyState';
 import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 
 const STATUS_LABELS = {
@@ -125,40 +130,6 @@ const EMPTY_EDIT_FORM = {
   studentGrade: ''
 };
 
-const primaryButtonStyle = (disabled) => ({
-  padding: '10px 16px',
-  borderRadius: '8px',
-  border: 'none',
-  fontSize: '14px',
-  fontWeight: 600,
-  cursor: disabled ? 'default' : 'pointer',
-  backgroundColor: '#4e6b35',
-  color: 'white',
-  opacity: disabled ? 0.6 : 1
-});
-
-const secondaryButtonStyle = {
-  padding: '8px 14px',
-  borderRadius: '8px',
-  border: '1px solid #d1d5db',
-  background: 'white',
-  fontSize: '13px',
-  fontWeight: 600,
-  cursor: 'pointer',
-  color: '#374151'
-};
-
-const dangerButtonStyle = {
-  padding: '8px 14px',
-  borderRadius: '8px',
-  border: 'none',
-  background: '#dc2626',
-  color: 'white',
-  fontSize: '13px',
-  fontWeight: 600,
-  cursor: 'pointer'
-};
-
 // The New Lead form is filled out live on a phone call, so losing it to
 // something the staffer didn't choose — the tab getting backgrounded long
 // enough for the browser/OS to discard and later reload it, or this
@@ -186,6 +157,17 @@ const loadIntakeDraft = () => {
 };
 
 const ClientIntake = ({ user, onBack }) => {
+  const confirm = useConfirm();
+  const { isMobile, isTablet } = useBreakpoint();
+  // Touch targets: shared Button md (44px) on tablets/phones, sm on desktop.
+  const btnSize = isTablet ? 'md' : 'sm';
+  // On desktop the two script cards share one sticky card container, so they
+  // drop their own chrome (the container supplies radius/shadow/background).
+  const stickyCard = isTablet ? cardStyle : { ...cardStyle, border: 'none', boxShadow: 'none', borderRadius: 0, backgroundColor: 'transparent' };
+  // Phones show one pipeline status at a time; the phone script can collapse.
+  const [statusView, setStatusView] = useState('new');
+  const [scriptOpen, setScriptOpen] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -265,6 +247,7 @@ const ClientIntake = ({ user, onBack }) => {
     setLoading(true);
     try {
       const data = await listLeads(user);
+      setLoadError('');
 
       // Payment-on-file status lives per-family (keyed by contact email),
       // not per-lead — a batch lookup mirrors getStudentWaiverFlags's shape
@@ -296,7 +279,7 @@ const ClientIntake = ({ user, onBack }) => {
       if (statuses) setPaymentStatuses(statuses);
     } catch (err) {
       console.error('Failed to load leads:', err);
-      setError('Failed to load leads.');
+      setLoadError('Failed to load leads.');
     } finally {
       setLoading(false);
     }
@@ -388,10 +371,13 @@ const ClientIntake = ({ user, onBack }) => {
     }
   }, [intakeForm, hasUnsavedIntakeForm]);
 
-  const handleBackClick = () => {
-    if (hasUnsavedIntakeForm && !window.confirm(
-      'You have an unsaved New Lead form. Leave this page and discard it?'
-    )) {
+  const handleBackClick = async () => {
+    if (hasUnsavedIntakeForm && !(await confirm({
+      title: 'Discard new lead?',
+      message: 'You have an unsaved New Lead form. Leave this page and discard it?',
+      confirmLabel: 'Discard',
+      tone: 'discard'
+    }))) {
       return;
     }
     try {
@@ -495,12 +481,12 @@ const ClientIntake = ({ user, onBack }) => {
   // edited the tutor/time away from what was picked, silently dropping
   // that edited selection on a stray tap deserves the same guard as the
   // other confirm modals in this file.
-  const closeConfirmModal = () => {
+  const closeConfirmModal = async () => {
     const isDirty = confirmBaseline && (
       confirmTutorId !== confirmBaseline.tutorId
       || confirmAt !== confirmBaseline.at
     );
-    if (isDirty && !window.confirm('Discard the edited tutor and/or time?')) {
+    if (isDirty && !(await confirm({ title: 'Discard changes?', message: 'Discard the edited tutor and/or time?', tone: 'discard' }))) {
       return;
     }
     setConfirmLead(null);
@@ -555,7 +541,12 @@ const ClientIntake = ({ user, onBack }) => {
     // Once marked lost, this lead shows no further action buttons in the
     // list (there's no "reactivate" control), so a misclick here is a dead
     // end short of asking an admin to fix it in Firestore directly.
-    if (!window.confirm(`Mark ${lead.contactName} as lost? This lead will no longer show any follow-up actions.`)) {
+    if (!(await confirm({
+      title: 'Mark lead as lost?',
+      message: `Mark ${lead.contactName} as lost? This lead will no longer show any follow-up actions.`,
+      confirmLabel: 'Mark as lost',
+      tone: 'danger'
+    }))) {
       return;
     }
     setActionLeadId(lead.id);
@@ -590,7 +581,7 @@ const ClientIntake = ({ user, onBack }) => {
   // file. No lead data is lost (the underlying record is untouched), but a
   // staffer's just-typed correction (a re-heard phone number, a fixed
   // typo) would otherwise vanish silently on a stray tap outside the modal.
-  const closeEditModal = () => {
+  const closeEditModal = async () => {
     if (savingEdit) return;
     const hasUnsavedEdits = editLead && (
       editForm.contactName !== (editLead.contactName || '')
@@ -600,7 +591,7 @@ const ClientIntake = ({ user, onBack }) => {
       || editForm.studentDob !== (editLead.studentDob || '')
       || editForm.studentGrade !== (editLead.studentGrade || '')
     );
-    if (hasUnsavedEdits && !window.confirm('Discard these changes?')) {
+    if (hasUnsavedEdits && !(await confirm({ title: 'Discard changes?', message: 'Discard these changes?', tone: 'discard' }))) {
       return;
     }
     setEditLead(null);
@@ -635,7 +626,11 @@ const ClientIntake = ({ user, onBack }) => {
   };
 
   const handleReactivate = async (lead) => {
-    if (!window.confirm(`Reactivate ${lead.contactName}? This moves the lead back to "New Lead" so it can be worked again.`)) {
+    if (!(await confirm({
+      title: 'Reactivate lead?',
+      message: `Reactivate ${lead.contactName}? This moves the lead back to "New Lead" so it can be worked again.`,
+      confirmLabel: 'Reactivate'
+    }))) {
       return;
     }
     setActionLeadId(lead.id);
@@ -714,9 +709,11 @@ const ClientIntake = ({ user, onBack }) => {
       // still know a stale duplicate is possible before firing this on a
       // family that doesn't actually need a new card.
       const currentStatus = await fetchCurrentPaymentStatus(lead);
-      if (currentStatus === 'completed' && !window.confirm(
-        `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too, and resets the "on file" status for any siblings. Send anyway?`
-      )) {
+      if (currentStatus === 'completed' && !(await confirm({
+        title: 'Payment method already on file',
+        message: `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too, and resets the "on file" status for any siblings. Send anyway?`,
+        confirmLabel: 'Send anyway'
+      }))) {
         return;
       }
       setError('');
@@ -740,9 +737,11 @@ const ClientIntake = ({ user, onBack }) => {
     setActionLeadId(lead.id);
     try {
       const currentStatus = await fetchCurrentPaymentStatus(lead);
-      if (currentStatus === 'completed' && !window.confirm(
-        `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too. Continue?`
-      )) {
+      if (currentStatus === 'completed' && !(await confirm({
+        title: 'Payment method already on file',
+        message: `${lead.contactName}'s family already has a payment method on file — this will try to replace it, but in rare cases the old one may remain on file too. Continue?`,
+        confirmLabel: 'Continue'
+      }))) {
         return;
       }
     } finally {
@@ -762,14 +761,14 @@ const ClientIntake = ({ user, onBack }) => {
   // hosted iframe and isn't readable here, but a switched tab or an edited
   // ACH account name/type is real staff-entered state that shouldn't vanish
   // on a stray tap — same reasoning as closeAltPaymentModal above.
-  const closePhoneEntryModal = () => {
+  const closePhoneEntryModal = async () => {
     if (savingPhoneEntry) return;
     const isDirty = phoneEntryBaseline && (
       phoneEntryType !== phoneEntryBaseline.type
       || phoneAccountName.trim() !== phoneEntryBaseline.accountName.trim()
       || phoneAccountType !== phoneEntryBaseline.accountType
     );
-    if (isDirty && !window.confirm('Discard this payment entry?')) {
+    if (isDirty && !(await confirm({ title: 'Discard payment entry?', message: 'Discard this payment entry?', tone: 'discard' }))) {
       return;
     }
     setPhoneEntryLead(null);
@@ -816,9 +815,9 @@ const ClientIntake = ({ user, onBack }) => {
   // Backdrop click, Escape, and Cancel all end up here — same reasoning as
   // closeTourModal/closeScheduleModal: a typed note shouldn't vanish with
   // no warning.
-  const closeAltPaymentModal = () => {
+  const closeAltPaymentModal = async () => {
     if (savingAltPayment) return;
-    if (altPaymentNote.trim() && !window.confirm('Discard this note?')) {
+    if (altPaymentNote.trim() && !(await confirm({ title: 'Discard note?', message: 'Discard this note?', tone: 'discard' }))) {
       return;
     }
     setAltPaymentLead(null);
@@ -855,8 +854,8 @@ const ClientIntake = ({ user, onBack }) => {
   // warning would silently discard a picked tour date/time, matching the
   // discard-confirm pattern already used for the phone-script editor and
   // the New Lead form.
-  const closeTourModal = () => {
-    if (tourAt && !window.confirm('Discard this tour date/time?')) {
+  const closeTourModal = async () => {
+    if (tourAt && !(await confirm({ title: 'Discard tour time?', message: 'Discard this tour date/time?', tone: 'discard' }))) {
       return;
     }
     setTourLead(null);
@@ -891,8 +890,8 @@ const ClientIntake = ({ user, onBack }) => {
   // Same reasoning as closeTourModal above — a staffer could pick a tutor
   // and/or time before reflexively clicking outside the modal or hitting
   // Escape, a very common gesture.
-  const closeScheduleModal = () => {
-    if ((scheduleTutorId || scheduleAt) && !window.confirm('Discard the selected tutor and/or time?')) {
+  const closeScheduleModal = async () => {
+    if ((scheduleTutorId || scheduleAt) && !(await confirm({ title: 'Discard selection?', message: 'Discard the selected tutor and/or time?', tone: 'discard' }))) {
       return;
     }
     setScheduleLead(null);
@@ -1014,10 +1013,26 @@ const ClientIntake = ({ user, onBack }) => {
     return acc;
   }, {});
 
+  const leadSearchTerm = leadSearch.trim().toLowerCase();
+  const getVisibleLeads = (status) => {
+    const statusLeads = leadSearchTerm
+      ? leadsByStatus[status].filter((lead) => (
+        [lead.contactName, lead.studentName, lead.contactEmail, lead.contactPhone]
+          .some((field) => String(field || '').toLowerCase().includes(leadSearchTerm))
+      ))
+      : leadsByStatus[status];
+    return status === 'scheduled' && paymentStatusFilter !== 'all'
+      ? statusLeads.filter((lead) => getPaymentInfoForLead(lead).status === paymentStatusFilter)
+      : statusLeads;
+  };
+  const statusesToRender = isMobile ? [statusView] : STATUS_ORDER;
+  const showBoardLoading = loading && leads.length === 0;
+  const showBoard = !showBoardLoading && !(loadError && leads.length === 0);
+
   const scriptLines = phoneScript.split('\n').filter((line) => line.trim());
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', padding: '24px' }}>
+    <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', padding: isMobile ? '12px' : '24px' }}>
       <div style={{ maxWidth: '1100px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
         <div style={{
@@ -1035,10 +1050,14 @@ const ClientIntake = ({ user, onBack }) => {
             <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 4px' }}>Client Intake</h2>
             <p style={{ fontSize: '14px', opacity: 0.85, margin: 0 }}>Turn a phone call into a scheduled tutoring session</p>
           </div>
-          <button onClick={handleBackClick} style={{ ...secondaryButtonStyle, backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: 'none' }}>
+          <Button variant="secondary" size={btnSize} onClick={handleBackClick} style={{ backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: 'none' }}>
             Back to Dashboard
-          </button>
+          </Button>
         </div>
+
+        {loadError && (
+          <Notice tone="error" onRetry={refresh}>{loadError}</Notice>
+        )}
 
         {(error || success) && (
           // Sticky so it stays visible when an action taken on a lead card
@@ -1073,15 +1092,17 @@ const ClientIntake = ({ user, onBack }) => {
           ].map((tab) => {
             const selected = activeTab === tab.key;
             return (
-              <button
+              <Button
                 key={tab.key}
                 id={`intake-tab-${tab.key}`}
                 type="button"
                 role="tab"
+                variant={selected ? 'primary' : 'secondary'}
+                size={btnSize}
                 aria-selected={selected}
                 aria-controls={`intake-panel-${tab.key}`}
                 onClick={() => setActiveTab(tab.key)}
-                style={{ ...(selected ? primaryButtonStyle(false) : secondaryButtonStyle), display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
               >
                 {tab.label}
                 {tab.badge && (
@@ -1096,7 +1117,7 @@ const ClientIntake = ({ user, onBack }) => {
                     {tab.badge}
                   </span>
                 )}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -1105,15 +1126,46 @@ const ClientIntake = ({ user, onBack }) => {
         {/* Script + operations checklist (left) + New Lead form (right), side by side so
             staff can read the script/steps while filling out the form during the call. */}
         <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <div style={{ flex: '1 1 380px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            <div style={cardStyle}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+          <div style={{
+            flex: '1 1 380px',
+            // Desktop: keep the script/checklist in view while the staffer
+            // scrolls the pipeline mid-call. The card look (radius, shadow,
+            // background) lives on this container with overflow hidden; the
+            // inner body scrolls, so the card never looks clipped.
+            ...(!isTablet
+              ? { position: 'sticky', top: '16px', alignSelf: 'flex-start', overflow: 'hidden', borderRadius: '12px', backgroundColor: 'white', boxShadow: cardStyle.boxShadow }
+              : {}),
+            ...(isMobile ? { flexBasis: '100%' } : {})
+          }}>
+          <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: isTablet ? '20px' : 0,
+            ...(!isTablet ? { maxHeight: 'calc(100vh - 32px)', overflowY: 'auto' } : {})
+          }}>
+            <div style={stickyCard}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: (!isTablet || scriptOpen) ? '12px' : 0 }}>
                 <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0 }}>Phone Script</h3>
-                {!editingScript && (
-                  <button onClick={startEditingScript} style={secondaryButtonStyle}>Edit</button>
-                )}
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {!editingScript && (!isTablet || scriptOpen) && (
+                    <Button variant="secondary" size={btnSize} onClick={startEditingScript}>Edit</Button>
+                  )}
+                  {isTablet && (
+                    <Button
+                      variant="ghost"
+                      size={btnSize}
+                      aria-expanded={scriptOpen}
+                      aria-controls="phone-script-body"
+                      onClick={() => setScriptOpen((open) => !open)}
+                    >
+                      {scriptOpen ? 'Hide' : 'Show'}
+                    </Button>
+                  )}
+                </div>
               </div>
 
+              {(!isTablet || scriptOpen) && (
+              <div id="phone-script-body">
               {editingScript ? (
                 <div>
                   <textarea
@@ -1121,23 +1173,14 @@ const ClientIntake = ({ user, onBack }) => {
                     value={scriptDraft}
                     onChange={(e) => setScriptDraft(e.target.value)}
                   />
-                  <p style={{ fontSize: '12px', color: '#9ca3af', margin: '6px 0 0' }}>One step per line.</p>
+                  <p style={{ fontSize: '12px', color: '#4b5563', margin: '6px 0 0' }}>One step per line.</p>
                   <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (scriptDraft !== phoneScript && !window.confirm('Discard your changes to the phone script?')) {
-                          return;
-                        }
-                        setEditingScript(false);
-                      }}
-                      style={secondaryButtonStyle}
-                    >
+                    <Button variant="secondary" size={btnSize} type="button" onClick={async () => { if (scriptDraft !== phoneScript && !(await confirm({ title: 'Discard script changes?', message: 'Discard your changes to the phone script?', tone: 'discard' }))) { return; } setEditingScript(false); }}>
                       Cancel
-                    </button>
-                    <button type="button" onClick={handleSaveScript} disabled={savingScript} style={primaryButtonStyle(savingScript)}>
+                    </Button>
+                    <Button variant="primary" size={btnSize} type="button" onClick={handleSaveScript} disabled={savingScript}>
                       {savingScript ? 'Saving…' : 'Save Script'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ) : (
@@ -1147,9 +1190,11 @@ const ClientIntake = ({ user, onBack }) => {
                   ))}
                 </ol>
               )}
+              </div>
+              )}
             </div>
 
-            <div style={cardStyle}>
+            <div style={isTablet ? stickyCard : { ...stickyCard, borderTop: '1px solid #e5e7eb' }}>
               <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 12px' }}>What To Do</h3>
               <ol style={{ margin: 0, paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {OPERATIONS_CHECKLIST.map((step, idx) => (
@@ -1158,11 +1203,12 @@ const ClientIntake = ({ user, onBack }) => {
               </ol>
             </div>
           </div>
+          </div>
 
           <div style={{ ...cardStyle, flex: '1 1 420px' }}>
             <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 12px' }}>New Lead</h3>
             <form onSubmit={handleCreateLead}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '14px' }}>
                 <div>
                   <label style={labelStyle} htmlFor="intake-contact-name">Contact Name *</label>
                   <input id="intake-contact-name" style={inputStyle} value={intakeForm.contactName} onChange={(e) => handleIntakeChange('contactName', e.target.value)} required />
@@ -1231,7 +1277,7 @@ const ClientIntake = ({ user, onBack }) => {
                       target one control, so each gets its own aria-label
                       instead, with this text staying a plain visual heading. */}
                   <label style={labelStyle}>Availability</label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px' }}>
                     <select
                       aria-label="Availability day"
                       style={inputStyle}
@@ -1321,14 +1367,14 @@ const ClientIntake = ({ user, onBack }) => {
                   <span style={{ fontSize: '13px', color: '#166534', fontWeight: 600 }}>
                     Will tentatively book with {pickedTutor.name} — {DAYS.find((d) => d.key === availabilityDay)?.label} {formatHourLabel(Number(availabilityHour))}
                   </span>
-                  <button type="button" onClick={() => { setPickedTutor(null); setPickedAt(''); }} style={secondaryButtonStyle}>
+                  <Button variant="secondary" size={btnSize} type="button" onClick={() => { setPickedTutor(null); setPickedAt(''); }}>
                     Clear
-                  </button>
+                  </Button>
                 </div>
               )}
-              <button type="submit" disabled={savingIntake} style={{ ...primaryButtonStyle(savingIntake), width: '100%', marginTop: '16px' }}>
+              <Button variant="primary" size={btnSize} type="submit" disabled={savingIntake} style={{ width: '100%', marginTop: '16px' }}>
                 {savingIntake ? 'Saving…' : pickedTutor ? `Add Lead & Send Waiver (${pickedTutor.name})` : 'Add Lead'}
-              </button>
+              </Button>
             </form>
           </div>
         </div>
@@ -1339,9 +1385,9 @@ const ClientIntake = ({ user, onBack }) => {
             Updates live as you fill in the form's Subject and Availability above.
           </p>
           {!intakeForm.subject && !availabilityDay ? (
-            <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>Pick a subject or availability above to search.</p>
+            <p style={{ fontSize: '13px', color: '#4b5563', margin: 0 }}>Pick a subject or availability above to search.</p>
           ) : findTutorResults.length === 0 ? (
-            <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>No tutors match. Try broadening the search.</p>
+            <p style={{ fontSize: '13px', color: '#4b5563', margin: 0 }}>No tutors match. Try broadening the search.</p>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '10px' }}>
               {findTutorResults.map(({ tutor, availability }) => {
@@ -1376,7 +1422,7 @@ const ClientIntake = ({ user, onBack }) => {
                         {isPicked ? '✓ Picked for this slot' : `Click to book ${DAYS.find((d) => d.key === availabilityDay)?.label} ${formatHourLabel(Number(availabilityHour))}`}
                       </div>
                     ) : (
-                      <div style={{ fontSize: '12px', color: '#9ca3af', marginTop: '6px' }}>
+                      <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '6px' }}>
                         Pick a day &amp; time above to book this tutor
                       </div>
                     )}
@@ -1391,9 +1437,9 @@ const ClientIntake = ({ user, onBack }) => {
 
         <div role="tabpanel" id="intake-panel-leads" aria-labelledby="intake-tab-leads" style={{ display: activeTab === 'leads' ? 'contents' : 'none' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <button onClick={refresh} style={{ ...secondaryButtonStyle, cursor: loading ? 'default' : 'pointer', opacity: loading ? 0.6 : 1 }} disabled={loading}>
+          <Button variant="secondary" size={btnSize} onClick={refresh} disabled={loading}>
             {loading ? 'Refreshing…' : 'Refresh'}
-          </button>
+          </Button>
           <input
             type="text"
             value={leadSearch}
@@ -1404,19 +1450,67 @@ const ClientIntake = ({ user, onBack }) => {
           />
         </div>
 
-        {STATUS_ORDER.map((status) => {
-          const searchTerm = leadSearch.trim().toLowerCase();
-          const statusLeads = searchTerm
-            ? leadsByStatus[status].filter((lead) => (
-              [lead.contactName, lead.studentName, lead.contactEmail, lead.contactPhone]
-                .some((field) => String(field || '').toLowerCase().includes(searchTerm))
-            ))
-            : leadsByStatus[status];
-          const visibleLeads = status === 'scheduled' && paymentStatusFilter !== 'all'
-            ? statusLeads.filter((lead) => getPaymentInfoForLead(lead).status === paymentStatusFilter)
-            : statusLeads;
+        {isMobile && showBoard && (
+          // One status at a time on phones — chips show counts so nothing
+          // is hidden without the staffer knowing it has leads.
+          <div role="group" aria-label="Filter by pipeline stage" style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
+            {STATUS_ORDER.map((status) => {
+              const active = statusView === status;
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setStatusView(status)}
+                  style={{
+                    flex: '0 0 auto',
+                    minHeight: '44px',
+                    padding: '8px 14px',
+                    borderRadius: '999px',
+                    border: active ? '1px solid #4e6b35' : '1px solid #d1d5db',
+                    backgroundColor: active ? '#4e6b35' : 'white',
+                    color: active ? 'white' : '#374151',
+                    fontSize: '14px',
+                    fontWeight: 600,
+                    fontFamily: 'inherit',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  {STATUS_LABELS[status]} ({getVisibleLeads(status).length})
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {showBoardLoading && (
+          <div role="status" style={{ ...cardStyle, textAlign: 'center', color: '#4b5563', fontSize: '14px' }}>
+            Loading leads…
+          </div>
+        )}
+
+        {isTablet && !isMobile && showBoard && (
+          <p style={{ fontSize: '12px', color: '#4b5563', margin: '0 0 -8px' }}>Swipe sideways to see every stage →</p>
+        )}
+
+        {showBoard && (
+        <div style={{ position: 'relative', minWidth: 0 }}>
+        <div
+          // Tablet: horizontally scrollable board with snap. Desktop keeps
+          // the original stacked layout; phones show a single column.
+          tabIndex={isTablet && !isMobile ? 0 : undefined}
+          role={isTablet && !isMobile ? 'region' : undefined}
+          aria-label={isTablet && !isMobile ? 'Lead pipeline, scrolls horizontally' : undefined}
+          style={isTablet && !isMobile
+            ? { display: 'flex', gap: '12px', alignItems: 'flex-start', overflowX: 'auto', scrollSnapType: 'x mandatory', WebkitOverflowScrolling: 'touch', paddingBottom: '8px' }
+            : { display: 'flex', flexDirection: 'column', gap: '20px' }}
+        >
+        {statusesToRender.map((status) => {
+          const visibleLeads = getVisibleLeads(status);
+          const searchTerm = leadSearchTerm;
           return (
-          <div key={status} style={cardStyle}>
+          <div key={status} style={isTablet && !isMobile ? { ...cardStyle, flex: '0 0 300px', minWidth: '260px', scrollSnapAlign: 'start' } : cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
               <h3 style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: '#111827' }}>
                 {STATUS_LABELS[status]} ({visibleLeads.length}{paymentStatusFilter !== 'all' && status === 'scheduled' ? ` of ${leadsByStatus[status].length}` : ''})
@@ -1437,11 +1531,12 @@ const ClientIntake = ({ user, onBack }) => {
               )}
             </div>
             {visibleLeads.length === 0 ? (
-              <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>
-                {searchTerm
+              <EmptyState
+                style={{ padding: '16px 8px' }}
+                title={searchTerm
                   ? 'No leads match your search.'
                   : status === 'scheduled' && paymentStatusFilter !== 'all' ? 'No leads match this filter.' : 'No leads in this stage.'}
-              </p>
+              />
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {visibleLeads.map((lead) => (
@@ -1461,7 +1556,7 @@ const ClientIntake = ({ user, onBack }) => {
                         {lead.contactName} · {lead.contactPhone} · {lead.contactEmail}
                       </div>
                       {lead.availability && (
-                        <div style={{ fontSize: '12px', color: '#9ca3af', marginTop: '2px' }}>Availability: {lead.availability}</div>
+                        <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '2px' }}>Availability: {lead.availability}</div>
                       )}
                       {status === 'scheduled' && (
                         <div style={{ fontSize: '12px', color: '#16a34a', marginTop: '4px', fontWeight: 600 }}>
@@ -1540,12 +1635,12 @@ const ClientIntake = ({ user, onBack }) => {
                                     : '💳 No Payment Method on File'}
                             </div>
                             {paymentInfo.status === 'completed' && paymentInfo.paymentCompletedAt && (
-                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: '#9ca3af' }}>
+                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: '#4b5563' }}>
                                 Added {formatDistanceToNow(new Date(paymentInfo.paymentCompletedAt), { addSuffix: true })}
                               </div>
                             )}
                             {paymentInfo.status === 'sent' && paymentInfo.paymentLinkSentAt && (
-                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: '#9ca3af' }}>
+                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: '#4b5563' }}>
                                 Sent {formatDistanceToNow(new Date(paymentInfo.paymentLinkSentAt), { addSuffix: true })}
                               </div>
                             )}
@@ -1575,83 +1670,55 @@ const ClientIntake = ({ user, onBack }) => {
                       {/* Available regardless of status — a misheard phone number or
                           typo'd email/DOB/grade at intake can need correcting no
                           matter what stage the lead is now in. */}
-                      <button onClick={() => openEditModal(lead)} style={secondaryButtonStyle}>
+                      <Button variant="secondary" size={btnSize} onClick={() => openEditModal(lead)}>
                         Edit
-                      </button>
+                      </Button>
                       {status === 'lost' && (
-                        <button
-                          onClick={() => handleReactivate(lead)}
-                          disabled={actionLeadId === lead.id}
-                          style={primaryButtonStyle(actionLeadId === lead.id)}
-                        >
+                        <Button variant="primary" size={btnSize} onClick={() => handleReactivate(lead)} disabled={actionLeadId === lead.id}>
                           {actionLeadId === lead.id ? 'Reactivating…' : 'Reactivate'}
-                        </button>
+                        </Button>
                       )}
                       {status === 'new' && (
                         <>
-                          <button
-                            onClick={() => handleSendWaiver(lead)}
-                            disabled={actionLeadId === lead.id}
-                            style={primaryButtonStyle(actionLeadId === lead.id)}
-                          >
+                          <Button variant="primary" size={btnSize} onClick={() => handleSendWaiver(lead)} disabled={actionLeadId === lead.id}>
                             {actionLeadId === lead.id ? 'Sending…' : 'Send Waiver'}
-                          </button>
-                          <button onClick={() => openTourModal(lead)} style={secondaryButtonStyle}>
+                          </Button>
+                          <Button variant="secondary" size={btnSize} onClick={() => openTourModal(lead)}>
                             Schedule Tour
-                          </button>
-                          <button
-                            onClick={() => handleMarkLost(lead)}
-                            disabled={actionLeadId === lead.id}
-                            style={{ ...dangerButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
-                          >
-                            Mark Lost
-                          </button>
+                          </Button>
+                          <Button variant="danger" size={btnSize} onClick={() => handleMarkLost(lead)} disabled={actionLeadId === lead.id}>
+                            Mark as lost
+                          </Button>
                         </>
                       )}
                       {status === 'waiver_sent' && (
                         <>
-                          <button onClick={() => openScheduleModal(lead)} style={primaryButtonStyle(false)}>
+                          <Button variant="primary" size={btnSize} onClick={() => openScheduleModal(lead)}>
                             Mark Scheduled
-                          </button>
+                          </Button>
                           {!lead.waiverSigned && (
-                            <button
-                              onClick={() => handleResendWaiver(lead)}
-                              disabled={actionLeadId === lead.id}
-                              style={{ ...secondaryButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
-                            >
+                            <Button variant="secondary" size={btnSize} onClick={() => handleResendWaiver(lead)} disabled={actionLeadId === lead.id}>
                               {actionLeadId === lead.id ? 'Sending…' : 'Resend Waiver Link'}
-                            </button>
+                            </Button>
                           )}
-                          <button
-                            onClick={() => handleMarkLost(lead)}
-                            disabled={actionLeadId === lead.id}
-                            style={{ ...dangerButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
-                          >
-                            Mark Lost
-                          </button>
+                          <Button variant="danger" size={btnSize} onClick={() => handleMarkLost(lead)} disabled={actionLeadId === lead.id}>
+                            Mark as lost
+                          </Button>
                         </>
                       )}
                       {status === 'tour_scheduled' && (
                         <>
-                          <button onClick={() => openScheduleModal(lead)} style={primaryButtonStyle(false)}>
+                          <Button variant="primary" size={btnSize} onClick={() => openScheduleModal(lead)}>
                             Mark Scheduled
-                          </button>
+                          </Button>
                           {!lead.waiverSigned && (
-                            <button
-                              onClick={() => handleResendWaiver(lead)}
-                              disabled={actionLeadId === lead.id}
-                              style={{ ...secondaryButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
-                            >
+                            <Button variant="secondary" size={btnSize} onClick={() => handleResendWaiver(lead)} disabled={actionLeadId === lead.id}>
                               {actionLeadId === lead.id ? 'Sending…' : 'Resend Waiver Link'}
-                            </button>
+                            </Button>
                           )}
-                          <button
-                            onClick={() => handleMarkLost(lead)}
-                            disabled={actionLeadId === lead.id}
-                            style={{ ...dangerButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
-                          >
-                            Mark Lost
-                          </button>
+                          <Button variant="danger" size={btnSize} onClick={() => handleMarkLost(lead)} disabled={actionLeadId === lead.id}>
+                            Mark as lost
+                          </Button>
                         </>
                       )}
                       {status === 'scheduled' && (
@@ -1660,27 +1727,19 @@ const ClientIntake = ({ user, onBack }) => {
                               label per status — five near-identical labels for two
                               conceptually different actions (phone-entry vs. email-a-link)
                               made it easy for a busy staff member to hit the wrong one. */}
-                          <button
-                            onClick={() => openPhoneEntryModal(lead)}
-                            disabled={actionLeadId === lead.id}
-                            style={primaryButtonStyle(actionLeadId === lead.id)}
-                          >
+                          <Button variant="primary" size={btnSize} onClick={() => openPhoneEntryModal(lead)} disabled={actionLeadId === lead.id}>
                             Enter Card by Phone
                             {getPaymentInfoForLead(lead).status === 'completed' ? ' (update)' : ''}
-                          </button>
-                          <button
-                            onClick={() => handleResendPaymentLink(lead)}
-                            disabled={actionLeadId === lead.id}
-                            style={{ ...secondaryButtonStyle, cursor: actionLeadId === lead.id ? 'default' : 'pointer', opacity: actionLeadId === lead.id ? 0.6 : 1 }}
-                          >
+                          </Button>
+                          <Button variant="secondary" size={btnSize} onClick={() => handleResendPaymentLink(lead)} disabled={actionLeadId === lead.id}>
                             Email Payment Link
                             {getPaymentInfoForLead(lead).status === 'completed'
                               ? ' (new)'
                               : getPaymentInfoForLead(lead).status === 'sent' ? ' (resend)' : ''}
-                          </button>
-                          <button onClick={() => openAltPaymentModal(lead)} style={secondaryButtonStyle}>
+                          </Button>
+                          <Button variant="secondary" size={btnSize} onClick={() => openAltPaymentModal(lead)}>
                             Log Alternate Payment
-                          </button>
+                          </Button>
                         </>
                       )}
                     </div>
@@ -1691,6 +1750,12 @@ const ClientIntake = ({ user, onBack }) => {
           </div>
           );
         })}
+        </div>
+        {isTablet && !isMobile && (
+          <div aria-hidden="true" style={{ position: 'absolute', top: 0, right: 0, bottom: '8px', width: '32px', pointerEvents: 'none', background: 'linear-gradient(to right, rgba(243,244,246,0), #f3f4f6)' }} />
+        )}
+        </div>
+        )}
         </div>
       </div>
 
@@ -1707,10 +1772,10 @@ const ClientIntake = ({ user, onBack }) => {
             required
           />
           <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-            <button type="button" onClick={closeTourModal} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
-            <button type="submit" disabled={savingTour} style={{ ...primaryButtonStyle(savingTour), flex: 1 }}>
+            <Button variant="secondary" size={btnSize} type="button" onClick={closeTourModal} style={{ flex: 1 }}>Cancel</Button>
+            <Button variant="primary" size={btnSize} type="submit" disabled={savingTour} style={{ flex: 1 }}>
               {savingTour ? 'Saving…' : 'Schedule Tour'}
-            </button>
+            </Button>
           </div>
         </form>
       </Modal>
@@ -1760,10 +1825,10 @@ const ClientIntake = ({ user, onBack }) => {
             </p>
           )}
           <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-            <button type="button" onClick={closeScheduleModal} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
-            <button type="submit" disabled={savingSchedule} style={{ ...primaryButtonStyle(savingSchedule), flex: 1 }}>
+            <Button variant="secondary" size={btnSize} type="button" onClick={closeScheduleModal} style={{ flex: 1 }}>Cancel</Button>
+            <Button variant="primary" size={btnSize} type="submit" disabled={savingSchedule} style={{ flex: 1 }}>
               {savingSchedule ? 'Saving…' : 'Mark Scheduled'}
-            </button>
+            </Button>
           </div>
         </form>
       </Modal>
@@ -1805,9 +1870,9 @@ const ClientIntake = ({ user, onBack }) => {
                   />
                 </div>
                 <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
-                  <button type="button" onClick={() => setConfirmEditing(false)} style={{ ...secondaryButtonStyle, flex: 1 }}>
+                  <Button variant="secondary" size={btnSize} type="button" onClick={() => setConfirmEditing(false)} style={{ flex: 1 }}>
                     Done Editing
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
@@ -1825,9 +1890,9 @@ const ClientIntake = ({ user, onBack }) => {
                   <div style={{ fontSize: '14px', fontWeight: 600 }}>{selectedConfirmTutorOption?.tutor.name || 'No tutor selected'}</div>
                   <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>{formatDateTimeLabel(confirmAt)}</div>
                 </div>
-                <button type="button" onClick={() => setConfirmEditing(true)} style={secondaryButtonStyle}>
+                <Button variant="secondary" size={btnSize} type="button" onClick={() => setConfirmEditing(true)}>
                   Edit
-                </button>
+                </Button>
               </div>
             )}
 
@@ -1836,17 +1901,12 @@ const ClientIntake = ({ user, onBack }) => {
             )}
 
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" onClick={closeConfirmModal} style={{ ...secondaryButtonStyle, flex: 1 }}>
+              <Button variant="secondary" size={btnSize} type="button" onClick={closeConfirmModal} style={{ flex: 1 }}>
                 Close (leave unconfirmed)
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmScheduling}
-                disabled={savingConfirm || confirmEditing}
-                style={{ ...primaryButtonStyle(savingConfirm || confirmEditing), flex: 1 }}
-              >
+              </Button>
+              <Button variant="primary" size={btnSize} type="button" onClick={handleConfirmScheduling} disabled={savingConfirm || confirmEditing} style={{ flex: 1 }}>
                 {savingConfirm ? 'Confirming…' : 'Confirm Session'}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -1895,18 +1955,14 @@ const ClientIntake = ({ user, onBack }) => {
                 mid-save would let a payment method get attached after they
                 believed they'd cancelled it. */}
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" disabled={savingPhoneEntry} onClick={closePhoneEntryModal} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingPhoneEntry ? 0.6 : 1 }}>Cancel</button>
-              <button
-                type="submit"
-                disabled={savingPhoneEntry || !phoneFieldsHandle}
-                style={{ ...primaryButtonStyle(savingPhoneEntry || !phoneFieldsHandle), flex: 1 }}
-              >
+              <Button variant="secondary" size={btnSize} type="button" disabled={savingPhoneEntry} onClick={closePhoneEntryModal} style={{ flex: 1 }}>Cancel</Button>
+              <Button variant="primary" size={btnSize} type="submit" disabled={savingPhoneEntry || !phoneFieldsHandle} style={{ flex: 1 }}>
                 {savingPhoneEntry
                   ? 'Saving…'
                   : !phoneFieldsHandle
                     ? (phoneEntryError ? 'Payment form unavailable' : 'Loading payment form…')
                     : 'Save Payment Method'}
-              </button>
+              </Button>
             </div>
           </form>
         )}
@@ -1939,10 +1995,10 @@ const ClientIntake = ({ user, onBack }) => {
               required
             />
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" disabled={savingAltPayment} onClick={closeAltPaymentModal} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingAltPayment ? 0.6 : 1 }}>Cancel</button>
-              <button type="submit" disabled={savingAltPayment} style={{ ...primaryButtonStyle(savingAltPayment), flex: 1 }}>
+              <Button variant="secondary" size={btnSize} type="button" disabled={savingAltPayment} onClick={closeAltPaymentModal} style={{ flex: 1 }}>Cancel</Button>
+              <Button variant="primary" size={btnSize} type="submit" disabled={savingAltPayment} style={{ flex: 1 }}>
                 {savingAltPayment ? 'Saving…' : 'Save Note'}
-              </button>
+              </Button>
             </div>
           </form>
         )}
@@ -1963,7 +2019,7 @@ const ClientIntake = ({ user, onBack }) => {
             {editError && (
               <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{editError}</div>
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '14px' }}>
               <div>
                 <label style={labelStyle} htmlFor="edit-lead-contact-name">Contact Name *</label>
                 <input id="edit-lead-contact-name" style={inputStyle} value={editForm.contactName} onChange={(e) => handleEditChange('contactName', e.target.value)} required />
@@ -2004,10 +2060,10 @@ const ClientIntake = ({ user, onBack }) => {
               </div>
             </div>
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-              <button type="button" disabled={savingEdit} onClick={closeEditModal} style={{ ...secondaryButtonStyle, flex: 1, opacity: savingEdit ? 0.6 : 1 }}>Cancel</button>
-              <button type="submit" disabled={savingEdit} style={{ ...primaryButtonStyle(savingEdit), flex: 1 }}>
+              <Button variant="secondary" size={btnSize} type="button" disabled={savingEdit} onClick={closeEditModal} style={{ flex: 1 }}>Cancel</Button>
+              <Button variant="primary" size={btnSize} type="submit" disabled={savingEdit} style={{ flex: 1 }}>
                 {savingEdit ? 'Saving…' : 'Save Changes'}
-              </button>
+              </Button>
             </div>
           </form>
         )}

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import useConfirm from '../../hooks/useConfirm';
 import TutorAvailabilityEditor from './TutorAvailabilityEditor';
 import { cardStyle } from '../../styles/common';
 
@@ -9,6 +10,7 @@ import { cardStyle } from '../../styles/common';
  * for the Accounts tab) rather than re-fetched here.
  */
 const AdminTutorsTab = ({ allAccounts, user }) => {
+  const confirm = useConfirm();
   const [expandedTutorId, setExpandedTutorId] = useState(null);
   const [editingTutorId, setEditingTutorId] = useState(null);
   // Which tutor's editor (if any) currently has unsaved edits — set via
@@ -20,9 +22,13 @@ const AdminTutorsTab = ({ allAccounts, user }) => {
 
   const activeTutors = allAccounts.filter((account) => account.isTutor && account.isActive !== false);
 
-  const confirmDiscardIfDirty = (targetTutorId) => {
+  const confirmDiscardIfDirty = async (targetTutorId) => {
     if (dirtyTutorId && dirtyTutorId !== targetTutorId) {
-      return window.confirm('You have unsaved availability changes for another tutor. Discard them?');
+      return confirm({
+        title: 'Discard availability changes?',
+        message: 'You have unsaved availability changes for another tutor. Discard them?',
+        tone: 'discard'
+      });
     }
     return true;
   };
@@ -45,9 +51,9 @@ const AdminTutorsTab = ({ allAccounts, user }) => {
                 <div style={{ fontSize: '14px', fontWeight: 600 }}>{tutor.name}</div>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       const nextExpandedId = isExpanded ? null : tutor.id;
-                      if (!confirmDiscardIfDirty(nextExpandedId)) return;
+                      if (!(await confirmDiscardIfDirty(nextExpandedId))) return;
                       setExpandedTutorId(nextExpandedId);
                       setEditingTutorId(null);
                     }}
@@ -61,8 +67,8 @@ const AdminTutorsTab = ({ allAccounts, user }) => {
                     {isExpanded ? 'Hide' : 'View'}
                   </button>
                   <button
-                    onClick={() => {
-                      if (!confirmDiscardIfDirty(tutor.id)) return;
+                    onClick={async () => {
+                      if (!(await confirmDiscardIfDirty(tutor.id))) return;
                       setEditingTutorId(isEditing ? null : tutor.id);
                       setExpandedTutorId(tutor.id);
                     }}

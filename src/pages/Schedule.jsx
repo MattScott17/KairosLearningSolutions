@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import useConfirm from '../hooks/useConfirm';
 import { Calendar, luxonLocalizer, Views } from 'react-big-calendar';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
 import '../styles/schedule-calendar.css';
 import { DateTime } from 'luxon';
 import { RRule } from 'rrule';
 import Modal from '../components/Modal';
+import Notice from '../components/ui/Notice';
 import {
   listCalendarEvents,
   createCalendarEvent,
@@ -150,10 +152,12 @@ const buildRruleString = (form) => {
 };
 
 const Schedule = ({ user, onBack }) => {
+  const confirm = useConfirm();
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [loadError, setLoadError] = useState(false);
   const [view, setView] = useState(Views.WEEK);
   const [date, setDate] = useState(new Date());
 
@@ -202,12 +206,13 @@ const Schedule = ({ user, onBack }) => {
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const data = await listCalendarEvents(user);
       setEvents(data);
     } catch (err) {
       console.error('Failed to load calendar events:', err);
-      setError('Failed to load the schedule.');
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -257,13 +262,17 @@ const Schedule = ({ user, onBack }) => {
   // Occurrence loaded the form with, so any difference means real unsaved
   // edits. Only relevant while editingOccurrence is true; otherwise there's
   // nothing to discard and this behaves exactly like the plain closeDetail.
-  const closeDetailModal = () => {
+  const closeDetailModal = async () => {
     if (editingOccurrence && editBaseline) {
       const isDirty = editForm.title.trim() !== editBaseline.title
         || editForm.color !== editBaseline.color
         || String(editForm.startHour) !== String(editBaseline.startHour)
         || String(editForm.durationMinutes) !== String(editBaseline.durationMinutes);
-      if (isDirty && !window.confirm('Discard your changes to this event?')) {
+      if (isDirty && !(await confirm({
+        title: 'Discard event changes?',
+        message: 'Discard your changes to this event?',
+        tone: 'discard'
+      }))) {
         return;
       }
     }
@@ -367,11 +376,15 @@ const Schedule = ({ user, onBack }) => {
   // A blank title is enough to tell "untouched" apart from "the user
   // actually filled something in" — durationMinutes/startHour keep their
   // non-empty defaults either way, so they're not useful signals here.
-  const closeCreateModal = () => {
+  const closeCreateModal = async () => {
     const hasUnsavedCreateForm = createForm.title.trim() !== ''
       || createForm.recurrenceType !== ''
       || createForm.endDate !== '';
-    if (hasUnsavedCreateForm && !window.confirm('Discard this new event?')) {
+    if (hasUnsavedCreateForm && !(await confirm({
+      title: 'Discard new event?',
+      message: 'Discard this new event?',
+      tone: 'discard'
+    }))) {
       return;
     }
     setShowCreateModal(false);
@@ -464,9 +477,11 @@ const Schedule = ({ user, onBack }) => {
             String(latestFields[key]) !== String(editBaseline[key])
           ));
           if (changedElsewhere) {
-            const proceed = window.confirm(
-              'This event was changed elsewhere since you opened this editor. Saving now will overwrite those changes. Continue anyway?'
-            );
+            const proceed = await confirm({
+              title: 'Overwrite changes?',
+              message: 'This event was changed elsewhere since you opened this editor. Saving now will overwrite those changes. Continue anyway?',
+              confirmLabel: 'Overwrite'
+            });
             if (!proceed) {
               setError('Save cancelled. Reload to see the latest changes before saving.');
               return;
@@ -521,7 +536,12 @@ const Schedule = ({ user, onBack }) => {
     const confirmMessage = scope === 'series'
       ? 'Delete this entire recurring series? This removes every past and future occurrence and cannot be undone.'
       : 'Delete this event? This cannot be undone.';
-    if (!window.confirm(confirmMessage)) return;
+    if (!(await confirm({
+      title: scope === 'series' ? 'Delete recurring series?' : 'Delete event?',
+      message: confirmMessage,
+      confirmLabel: scope === 'series' ? 'Delete series' : 'Delete event',
+      tone: 'danger'
+    }))) return;
 
     setSaving(true);
     setError('');
@@ -577,26 +597,22 @@ const Schedule = ({ user, onBack }) => {
           </div>
         </div>
 
+        {loadError && (
+          <Notice tone="error" onRetry={refresh}>Failed to load the schedule.</Notice>
+        )}
+
         {(error || success) && (
           // Sticky, same reasoning as ClientIntake's banner — a room
           // reservation or event action can be taken from a calendar event
           // that's well down the page, so this needs to stay visible
           // through a scroll rather than only appearing at the top.
-          <div style={{
-            position: 'sticky',
-            top: '12px',
-            zIndex: 20,
-            padding: '12px 16px',
-            borderRadius: '8px',
-            backgroundColor: error ? '#fef2f2' : '#f0fdf4',
-            border: error ? '1px solid #fecaca' : '1px solid #bbf7d0',
-            color: error ? '#dc2626' : '#16a34a',
-            fontSize: '14px',
-            fontWeight: 600,
-            boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
-          }}>
+          <Notice
+            tone={error ? 'error' : 'success'}
+            onDismiss={() => { setError(''); setSuccess(''); }}
+            style={{ position: 'sticky', top: '12px', zIndex: 20, fontWeight: 600, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}
+          >
             {error || success}
-          </div>
+          </Notice>
         )}
 
         <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', fontSize: '14px', color: '#4b5563', margin: '4px 0 8px' }}>
@@ -607,7 +623,7 @@ const Schedule = ({ user, onBack }) => {
 
         <div className="schedule-calendar" style={{ ...cardStyle, height: '80vh', minHeight: '760px' }}>
           {loading ? (
-            <p style={{ textAlign: 'center', color: '#9ca3af' }}>Loading schedule…</p>
+            <p style={{ textAlign: 'center', color: '#6b7280' }}>Loading schedule…</p>
           ) : (
             <Calendar
               localizer={localizer}
@@ -655,7 +671,7 @@ const Schedule = ({ user, onBack }) => {
                   </button>
                 </div>
               ) : !eventHourRange(selectedEvent) ? (
-                <p style={{ fontSize: '13px', color: '#9ca3af', margin: 0 }}>
+                <p style={{ fontSize: '13px', color: '#6b7280', margin: 0 }}>
                   This event spans midnight and can't be room-reserved.
                 </p>
               ) : (
@@ -743,14 +759,18 @@ const Schedule = ({ user, onBack }) => {
             <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const isDirty = editBaseline && (
                     editForm.title.trim() !== editBaseline.title
                     || editForm.color !== editBaseline.color
                     || String(editForm.startHour) !== String(editBaseline.startHour)
                     || String(editForm.durationMinutes) !== String(editBaseline.durationMinutes)
                   );
-                  if (isDirty && !window.confirm('Discard your changes to this event?')) return;
+                  if (isDirty && !(await confirm({
+                    title: 'Discard event changes?',
+                    message: 'Discard your changes to this event?',
+                    tone: 'discard'
+                  }))) return;
                   setEditingOccurrence(false);
                   setPendingSeriesAction(null);
                 }}

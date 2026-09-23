@@ -1,11 +1,29 @@
+import KairosLogo from '../components/KairosLogo';
+import { OfficeContact } from '../components/PublicShell';
+
 const EFFECTIVE_DATE = 'September 17, 2026';
 
 const TermsOfService = () => (
-  <div className="min-h-screen bg-gray-100 py-10 px-4">
-    <div className="max-w-3xl mx-auto bg-white rounded-lg shadow p-8 space-y-6 text-gray-800">
+  <div className="legal-page">
+    <div className="legal-card">
+      <div className="legal-header">
+        <KairosLogo size="sm" />
+        <a
+          href="/"
+          onClick={(e) => {
+            if (window.history.length > 1) {
+              e.preventDefault();
+              window.history.back();
+            }
+          }}
+          className="legal-link legal-back"
+        >
+          ← Back
+        </a>
+      </div>
       <div>
-        <h1 className="text-3xl font-bold text-gray-900">Terms of Service / End-User License Agreement</h1>
-        <p className="text-sm text-gray-500 mt-1">Effective date: {EFFECTIVE_DATE}</p>
+        <h1 className="legal-title">Terms of Service / End-User License Agreement</h1>
+        <p className="legal-meta">Effective date: {EFFECTIVE_DATE}</p>
       </div>
 
       <p>
@@ -15,8 +33,8 @@ const TermsOfService = () => (
         use the Service.
       </p>
 
-      <section className="space-y-2">
-        <h2 className="text-xl font-semibold text-gray-900">Who May Use the Service</h2>
+      <section className="legal-section">
+        <h2 className="legal-h2">Who May Use the Service</h2>
         <p>
           The Service is intended for use by our staff for time tracking and scheduling, and by
           the families we work with for scheduling, waivers, and billing. Access is limited to
@@ -25,8 +43,8 @@ const TermsOfService = () => (
         </p>
       </section>
 
-      <section className="space-y-2">
-        <h2 className="text-xl font-semibold text-gray-900">License</h2>
+      <section className="legal-section">
+        <h2 className="legal-h2">License</h2>
         <p>
           Subject to these Terms, we grant you a limited, non-exclusive, non-transferable,
           revocable license to access and use the Service solely for its intended purpose. You may
@@ -34,17 +52,17 @@ const TermsOfService = () => (
         </p>
       </section>
 
-      <section className="space-y-2">
-        <h2 className="text-xl font-semibold text-gray-900">Accounts and Access</h2>
-        <ul className="list-disc list-inside space-y-1">
+      <section className="legal-section">
+        <h2 className="legal-h2">Accounts and Access</h2>
+        <ul className="legal-list">
           <li>You are responsible for keeping your PIN or login credentials confidential.</li>
           <li>You are responsible for the accuracy of information you submit, including time entries, schedules, and waivers.</li>
           <li>We may suspend or terminate access at any time, including for inactive accounts or misuse.</li>
         </ul>
       </section>
 
-      <section className="space-y-2">
-        <h2 className="text-xl font-semibold text-gray-900">Payments</h2>
+      <section className="legal-section">
+        <h2 className="legal-h2">Payments</h2>
         <p>
           Payment methods are collected and processed through Intuit QuickBooks Payments. By
           submitting a payment method, you authorize us to charge that payment method for
@@ -54,10 +72,10 @@ const TermsOfService = () => (
         </p>
       </section>
 
-      <section className="space-y-2">
-        <h2 className="text-xl font-semibold text-gray-900">Acceptable Use</h2>
+      <section className="legal-section">
+        <h2 className="legal-h2">Acceptable Use</h2>
         <p>You agree not to:</p>
-        <ul className="list-disc list-inside space-y-1">
+        <ul className="legal-list">
           <li>Use the Service for any unlawful purpose or in violation of these Terms.</li>
           <li>Attempt to gain unauthorized access to the Service or other users' data.</li>
           <li>Interfere with or disrupt the integrity or performance of the Service.</li>
@@ -65,8 +83,8 @@ const TermsOfService = () => (
         </ul>
       </section>
 
-      <section className="space-y-2">
-        <h2 className="text-xl font-semibold text-gray-900">Disclaimer of Warranties</h2>
+      <section className="legal-section">
+        <h2 className="legal-h2">Disclaimer of Warranties</h2>
         <p>
           The Service is provided "as is" and "as available," without warranties of any kind,
           express or implied, including but not limited to warranties of merchantability, fitness
@@ -74,8 +92,8 @@ const TermsOfService = () => (
         </p>
       </section>
 
-      <section className="space-y-2">
-        <h2 className="text-xl font-semibold text-gray-900">Limitation of Liability</h2>
+      <section className="legal-section">
+        <h2 className="legal-h2">Limitation of Liability</h2>
         <p>
           To the maximum extent permitted by law, Kairos Learning Solutions will not be liable for
           any indirect, incidental, special, consequential, or punitive damages arising out of or
@@ -83,27 +101,31 @@ const TermsOfService = () => (
         </p>
       </section>
 
-      <section className="space-y-2">
-        <h2 className="text-xl font-semibold text-gray-900">Changes to the Service or Terms</h2>
+      <section className="legal-section">
+        <h2 className="legal-h2">Changes to the Service or Terms</h2>
         <p>
           We may modify the Service or these Terms at any time. Continued use of the Service after
           changes take effect constitutes acceptance of the revised Terms.
         </p>
       </section>
 
-      <section className="space-y-2">
-        <h2 className="text-xl font-semibold text-gray-900">Contact Us</h2>
+      <section className="legal-section">
+        <h2 className="legal-h2">Contact Us</h2>
         <p>
           If you have questions about these Terms, contact us at{' '}
           <a
             href="mailto:operations@kairoslearningsolutions.com"
-            className="text-blue-600 underline"
+            className="legal-link"
           >
             operations@kairoslearningsolutions.com
           </a>
           .
         </p>
       </section>
+
+      <p className="legal-contact">
+        Kairos Learning Solutions · <OfficeContact />
+      </p>
     </div>
   </div>
 );

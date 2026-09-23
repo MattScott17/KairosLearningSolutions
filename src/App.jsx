@@ -1,6 +1,7 @@
 import { useEffect, useState, lazy, Suspense } from 'react';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import KairosLogo from './components/KairosLogo';
 import { logout, restoreSession, subscribeToAuthState } from './services/authService';
 
 // Lazy-loaded: none of these are needed for the everyday kiosk clock-in/out
@@ -21,9 +22,34 @@ const AddPaymentMethod = lazy(() => import('./pages/AddPaymentMethod'));
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
 const TermsOfService = lazy(() => import('./pages/TermsOfService'));
 
-const LoadingFallback = () => (
-  <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-    <div className="text-2xl text-gray-600">Loading...</div>
+const LoadingFallback = ({ label = 'Loading' }) => (
+  <div
+    role="status"
+    aria-live="polite"
+    style={{
+      minHeight: '100vh',
+      backgroundColor: '#f9fafb',
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '24px'
+    }}
+  >
+    <KairosLogo size="lg" />
+    <div
+      aria-hidden="true"
+      style={{
+        width: '36px',
+        height: '36px',
+        borderRadius: '50%',
+        border: '4px solid #d9e4cc',
+        borderTopColor: '#4e6b35',
+        animation: 'kiosk-spin 0.8s linear infinite'
+      }}
+    />
+    <span style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{label}</span>
+    <style>{`@keyframes kiosk-spin { to { transform: rotate(360deg); } }`}</style>
   </div>
 );
 
@@ -197,11 +223,7 @@ function AuthenticatedApp() {
   };
 
   if (loading || transitioning) {
-    return (
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-        <div className="text-2xl text-gray-600">{transitioning ? '' : 'Loading...'}</div>
-      </div>
-    );
+    return <LoadingFallback />;
   }
 
   return (

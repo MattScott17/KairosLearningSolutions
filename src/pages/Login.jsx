@@ -180,7 +180,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
         <h2 style={{ fontSize: '24px', fontWeight: 600, marginBottom: '12px' }}>
           Please Rotate Your Device
         </h2>
-        <p style={{ fontSize: '16px', opacity: 0.8 }}>
+        <p style={{ fontSize: '16px', opacity: 0.9 }}>
           This app works best in landscape mode
         </p>
         <style>{`
@@ -221,14 +221,14 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
           flex: isMobile ? 'none' : 1
         }}>
           <div>
-            <div style={{ fontSize: isMobile ? '16px' : isDesktop ? '20px' : '18px', opacity: 0.8 }}>
+            <div style={{ fontSize: isMobile ? '16px' : isDesktop ? '20px' : '18px', opacity: 0.9 }}>
               {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
             </div>
             <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
               <span style={{ fontSize: isMobile ? '56px' : isDesktop ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
                 {displayHour}:{minute}
               </span>
-              <span style={{ fontSize: isMobile ? '22px' : isDesktop ? '36px' : '28px', marginLeft: '8px', opacity: 0.8 }}>
+              <span style={{ fontSize: isMobile ? '22px' : isDesktop ? '36px' : '28px', marginLeft: '8px', opacity: 0.9 }}>
                 {isPM ? 'pm' : 'am'}
               </span>
             </div>
@@ -255,7 +255,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
               Room Availability
             </button>
             <KairosLogo size="sm" className="brightness-0 invert" />
-            <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.7 }}>Time Tracker Kiosk</p>
+            <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.9 }}>Time Tracker Kiosk</p>
           </div>
         )}
 
@@ -341,7 +341,14 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
           )}
 
           {/* PIN Dots */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: isMobile ? '16px' : isSmallTablet ? '20px' : '32px', marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '48px' }}>
+          <span
+            role="status"
+            aria-live="polite"
+            style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}
+          >
+            {pin.length} of 4 digits entered
+          </span>
+          <div aria-hidden="true" style={{ display: 'flex', justifyContent: 'center', gap: isMobile ? '16px' : isSmallTablet ? '20px' : '32px', marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '48px' }}>
             {[0, 1, 2, 3].map((i) => (
               <div
                 key={i}
@@ -413,15 +420,16 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
               <button
                 onClick={handleBackspace}
                 disabled={loading}
+                className="pin-button"
                 aria-label="Delete last digit"
                 style={{
                   width: `${buttonSize}px`,
                   height: `${buttonSize}px`,
                   borderRadius: '50%',
-                  backgroundColor: 'transparent',
+                  backgroundColor: '#f3f4f6',
                   border: 'none',
                   fontSize: '20px',
-                  color: '#6b7280',
+                  color: '#4b5563',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -447,12 +455,15 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
             <button
               onClick={onCreateAccount}
               style={{
-                background: 'none',
-                border: 'none',
+                background: 'white',
+                border: '2px solid #4e6b35',
+                borderRadius: '12px',
                 color: '#4e6b35',
-                fontWeight: 500,
+                fontWeight: 600,
                 cursor: 'pointer',
-                fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '20px'
+                minHeight: '48px',
+                padding: '0 24px',
+                fontSize: isMobile ? '15px' : isSmallTablet ? '16px' : '20px'
               }}
             >
               Create New Account

@@ -82,12 +82,12 @@ const CalendarView = ({ entries, timezone }) => {
             onClick={goToPreviousMonth}
             aria-label="Previous month"
             style={{
-              width: '40px',
-              height: '40px',
+              width: '44px',
+              height: '44px',
               borderRadius: '50%',
               border: 'none',
-              backgroundColor: '#f5f5f5',
-              color: '#333',
+              backgroundColor: '#f3f4f6',
+              color: '#374151',
               fontSize: '16px',
               cursor: 'pointer',
               display: 'flex',
@@ -104,12 +104,12 @@ const CalendarView = ({ entries, timezone }) => {
             onClick={goToNextMonth}
             aria-label="Next month"
             style={{
-              width: '40px',
-              height: '40px',
+              width: '44px',
+              height: '44px',
               borderRadius: '50%',
               border: 'none',
-              backgroundColor: '#f5f5f5',
-              color: '#333',
+              backgroundColor: '#f3f4f6',
+              color: '#374151',
               fontSize: '16px',
               cursor: 'pointer',
               display: 'flex',
@@ -168,7 +168,10 @@ const CalendarView = ({ entries, timezone }) => {
                 style={{
                   width: '100%',
                   aspectRatio: '1',
+                  // 52px comfortably clears the 44px touch-target minimum
+                  // while giving the day number more breathing room.
                   minHeight: '52px',
+                  minWidth: 0,
                   border: 'none',
                   backgroundColor: 'transparent',
                   cursor: 'pointer',
@@ -193,7 +196,9 @@ const CalendarView = ({ entries, timezone }) => {
                   <span style={{
                     fontSize: '17px',
                     fontWeight: isToday || isSelected ? 600 : 400,
-                    color: isSelected ? 'white' : !isCurrentMonth ? '#a1a1a6' : isToday ? '#4e6b35' : '#000'
+                    // #6b7280, not the lower-contrast iOS gray (#a1a1a6) this
+                    // used to be — that failed contrast for other-month days.
+                    color: isSelected ? 'white' : !isCurrentMonth ? '#6b7280' : isToday ? '#4e6b35' : '#000'
                   }}>
                     {day.day}
                   </span>
@@ -291,7 +296,7 @@ const CalendarView = ({ entries, timezone }) => {
                   width: '3px',
                   height: '38px',
                   borderRadius: '2px',
-                  backgroundColor: entry.type === 'tutoring' ? '#4e6b35' : entry.type === 'admin' ? '#4b5563' : '#6b8e23',
+                  backgroundColor: entry.type === 'tutoring' ? '#4e6b35' : entry.type === 'admin' ? '#4b5563' : '#4e6b35',
                   flexShrink: 0
                 }} />
 
@@ -305,7 +310,7 @@ const CalendarView = ({ entries, timezone }) => {
                   }}>
                     {entry.type}
                     {entry.studentName && (
-                      <span style={{ fontWeight: 400, color: '#666' }}> • {entry.studentName}</span>
+                      <span style={{ fontWeight: 400, color: '#4b5563' }}> • {entry.studentName}</span>
                     )}
                   </div>
                   <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '3px' }}>

@@ -1,0 +1,412 @@
+import { useEffect, useState } from 'react';
+import { format, addWeeks, addMonths, addDays } from 'date-fns';
+import Button from '../ui/Button';
+import useConfirm from '../../hooks/useConfirm';
+import { getSettings, updateSettings, updateResendApiKey, updateQuickbooksCredentials, getQuickbooksAuthUrl } from '../../services/settingsService';
+import { backfillPaymentMethodRequests } from '../../services/paymentMethodService';
+import { getCurrentPayPeriod } from '../../services/timeEntriesService';
+import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
+import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
+import useAdminLayout from './useAdminLayout';
+
+const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
+  try {
+    const current = getCurrentPayPeriod(startDate, lengthDays, timezone);
+    const len = lengthDays || 14;
+    const stepForward = (d) => len === 7 ? addWeeks(d, 1) : len === 14 ? addWeeks(d, 2) : addMonths(d, 1);
+    const periods = [{ start: current.start, end: current.end, label: 'Current' }];
+    let nextStart = current.end;
+    for (let i = 0; i < 3; i++) {
+      const nextEnd = stepForward(nextStart);
+      periods.push({ start: new Date(nextStart), end: new Date(nextEnd) });
+      nextStart = nextEnd;
+    }
+    return periods.map((p, i) => (
+      <div key={i} style={{ fontSize: '13px', color: '#374151', padding: '4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <span style={{ fontWeight: 500 }}>
+          {format(p.start, 'MMM d, yyyy')} — {format(addDays(p.end, -1), 'MMM d, yyyy')}
+        </span>
+        {p.label && (
+          <span style={{ fontSize: '10px', fontWeight: 600, padding: '1px 6px', backgroundColor: '#4e6b35', color: 'white', borderRadius: '8px' }}>
+            {p.label}
+          </span>
+        )}
+      </div>
+    ));
+  } catch {
+    return <div style={{ fontSize: '13px', color: '#dc2626' }}>Invalid date</div>;
+  }
+};
+
+// The form drafts live here (initialised from `settings` when the tab opens,
+// so leaving the tab discards them — AdminPanel's requestTabChange confirms
+// first). `dirtyRef` is how AdminPanel's tab guard learns whether there is
+// anything to discard.
+const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onError, onSuccess }) => {
+  const confirm = useConfirm();
+  const { touch, btnSize } = useAdminLayout();
+  const [ownerEmail, setOwnerEmail] = useState(settings?.ownerEmail || '');
+  const [leadNotifyEmail, setLeadNotifyEmail] = useState(settings?.leadNotifyEmail || '');
+  const [tutorSubjects, setTutorSubjects] = useState(settings?.tutorSubjects || []);
+  const [newSubject, setNewSubject] = useState('');
+  // The real key is never sent to the client — this field is write-only.
+  // Left blank means "leave the configured key as-is".
+  const [resendApiKey, setResendApiKey] = useState('');
+  const [quickbooksClientId, setQuickbooksClientId] = useState('');
+  const [quickbooksClientSecret, setQuickbooksClientSecret] = useState('');
+  const [connectingQuickbooks, setConnectingQuickbooks] = useState(false);
+  const [backfillingPaymentRequests, setBackfillingPaymentRequests] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [payPeriodStartDate, setPayPeriodStartDate] = useState(settings?.payPeriodStartDate || '2025-01-26');
+  const [payPeriodLengthDays, setPayPeriodLengthDays] = useState(settings?.payPeriodLengthDays || 14);
+
+  const isDirty = ownerEmail !== (settings?.ownerEmail || '')
+    || leadNotifyEmail !== (settings?.leadNotifyEmail || '')
+    || JSON.stringify(tutorSubjects) !== JSON.stringify(settings?.tutorSubjects || [])
+    || payPeriodStartDate !== (settings?.payPeriodStartDate || '2025-01-26')
+    || Number(payPeriodLengthDays) !== (settings?.payPeriodLengthDays || 14)
+    || resendApiKey.trim() !== ''
+    || quickbooksClientId.trim() !== ''
+    || quickbooksClientSecret.trim() !== '';
+
+  useEffect(() => {
+    dirtyRef.current = isDirty;
+    return () => { dirtyRef.current = false; };
+  }, [isDirty, dirtyRef]);
+
+  const addSubject = () => {
+    const trimmed = newSubject.trim();
+    if (trimmed && !tutorSubjects.includes(trimmed)) {
+      setTutorSubjects((prev) => [...prev, trimmed]);
+    }
+    setNewSubject('');
+  };
+
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    // Both QuickBooks fields are required together — silently skipping the
+    // credential update when only one is filled in would save everything
+    // else and still show "Settings saved successfully!", leaving the admin
+    // to assume QuickBooks was configured when it wasn't touched at all.
+    if (Boolean(quickbooksClientId.trim()) !== Boolean(quickbooksClientSecret.trim())) {
+      onError('Enter both the QuickBooks Client ID and Client Secret (or leave both blank to leave QuickBooks unchanged).');
+      return;
+    }
+    setSaving(true);
+    try {
+      // Only send the fields this form actually edits — `settings` was
+      // loaded once (a plain getDoc, not a live subscription), so spreading
+      // the rest of it into the write would silently re-save stale values
+      // for any field someone else changed elsewhere in the meantime (e.g.
+      // leadPhoneScript from ClientIntake, or hasResendApiKey/
+      // hasQuickbooksCredentials from a concurrent credentials update).
+      // updateSettings writes with merge:true, so omitting a key here
+      // leaves it untouched in Firestore.
+      const editedFields = {
+        ownerEmail,
+        leadNotifyEmail,
+        tutorSubjects,
+        payPeriodStartDate,
+        payPeriodLengthDays: Number(payPeriodLengthDays)
+      };
+
+      // Even among the fields THIS form edits, `settings` can be stale: two
+      // admins can both have the Settings tab open. Re-fetch right before
+      // writing and warn if any field this save would touch has changed
+      // since load (settings has no updatedAt, so compare values directly).
+      const latestSettings = await getSettings();
+      const clobberedFields = Object.keys(editedFields).filter((key) => (
+        JSON.stringify(latestSettings[key] ?? null) !== JSON.stringify(settings?.[key] ?? null)
+      ));
+      if (clobberedFields.length > 0) {
+        const proceed = await confirm({
+          title: 'Overwrite newer settings?',
+          message: 'These settings were changed elsewhere since you opened this page. Saving now will overwrite those changes. Continue anyway?',
+          confirmLabel: 'Overwrite',
+        });
+        if (!proceed) {
+          onError('Save cancelled. Reload to see the latest changes before saving.');
+          return;
+        }
+      }
+
+      const newSettings = { ...latestSettings, ...editedFields };
+      await updateSettings(editedFields);
+
+      if (resendApiKey.trim()) {
+        await updateResendApiKey(resendApiKey.trim(), user);
+        newSettings.hasResendApiKey = true;
+        setResendApiKey('');
+      }
+
+      if (quickbooksClientId.trim() && quickbooksClientSecret.trim()) {
+        await updateQuickbooksCredentials(quickbooksClientId.trim(), quickbooksClientSecret.trim(), user);
+        newSettings.hasQuickbooksCredentials = true;
+        setQuickbooksClientId('');
+        setQuickbooksClientSecret('');
+      }
+
+      onSettingsSaved(newSettings);
+      onSuccess('Settings saved successfully!');
+    } catch {
+      onError('Failed to save settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConnectQuickbooks = async () => {
+    setConnectingQuickbooks(true);
+    onError('');
+    try {
+      const url = await getQuickbooksAuthUrl(user);
+      window.location.href = url;
+    } catch (err) {
+      console.error('Failed to start QuickBooks connection:', err);
+      onError(err.message || 'Failed to start QuickBooks connection.');
+      setConnectingQuickbooks(false);
+    }
+  };
+
+  // One-time migration step: leads already 'scheduled' before this feature
+  // shipped were never asked for a payment method (the automatic ask only
+  // fires when a lead TRANSITIONS into 'scheduled') — this walks all
+  // currently-scheduled leads and asks any family that hasn't already been
+  // asked/declined/completed. Safe to run more than once.
+  const handleBackfillPaymentRequests = async () => {
+    if (!(await confirm({
+      title: 'Send payment-method requests?',
+      message: 'This sends a payment-method-on-file email to every currently scheduled family that hasn\'t already been asked (or already has one on file, or already told staff they\'ll pay a different way). Families already covered are skipped automatically. Continue?',
+      confirmLabel: 'Send emails',
+    }))) {
+      return;
+    }
+    setBackfillingPaymentRequests(true);
+    onError('');
+    try {
+      const result = await backfillPaymentMethodRequests(user);
+      const failedSuffix = result.failed ? ` ${result.failed} lead(s) failed and were skipped — safe to run again.` : '';
+      onSuccess(`Checked ${result.totalScheduledLeads} scheduled lead(s): sent ${result.requested} new payment-method request(s), skipped ${result.skipped} already covered.${failedSuffix}`);
+    } catch (err) {
+      console.error('Failed to backfill payment method requests:', err);
+      onError(err.message || 'Failed to backfill payment method requests.');
+    } finally {
+      setBackfillingPaymentRequests(false);
+    }
+  };
+
+  const qbConnectDisabled = connectingQuickbooks || !settings?.hasQuickbooksCredentials;
+
+  return (
+    <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
+      <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
+        <h2 style={cardHeaderTitleStyle}>Business and integrations</h2>
+      </div>
+      <form onSubmit={handleSaveSettings} style={{ padding: '20px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div style={autoFitGrid}>
+            <div>
+              <label htmlFor="settings-owner-email" style={fieldLabelStyle}>
+                Owner Email <span style={{ color: '#dc2626' }}>*</span>
+              </label>
+              <input
+                id="settings-owner-email"
+                type="email"
+                value={ownerEmail}
+                onChange={(e) => setOwnerEmail(e.target.value)}
+                style={inputStyle}
+                placeholder="owner@example.com"
+                required
+              />
+              <p style={helpTextStyle}>Email where pay period reports will be sent</p>
+            </div>
+
+            <div>
+              <label htmlFor="settings-lead-email" style={fieldLabelStyle}>Lead Notification Email</label>
+              <input
+                id="settings-lead-email"
+                type="email"
+                value={leadNotifyEmail}
+                onChange={(e) => setLeadNotifyEmail(e.target.value)}
+                style={inputStyle}
+                placeholder="owner@example.com"
+              />
+              <p style={helpTextStyle}>
+                Where first-session notifications are sent (defaults to Owner Email if blank)
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="settings-new-subject" style={fieldLabelStyle}>Manage Subjects</label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+              {tutorSubjects.map((subject) => (
+                <span
+                  key={subject}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '4px 4px 4px 12px',
+                    borderRadius: '999px',
+                    backgroundColor: '#f0f5e8',
+                    border: '1px solid #d5e3c0',
+                    color: '#3d5429',
+                    fontSize: '13px',
+                    fontWeight: 600
+                  }}
+                >
+                  {subject}
+                  <button
+                    type="button"
+                    onClick={() => setTutorSubjects((prev) => prev.filter((s) => s !== subject))}
+                    style={{
+                      background: 'none', border: 'none', cursor: 'pointer', color: '#3d5429', fontWeight: 700,
+                      lineHeight: 1, fontSize: '16px', minWidth: touch ? '36px' : '28px', minHeight: touch ? '36px' : '28px'
+                    }}
+                    aria-label={`Remove ${subject}`}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <input
+                id="settings-new-subject"
+                type="text"
+                value={newSubject}
+                onChange={(e) => setNewSubject(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault();
+                  addSubject();
+                }}
+                style={inputStyle}
+                placeholder="Add a subject…"
+              />
+              <Button size="md" onClick={addSubject} style={{ whiteSpace: 'nowrap' }}>Add</Button>
+            </div>
+            <p style={helpTextStyle}>
+              Shared by tutor availability and the Client Intake subject dropdown
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor="settings-resend-key" style={fieldLabelStyle}>
+              Resend API Key {settings?.hasResendApiKey && <span style={{ color: '#16a34a', fontWeight: 400 }}>(configured)</span>}
+            </label>
+            <input
+              id="settings-resend-key"
+              type="password"
+              value={resendApiKey}
+              onChange={(e) => setResendApiKey(e.target.value)}
+              style={inputStyle}
+              placeholder={settings?.hasResendApiKey ? 'Leave blank to keep current key' : 're_...'}
+            />
+            <p style={helpTextStyle}>Get your API key from resend.com/api-keys</p>
+          </div>
+
+          <div>
+            <div style={autoFitGrid}>
+              <div>
+                <label htmlFor="settings-qb-id" style={fieldLabelStyle}>
+                  QuickBooks Client ID {settings?.hasQuickbooksCredentials && <span style={{ color: '#16a34a', fontWeight: 400 }}>(configured)</span>}
+                </label>
+                <input
+                  id="settings-qb-id"
+                  type="password"
+                  value={quickbooksClientId}
+                  onChange={(e) => setQuickbooksClientId(e.target.value)}
+                  style={inputStyle}
+                  placeholder={settings?.hasQuickbooksCredentials ? 'Leave blank to keep current' : 'Client ID from the Intuit Developer dashboard'}
+                />
+              </div>
+              <div>
+                <label htmlFor="settings-qb-secret" style={fieldLabelStyle}>QuickBooks Client Secret</label>
+                <input
+                  id="settings-qb-secret"
+                  type="password"
+                  value={quickbooksClientSecret}
+                  onChange={(e) => setQuickbooksClientSecret(e.target.value)}
+                  style={inputStyle}
+                  placeholder={settings?.hasQuickbooksCredentials ? 'Leave blank to keep current' : 'Client Secret from the Intuit Developer dashboard'}
+                />
+              </div>
+            </div>
+            <p style={{ ...helpTextStyle, marginBottom: '10px' }}>
+              Get these from developer.intuit.com under your app's Keys and credentials. Save settings
+              after entering both, then use the button below to connect.
+            </p>
+            <Button variant="secondary" size={btnSize} onClick={handleConnectQuickbooks} disabled={qbConnectDisabled}>
+              {settings?.hasQuickbooksConnection ? 'Reconnect to QuickBooks' : 'Connect to QuickBooks'}
+              {settings?.hasQuickbooksConnection && <span style={{ color: '#16a34a', fontWeight: 400 }}> (connected)</span>}
+            </Button>
+
+            {settings?.hasQuickbooksConnection && (
+              <>
+                <p style={{ ...helpTextStyle, marginTop: '14px', marginBottom: '6px' }}>
+                  One-time step: families already scheduled before this feature existed were never
+                  automatically asked for a payment method. Run this once to ask any of them who
+                  haven't already been asked, declined, or completed one — safe to run more than once.
+                </p>
+                <Button variant="secondary" size={btnSize} onClick={handleBackfillPaymentRequests} disabled={backfillingPaymentRequests}>
+                  {backfillingPaymentRequests ? 'Sending…' : 'Ask Existing Scheduled Families for a Payment Method'}
+                </Button>
+              </>
+            )}
+          </div>
+
+          <div style={autoFitGrid}>
+            <div>
+              <label htmlFor="settings-pp-length" style={fieldLabelStyle}>Pay Period Length</label>
+              <select
+                id="settings-pp-length"
+                value={payPeriodLengthDays}
+                onChange={(e) => setPayPeriodLengthDays(Number(e.target.value))}
+                style={inputStyle}
+              >
+                <option value={7}>Weekly (7 days)</option>
+                <option value={14}>Bi-weekly (14 days)</option>
+                <option value={30}>Monthly</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="settings-pp-start" style={fieldLabelStyle}>Pay Period Reference Date</label>
+              <input
+                id="settings-pp-start"
+                type="date"
+                value={payPeriodStartDate}
+                onChange={(e) => setPayPeriodStartDate(e.target.value)}
+                style={inputStyle}
+              />
+              <p style={helpTextStyle}>
+                Pick a Sunday — pay periods run every 2 weeks starting on Sunday. All other periods are calculated from this date.
+              </p>
+            </div>
+          </div>
+
+          {/* Live preview of calculated pay periods */}
+          {payPeriodStartDate && (
+            <div style={{ padding: '14px 16px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '8px' }}>
+              <div style={{ fontSize: '13px', fontWeight: 600, color: '#166534', marginBottom: '10px' }}>
+                Preview — Upcoming Pay Periods
+              </div>
+              <PayPeriodPreview startDate={payPeriodStartDate} lengthDays={payPeriodLengthDays} timezone={settings?.timezone} />
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
+          <Button variant="secondary" size="md" onClick={onCancel} style={{ flex: 1 }}>Cancel</Button>
+          <Button type="submit" size="md" disabled={saving} style={{ flex: 1 }}>
+            {saving ? 'Saving...' : 'Save Settings'}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+export default SettingsTab;

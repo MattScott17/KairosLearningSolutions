@@ -28,7 +28,7 @@ export const labelStyle = {
   marginBottom: '6px'
 };
 
-// Canonical padding ('12px 14px') and outline: 'none' were the most common
+// Canonical padding ('12px 14px') was the most common
 // values across the ~6 near-identical local copies this was consolidated
 // from (Schedule.jsx, SignWaiver.jsx, PaymentMethodFields.jsx). fontSize
 // must stay 16px or larger — anything smaller triggers iOS Safari's
@@ -39,6 +39,5 @@ export const inputStyle = {
   border: '1px solid #d1d5db',
   borderRadius: '8px',
   fontSize: '16px',
-  boxSizing: 'border-box',
-  outline: 'none'
+  boxSizing: 'border-box'
 };

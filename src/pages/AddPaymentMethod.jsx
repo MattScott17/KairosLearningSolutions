@@ -1,32 +1,21 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { getPaymentLinkContext, attachPaymentMethodByToken } from '../services/paymentMethodService';
 import PaymentMethodFields from '../components/PaymentMethodFields';
-import KairosLogo from '../components/KairosLogo';
+import PublicShell, { PublicCard } from '../components/PublicShell';
+import Button from '../components/ui/Button';
+import Notice from '../components/ui/Notice';
 
-const cardStyle = {
-  backgroundColor: 'white',
-  borderRadius: '12px',
-  padding: '24px',
-  boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
-  maxWidth: '520px',
-  margin: '0 auto'
-};
+const BRAND = '#4e6b35';
+const MAX_WIDTH = 520;
 
 const paragraphStyle = { fontSize: '14px', color: '#374151', lineHeight: 1.6, marginBottom: '12px' };
 
-const primaryButtonStyle = (disabled) => ({
-  padding: '16px 20px',
-  borderRadius: '10px',
-  border: 'none',
-  fontSize: '16px',
-  fontWeight: 700,
-  cursor: disabled ? 'default' : 'pointer',
-  backgroundColor: '#4e6b35',
-  color: 'white',
-  opacity: disabled ? 0.6 : 1,
-  width: '100%',
-  minHeight: '52px'
-});
+const LockIcon = () => (
+  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+    <rect x="4" y="11" width="16" height="10" rx="2" />
+    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+  </svg>
+);
 
 const getTokenFromUrl = () => {
   const params = new URLSearchParams(window.location.search);
@@ -51,6 +40,7 @@ const AddPaymentMethod = () => {
   const [accountName, setAccountName] = useState('');
   const [accountType, setAccountType] = useState('checking');
   const [fieldsHandle, setFieldsHandle] = useState(null);
+  const errorRef = useRef(null);
 
   useEffect(() => {
     const token = getTokenFromUrl();
@@ -73,6 +63,12 @@ const AddPaymentMethod = () => {
       })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (error && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [error]);
 
   // Error codes this page deliberately throws with a family-safe message
   // (see attachPaymentMethodByToken/getPaymentLinkContext) — anything else,
@@ -119,47 +115,56 @@ const AddPaymentMethod = () => {
 
   if (loading) {
     return (
-      <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
-        <p style={{ color: '#6b7280' }}>Loading…</p>
-      </div>
+      <PublicShell maxWidth={MAX_WIDTH}>
+        <p role="status" style={{ ...paragraphStyle, margin: 0, textAlign: 'center' }}>Loading…</p>
+      </PublicShell>
     );
   }
 
   if (submitted) {
     return (
-      <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', padding: '24px' }}>
-        <div role="status" style={cardStyle}>
-          <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: '#166534' }}>Thank you!</h2>
+      <PublicShell maxWidth={MAX_WIDTH}>
+        <div role="status" style={{ textAlign: 'center' }}>
+          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#f0f5ec', color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
+          <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND }}>Thank you!</h1>
           <p style={paragraphStyle}>Your payment method has been securely saved on file.</p>
+          <p style={{ ...paragraphStyle, margin: 0 }}>You can close this page.</p>
         </div>
-      </div>
+      </PublicShell>
     );
   }
 
   if (status !== 'ok') {
+    const completed = status === 'already_completed';
     return (
-      <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', padding: '24px' }}>
-        <div style={cardStyle}>
-          <p style={paragraphStyle}>{STATUS_MESSAGES[status] || STATUS_MESSAGES.not_found}</p>
-        </div>
-      </div>
+      <PublicShell maxWidth={MAX_WIDTH} tone={completed ? 'default' : 'amber'}>
+        <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: completed ? BRAND : '#92400e' }}>
+          {completed ? 'Payment method already added' : 'This link can\'t be used'}
+        </h1>
+        <p style={paragraphStyle}>{STATUS_MESSAGES[status] || STATUS_MESSAGES.not_found}</p>
+      </PublicShell>
     );
   }
 
+  const unavailable = !fieldsHandle && !!error;
+  const buttonDisabled = submitting || !fieldsHandle;
+
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', padding: '24px' }}>
+    <PublicShell card={false} maxWidth={MAX_WIDTH} showLegalLinks>
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
-        {error && (
-          <div role="alert" style={{ ...cardStyle, backgroundColor: '#fef2f2', color: '#dc2626', fontWeight: 600 }}>{error}</div>
-        )}
+        <div ref={errorRef} tabIndex={-1} style={{ outline: 'none', scrollMarginTop: '16px' }}>
+          {error && <Notice tone="error">{error}</Notice>}
+        </div>
 
-        <div style={cardStyle}>
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px' }}>
-            <KairosLogo size="sm" />
+        <PublicCard maxWidth={MAX_WIDTH}>
+          <div
+            style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 14px', marginBottom: '16px', borderRadius: '10px', backgroundColor: '#f0f5ec', border: '1px solid #c9d8bb', color: '#3b5228', fontWeight: 700, fontSize: '15px' }}
+          >
+            <LockIcon />
+            <span>No charge today. Your payment details are saved securely.</span>
           </div>
-          <h2 style={{ fontSize: '18px', fontWeight: 700, textAlign: 'center', margin: '0 0 2px' }}>Kairos Learning Solutions</h2>
-          <h3 style={{ fontSize: '15px', fontWeight: 700, textAlign: 'center', margin: '0 0 18px' }}>Add a Payment Method</h3>
+          <h1 style={{ fontSize: '20px', fontWeight: 700, textAlign: 'center', margin: '0 0 18px' }}>Add a Payment Method</h1>
 
           <p style={paragraphStyle}>
             Hi {context.contactName || 'there'} — to hold your family's tutoring spot, we ask every family
@@ -189,25 +194,26 @@ const AddPaymentMethod = () => {
             accountType={accountType}
             onAccountTypeChange={setAccountType}
             onReady={setFieldsHandle}
+            onRetry={() => setError('')}
             onError={(err) => setError(err.message || 'Failed to load the payment form.')}
           />
-        </div>
+        </PublicCard>
 
-        <div style={cardStyle}>
-          <button type="submit" disabled={submitting || !fieldsHandle} style={primaryButtonStyle(submitting || !fieldsHandle)}>
+        <PublicCard maxWidth={MAX_WIDTH}>
+          <Button type="submit" size="lg" fullWidth disabled={buttonDisabled} style={{ fontSize: '16px', fontWeight: 700 }}>
             {submitting
               ? 'Saving…'
               // Once an error is showing, the fields definitely aren't still
-              // loading — they failed. Without this check, a load failure
-              // left the button permanently reading "Loading payment
-              // form…" forever, contradicting the error banner right above it.
-              : !fieldsHandle
-                ? (error ? 'Payment form unavailable' : 'Loading payment form…')
+              // loading — they failed, so say so rather than implying a wait.
+              // While loading, the fields' own "Loading secure payment
+              // fields…" is the single loading indicator.
+              : unavailable
+                ? 'Payment form unavailable'
                 : 'Save Payment Method'}
-          </button>
-        </div>
+          </Button>
+        </PublicCard>
       </form>
-    </div>
+    </PublicShell>
   );
 };
 
