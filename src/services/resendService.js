@@ -1,17 +1,16 @@
 import { format, addDays } from 'date-fns';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
 import { ownerAuthArgs } from './authService';
-import { escapeHtml, EMAIL_LOGO_URL } from './emailUtils';
+import { escapeHtml, EMAIL_LOGO_URL, loadPdfLibs } from './emailUtils';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
 
 /**
  * Generate PDF report for pay period
  */
-export const generatePayPeriodPDF = (employeeData, payPeriod) => {
+export const generatePayPeriodPDF = async (employeeData, payPeriod) => {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF();
   const { start, end } = payPeriod;
   const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(addDays(end, -1), 'MM/dd/yyyy')}`;
@@ -132,7 +131,7 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
     const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(addDays(end, -1), 'MM/dd/yyyy')}`;
 
     // Generate PDF
-    const pdf = generatePayPeriodPDF(employeeData, payPeriod);
+    const pdf = await generatePayPeriodPDF(employeeData, payPeriod);
     const pdfBlob = pdf.output('blob');
 
     // Convert blob to base64

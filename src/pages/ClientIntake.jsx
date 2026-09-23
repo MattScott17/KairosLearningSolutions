@@ -241,6 +241,7 @@ const ClientIntake = ({ user, onBack }) => {
   // unfiltered/unsorted) scheduled list.
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
   const [leadSearch, setLeadSearch] = useState('');
+  const [activeTab, setActiveTab] = useState('newLead');
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -1081,6 +1082,47 @@ const ClientIntake = ({ user, onBack }) => {
           </div>
         )}
 
+        {/* Tabs keep the leads list out from under the intake form. Both panes stay
+            mounted (display toggled, not conditionally rendered) so focus, scroll,
+            the search text and filters survive a tab switch mid-call. */}
+        <div role="tablist" aria-label="Client intake sections" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {[
+            { key: 'newLead', label: 'New Lead', badge: hasUnsavedIntakeForm && activeTab !== 'newLead' ? 'draft' : null },
+            { key: 'leads', label: 'Leads', badge: loading && leads.length === 0 ? null : String(leads.length) }
+          ].map((tab) => {
+            const selected = activeTab === tab.key;
+            return (
+              <Button
+                key={tab.key}
+                id={`intake-tab-${tab.key}`}
+                type="button"
+                role="tab"
+                variant={selected ? 'primary' : 'secondary'}
+                size={btnSize}
+                aria-selected={selected}
+                aria-controls={`intake-panel-${tab.key}`}
+                onClick={() => setActiveTab(tab.key)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+              >
+                {tab.label}
+                {tab.badge && (
+                  <span style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    padding: '1px 8px',
+                    borderRadius: '999px',
+                    backgroundColor: selected ? 'rgba(255,255,255,0.25)' : '#e5e7eb',
+                    color: selected ? 'white' : '#374151'
+                  }}>
+                    {tab.badge}
+                  </span>
+                )}
+              </Button>
+            );
+          })}
+        </div>
+
+        <div role="tabpanel" id="intake-panel-newLead" aria-labelledby="intake-tab-newLead" style={{ display: activeTab === 'newLead' ? 'contents' : 'none' }}>
         {/* Script + operations checklist (left) + New Lead form (right), side by side so
             staff can read the script/steps while filling out the form during the call. */}
         <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -1391,6 +1433,9 @@ const ClientIntake = ({ user, onBack }) => {
           )}
         </div>
 
+        </div>
+
+        <div role="tabpanel" id="intake-panel-leads" aria-labelledby="intake-tab-leads" style={{ display: activeTab === 'leads' ? 'contents' : 'none' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
           <Button variant="secondary" size={btnSize} onClick={refresh} disabled={loading}>
             {loading ? 'Refreshing…' : 'Refresh'}
@@ -1711,6 +1756,7 @@ const ClientIntake = ({ user, onBack }) => {
         )}
         </div>
         )}
+        </div>
       </div>
 
       {/* Schedule Tour Modal */}

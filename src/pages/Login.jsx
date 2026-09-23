@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import KairosLogo from '../components/KairosLogo';
-import { loginWithPin } from '../services/authService';
+import { keepLoginWarm, loginWithPin } from '../services/authService';
 import FloorPlan from '../components/rooms/FloorPlan';
 import { getSettings } from '../services/settingsService';
 import { getTodayInTimezone, normalizeTimezone, subscribeToRoomData } from '../services/roomsService';
@@ -71,6 +71,10 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Keeps the loginWithPin Cloud Function warm while this screen is up so the
+  // first PIN of the day isn't slowed by a cold start.
+  useEffect(() => keepLoginWarm(), []);
 
   useEffect(() => {
     if (rightPanel !== 'floorplan') return undefined;

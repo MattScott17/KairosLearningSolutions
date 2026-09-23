@@ -77,8 +77,12 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
   }, [settings?.payPeriodLengthDays, settings?.payPeriodStartDate, settings?.timezone, onError]);
 
   useEffect(() => {
+    // Wait for settings before the first load: with settings still null the
+    // pay period falls back to defaults, so loading now just fetches the
+    // wrong period and then refetches as soon as settings arrive.
+    if (!settings) return;
     loadEntries();
-  }, [loadEntries]);
+  }, [settings, loadEntries]);
 
   const ownerEmail = settings?.ownerEmail || '';
 

@@ -1,17 +1,16 @@
 import { format } from 'date-fns';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
 import { ownerAuthArgs } from './authService';
-import { escapeHtml, escapeCsvCell, EMAIL_LOGO_URL } from './emailUtils';
+import { escapeHtml, escapeCsvCell, EMAIL_LOGO_URL, loadPdfLibs } from './emailUtils';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
 
 /**
  * Generate customer billing PDF
  */
-export const generateCustomerBillingPDF = (studentBilling, weekRange, centerInfo) => {
+export const generateCustomerBillingPDF = async (studentBilling, weekRange, centerInfo) => {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF();
   const { start, end } = weekRange;
   const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(end, 'MM/dd/yyyy')}`;
@@ -119,7 +118,7 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
     const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(end, 'MM/dd/yyyy')}`;
 
     // Generate PDF
-    const pdf = generateCustomerBillingPDF(studentBilling, weekRange, centerInfo);
+    const pdf = await generateCustomerBillingPDF(studentBilling, weekRange, centerInfo);
     const pdfBlob = pdf.output('blob');
 
     // Convert blob to base64
@@ -279,8 +278,8 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
 /**
  * Download customer billing PDF
  */
-export const downloadCustomerBillingPDF = (studentBilling, weekRange, centerInfo) => {
-  const pdf = generateCustomerBillingPDF(studentBilling, weekRange, centerInfo);
+export const downloadCustomerBillingPDF = async (studentBilling, weekRange, centerInfo) => {
+  const pdf = await generateCustomerBillingPDF(studentBilling, weekRange, centerInfo);
   const filename = `customer-billing-${format(weekRange.start, 'yyyy-MM-dd')}.pdf`;
   pdf.save(filename);
 };

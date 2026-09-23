@@ -1,10 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import Modal from '../components/Modal';
 import PINPad from '../components/PINPad';
-import CalendarView from '../components/CalendarView';
 import PayPeriodOverview from '../components/PayPeriodOverview';
 import FloorPlan from '../components/rooms/FloorPlan';
-import TutorAvailabilityEditor from '../components/tutors/TutorAvailabilityEditor';
 import {
   clockIn,
   clockOut,
@@ -15,6 +13,7 @@ import {
   subscribeToActiveEntry,
   editTimeEntry,
   getEmployeeEntries,
+  keepClockFunctionsWarm,
 } from '../services/timeEntriesService';
 import { subscribeToActiveStudents, addStudent } from '../services/studentsService';
 import { verifyAdminPin, isAdmin } from '../services/authService';
@@ -34,7 +33,29 @@ import LogoutWarning from '../components/dashboard/LogoutWarning';
 import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 
+// Only shown after their tab/button is opened, so they stay out of the main
+// bundle that has to download before the PIN screen is usable.
+const CalendarView = lazy(() => import('../components/CalendarView'));
+const TutorAvailabilityEditor = lazy(() => import('../components/tutors/TutorAvailabilityEditor'));
+
 const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
+
+const RECENT_STUDENT_LIMIT = 5;
+
+// Most recent distinct tutoring students, newest first (entries arrive
+// sorted by clockIn desc).
+const getRecentTutoringStudentIds = (entries) => {
+  const seen = new Set();
+  const recent = [];
+  for (const entry of entries) {
+    if (entry.type === 'tutoring' && entry.studentId && !seen.has(entry.studentId)) {
+      seen.add(entry.studentId);
+      recent.push(entry.studentId);
+      if (recent.length >= RECENT_STUDENT_LIMIT) break;
+    }
+  }
+  return recent;
+};
 
 const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSchedule }) => {
   const confirm = useConfirm();
@@ -111,33 +132,18 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  // One unbounded history fetch feeds both the calendar and the "recent
+  // students" shortcuts — they used to each run their own identical query.
   const loadMyEntries = useCallback(async () => {
     try {
       const entries = await getEmployeeEntries(user.id);
       setMyEntries(entries);
       setEntriesLoadFailed(false);
+      setRecentStudentIds(getRecentTutoringStudentIds(entries));
+      setRecentLoadFailed(false);
     } catch (err) {
       console.error('Error loading entries:', err);
       setEntriesLoadFailed(true);
-    }
-  }, [user.id]);
-
-  const loadRecentStudents = useCallback(async () => {
-    try {
-      const entries = await getEmployeeEntries(user.id);
-      const seen = new Set();
-      const recent = [];
-      for (const entry of entries) {
-        if (entry.type === 'tutoring' && entry.studentId && !seen.has(entry.studentId)) {
-          seen.add(entry.studentId);
-          recent.push(entry.studentId);
-          if (recent.length >= 5) break;
-        }
-      }
-      setRecentStudentIds(recent);
-      setRecentLoadFailed(false);
-    } catch (err) {
-      console.error('Error loading recent students:', err);
       setRecentLoadFailed(true);
     }
   }, [user.id]);
@@ -149,8 +155,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   // Load non-clock data on user change
   useEffect(() => {
     loadMyEntries();
-    loadRecentStudents();
-  }, [user, loadMyEntries, loadRecentStudents]);
+  }, [user, loadMyEntries]);
+
+  useEffect(() => keepClockFunctionsWarm(), []);
 
   // Live student list — this kiosk can stay open for a long shift, and a
   // one-shot fetch here used to keep a since-archived student selectable
@@ -853,7 +860,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               </Notice>
             )}
             {recentLoadFailed && currentView === 'studentSelect' && (
-              <Notice tone="error" onRetry={loadRecentStudents}>
+              <Notice tone="error" onRetry={loadMyEntries}>
                 Couldn't load your recent students. You can still search below.
               </Notice>
             )}
@@ -952,7 +959,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                 >
                   ← Back to Clock In
                 </button>
-                <CalendarView entries={myEntries} timezone={timezone} />
+                <Suspense fallback={null}>
+                  <CalendarView entries={myEntries} timezone={timezone} />
+                </Suspense>
               </div>
             </div>
           )}
@@ -980,7 +989,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#111827', marginBottom: '24px' }}>
                 My Availability
               </h2>
-              <TutorAvailabilityEditor employeeId={user.id} currentUser={user} />
+              <Suspense fallback={null}>
+                <TutorAvailabilityEditor employeeId={user.id} currentUser={user} />
+              </Suspense>
             </div>
           )}
 

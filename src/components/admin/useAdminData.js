@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '../../firebase/config';
 import { getAllRates } from '../../services/ratesService';
 import { getAllStudents } from '../../services/studentsService';
 import { getStudentWaiverFlags } from '../../services/waiverService';
@@ -28,8 +26,7 @@ export const useEmployeesAndRates = ({ onError }) => {
 
   const reload = useCallback(async () => {
     try {
-      const usersSnapshot = await getDocs(collection(db, 'users'));
-      const employeesList = usersSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      const employeesList = await getAllAccounts();
       setEmployees(employeesList);
 
       const ratesData = await getAllRates();
