@@ -80,6 +80,30 @@ const getStoredAuthState = () => {
   }
 };
 
+// Cloud Functions instances go cold after a few idle minutes, and the first
+// call after that pays a multi-second cold start — exactly what a kiosk
+// sitting on the PIN screen all day hits when someone finally enters a PIN.
+// Pinging with an empty payload keeps an instance warm for free: every
+// callable passed here rejects an empty payload with `invalid-argument` on
+// its very first line, before any Firestore read/write or rate-limit
+// bookkeeping, so a ping never touches data or burns a PIN attempt.
+const WARM_PING_INTERVAL_MS = 4 * 60 * 1000;
+
+export const keepFunctionsWarm = (callables, intervalMs = WARM_PING_INTERVAL_MS) => {
+  const ping = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    callables.forEach((callable) => {
+      callable({}).catch(() => {});
+    });
+  };
+
+  ping();
+  const timer = setInterval(ping, intervalMs);
+  return () => clearInterval(timer);
+};
+
+export const keepLoginWarm = () => keepFunctionsWarm([loginWithPinCallable]);
+
 export const clearStoredAuth = () => {
   localStorage.removeItem(AUTH_STORAGE_KEY);
   localStorage.removeItem('currentUser');

@@ -189,9 +189,9 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     }
   };
 
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
     try {
-      downloadCustomerBillingPDF(studentBilling, weekRange, { name: 'Tutoring Center' });
+      await downloadCustomerBillingPDF(studentBilling, weekRange, { name: 'Tutoring Center' });
       onSuccess('PDF downloaded successfully!');
     } catch {
       onError('Failed to download PDF');
