@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { format, addDays } from 'date-fns';
-import { getEmployeeEntries, getCurrentPayPeriod } from '../services/timeEntriesService';
+import { getEmployeeEntries, getCurrentPayPeriod, addPayPeriodLength, formatInTimezone } from '../services/timeEntriesService';
 import { getEmployeeRates } from '../services/ratesService';
 import { cardStyle } from '../styles/common';
 
@@ -116,7 +115,8 @@ const PayPeriodOverview = ({ employeeId, settings }) => {
           Current Pay Period
         </h3>
         <p style={{ fontSize: '15px', opacity: 0.85, margin: '6px 0 0' }}>
-          {format(payPeriod.start, 'MMM d')} - {format(addDays(payPeriod.end, -1), 'MMM d, yyyy')}
+          {/* Business-timezone boundaries, formatted in that zone (not the browser's). */}
+          {formatInTimezone(payPeriod.start, settings?.timezone, 'MMM d')} - {formatInTimezone(addPayPeriodLength(payPeriod.end, -1, settings?.timezone), settings?.timezone, 'MMM d, yyyy')}
         </p>
       </div>
 

@@ -42,7 +42,13 @@ export const getAutoClockOutDetails = (clockInISO, timezone = DEFAULT_TIMEZONE) 
   const clockInLocal = clockInUtc.setZone(tz);
 
   const twelveHourCutoff = clockInLocal.plus({ hours: MAX_HOURS_BEFORE_AUTO_CLOCKOUT });
-  const endOfDay = clockInLocal.set({ hour: 23, minute: 59, second: 0, millisecond: 0 });
+  const sameDayCutoff = clockInLocal.set({ hour: 23, minute: 59, second: 0, millisecond: 0 });
+  // A clock-in in the last minute of the day (after 23:59:00) would get a
+  // cutoff BEFORE its own start and be auto-clocked-out instantly with
+  // clockOut < clockIn — roll it to the next day's cutoff instead (the
+  // 12-hour limit then applies). KEEP IN SYNC between functions/index.js and
+  // src/services/timeEntriesService.js.
+  const endOfDay = sameDayCutoff > clockInLocal ? sameDayCutoff : sameDayCutoff.plus({ days: 1 });
   const useTwelveHourLimit = twelveHourCutoff < endOfDay;
   const autoLocal = useTwelveHourLimit ? twelveHourCutoff : endOfDay;
 
@@ -95,7 +101,7 @@ const zonedMidnight = (dateStr, timezone) => (
 // Reinterpreting the instant in the business zone first (and doing the
 // day-arithmetic there) is also what correctly carries a period boundary
 // across a DST transition, which a fixed +/-24h offset would not.
-const addPayPeriodLength = (date, lengthDays, timezone) => (
+export const addPayPeriodLength = (date, lengthDays, timezone) => (
   DateTime.fromJSDate(date, { zone: timezone }).plus({ days: lengthDays }).toJSDate()
 );
 
@@ -425,6 +431,14 @@ export const getCurrentPayPeriodEntries = async (referenceStartDate = null, payP
   return getAllEntries(start, end);
 };
 
+// Formats a pay-period boundary (a business-timezone midnight) as a date in
+// the business timezone. date-fns' format() would render it in the
+// browser's zone, so an admin west of the business sees every boundary as
+// the previous day (00:00 ET is 21:00 PT the day before).
+export const formatInTimezone = (date, timezone, pattern) => (
+  DateTime.fromJSDate(date, { zone: timezone || DEFAULT_TIMEZONE }).toFormat(pattern)
+);
+
 export const getAllPayPeriods = (referenceStartDate = null, payPeriodLengthDays = null, timezone = DEFAULT_TIMEZONE) => {
   const lengthDays = resolvePayPeriodLength(payPeriodLengthDays);
   const tz = timezone || DEFAULT_TIMEZONE;
@@ -433,6 +447,13 @@ export const getAllPayPeriods = (referenceStartDate = null, payPeriodLengthDays 
 
   const periods = [];
   let periodStart = new Date(refDate);
+  // A reference date in the future (e.g. "next period starts on the 1st")
+  // would otherwise yield no periods at all — step back until the walk
+  // below starts at or before today, as getPayPeriodStart does.
+  if (Number.isNaN(periodStart.getTime())) return periods;
+  while (isAfter(periodStart, now)) {
+    periodStart = subtractPayPeriodLength(periodStart, lengthDays, tz);
+  }
 
   while (isBefore(periodStart, now) || periodStart.getTime() === now.getTime()) {
     const periodEnd = addPayPeriodLength(periodStart, lengthDays, tz);

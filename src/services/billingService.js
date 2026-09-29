@@ -110,19 +110,25 @@ export const generateCustomerBillingReport = (entries, customerRates) => {
       };
     }
 
+    const student = studentBilling[studentId];
     const hours = entry.totalHours || 0;
-    studentBilling[studentId].totalHours += hours;
-    studentBilling[studentId].sessions.push({
+    student.totalHours += hours;
+    student.sessions.push({
       date: entry.clockIn,
       tutor: entry.employeeName,
       hours: hours,
+      // Each session is billed at a whole-cent amount so the per-session
+      // lines on screen/CSV always sum exactly to the student's total.
+      amount: Math.round(hours * student.rate * 100) / 100,
       notes: entry.notes || ''
     });
   });
 
-  // Calculate total amounts
+  // Student total = sum of the rounded session amounts, accumulated in integer
+  // cents so float drift can't make it disagree with the itemised lines.
   Object.values(studentBilling).forEach(student => {
-    student.totalAmount = student.totalHours * student.rate;
+    const totalCents = student.sessions.reduce((sum, s) => sum + Math.round(s.amount * 100), 0);
+    student.totalAmount = totalCents / 100;
   });
 
   return studentBilling;
@@ -133,17 +139,17 @@ export const generateCustomerBillingReport = (entries, customerRates) => {
  */
 export const calculateTotalBilling = (studentBilling) => {
   let totalHours = 0;
-  let totalAmount = 0;
+  let totalCents = 0;
   let totalStudents = Object.keys(studentBilling).length;
 
   Object.values(studentBilling).forEach(student => {
     totalHours += student.totalHours;
-    totalAmount += student.totalAmount;
+    totalCents += Math.round(student.totalAmount * 100);
   });
 
   return {
     totalHours: parseFloat(totalHours.toFixed(2)),
-    totalAmount: parseFloat(totalAmount.toFixed(2)),
+    totalAmount: totalCents / 100,
     totalStudents
   };
 };

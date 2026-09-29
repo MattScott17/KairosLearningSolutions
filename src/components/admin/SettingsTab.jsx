@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
-import { format, addWeeks, addMonths, addDays } from 'date-fns';
 import Button from '../ui/Button';
 import useConfirm from '../../hooks/useConfirm';
 import { getSettings, updateSettings, updateResendApiKey, updateQuickbooksCredentials, getQuickbooksAuthUrl } from '../../services/settingsService';
 import { backfillPaymentMethodRequests } from '../../services/paymentMethodService';
-import { getCurrentPayPeriod } from '../../services/timeEntriesService';
+import { getCurrentPayPeriod, addPayPeriodLength, formatInTimezone } from '../../services/timeEntriesService';
 import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
 import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
@@ -12,8 +11,12 @@ import useAdminLayout from './useAdminLayout';
 const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
   try {
     const current = getCurrentPayPeriod(startDate, lengthDays, timezone);
-    const len = lengthDays || 14;
-    const stepForward = (d) => len === 7 ? addWeeks(d, 1) : len === 14 ? addWeeks(d, 2) : addMonths(d, 1);
+    const len = Number(lengthDays) || 14;
+    // Same fixed day-count step, in the business timezone, that payroll
+    // itself uses (getCurrentPayPeriod/getPayPeriodStartServer) — "Monthly"
+    // is 30 days there, not a calendar month, so the preview must be too.
+    const stepForward = (d) => addPayPeriodLength(d, len, timezone);
+    const lastDay = (end) => addPayPeriodLength(end, -1, timezone);
     const periods = [{ start: current.start, end: current.end, label: 'Current' }];
     let nextStart = current.end;
     for (let i = 0; i < 3; i++) {
@@ -24,7 +27,7 @@ const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
     return periods.map((p, i) => (
       <div key={i} style={{ fontSize: '13px', color: '#374151', padding: '4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
         <span style={{ fontWeight: 500 }}>
-          {format(p.start, 'MMM d, yyyy')} — {format(addDays(p.end, -1), 'MMM d, yyyy')}
+          {formatInTimezone(p.start, timezone, 'MMM d, yyyy')} — {formatInTimezone(lastDay(p.end), timezone, 'MMM d, yyyy')}
         </span>
         {p.label && (
           <span style={{ fontSize: '10px', fontWeight: 600, padding: '1px 6px', backgroundColor: '#4e6b35', color: 'white', borderRadius: '8px' }}>
@@ -114,7 +117,16 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
       // admins can both have the Settings tab open. Re-fetch right before
       // writing and warn if any field this save would touch has changed
       // since load (settings has no updatedAt, so compare values directly).
-      const latestSettings = await getSettings();
+      // strict: a failed read must abort the save — falling back to the
+      // defaults would make the comparison below meaningless and push the
+      // defaults into AdminPanel's state.
+      let latestSettings;
+      try {
+        latestSettings = await getSettings({ strict: true });
+      } catch {
+        onError('Could not check the current settings before saving. Check your connection and try again.');
+        return;
+      }
       const clobberedFields = Object.keys(editedFields).filter((key) => (
         JSON.stringify(latestSettings[key] ?? null) !== JSON.stringify(settings?.[key] ?? null)
       ));
@@ -131,25 +143,50 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
       }
 
       const newSettings = { ...latestSettings, ...editedFields };
-      await updateSettings(editedFields);
+      try {
+        await updateSettings(editedFields, user);
+      } catch (err) {
+        console.error('Failed to save settings:', err);
+        onError(`Failed to save settings${err?.message ? `: ${err.message}` : ''}`);
+        return;
+      }
+      // The main settings are committed now — hand them to AdminPanel
+      // before the credential calls, so a credential failure below can't
+      // leave the rest of the admin panel on the pre-save values (and the
+      // next Save raising a false "changed elsewhere" prompt).
+      onSettingsSaved({ ...newSettings });
 
+      // Each credential update reports its own failure.
+      const failures = [];
       if (resendApiKey.trim()) {
-        await updateResendApiKey(resendApiKey.trim(), user);
-        newSettings.hasResendApiKey = true;
-        setResendApiKey('');
+        try {
+          await updateResendApiKey(resendApiKey.trim(), user);
+          newSettings.hasResendApiKey = true;
+          setResendApiKey('');
+        } catch (err) {
+          console.error('Failed to update Resend API key:', err);
+          failures.push(`the Resend API key could not be updated${err?.message ? ` (${err.message})` : ''}`);
+        }
       }
 
       if (quickbooksClientId.trim() && quickbooksClientSecret.trim()) {
-        await updateQuickbooksCredentials(quickbooksClientId.trim(), quickbooksClientSecret.trim(), user);
-        newSettings.hasQuickbooksCredentials = true;
-        setQuickbooksClientId('');
-        setQuickbooksClientSecret('');
+        try {
+          await updateQuickbooksCredentials(quickbooksClientId.trim(), quickbooksClientSecret.trim(), user);
+          newSettings.hasQuickbooksCredentials = true;
+          setQuickbooksClientId('');
+          setQuickbooksClientSecret('');
+        } catch (err) {
+          console.error('Failed to update QuickBooks credentials:', err);
+          failures.push(`the QuickBooks credentials could not be updated${err?.message ? ` (${err.message})` : ''}`);
+        }
       }
 
       onSettingsSaved(newSettings);
-      onSuccess('Settings saved successfully!');
-    } catch {
-      onError('Failed to save settings');
+      if (failures.length) {
+        onError(`Settings saved, but ${failures.join(' and ')}.`);
+      } else {
+        onSuccess('Settings saved successfully!');
+      }
     } finally {
       setSaving(false);
     }
@@ -368,7 +405,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
               >
                 <option value={7}>Weekly (7 days)</option>
                 <option value={14}>Bi-weekly (14 days)</option>
-                <option value={30}>Monthly</option>
+                <option value={30}>Every 30 days</option>
               </select>
             </div>
 

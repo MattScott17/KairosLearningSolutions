@@ -22,6 +22,13 @@ const toggleChipStyle = (active, colors) => ({
   fontFamily: 'inherit'
 });
 
+// Hours after edit i = the pre-edit hours recorded by the next edit that
+// captured them; only the latest such edit resolves to the entry's current hours.
+const hoursAfterEdit = (edits, idx, currentHours) => {
+  const next = edits.slice(idx + 1).find((e) => e.previous?.totalHours != null);
+  return next ? next.previous.totalHours : currentHours;
+};
+
 const EditHistory = ({ entry }) => (
   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
     {entry.edits.map((edit, idx) => (
@@ -57,7 +64,7 @@ const EditHistory = ({ entry }) => (
             {edit.previous?.totalHours != null && (
               <div>
                 <strong>Hours:</strong>{' '}
-                <span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{edit.previous.totalHours.toFixed(2)}</span> → <span style={{ color: '#16a34a', fontWeight: 500 }}>{entry.totalHours.toFixed(2)}</span>
+                <span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{edit.previous.totalHours.toFixed(2)}</span> → <span style={{ color: '#16a34a', fontWeight: 500 }}>{(hoursAfterEdit(entry.edits, idx, entry.totalHours) ?? 0).toFixed(2)}</span>
               </div>
             )}
           </div>

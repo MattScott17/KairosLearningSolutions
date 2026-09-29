@@ -359,7 +359,11 @@ const Schedule = ({ user, onBack }) => {
     setSavingRoom(true);
     setError('');
     try {
-      await Promise.all(selectedEvent.roomReservationIds.map((id) => cancelRoomReservation({ bookingId: id, currentUser: user })));
+      // One at a time: each cancel also rewrites the event's
+      // roomReservationIds, and parallel calls used to race on that.
+      for (const id of selectedEvent.roomReservationIds) {
+        await cancelRoomReservation({ bookingId: id, currentUser: user });
+      }
       setSuccess('Room reservation removed.');
       closeDetail();
       await refresh();
@@ -388,6 +392,9 @@ const Schedule = ({ user, onBack }) => {
       return;
     }
     setShowCreateModal(false);
+    // Discarded means gone — otherwise reopening "+ New Event" brings the
+    // discarded title/recurrence back (and re-prompts on the next close).
+    setCreateForm(EMPTY_FORM);
   };
 
   const handleCreateSubmit = async (e) => {
@@ -402,6 +409,12 @@ const Schedule = ({ user, onBack }) => {
     }
     if (createForm.recurrenceType === 'custom' && createForm.recurrenceDays.length === 0) {
       setError('Pick at least one day for a custom recurring event.');
+      return;
+    }
+    // An end before the start yields a rule with zero occurrences — the
+    // series would be "created" with nothing on the calendar.
+    if (createForm.recurrenceType && createForm.endDate && createForm.endDate < createForm.startDate) {
+      setError('End date cannot be before the start date.');
       return;
     }
     setSaving(true);
@@ -467,11 +480,15 @@ const Schedule = ({ user, onBack }) => {
         const latestEvents = await listCalendarEvents(user);
         const latest = latestEvents.find((item) => item.id === selectedEvent.id);
         if (latest) {
+          // listCalendarEvents returns start/end as ISO strings (only the
+          // calendarEvents state converts them to Dates).
+          const latestStart = new Date(latest.start);
+          const latestEnd = new Date(latest.end);
           const latestFields = {
             title: latest.title,
             color: latest.color,
-            startHour: DateTime.fromJSDate(latest.start).setZone(timezone).hour,
-            durationMinutes: Math.round((latest.end - latest.start) / 60000)
+            startHour: DateTime.fromJSDate(latestStart).setZone(timezone).hour,
+            durationMinutes: Math.round((latestEnd - latestStart) / 60000)
           };
           const changedElsewhere = Object.keys(editBaseline).some((key) => (
             String(latestFields[key]) !== String(editBaseline[key])
@@ -489,13 +506,17 @@ const Schedule = ({ user, onBack }) => {
           }
         }
       }
-      await updateCalendarEvent(selectedEvent.id, scope, {
+      const result = await updateCalendarEvent(selectedEvent.id, scope, {
         title: editForm.title.trim(),
         color: editForm.color,
         startHour: Number(editForm.startHour),
         durationMinutes: Number(editForm.durationMinutes)
       }, user);
-      setSuccess('Event updated.');
+      // A time change releases the (hour-specific) room hold — say so, so
+      // the room gets re-reserved for the new time.
+      setSuccess(result?.roomReleased || result?.roomsReleased
+        ? 'Event updated. Its room reservation was released because the time changed — reserve a room for the new time.'
+        : 'Event updated.');
       closeDetail();
       await refresh();
     } catch (err) {
@@ -534,7 +555,7 @@ const Schedule = ({ user, onBack }) => {
     // "Delete" (or "Whole series", which removes every future occurrence)
     // silently and permanently removed a schedule event with no undo.
     const confirmMessage = scope === 'series'
-      ? 'Delete this entire recurring series? This removes every past and future occurrence and cannot be undone.'
+      ? 'Delete this recurring series? This removes every upcoming occurrence of the series (past occurrences stay on the calendar) and cannot be undone.'
       : 'Delete this event? This cannot be undone.';
     if (!(await confirm({
       title: scope === 'series' ? 'Delete recurring series?' : 'Delete event?',

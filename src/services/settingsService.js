@@ -1,5 +1,5 @@
 import { db, functions } from '../firebase/config';
-import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { ownerAuthArgs } from './authService';
 
@@ -13,6 +13,7 @@ const SETTINGS_COLLECTION = 'settings';
 const updateResendApiKeyCallable = httpsCallable(functions, 'updateResendApiKey');
 const updateQuickbooksCredentialsCallable = httpsCallable(functions, 'updateQuickbooksCredentials');
 const getQuickbooksAuthUrlCallable = httpsCallable(functions, 'getQuickbooksAuthUrl');
+const updateSettingsCallable = httpsCallable(functions, 'updateSettings');
 
 export const DEFAULT_LEAD_PHONE_SCRIPT = [
   'Greeting: "Thanks for calling [Center Name], this is [Your Name] — how can I help?"',
@@ -35,9 +36,15 @@ const DEFAULT_SETTINGS = {
 };
 
 /**
- * Get app settings
+ * Get app settings.
+ *
+ * Kiosk callers keep the default-fallback behaviour (a transient read error
+ * must not stop someone clocking in). Admin callers pass `{ strict: true }`
+ * so a failed read throws instead of masquerading as the stored settings —
+ * otherwise the Settings form would show (and could save) the defaults over
+ * the real owner email / pay-period anchor.
  */
-export const getSettings = async () => {
+export const getSettings = async ({ strict = false } = {}) => {
   try {
     const settingsRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC);
     const settingsDoc = await getDoc(settingsRef);
@@ -54,6 +61,7 @@ export const getSettings = async () => {
     return { ...DEFAULT_SETTINGS };
   } catch (error) {
     console.error('Error getting settings:', error);
+    if (strict) throw error;
     return { ...DEFAULT_SETTINGS };
   }
 };
@@ -72,12 +80,13 @@ export const subscribeToSettings = (callback) => {
 };
 
 /**
- * Update app settings
+ * Update app settings. Goes through the owner-gated updateSettings Cloud
+ * Function — the settings doc is client-read-only (Cloud Functions trust
+ * where it says to email waivers/lead PII and how pay periods are cut).
  */
-export const updateSettings = async (settings) => {
+export const updateSettings = async (settings, currentUser) => {
   try {
-    const settingsRef = doc(db, SETTINGS_COLLECTION, SETTINGS_DOC);
-    await setDoc(settingsRef, settings, { merge: true });
+    await updateSettingsCallable({ settings, ...ownerAuthArgs(currentUser) });
     return settings;
   } catch (error) {
     console.error('Error updating settings:', error);

@@ -31,6 +31,7 @@ const setTutorStatusCallable = httpsCallable(functions, 'setTutorStatus');
 const updateAccountEmailCallable = httpsCallable(functions, 'updateAccountEmail');
 const updateAccountNameCallable = httpsCallable(functions, 'updateAccountName');
 const endSessionCallable = httpsCallable(functions, 'endSession');
+const listAccountEmailsCallable = httpsCallable(functions, 'listAccountEmails');
 
 const createDeviceId = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -47,6 +48,15 @@ const getDeviceId = () => {
   const deviceId = createDeviceId();
   localStorage.setItem(DEVICE_ID_STORAGE_KEY, deviceId);
   return deviceId;
+};
+
+// The public sessions doc stores only a SHA-256 of the device id (see
+// hashDeviceId in functions/index.js) — the raw id is the session's bearer
+// secret, so this browser proves "the session is mine" by hashing its own
+// id and comparing, never by reading the id back from Firestore.
+const hashDeviceId = async (deviceId) => {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(deviceId).trim()));
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
 };
 
 const getUserRef = (userId) => doc(db, USERS_COLLECTION, userId);
@@ -193,9 +203,10 @@ export const restoreSession = async () => {
       return null;
     }
 
-    const [userSnap, sessionSnap] = await Promise.all([
+    const [userSnap, sessionSnap, deviceIdHash] = await Promise.all([
       getDoc(getUserRef(authState.userId)),
-      getDoc(getSessionRef(authState.userId))
+      getDoc(getSessionRef(authState.userId)),
+      hashDeviceId(authState.deviceId)
     ]);
 
     if (!userSnap.exists()) {
@@ -215,7 +226,7 @@ export const restoreSession = async () => {
     }
 
     const sessionData = sessionSnap.data();
-    if (sessionData.status !== 'active' || sessionData.activeDeviceId !== authState.deviceId) {
+    if (sessionData.status !== 'active' || sessionData.activeDeviceIdHash !== deviceIdHash) {
       clearStoredAuth();
       return null;
     }
@@ -252,9 +263,11 @@ export const subscribeToAuthState = (userId, callback) => {
   let latestSession = null;
   let userLoaded = false;
   let sessionLoaded = false;
+  let deviceIdHash = null;
+  let unsubscribed = false;
 
   const emit = () => {
-    if (!userLoaded || !sessionLoaded) {
+    if (unsubscribed || !userLoaded || !sessionLoaded || !deviceIdHash) {
       return;
     }
 
@@ -280,7 +293,7 @@ export const subscribeToAuthState = (userId, callback) => {
       return;
     }
 
-    if (sessionData.activeDeviceId !== authState.deviceId) {
+    if (sessionData.activeDeviceIdHash !== deviceIdHash) {
       callback({ status: 'signed_out', reason: sessionData.forcedReason || 'signed_in_elsewhere' });
       return;
     }
@@ -297,6 +310,14 @@ export const subscribeToAuthState = (userId, callback) => {
   // cache with a now-stale value, which onSnapshot would otherwise deliver
   // synchronously before the real, server-confirmed value arrives — showing
   // a freshly (re)activated account as inactive for a moment.
+  hashDeviceId(authState.deviceId).then((hash) => {
+    deviceIdHash = hash;
+    emit();
+  }).catch((error) => {
+    console.error('Device id hash failed:', error);
+    if (!unsubscribed) callback({ status: 'signed_out', reason: 'subscription_error' });
+  });
+
   const unsubscribeUser = onSnapshot(getUserRef(userId), { includeMetadataChanges: true }, (snapshot) => {
     if (snapshot.metadata.fromCache) return;
     latestUser = snapshot;
@@ -318,6 +339,7 @@ export const subscribeToAuthState = (userId, callback) => {
   });
 
   return () => {
+    unsubscribed = true;
     unsubscribeUser();
     unsubscribeSession();
   };
@@ -330,7 +352,8 @@ export const logout = async (userId, options = {}) => {
 
   try {
     if (remote && userId) {
-      await endSessionCallable({ userId, reason });
+      // Only the device holding the session can end it server-side.
+      await endSessionCallable({ userId, deviceId: authState?.deviceId || getDeviceId(), reason });
     }
   } catch (error) {
     console.error('Error ending session:', error);
@@ -371,13 +394,24 @@ export const isAdmin = (user) => {
   return user && user.role === 'owner';
 };
 
-export const getAllAccounts = async () => {
+// Staff emails are not on the public users doc (see listAccountEmails in
+// functions/index.js) — an owner caller gets them merged in from the
+// owner-gated callable; anyone else gets accounts without emails.
+export const getAllAccounts = async (currentUser = null) => {
   try {
-    const querySnapshot = await getDocs(collection(db, USERS_COLLECTION));
-    return querySnapshot.docs.map((snapshot) => ({
-      id: snapshot.id,
-      ...snapshot.data()
-    }));
+    const [querySnapshot, emailsResponse] = await Promise.all([
+      getDocs(collection(db, USERS_COLLECTION)),
+      isAdmin(currentUser) ? listAccountEmailsCallable(ownerAuthArgs(currentUser)) : null
+    ]);
+    const emails = emailsResponse?.data?.emails || {};
+    return querySnapshot.docs.map((snapshot) => {
+      const { email: _legacyEmail, ...data } = snapshot.data();
+      return {
+        id: snapshot.id,
+        ...data,
+        email: emails[snapshot.id] || null
+      };
+    });
   } catch (error) {
     console.error('Error getting all accounts:', error);
     // Rethrow rather than returning [] — see getAllStudents/getAllRates/

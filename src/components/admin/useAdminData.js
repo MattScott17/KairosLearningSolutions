@@ -89,10 +89,13 @@ export const useStudentsData = ({ user, onError }) => {
       // already on the plain, public student doc above and needs no
       // callable, but the actual consent answer does.
       const signedStudentIds = students.filter((s) => s.hasSignedWaiver).map((s) => s.id);
-      if (signedStudentIds.length) {
-        const flags = await getStudentWaiverFlags(signedStudentIds, user);
-        setWaiverFlags(flags);
-      }
+      // Always replace the map — when no student is signed any more (a
+      // waiver revoked, the last signed student archived), keeping the old
+      // flags would show consent from the previous load.
+      const flags = signedStudentIds.length
+        ? await getStudentWaiverFlags(signedStudentIds, user)
+        : {};
+      setWaiverFlags(flags);
     } catch (err) {
       console.error('Failed to load students:', err);
       onError('Failed to load students. Please refresh and try again.');
@@ -109,17 +112,19 @@ export const useStudentsData = ({ user, onError }) => {
   return { allStudents, waiverFlags, reload };
 };
 
-export const useAccountsData = () => {
+export const useAccountsData = ({ user, onError }) => {
   const [allAccounts, setAllAccounts] = useState([]);
 
   const reload = useCallback(async () => {
     try {
-      const accounts = await getAllAccounts();
+      // Owner caller: emails come merged in from the owner-gated callable.
+      const accounts = await getAllAccounts(user);
       setAllAccounts(accounts);
     } catch (err) {
       console.error('Failed to load accounts:', err);
+      onError('Failed to load accounts. Please refresh and try again.');
     }
-  }, []);
+  }, [user, onError]);
 
   useEffect(() => {
     // Initial fetch on mount: the state is set after the awaits, not

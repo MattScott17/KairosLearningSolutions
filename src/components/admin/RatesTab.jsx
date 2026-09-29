@@ -41,6 +41,13 @@ const RatesTab = ({ user, employees, editingRates, setEditingRates, originalRate
 
       const failures = results.filter((result) => result.status === 'rejected');
       if (failures.length > 0) {
+        // reloadRates() resets every edit to the server value — put the
+        // rejected edits back so they stay dirty and the admin can fix and
+        // retry them instead of having to remember and retype them.
+        const failedEdits = Object.fromEntries(
+          changedEntries.filter((_, i) => results[i].status === 'rejected')
+        );
+        setEditingRates((prev) => ({ ...prev, ...failedEdits }));
         onError(`Failed to save ${failures.length} of ${changedEntries.length} rate change(s). Please review and retry.`);
       } else if (changedEntries.length === 0) {
         onSuccess('No rate changes to save.');

@@ -2,6 +2,13 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Per-account private data (staff email addresses) — kept off the
+    // public users doc below. Cloud-Functions-only; owners read it through
+    // the owner-gated listAccountEmails callable.
+    match /userPrivate/{userId} {
+      allow read, write: if false;
+    }
+
     // Users collection - name/role/isActive are publicly readable (shown
     // throughout the app: employee pickers, admin account list, live
     // forced-sign-out subscriptions). PINs are never stored on this
@@ -57,6 +64,10 @@ service cloud.firestore {
     // devices. `status`/`activeDeviceId`/`forcedReason`/`signedInAt`/
     // `signedOutAt` are what subscribeToAuthState/restoreSession trust to
     // decide whether a given browser is an authenticated session for a
+    // user. Because this doc is publicly readable, the device id itself is
+    // never stored here — only activeDeviceIdHash (SHA-256 of it); the raw
+    // id would be a bearer credential anyone could read and replay. The
+    // client and Cloud Functions hash the presented id and compare, to
     // user, with NO other check (no PIN re-verification, no Firebase Auth
     // token). An open write here previously let anyone write
     // status:'active' plus a self-chosen activeDeviceId onto any account
@@ -77,13 +88,16 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Settings - readable by all, writable by admins (handled in app).
-    // Only non-secret fields belong here (timezone, ownerEmail,
-    // payPeriodStartDate/Length, hasResendApiKey). The actual Resend API
-    // key lives in secureSettings below — it must never be written here.
+    // Settings - readable by all. Only non-secret fields belong here
+    // (timezone, ownerEmail, payPeriodStartDate/Length, hasResendApiKey).
+    // The actual Resend API key lives in secureSettings below. Writes are
+    // Cloud-Functions-only (the owner-gated updateSettings callable, which
+    // whitelists and validates each field): Cloud Functions trust this doc
+    // for where signed waivers and lead PII are emailed and how payroll
+    // periods are cut, so an open write let anyone redirect that data.
     match /settings/{settingId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if false;
     }
 
     // Resend API key. Cloud-Functions-only in both directions: a public
@@ -95,10 +109,21 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Students - full access for management
+    // Students - readable by all. Client writes are limited to exactly
+    // what studentsService does: addStudent (create a new active doc with
+    // the name fields), renameStudent (name fields) and archive/reactivate
+    // (isActive). hasSignedWaiver, dob and the other lead-derived fields are
+    // written only by Cloud Functions (signWaiverByToken /
+    // findOrCreateStudentForLead, via the Admin SDK, which bypasses rules)
+    // — an open write let anyone flip the waiver badge or delete students.
     match /students/{studentId} {
       allow read: if true;
-      allow write: if true;
+      allow create: if request.resource.data.keys().hasOnly(['name', 'firstName', 'lastName', 'addedBy', 'isActive', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.isActive == true;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'firstName', 'lastName', 'isActive'])
+        && (!('isActive' in request.resource.data) || request.resource.data.isActive is bool);
+      allow delete: if false;
     }
 
     // Leads - phone-intake pipeline records. This app has no Firebase Auth

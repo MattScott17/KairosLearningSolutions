@@ -69,6 +69,12 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [newStudentLastName, setNewStudentLastName] = useState('');
   const [notes, setNotes] = useState('');
   const [addingStudent, setAddingStudent] = useState(false);
+  // Shown inside the Add Student modal — the page-level error Notice
+  // renders underneath the modal overlay, so a failure there is invisible.
+  const [addStudentError, setAddStudentError] = useState('');
+  // Same for the Admin PIN and Verify Entry modals.
+  const [adminPinError, setAdminPinError] = useState('');
+  const [verifyError, setVerifyError] = useState('');
   const [now, setNow] = useState(new Date());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -112,6 +118,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setActiveEntry(entry);
     setShowEditModal(true);
     setShowNotesModal(false);
+    setVerifyError('');
     setError(getAutoClockOutMessage(entry));
   };
 
@@ -179,8 +186,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   // Real-time listener for active entry — syncs across devices
   useEffect(() => {
     let unmounted = false;
-    // Track auto-clock-out entry ID so the follow-up empty snapshot preserves modal state
-    let pendingAutoClockOutId = null;
 
     const unsubscribe = subscribeToActiveEntry(user.id, async (result) => {
       if (unmounted) return;
@@ -190,17 +195,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         activeEntryRef.current = result.entry;
         setActiveEntry(result.entry);
       } else if (result.type === 'autoClockOut') {
-        // Keep ref populated so the follow-up empty snapshot doesn't clobber modal
-        pendingAutoClockOutId = result.entry.id;
         activeEntryRef.current = null;
         showAutoClockOutNotice(result.entry);
         loadMyEntries();
       } else if (result.type === 'empty') {
-        // If this empty snapshot is the follow-up from our own auto-clock-out, skip it
-        if (pendingAutoClockOutId) {
-          pendingAutoClockOutId = null;
-          return;
-        }
         // Entry disappeared — check if it was auto-clocked-out on another device.
         // Don't clear activeEntry until that check actually confirms it's gone:
         // a network blip here must never make a still-clocked-in employee look
@@ -208,7 +206,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         if (previousEntry && previousEntry.id) {
           try {
             const closedEntry = await getEntryById(previousEntry.id);
-            if (unmounted) return;
+            // A newer snapshot or a local clock action (e.g. a type switch's
+            // clockIn) may have moved on while this lookup was in flight —
+            // a stale result must never overwrite that newer state.
+            if (unmounted || activeEntryRef.current?.id !== previousEntry.id) return;
             activeEntryRef.current = null;
             if (closedEntry && closedEntry.isAutoClockOut) {
               showAutoClockOutNotice(closedEntry);
@@ -218,12 +219,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             }
             loadMyEntries();
           } catch {
-            if (unmounted) return;
+            if (unmounted || activeEntryRef.current?.id !== previousEntry.id) return;
             setError('Connection issue — unable to confirm your clock-in status. Your session should still be active; please check your connection.');
           }
         } else {
           activeEntryRef.current = null;
-          setActiveEntry(null);
+          // Nothing was active from this listener's view. If an auto
+          // clock-out notice is showing (activeEntry is the closed entry,
+          // set by a Dashboard timer or the 'autoClockOut' result), this is
+          // just that write's follow-up snapshot — keep the notice so the
+          // verify flow still has its entry.
+          setActiveEntry((current) => (current?.clockOut ? current : null));
           loadMyEntries();
         }
       } else if (result.type === 'error') {
@@ -329,28 +335,31 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     const autoClockOutTime = getAutoClockOutTime(activeEntry.clockIn, timezone);
     const msUntilAutoClockOut = autoClockOutTime.getTime() - Date.now();
 
+    // A call already awaiting the callable can't be stopped by clearTimeout,
+    // so guard its result: once activeEntry has changed (clocked out/in
+    // again, auto-clocked-out elsewhere, or unmounted) it must not reopen
+    // the verify modal or clear the ref for a newer entry.
+    let cancelled = false;
+    const runAutoClockOut = async () => {
+      const result = await checkAndAutoClockOut(activeEntry.id, timezone);
+      if (cancelled || !result) return;
+      activeEntryRef.current = null;
+      showAutoClockOutNotice(result);
+      loadMyEntries();
+    };
+
     if (msUntilAutoClockOut <= 0) {
       // Already past deadline — trigger immediately
-      checkAndAutoClockOut(activeEntry.id, timezone).then((result) => {
-        if (result) {
-          activeEntryRef.current = null;
-          showAutoClockOutNotice(result);
-          loadMyEntries();
-        }
-      });
-      return;
+      runAutoClockOut();
+      return () => { cancelled = true; };
     }
 
-    const timeout = setTimeout(async () => {
-      const result = await checkAndAutoClockOut(activeEntry.id, timezone);
-      if (result) {
-        activeEntryRef.current = null;
-        showAutoClockOutNotice(result);
-        loadMyEntries();
-      }
-    }, msUntilAutoClockOut + 1000); // +1s buffer
+    const timeout = setTimeout(runAutoClockOut, msUntilAutoClockOut + 1000); // +1s buffer
 
-    return () => clearTimeout(timeout);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+    };
   }, [activeEntry, timezone, loadMyEntries]);
 
   // Safety net: periodic auto clock-out checks (handles sleep/background throttling)
@@ -436,6 +445,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setShowAddStudentModal(false);
     setNewStudentFirstName('');
     setNewStudentLastName('');
+    setAddStudentError('');
   };
 
   // Backdrop click, Escape, and the header × all route through Modal's
@@ -474,6 +484,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           if (targetType === 'tutoring') {
             // Switching to tutoring - clock out with notes then show student select
             await clockOut(activeEntry.id, notes);
+            // The notes are persisted on the closed entry now — clear them
+            // so a later failure can't carry them onto an unrelated entry.
+            setNotes('');
+            activeEntryRef.current = null;
             setActiveEntry(null);
             setClockInType('tutoring');
             setCurrentView('studentSelect');
@@ -483,18 +497,21 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             // following clockIn then fails (network drop), the UI shouldn't
             // keep showing a session that Firestore has already closed.
             await clockOut(activeEntry.id, notes);
+            // Only clear the typed notes once the clock-out that used them
+            // has actually landed (so a failed clockOut keeps them for a
+            // retry), but before clockIn — if that then fails, the notes are
+            // already saved and must not be re-submitted onto a later entry.
+            setNotes('');
+            activeEntryRef.current = null;
             setActiveEntry(null);
             await loadMyEntries();
             const entry = await clockIn(user.id, user.name, targetType, null, null, null);
+            activeEntryRef.current = entry;
             setActiveEntry(entry);
             await loadMyEntries();
+            setClockActionCompleted(true);
             setClockInType(null);
           }
-          // Only clear the typed notes once the clock-out that used them
-          // has actually landed — clearing them unconditionally (the old
-          // behavior) would silently lose real session notes if a network
-          // failure here left the employee needing to retry.
-          setNotes('');
         } catch (err) {
           setError(err.message);
         } finally {
@@ -589,11 +606,14 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       await clockOut(activeEntry.id);
       // Clear immediately: if the clockIn below then fails, the UI
       // shouldn't keep showing a session Firestore has already closed.
+      activeEntryRef.current = null;
       setActiveEntry(null);
       await loadMyEntries();
       const entry = await clockIn(user.id, user.name, targetType, null, null, null);
+      activeEntryRef.current = entry;
       setActiveEntry(entry);
       await loadMyEntries();
+      setClockActionCompleted(true);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -605,11 +625,12 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const handleAddStudent = async (e) => {
     e.preventDefault();
     if (!newStudentFirstName.trim() || !newStudentLastName.trim()) {
-      setError('First and last name are required');
+      setAddStudentError('First and last name are required');
       return;
     }
     if (addingStudent) return;
     setAddingStudent(true);
+    setAddStudentError('');
     try {
       const student = await addStudent(newStudentFirstName, newStudentLastName, user.id);
       setStudents([...students, student]);
@@ -617,7 +638,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setNewStudentLastName('');
       setShowAddStudentModal(false);
     } catch (err) {
-      setError(err.message);
+      setAddStudentError(err.message);
     } finally {
       setAddingStudent(false);
     }
@@ -625,6 +646,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
 
   const handleAdminPinSubmit = async (pin) => {
     setAdminPinChecking(true);
+    setAdminPinError('');
     try {
       const isValid = await verifyAdminPin(pin);
       if (isValid) {
@@ -632,12 +654,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         setVerifiedAdminPin(pin);
         setShowAdminPinModal(false);
       } else {
-        setError('Invalid admin PIN');
-        setTimeout(() => setError(''), 8000);
+        setAdminPinError('Invalid admin PIN');
       }
     } catch (err) {
-      setError(err.message || 'Invalid admin PIN');
-      setTimeout(() => setError(''), 8000);
+      setAdminPinError(err.message || 'Invalid admin PIN');
     } finally {
       setAdminPinChecking(false);
     }
@@ -669,15 +689,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       return;
     }
     if (!adminPinVerified) {
+      setAdminPinError('');
       setShowAdminPinModal(true);
       return;
     }
     if (!editComment.trim()) {
-      setError('Comment is required');
+      setVerifyError('Comment is required');
       return;
     }
     if (editSubmitting) return;
     setEditSubmitting(true);
+    setVerifyError('');
     try {
       await editTimeEntry(activeEntry.id, { isAutoClockOut: false }, editComment, user.name, user, verifiedAdminPin);
       setShowEditModal(false);
@@ -688,7 +710,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       displayedAutoClockOutEntryIdRef.current = activeEntry.id;
       setActiveEntry(null);
     } catch (err) {
-      setError(err.message);
+      setVerifyError(err.message);
     } finally {
       setEditSubmitting(false);
     }
@@ -706,6 +728,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         try {
           if (targetType === 'tutoring') {
             await clockOut(activeEntry.id, null);
+            activeEntryRef.current = null;
             setActiveEntry(null);
             setClockInType('tutoring');
             setCurrentView('studentSelect');
@@ -713,11 +736,14 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             await clockOut(activeEntry.id, null);
             // Clear immediately: if clockIn below fails, the UI
             // shouldn't keep showing a session Firestore already closed.
+            activeEntryRef.current = null;
             setActiveEntry(null);
             await loadMyEntries();
             const entry = await clockIn(user.id, user.name, targetType, null, null, null);
+            activeEntryRef.current = entry;
             setActiveEntry(entry);
             await loadMyEntries();
+            setClockActionCompleted(true);
             setClockInType(null);
           }
         } catch (err) {
@@ -895,7 +921,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                       // This only renders while currentView is already
                       // 'studentSelect' — resetting it to 'clockIn' here
                       // would drop staff back to the main dashboard mid-flow.
-                      onAddStudent={() => setShowAddStudentModal(true)}
+                      onAddStudent={() => {
+                        setAddStudentError('');
+                        setShowAddStudentModal(true);
+                      }}
                       />
                     )}
                   </div>
@@ -1030,10 +1059,17 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         onClose={handleCloseAddStudentModal}
         onSubmit={handleAddStudent}
         firstName={newStudentFirstName}
-        setFirstName={setNewStudentFirstName}
+        setFirstName={(value) => {
+          setNewStudentFirstName(value);
+          setAddStudentError('');
+        }}
         lastName={newStudentLastName}
-        setLastName={setNewStudentLastName}
+        setLastName={(value) => {
+          setNewStudentLastName(value);
+          setAddStudentError('');
+        }}
         adding={addingStudent}
+        error={addStudentError}
       />
 
       <SessionNotesModal
@@ -1052,14 +1088,27 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         isOpen={showEditModal}
         onClose={handleCloseVerifyEntryModal}
         activeEntry={activeEntry}
-        message={activeEntry ? getAutoClockOutMessage(activeEntry) : 'You were automatically clocked out.'}
+        message={(
+          <>
+            {activeEntry ? getAutoClockOutMessage(activeEntry) : 'You were automatically clocked out.'}
+            {verifyError && (
+              <span role="alert" style={{ display: 'block', marginTop: '8px', color: '#991b1b' }}>{verifyError}</span>
+            )}
+          </>
+        )}
         comment={editComment}
-        setComment={setEditComment}
+        setComment={(value) => {
+          setEditComment(value);
+          setVerifyError('');
+        }}
         onSubmit={handleEditSubmit}
         submitting={editSubmitting}
       />
 
       <Modal isOpen={showAdminPinModal} onClose={() => setShowAdminPinModal(false)} title="Admin PIN Required" size="sm">
+        {adminPinError && (
+          <Notice tone="error" style={{ marginBottom: '16px' }}>{adminPinError}</Notice>
+        )}
         <PINPad onComplete={handleAdminPinSubmit} variant="kiosk" disabled={adminPinChecking} />
       </Modal>
 

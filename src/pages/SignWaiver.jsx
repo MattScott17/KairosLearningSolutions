@@ -64,8 +64,14 @@ const radioRowStyle = (selected) => ({
 const STATUS_MESSAGES = {
   not_found: 'This signing link isn\'t valid. Please double-check the link, or contact the office for a new one.',
   expired: 'This signing link has expired. Please contact the office and ask them to send a new one.',
-  already_signed: 'These forms have already been signed — thank you! If you believe this is a mistake, please contact the office.'
+  already_signed: 'These forms have already been signed — thank you! If you believe this is a mistake, please contact the office.',
+  rate_limited: 'Too many attempts from this connection. Please wait a few minutes, then reload this page.',
+  load_failed: 'We couldn\'t load your forms. Please check your internet connection and try again.'
 };
+
+// Firebase callable errors carry the server's HttpsError code as
+// "functions/<code>".
+const errorCode = (err) => String(err?.code || '').replace(/^functions\//, '');
 
 const SignWaiver = () => {
   const { isMobile } = useBreakpoint();
@@ -105,7 +111,9 @@ const SignWaiver = () => {
       })
       .catch((err) => {
         console.error('Failed to load signing context:', err);
-        setStatus('not_found');
+        // A network blip or lockout isn't a bad link — say so, so the
+        // parent retries instead of chasing the office for a new link.
+        setStatus(errorCode(err) === 'resource-exhausted' ? 'rate_limited' : 'load_failed');
       })
       .finally(() => setLoading(false));
   }, []);
@@ -178,7 +186,24 @@ const SignWaiver = () => {
       setSubmitted(true);
     } catch (err) {
       console.error('Failed to submit signature:', err);
-      setError('Your form was not submitted. Please try again.');
+      // Some rejections can never succeed on retry (link expired while the
+      // form was open, already signed from another tab) — show the matching
+      // final state instead of an endless "please try again".
+      const code = errorCode(err);
+      const message = String(err?.message || '');
+      if (code === 'failed-precondition' && /already been signed/i.test(message)) {
+        setStatus('already_signed');
+      } else if (code === 'failed-precondition' && /expired/i.test(message)) {
+        setStatus('expired');
+      } else if (code === 'not-found') {
+        setStatus('not_found');
+      } else if (code === 'resource-exhausted') {
+        setError(`Your form was not submitted. ${message || 'Too many attempts — please wait a few minutes and try again.'}`);
+      } else if (code === 'failed-precondition' || code === 'invalid-argument') {
+        setError(`Your form was not submitted. ${message} If this keeps happening, please contact the office.`);
+      } else {
+        setError('Your form was not submitted. Please check your connection and try again.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -212,9 +237,14 @@ const SignWaiver = () => {
     return (
       <PublicShell tone={alreadySigned ? 'default' : 'amber'}>
         <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: alreadySigned ? BRAND : '#92400e' }}>
-          {alreadySigned ? 'Already signed' : 'This link can\'t be used'}
+          {alreadySigned
+            ? 'Already signed'
+            : (status === 'load_failed' || status === 'rate_limited') ? 'Something went wrong' : 'This link can\'t be used'}
         </h1>
         <p style={paragraphStyle}>{STATUS_MESSAGES[status] || STATUS_MESSAGES.not_found}</p>
+        {(status === 'load_failed' || status === 'rate_limited') && (
+          <Button onClick={() => window.location.reload()}>Try again</Button>
+        )}
       </PublicShell>
     );
   }

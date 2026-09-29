@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { format } from 'date-fns';
+import { DateTime } from 'luxon';
 import Modal from '../Modal';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
@@ -9,24 +9,30 @@ import { editTimeEntry, deleteTimeEntry } from '../../services/timeEntriesServic
 import { inputStyle } from '../../styles/common';
 import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
 
-const toLocalDate = (dateStr, timeStr) => {
-  const [year, month, day] = dateStr.split('-').map(Number);
-  const [hours, minutes] = timeStr.split(':').map(Number);
-  return new Date(year, month - 1, day, hours, minutes, 0, 0);
-};
+// The form shows and takes the business's wall-clock (settings.timezone),
+// not the admin's browser zone — pay periods, billing weeks and auto
+// clock-out are all cut in the business zone.
+const toZonedIso = (dateStr, timeStr, timezone) => (
+  DateTime.fromISO(`${dateStr}T${timeStr}`, { zone: timezone }).toUTC().toISO()
+);
+const inZone = (iso, timezone) => DateTime.fromISO(iso).setZone(timezone);
 
 // Mounted only while an entry is being edited, so the form state below is
 // initialised fresh from `entry` each time. Errors show inside the modal —
 // a page-level banner would sit behind the modal backdrop.
-const EditEntryModal = ({ entry, user, onClose, onSaved, onDeleted, onSuccess }) => {
+const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, onSuccess }) => {
   const confirm = useConfirm();
   const prompt = usePrompt();
-  const clockInAt = new Date(entry.clockIn);
-  const clockOutAt = entry.clockOut ? new Date(entry.clockOut) : null;
-  const [editClockIn, setEditClockIn] = useState(format(clockInAt, 'HH:mm'));
-  const [editClockInDate, setEditClockInDate] = useState(format(clockInAt, 'yyyy-MM-dd'));
-  const [editClockOut, setEditClockOut] = useState(clockOutAt ? format(clockOutAt, 'HH:mm') : '');
-  const [editClockOutDate, setEditClockOutDate] = useState(clockOutAt ? format(clockOutAt, 'yyyy-MM-dd') : '');
+  const clockInAt = inZone(entry.clockIn, timezone);
+  const clockOutAt = entry.clockOut ? inZone(entry.clockOut, timezone) : null;
+  const initialClockIn = clockInAt.toFormat('HH:mm');
+  const initialClockInDate = clockInAt.toFormat('yyyy-MM-dd');
+  const initialClockOut = clockOutAt ? clockOutAt.toFormat('HH:mm') : '';
+  const initialClockOutDate = clockOutAt ? clockOutAt.toFormat('yyyy-MM-dd') : '';
+  const [editClockIn, setEditClockIn] = useState(initialClockIn);
+  const [editClockInDate, setEditClockInDate] = useState(initialClockInDate);
+  const [editClockOut, setEditClockOut] = useState(initialClockOut);
+  const [editClockOutDate, setEditClockOutDate] = useState(initialClockOutDate);
   const [editComment, setEditComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -50,16 +56,27 @@ const EditEntryModal = ({ entry, user, onClose, onSaved, onDeleted, onSuccess })
       setError('A comment is required when editing time entries');
       return;
     }
+    // Only send a time the admin actually changed. The inputs are
+    // minute-precision, so resending an untouched time would drop its
+    // seconds — recomputing (and possibly re-rounding) paid hours, logging a
+    // spurious change, and even tripping the overlap check against an
+    // adjacent entry that ends a few seconds after this one's true start.
+    const updates = {};
+    if (editClockIn && editClockInDate
+      && (editClockIn !== initialClockIn || editClockInDate !== initialClockInDate)) {
+      updates.clockIn = toZonedIso(editClockInDate, editClockIn, timezone);
+    }
+    if (editClockOut && editClockOutDate
+      && (editClockOut !== initialClockOut || editClockOutDate !== initialClockOutDate)) {
+      updates.clockOut = toZonedIso(editClockOutDate, editClockOut, timezone);
+    }
+    if (Object.keys(updates).length === 0) {
+      setError('No changes to save — change a date or time first.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      const updates = {};
-      if (editClockIn && editClockInDate) {
-        updates.clockIn = toLocalDate(editClockInDate, editClockIn).toISOString();
-      }
-      if (editClockOut && editClockOutDate) {
-        updates.clockOut = toLocalDate(editClockOutDate, editClockOut).toISOString();
-      }
 
       await editTimeEntry(entry.id, updates, editComment, user.name, user);
       onSuccess('Time entry updated successfully!');
@@ -73,7 +90,7 @@ const EditEntryModal = ({ entry, user, onClose, onSaved, onDeleted, onSuccess })
   const handleDelete = async () => {
     if (!(await confirm({
       title: 'Delete time entry?',
-      message: `Are you sure you want to permanently delete this time entry for ${entry.employeeName} on ${format(new Date(entry.clockIn), 'MMM d, yyyy')}? This cannot be undone.`,
+      message: `Are you sure you want to permanently delete this time entry for ${entry.employeeName} on ${clockInAt.toFormat('MMM d, yyyy')}? This cannot be undone.`,
       confirmLabel: 'Delete entry',
       tone: 'danger',
     }))) {
@@ -109,7 +126,7 @@ const EditEntryModal = ({ entry, user, onClose, onSaved, onDeleted, onSuccess })
         }}>
           <strong>{entry.employeeName}</strong> — <span style={{ textTransform: 'capitalize' }}>{entry.type}</span>
           {entry.studentName && ` with ${entry.studentName}`}
-          {' '}on {format(new Date(entry.clockIn), 'MM/dd/yyyy')}
+          {' '}on {clockInAt.toFormat('MM/dd/yyyy')}
         </div>
 
         <div style={autoFitGrid}>

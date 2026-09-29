@@ -2,7 +2,7 @@ const admin = require('firebase-admin');
 // firebase-admin v14 removed the namespaced service accessors
 // (admin.firestore(), admin.storage(), etc.) — only admin.initializeApp()
 // stays on the default export. Use the modular imports instead.
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
@@ -38,6 +38,10 @@ const TIME_ENTRIES_COLLECTION = 'timeEntries';
 const SESSIONS_COLLECTION = 'sessions';
 const USERS_COLLECTION = 'users';
 const PINS_COLLECTION = 'pins';
+// Per-account data that must not sit on the publicly-readable users doc
+// (currently just the staff member's email address). Cloud-Functions-only;
+// served to owners through listAccountEmails.
+const USER_PRIVATE_COLLECTION = 'userPrivate';
 const ROOM_RESERVATIONS_COLLECTION = 'roomReservations';
 const ROOM_BLOCK_RULES_COLLECTION = 'roomBlockRules';
 const ROOM_BLOCK_INSTANCES_COLLECTION = 'roomBlockInstances';
@@ -82,6 +86,11 @@ const QUICKBOOKS_TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens
 const QUICKBOOKS_API_BASE_URL = 'https://quickbooks.api.intuit.com';
 const QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS = 120;
 const QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS = 30;
+// A family's transient 'attaching' payment claim older than this is from an
+// attempt that crashed or timed out before its catch-block rollback could
+// run — longer than the attach functions' 120s timeout, so a live attempt
+// is never mistaken for a stale one.
+const ATTACHING_CLAIM_TTL_MINUTES = 5;
 const QUICKBOOKS_TOKEN_ENCRYPTION_ALGORITHM = 'aes-256-gcm';
 const QUICKBOOKS_TOKEN_ENCRYPTION_IV_LENGTH = 12;
 const QUICKBOOKS_TOKEN_ENCRYPTION_VERSION_PREFIX = 'v1';
@@ -226,6 +235,27 @@ const getSessionRef = (userId) => db.collection(SESSIONS_COLLECTION).doc(userId)
 // must read the session doc up front, alongside its other reads — this
 // helper builds the write payload from an already-fetched snapshot instead
 // of reading it itself.
+// sessions/{userId} is publicly readable (every signed-in screen subscribes
+// to it for forced sign-outs), so the device id that proves "this browser
+// holds the session" must never be stored there in plaintext — anyone
+// could read it and replay it as {userId, deviceId} to every session-gated
+// callable (or plant it in their own localStorage). Only a SHA-256 of it is
+// stored; the device id itself is a random UUID that never leaves the
+// browser that generated it except inside a callable payload.
+const hashDeviceId = (deviceId) => {
+  const trimmed = String(deviceId || '').trim();
+  return trimmed ? crypto.createHash('sha256').update(trimmed).digest('hex') : null;
+};
+
+// Constant-time comparison of a presented device id against a session's
+// stored hash.
+const sessionMatchesDevice = (sessionData, deviceId) => {
+  const presented = hashDeviceId(deviceId);
+  const stored = sessionData?.activeDeviceIdHash;
+  if (!presented || typeof stored !== 'string' || stored.length !== presented.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(presented), Buffer.from(stored));
+};
+
 const buildActivatedSessionData = (sessionSnap, deviceId) => {
   const currentVersion = sessionSnap.exists ? (sessionSnap.data().sessionVersion || 0) : 0;
   const activeEntryId = sessionSnap.exists ? (sessionSnap.data().activeEntryId || null) : null;
@@ -235,7 +265,9 @@ const buildActivatedSessionData = (sessionSnap, deviceId) => {
   return {
     sessionVersion: currentVersion + 1,
     status: 'active',
-    activeDeviceId: String(deviceId || '').trim() || null,
+    activeDeviceIdHash: hashDeviceId(deviceId),
+    // Scrub the plaintext field older deployments stored here.
+    activeDeviceId: FieldValue.delete(),
     signedInAt: now,
     signedOutAt: null,
     lastSeenAt: now,
@@ -284,7 +316,13 @@ const getAutoClockOutDetails = (clockInISO, timezone) => {
 
   const clockInLocal = clockInUtc.setZone(tz);
   const twelveHourCutoff = clockInLocal.plus({ hours: MAX_HOURS_BEFORE_AUTO_CLOCKOUT });
-  const endOfDay = clockInLocal.set({ hour: 23, minute: 59, second: 0, millisecond: 0 });
+  const sameDayCutoff = clockInLocal.set({ hour: 23, minute: 59, second: 0, millisecond: 0 });
+  // A clock-in in the last minute of the day (after 23:59:00) would get a
+  // cutoff BEFORE its own start and be auto-clocked-out instantly with
+  // clockOut < clockIn — roll it to the next day's cutoff instead (the
+  // 12-hour limit then applies). KEEP IN SYNC between functions/index.js and
+  // src/services/timeEntriesService.js.
+  const endOfDay = sameDayCutoff > clockInLocal ? sameDayCutoff : sameDayCutoff.plus({ days: 1 });
   const useTwelveHourLimit = twelveHourCutoff < endOfDay;
   const autoLocal = useTwelveHourLimit ? twelveHourCutoff : endOfDay;
 
@@ -380,58 +418,69 @@ const SWEEP_WINDOW_MS = 2 * 60 * 1000;
 const SWEEP_LOCKOUT_MS = 15000;
 const MAX_PIN_LOCKOUT_MS = 5 * 60 * 1000;
 
-const assertPinAttemptsAllowed = async (baseKey, pin) => {
-  const refs = [
-    db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:pin:${pin}`)),
-    db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:sweep`))
-  ];
-  const snaps = await Promise.all(refs.map((ref) => ref.get()));
+const getPinAttemptRef = (baseKey, pin) => db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:pin:${pin}`));
+const getSweepAttemptRef = (baseKey) => db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:sweep`));
 
-  for (const snap of snaps) {
-    const state = snap.exists ? snap.data() : { count: 0, lockedUntil: 0 };
-    if (state.lockedUntil && state.lockedUntil > Date.now()) {
-      throw new HttpsError('resource-exhausted', `Too many attempts. Please wait ${formatWaitDuration(state.lockedUntil - Date.now())} before trying again.`);
+// Check-and-reserve in ONE transaction: the attempt is counted as a failure
+// up front (per-PIN and sweep), and recordPinAttemptResult(..., true)
+// refunds it. Counting only after the lookup (the old shape) meant every
+// request that STARTED before the first failure was written passed the
+// check — a parallel burst of all 10,000 PINs sailed straight past both
+// limits. Reserving first serializes the burst on the sweep doc, so at most
+// SWEEP_THRESHOLD attempts per window get through however they're sent.
+const assertPinAttemptsAllowed = async (baseKey, pin) => {
+  const pinRef = getPinAttemptRef(baseKey, pin);
+  const sweepRef = getSweepAttemptRef(baseKey);
+
+  await db.runTransaction(async (transaction) => {
+    const [pinSnap, sweepSnap] = await Promise.all([transaction.get(pinRef), transaction.get(sweepRef)]);
+    const now = Date.now();
+    const pinState = pinSnap.exists ? pinSnap.data() : { count: 0, lockedUntil: 0 };
+    const sweepState = sweepSnap.exists ? sweepSnap.data() : { count: 0, windowStart: 0, lockedUntil: 0 };
+
+    for (const state of [pinState, sweepState]) {
+      if (state.lockedUntil && state.lockedUntil > now) {
+        throw new HttpsError('resource-exhausted', `Too many attempts. Please wait ${formatWaitDuration(state.lockedUntil - now)} before trying again.`);
+      }
     }
-  }
+
+    const pinCount = (pinState.count || 0) + 1;
+    const pinLockedUntil = pinCount >= MAX_PIN_ATTEMPTS
+      ? now + Math.min(MAX_PIN_LOCKOUT_MS, PIN_LOCKOUT_BASE_MS * Math.pow(2, pinCount - MAX_PIN_ATTEMPTS))
+      : 0;
+    transaction.set(pinRef, { count: pinCount, lockedUntil: pinLockedUntil, updatedAt: now });
+
+    const windowStart = sweepState.windowStart && now - sweepState.windowStart < SWEEP_WINDOW_MS
+      ? sweepState.windowStart
+      : now;
+    const sweepCount = (windowStart === sweepState.windowStart ? sweepState.count || 0 : 0) + 1;
+    const sweepLockedUntil = sweepCount >= SWEEP_THRESHOLD ? now + SWEEP_LOCKOUT_MS : 0;
+    transaction.set(sweepRef, { count: sweepCount, windowStart, lockedUntil: sweepLockedUntil, updatedAt: now });
+  });
 };
 
+// Settles an attempt reserved by assertPinAttemptsAllowed. A failure needs
+// no write — the reservation already counted it. A success resets the
+// per-PIN counter and refunds the sweep slot the reservation took.
 const recordPinAttemptResult = async (baseKey, pin, succeeded) => {
-  const pinRef = db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:pin:${pin}`));
+  if (!succeeded) return;
 
-  // A success just resets the counter to a constant, so it needs no
-  // read-modify-write transaction — a plain set saves a round trip on every
-  // login.
-  if (succeeded) {
-    await pinRef.set({ count: 0, lockedUntil: 0, updatedAt: Date.now() });
-    return;
-  }
-
+  const pinRef = getPinAttemptRef(baseKey, pin);
+  const sweepRef = getSweepAttemptRef(baseKey);
   await db.runTransaction(async (transaction) => {
-    const snap = await transaction.get(pinRef);
-    const state = snap.exists ? snap.data() : { count: 0, lockedUntil: 0 };
-
-    const count = (state.count || 0) + 1;
-    const lockedUntil = count >= MAX_PIN_ATTEMPTS
-      ? Date.now() + Math.min(MAX_PIN_LOCKOUT_MS, PIN_LOCKOUT_BASE_MS * Math.pow(2, count - MAX_PIN_ATTEMPTS))
-      : 0;
-
-    transaction.set(pinRef, { count, lockedUntil, updatedAt: Date.now() });
-  });
-
-  if (succeeded) return;
-
-  const sweepRef = db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:sweep`));
-  await db.runTransaction(async (transaction) => {
-    const snap = await transaction.get(sweepRef);
-    const state = snap.exists ? snap.data() : { count: 0, windowStart: 0, lockedUntil: 0 };
-
-    const windowStart = state.windowStart && Date.now() - state.windowStart < SWEEP_WINDOW_MS
-      ? state.windowStart
-      : Date.now();
-    const count = (windowStart === state.windowStart ? state.count || 0 : 0) + 1;
-    const lockedUntil = count >= SWEEP_THRESHOLD ? Date.now() + SWEEP_LOCKOUT_MS : 0;
-
-    transaction.set(sweepRef, { count, windowStart, lockedUntil, updatedAt: Date.now() });
+    const sweepSnap = await transaction.get(sweepRef);
+    transaction.set(pinRef, { count: 0, lockedUntil: 0, updatedAt: Date.now() });
+    if (!sweepSnap.exists) return;
+    const sweepState = sweepSnap.data();
+    const count = Math.max(0, (sweepState.count || 0) - 1);
+    transaction.set(sweepRef, {
+      ...sweepState,
+      count,
+      // A lock this attempt's own reservation tripped isn't earned once the
+      // attempt turns out to have succeeded.
+      lockedUntil: count < SWEEP_THRESHOLD ? 0 : (sweepState.lockedUntil || 0),
+      updatedAt: Date.now()
+    });
   });
 };
 
@@ -556,7 +605,7 @@ const getActiveOwnerSessionUser = async ({ userId, deviceId } = {}) => {
     !userData?.isActive ||
     userData?.role !== 'owner' ||
     sessionData?.status !== 'active' ||
-    sessionData?.activeDeviceId !== trimmedDeviceId
+    !sessionMatchesDevice(sessionData, trimmedDeviceId)
   ) {
     return null;
   }
@@ -606,7 +655,7 @@ const getActiveSessionUser = async ({ userId, deviceId } = {}) => {
   if (
     !userData?.isActive ||
     sessionData?.status !== 'active' ||
-    sessionData?.activeDeviceId !== trimmedDeviceId
+    !sessionMatchesDevice(sessionData, trimmedDeviceId)
   ) {
     return null;
   }
@@ -858,10 +907,15 @@ exports.cancelRoomReservation = onCall(async (request) => {
 
   if (canceledBooking?.calendarEventId) {
     const eventRef = getCalendarEventRef(canceledBooking.calendarEventId);
-    await eventRef.get().then(async (eventSnap) => {
+    // Transactional read-modify-write: a multi-hour event's reservations are
+    // canceled in parallel (one call per hour), and an unguarded
+    // read-then-update let each call write back the array minus only its
+    // own id — leaving the event holding a room whose reservations are gone.
+    await db.runTransaction(async (transaction) => {
+      const eventSnap = await transaction.get(eventRef);
       if (!eventSnap.exists) return;
       const remainingIds = (eventSnap.data().roomReservationIds || []).filter((id) => id !== bookingId);
-      await eventRef.update({
+      transaction.update(eventRef, {
         roomReservationIds: remainingIds.length ? remainingIds : null,
         roomId: remainingIds.length ? eventSnap.data().roomId : null,
         updatedAt: DateTime.utc().toISO()
@@ -931,10 +985,23 @@ exports.reserveEventRoomSlot = onCall(async (request) => {
   const blockRefs = hours.map((hour) => getBlockInstanceRef(roomId, canonicalDate, hour));
 
   const reservationIds = await db.runTransaction(async (transaction) => {
-    const [reservationSnaps, blockSnaps] = await Promise.all([
+    const [reservationSnaps, blockSnaps, currentEventSnap] = await Promise.all([
       Promise.all(reservationRefs.map((ref) => transaction.get(ref))),
-      Promise.all(blockRefs.map((ref) => transaction.get(ref)))
+      Promise.all(blockRefs.map((ref) => transaction.get(ref))),
+      transaction.get(eventRef)
     ]);
+
+    // Read the event inside the transaction: two staff (or a double-submit)
+    // reserving for the same event would otherwise both succeed on
+    // different rooms, and the second event update would overwrite the
+    // first's ids — orphaning those reservations, which nothing would ever
+    // release.
+    if (!currentEventSnap.exists) {
+      throw new HttpsError('not-found', 'Calendar event not found.');
+    }
+    if ((currentEventSnap.data().roomReservationIds || []).length > 0) {
+      throw new HttpsError('failed-precondition', 'This event already has a room. Remove it first to pick a different one.');
+    }
 
     if (reservationSnaps.some((snap) => snap.exists)) {
       throw new HttpsError('already-exists', 'One or more of these hours are already booked.');
@@ -973,10 +1040,9 @@ exports.reserveEventRoomSlot = onCall(async (request) => {
       });
       ids.push(reservationRefs[index].id);
     });
+    transaction.update(eventRef, { roomId, roomReservationIds: ids, updatedAt: createdAt });
     return ids;
   });
-
-  await eventRef.update({ roomId, roomReservationIds: reservationIds, updatedAt: DateTime.utc().toISO() });
 
   return { roomId, roomReservationIds: reservationIds };
 });
@@ -1043,17 +1109,36 @@ exports.createRoomBlockRule = onCall(async (request) => {
     createdAt: rule.createdAt
   });
 
-  await writeInstancesWithConflictCheck(instances, (writer, instance) => {
-    writer.set(getBlockInstanceRef(instance.roomId, instance.date, instance.startHour), {
-      roomId: instance.roomId,
-      date: instance.date,
-      startHour: instance.startHour,
-      endHour: instance.endHour,
-      title: instance.title,
-      ruleId: instance.ruleId,
-      createdAt
+  try {
+    await writeInstancesWithConflictCheck(instances, (writer, instance) => {
+      writer.set(getBlockInstanceRef(instance.roomId, instance.date, instance.startHour), {
+        roomId: instance.roomId,
+        date: instance.date,
+        startHour: instance.startHour,
+        endHour: instance.endHour,
+        title: instance.title,
+        ruleId: instance.ruleId,
+        createdAt
+      });
     });
-  });
+  } catch (error) {
+    // A booking can land between the pre-check and the chunked writes. The
+    // admin is told the block failed, so don't leave an active rule (which
+    // syncRoomBlockInstancesDaily would keep materializing) or the chunks
+    // already written behind — undo both before rethrowing.
+    try {
+      const writtenSnapshot = await db.collection(ROOM_BLOCK_INSTANCES_COLLECTION)
+        .where('ruleId', '==', ruleRef.id)
+        .get();
+      await writeInstancesInBatches(writtenSnapshot.docs.map((docSnap) => docSnap.ref), (batch, ref) => {
+        batch.delete(ref);
+      });
+      await ruleRef.delete();
+    } catch (cleanupError) {
+      console.error(`Failed to roll back room block rule ${ruleRef.id} after an instance write failure:`, cleanupError);
+    }
+    throw error;
+  }
 
   return {
     ruleId: ruleRef.id,
@@ -1539,7 +1624,7 @@ const assertActiveEmployeeSession = async (employeeId, deviceId) => {
     !sessionData ||
     sessionData.status !== 'active' ||
     !trimmedDeviceId ||
-    sessionData.activeDeviceId !== trimmedDeviceId
+    !sessionMatchesDevice(sessionData, trimmedDeviceId)
   ) {
     throw new HttpsError('permission-denied', 'Not authorized to clock in/out as this employee.');
   }
@@ -1921,6 +2006,7 @@ exports.editTimeEntry = onCall(async (request) => {
 });
 
 const getUserRefFn = (userId) => db.collection(USERS_COLLECTION).doc(userId);
+const getUserPrivateRef = (userId) => db.collection(USER_PRIVATE_COLLECTION).doc(userId);
 const getPinRefFn = (pin) => db.collection(PINS_COLLECTION).doc(pin);
 const createDocIdFromName = (name) => name.trim().toLowerCase().replace(/\s+/g, '_');
 
@@ -1955,6 +2041,8 @@ exports.verifyAdminPin = onCall(async (request) => {
   return { valid: true };
 });
 
+const PIN_UNAVAILABLE_MESSAGE = 'That PIN can\'t be used. Please choose a different PIN.';
+
 exports.createAccount = onCall(async (request) => {
   const { name, pin, deviceId, email } = request.data || {};
 
@@ -1981,6 +2069,9 @@ exports.createAccount = onCall(async (request) => {
   if (trimmedEmail && !isValidEmailFormat(trimmedEmail)) {
     throw new HttpsError('invalid-argument', 'email does not look like a valid email address.');
   }
+
+  // Taken-PIN probes are throttled by the same per-IP PIN lockout as login.
+  await assertPinAttemptsAllowed(rateLimitKey, trimmedPin);
 
   const docId = createDocIdFromName(trimmedName);
   const userRef = getUserRefFn(docId);
@@ -2012,12 +2103,18 @@ exports.createAccount = onCall(async (request) => {
       transaction.get(sessionRef)
     ]);
 
-    if (pinSnap.exists && pinSnap.data().userId !== docId) {
-      throw new HttpsError('already-exists', 'PIN already exists. Please choose a different PIN.');
+    // Any existing doc — active OR deactivated — blocks self-registration.
+    // Re-registering a deactivated name used to overwrite the doc with
+    // isActive:true, undoing the owner's deactivation with no owner
+    // involvement (and resetting role/isTutor, and letting a stranger claim
+    // a former employee's history). Reactivation is owner-only
+    // (reactivateAccount).
+    if (userSnap.exists) {
+      throw new HttpsError('already-exists', 'An account with this name already exists. Ask an owner to reactivate it.');
     }
 
-    if (userSnap.exists && userSnap.data().isActive) {
-      throw new HttpsError('already-exists', 'A user with this name already exists.');
+    if (pinSnap.exists) {
+      throw new HttpsError('already-exists', PIN_UNAVAILABLE_MESSAGE);
     }
 
     // If this name is re-registering (e.g. a previously deactivated account
@@ -2035,12 +2132,24 @@ exports.createAccount = onCall(async (request) => {
       name: trimmedName,
       role: 'employee',
       isActive: true,
-      email: trimmedEmail || null,
       createdAt: now
     });
+    transaction.set(getUserPrivateRef(docId), { email: trimmedEmail || null });
     transaction.set(sessionRef, buildActivatedSessionData(sessionSnap, deviceId), { merge: true });
 
     return { id: docId, name: trimmedName, role: 'employee', isActive: true, email: trimmedEmail || null };
+  }).then(async (created) => {
+    // Settle the attempt assertPinAttemptsAllowed reserved above.
+    await recordPinAttemptResult(rateLimitKey, trimmedPin, true);
+    return created;
+  }).catch(async (error) => {
+    // A taken PIN is a "this PIN belongs to someone" answer, i.e. the same
+    // oracle loginWithPin is — so it counts as a failed PIN attempt against
+    // this caller's per-IP lockout exactly like a wrong login PIN does.
+    if (error instanceof HttpsError && error.message === PIN_UNAVAILABLE_MESSAGE) {
+      await recordPinAttemptResult(rateLimitKey, trimmedPin, false);
+    }
+    throw error;
   });
 });
 
@@ -2088,7 +2197,8 @@ exports.deactivateAccount = onCall(async (request) => {
     transaction.update(userRef, { isActive: false });
     transaction.set(sessionRef, {
       status: 'signed_out',
-      activeDeviceId: null,
+      activeDeviceIdHash: null,
+      activeDeviceId: FieldValue.delete(),
       signedOutAt: now,
       lastSeenAt: now,
       forcedReason: 'account_inactive'
@@ -2167,8 +2277,46 @@ exports.updateAccountEmail = onCall(async (request) => {
     throw new HttpsError('not-found', 'User not found.');
   }
 
-  await userRef.update({ email: trimmedEmail || null });
+  const batch = db.batch();
+  batch.set(getUserPrivateRef(targetId), { email: trimmedEmail || null }, { merge: true });
+  // Drop any legacy copy from the public users doc.
+  batch.update(userRef, { email: FieldValue.delete() });
+  await batch.commit();
   return { success: true };
+});
+
+// Owner-only. Staff email addresses live in the Cloud-Functions-only
+// userPrivate collection (the users collection is publicly readable), so
+// the admin Accounts list and the intake tutor picker get them from here.
+// Also migrates any legacy email still on a public users doc.
+exports.listAccountEmails = onCall(async (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  const [usersSnap, privateSnap] = await Promise.all([
+    db.collection(USERS_COLLECTION).get(),
+    db.collection(USER_PRIVATE_COLLECTION).get()
+  ]);
+
+  const emails = {};
+  privateSnap.docs.forEach((docSnap) => {
+    emails[docSnap.id] = docSnap.data().email || null;
+  });
+
+  const legacy = usersSnap.docs.filter((docSnap) => docSnap.data().email !== undefined);
+  for (const chunk of chunkArray(legacy, 200)) {
+    const batch = db.batch();
+    chunk.forEach((docSnap) => {
+      if (!(docSnap.id in emails)) {
+        emails[docSnap.id] = docSnap.data().email || null;
+        batch.set(getUserPrivateRef(docSnap.id), { email: emails[docSnap.id] }, { merge: true });
+      }
+      batch.update(docSnap.ref, { email: FieldValue.delete() });
+    });
+    await batch.commit();
+  }
+
+  return { emails };
 });
 
 // Owner-only. Corrects a typo'd name entered at account creation. Mirrors
@@ -2362,8 +2510,15 @@ exports.resetUserPin = onCall(async (request) => {
 // previously let anyone set status:'active' + an attacker-chosen
 // activeDeviceId on any account and be accepted as that user with no PIN
 // (see firestore.rules comment on the sessions collection).
+// Only the device that currently holds the session may end it: without the
+// device check anyone could loop endSession({ userId: ownerId }) and keep an
+// owner or employee kicked back to the PIN screen, choosing whatever notice
+// they see. A call from a device that doesn't hold the session is a no-op
+// (it has nothing of its own to sign out), not an error.
+const END_SESSION_REASONS = new Set(['manual_sign_out', 'kiosk_auto_sign_out']);
+
 exports.endSession = onCall(async (request) => {
-  const { userId, reason } = request.data || {};
+  const { userId, deviceId, reason } = request.data || {};
   const targetId = String(userId || '').trim();
   if (!targetId) {
     throw new HttpsError('invalid-argument', 'userId is required.');
@@ -2374,6 +2529,9 @@ exports.endSession = onCall(async (request) => {
 
   await db.runTransaction(async (transaction) => {
     const sessionSnap = await transaction.get(sessionRef);
+    if (!sessionSnap.exists || !sessionMatchesDevice(sessionSnap.data(), deviceId)) {
+      return;
+    }
     const currentVersion = sessionSnap.exists ? (sessionSnap.data().sessionVersion || 0) : 0;
     const activeEntryId = sessionSnap.exists ? (sessionSnap.data().activeEntryId || null) : null;
     const activeEntryStartedAt = sessionSnap.exists ? (sessionSnap.data().activeEntryStartedAt || null) : null;
@@ -2381,15 +2539,61 @@ exports.endSession = onCall(async (request) => {
     transaction.set(sessionRef, {
       sessionVersion: currentVersion + 1,
       status: 'signed_out',
-      activeDeviceId: null,
+      activeDeviceIdHash: null,
+      activeDeviceId: FieldValue.delete(),
       signedOutAt: now,
       lastSeenAt: now,
-      forcedReason: typeof reason === 'string' ? reason : 'manual_sign_out',
+      forcedReason: END_SESSION_REASONS.has(reason) ? reason : 'manual_sign_out',
       activeEntryId,
       activeEntryStartedAt
     }, { merge: true });
   });
 
+  return { success: true };
+});
+
+// Owner-only. settings/appSettings is client-read-only (firestore.rules):
+// Cloud Functions trust its fields — where signed waivers and lead PII are
+// emailed (leadNotifyEmail/ownerEmail), how payPeriodId is computed
+// (payPeriodStartDate/payPeriodLengthDays/timezone), the tutor subject
+// allowlist — so an open client write let anyone redirect that data or
+// corrupt payroll grouping. Only the whitelisted, validated keys below are
+// accepted; the has* credential flags are never client-settable.
+const SETTINGS_EDITABLE_VALIDATORS = {
+  ownerEmail: (v) => typeof v === 'string' && (v.trim() === '' || isValidEmailFormat(v.trim())),
+  leadNotifyEmail: (v) => typeof v === 'string' && (v.trim() === '' || isValidEmailFormat(v.trim())),
+  leadPhoneScript: (v) => typeof v === 'string' && v.length <= 20000,
+  payPeriodStartDate: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && DateTime.fromISO(v).isValid,
+  payPeriodLengthDays: (v) => Number.isInteger(v) && v >= 1 && v <= 366,
+  timezone: (v) => typeof v === 'string' && DateTime.now().setZone(v).isValid,
+  tutorSubjects: (v) => Array.isArray(v) && v.length <= 200
+    && v.every((subject) => typeof subject === 'string' && subject.trim() && subject.length <= 100)
+};
+
+exports.updateSettings = onCall(async (request) => {
+  const { settings, adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new HttpsError('invalid-argument', 'settings is required.');
+  }
+
+  const update = {};
+  for (const [key, value] of Object.entries(settings)) {
+    const validate = SETTINGS_EDITABLE_VALIDATORS[key];
+    if (!validate) {
+      throw new HttpsError('invalid-argument', `${key} cannot be changed here.`);
+    }
+    if (!validate(value)) {
+      throw new HttpsError('invalid-argument', `Invalid value for ${key}.`);
+    }
+    update[key] = typeof value === 'string' && key !== 'leadPhoneScript' ? value.trim() : value;
+  }
+  if (Object.keys(update).length === 0) {
+    throw new HttpsError('invalid-argument', 'No settings to update.');
+  }
+
+  await getSettingsRef().set(update, { merge: true });
   return { success: true };
 });
 
@@ -2772,6 +2976,27 @@ const createQuickbooksCustomer = async (accessToken, realmId, displayName, conta
 // bounding this to a rare, self-healing worst case (one duplicate
 // customer, requiring manual cleanup in QuickBooks) instead of leaving it
 // unhandled.
+// The family's payment status with a stale 'attaching' claim (see
+// ATTACHING_CLAIM_TTL_MINUTES) resolved back to the status it replaced —
+// otherwise a crash mid-attach would leave 'attaching' forever, and every
+// path that refuses while attaching (attach by link/phone, resend link, the
+// automatic ask) would block the family permanently. A legacy claim with no
+// attachingClaimedAt is treated as stale.
+const getEffectivePaymentStatus = (data) => {
+  const status = data?.paymentMethodStatus || null;
+  if (status !== 'attaching') return status;
+  const claimedAt = data.attachingClaimedAt ? DateTime.fromISO(data.attachingClaimedAt) : null;
+  const isFresh = Boolean(claimedAt?.isValid)
+    && DateTime.utc().diff(claimedAt, 'minutes').minutes < ATTACHING_CLAIM_TTL_MINUTES;
+  return isFresh ? 'attaching' : (data.attachingPreviousStatus || null);
+};
+
+const buildAttachingClaim = (previousStatus) => ({
+  paymentMethodStatus: 'attaching',
+  attachingClaimedAt: DateTime.utc().toISO(),
+  attachingPreviousStatus: previousStatus || null
+});
+
 const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhone) => {
   const familyRef = getFamilyRef(email);
 
@@ -3059,15 +3284,16 @@ exports.attachPaymentMethodByToken = onCall({ timeoutSeconds: 120 }, async (requ
   const claimed = await db.runTransaction(async (transaction) => {
     const freshSnap = await transaction.get(familyRef);
     const freshData = freshSnap.exists ? freshSnap.data() : {};
+    const effectiveStatus = getEffectivePaymentStatus(freshData);
     if (
-      freshData.paymentMethodStatus === 'completed' ||
-      freshData.paymentMethodStatus === 'attaching' ||
+      effectiveStatus === 'completed' ||
+      effectiveStatus === 'attaching' ||
       freshData.paymentLinkToken !== trimmedToken
     ) {
       return false;
     }
-    previousStatus = freshData.paymentMethodStatus || null;
-    transaction.update(familyRef, { paymentMethodStatus: 'attaching' });
+    previousStatus = effectiveStatus;
+    transaction.update(familyRef, buildAttachingClaim(previousStatus));
     return true;
   });
   if (!claimed) {
@@ -3154,11 +3380,12 @@ exports.attachPaymentMethodForLead = onCall({ timeoutSeconds: 120 }, async (requ
   const claimed = await db.runTransaction(async (transaction) => {
     const freshSnap = await transaction.get(familyRef);
     const freshData = freshSnap.exists ? freshSnap.data() : {};
-    if (freshData.paymentMethodStatus === 'attaching') {
+    const effectiveStatus = getEffectivePaymentStatus(freshData);
+    if (effectiveStatus === 'attaching') {
       return false;
     }
-    previousStatus = freshData.paymentMethodStatus || null;
-    transaction.set(familyRef, { paymentMethodStatus: 'attaching' }, { merge: true });
+    previousStatus = effectiveStatus;
+    transaction.set(familyRef, buildAttachingClaim(previousStatus), { merge: true });
     return true;
   });
   if (!claimed) {
@@ -3252,7 +3479,7 @@ exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request
   const familyRef = getFamilyRef(email);
   const preReadSnap = await familyRef.get();
   const preReadData = preReadSnap.exists ? preReadSnap.data() : {};
-  if (preReadData.paymentMethodStatus === 'attaching') {
+  if (getEffectivePaymentStatus(preReadData) === 'attaching') {
     throw new HttpsError('failed-precondition', 'A payment method submission is already in progress for this family — please wait a moment and try again.');
   }
 
@@ -3279,7 +3506,7 @@ exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request
     const freshSnap = await transaction.get(familyRef);
     const freshData = freshSnap.exists ? freshSnap.data() : {};
     if (
-      freshData.paymentMethodStatus === 'attaching' ||
+      getEffectivePaymentStatus(freshData) === 'attaching' ||
       (freshData.paymentLinkToken || null) !== previousToken
     ) {
       return false;
@@ -3312,7 +3539,7 @@ exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request
     // 'declined_note' — a failed send must not leave the family looking
     // like a link went out, or silently erase a prior state.
     await familyRef.set({
-      paymentMethodStatus: preReadData.paymentMethodStatus || null,
+      paymentMethodStatus: getEffectivePaymentStatus(preReadData),
       paymentLinkToken: preReadData.paymentLinkToken || null,
       paymentLinkTokenExpiresAt: preReadData.paymentLinkTokenExpiresAt || null,
       lastPaymentError: String(error?.message || error).slice(0, 500),
@@ -3344,7 +3571,7 @@ exports.getFamilyPaymentStatus = onCall(async (request) => {
   snaps.forEach((snap, index) => {
     const data = snap.exists ? snap.data() : {};
     statuses[uniqueEmails[index]] = {
-      status: data.paymentMethodStatus || 'not_sent',
+      status: getEffectivePaymentStatus(data) || 'not_sent',
       declinedNote: data.paymentDeclinedNote || null,
       // Surfaced so staff can answer "did the payment email actually go
       // out" from the UI itself, instead of needing a developer to check
@@ -3475,7 +3702,7 @@ const ensureFamilyPaymentMethodRequested = async (lead) => {
     const claimed = await db.runTransaction(async (transaction) => {
       const freshSnap = await transaction.get(familyRef);
       const freshData = freshSnap.exists ? freshSnap.data() : {};
-      if (alreadyHandledStatuses.has(freshData.paymentMethodStatus)) {
+      if (alreadyHandledStatuses.has(getEffectivePaymentStatus(freshData))) {
         return false;
       }
       transaction.set(familyRef, {
@@ -3868,6 +4095,21 @@ exports.createCalendarEvent = onCall(async (request) => {
   if (!parsedRule.options.dtstart) {
     throw new HttpsError('invalid-argument', 'Recurrence rule must include a start date.');
   }
+  // Occurrence ids are per-date, and materialization writes one doc per
+  // occurrence sequentially — a sub-daily rule (HOURLY/MINUTELY, or
+  // BYHOUR/BYMINUTE/BYSECOND lists) would iterate hundreds of thousands of
+  // times here and in the daily sync, timing both out.
+  const allowedFrequencies = new Set([RRule.DAILY, RRule.WEEKLY, RRule.MONTHLY]);
+  const { byhour, byminute, bysecond } = parsedRule.origOptions;
+  const hasList = (value) => value !== undefined && value !== null && (!Array.isArray(value) || value.length > 0);
+  if (!allowedFrequencies.has(parsedRule.options.freq) || hasList(byhour) || hasList(byminute) || hasList(bysecond)) {
+    throw new HttpsError('invalid-argument', 'Recurrence must be daily, weekly, or monthly.');
+  }
+  // e.g. an UNTIL before DTSTART — would store an active series that never
+  // produces a single event while the caller is told it was created.
+  if (!parsedRule.after(parsedRule.options.dtstart, true)) {
+    throw new HttpsError('invalid-argument', 'This recurrence has no occurrences — check that the end date is after the start date.');
+  }
 
   const seriesRef = db.collection(CALENDAR_EVENT_SERIES_COLLECTION).doc();
   const now = DateTime.utc().toISO();
@@ -3898,6 +4140,13 @@ exports.createCalendarEvent = onCall(async (request) => {
 
   return { seriesId: seriesRef.id, createdInstances: created };
 });
+
+// True when an event's start or end instant differs from the given ISO
+// strings (compared as instants, not strings).
+const isTimeChange = (event, startIso, endIso) => (
+  DateTime.fromISO(event.start).toMillis() !== DateTime.fromISO(startIso).toMillis()
+  || DateTime.fromISO(event.end).toMillis() !== DateTime.fromISO(endIso).toMillis()
+);
 
 // Owner-only. scope 'occurrence' edits just that calendarEvents doc and
 // marks it isOverride so the daily sync never regenerates over it. scope
@@ -3946,8 +4195,25 @@ exports.updateCalendarEvent = onCall(async (request) => {
       update.start = newStart.toUTC().toISO();
       update.end = newStart.plus({ minutes: newDurationMinutes }).toUTC().toISO();
     }
+    // Room reservations are hour-specific docs — moving the event would
+    // otherwise leave the room held at the OLD hours (blocking others) and
+    // unreserved at the new ones. Release them; the event then shows no
+    // room and the staff member can reserve one for the new time.
+    let roomReleased = false;
+    if (
+      update.start
+      && isTimeChange(event, update.start, update.end)
+      && Array.isArray(event.roomReservationIds) && event.roomReservationIds.length
+    ) {
+      await Promise.all(event.roomReservationIds.map((reservationId) => (
+        db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete()
+      )));
+      update.roomId = null;
+      update.roomReservationIds = null;
+      roomReleased = true;
+    }
     await eventRef.update(update);
-    return { eventId: trimmedEventId, scope: 'occurrence' };
+    return { eventId: trimmedEventId, scope: 'occurrence', roomReleased };
   }
 
   // scope === 'series'
@@ -3982,23 +4248,41 @@ exports.updateCalendarEvent = onCall(async (request) => {
   // concurrent updateCalendarEvent(scope:'occurrence') call on the same
   // instance can never be silently clobbered by this series-wide pass.
   let updatedCount = 0;
+  let roomsReleased = 0;
   for (const instance of instances) {
+    // Past occurrences are history — a series edit applies going forward
+    // (matching deleteCalendarEvent's series scope).
+    if (instance.startIso < now) continue;
     const instanceRef = getCalendarEventRef(instance.id);
-    const wasUpdated = await db.runTransaction(async (transaction) => {
+    const result = await db.runTransaction(async (transaction) => {
       const instanceSnap = await transaction.get(instanceRef);
-      if (instanceSnap.exists && instanceSnap.data().isOverride) return false;
+      const existing = instanceSnap.exists ? instanceSnap.data() : null;
+      // isCanceled: an individually deleted occurrence must stay deleted —
+      // rewriting it here (isCanceled: false) would resurrect it.
+      if (existing && (existing.isOverride || existing.isCanceled)) return { updated: false, released: false };
+      // Same hour-specific room hold problem as the occurrence path above:
+      // if this occurrence's time moves, release its reservations rather
+      // than carrying ids that point at the old hours.
+      const existingIds = Array.isArray(existing?.roomReservationIds) ? existing.roomReservationIds : [];
+      const release = existingIds.length > 0 && isTimeChange(existing, instance.startIso, instance.endIso);
+      if (release) {
+        existingIds.forEach((reservationId) => {
+          transaction.delete(db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId));
+        });
+      }
       transaction.set(instanceRef, buildOccurrenceDocData(instance, {
         createdBy: series.createdBy,
-        createdAt: instanceSnap.exists ? instanceSnap.data().createdAt : now,
-        roomId: instanceSnap.exists ? (instanceSnap.data().roomId || null) : null,
-        roomReservationIds: instanceSnap.exists ? (instanceSnap.data().roomReservationIds || null) : null
+        createdAt: existing ? existing.createdAt : now,
+        roomId: existing && !release ? (existing.roomId || null) : null,
+        roomReservationIds: existing && !release ? (existing.roomReservationIds || null) : null
       }));
-      return true;
+      return { updated: true, released: release };
     });
-    if (wasUpdated) updatedCount += 1;
+    if (result.updated) updatedCount += 1;
+    if (result.released) roomsReleased += 1;
   }
 
-  return { seriesId: event.seriesId, scope: 'series', updatedInstances: updatedCount };
+  return { seriesId: event.seriesId, scope: 'series', updatedInstances: updatedCount, roomsReleased };
 });
 
 // Owner-only. scope 'occurrence' tombstones just that calendarEvents doc
@@ -4427,7 +4711,7 @@ exports.updateLead = onCall(async (request) => {
 // (waiverSentAt/reminderCount/lastReminderAt) so sendLeadWaiverReminders
 // doesn't auto-mark the lead 'lost' while a brand-new, unexpired link is
 // still outstanding. Rejected only if the lead doesn't exist, is already
-// signed, or is in some other status entirely (scheduled/lost/canceled).
+// signed, or is in some other status entirely (lost/canceled).
 exports.sendWaiverEmail = onCall(async (request) => {
   const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
@@ -4439,7 +4723,11 @@ exports.sendWaiverEmail = onCall(async (request) => {
 
   const leadRef = getLeadRef(trimmedLeadId);
   const now = new Date().toISOString();
-  const resendableStatuses = new Set(['new', 'waiver_sent', 'tour_scheduled']);
+  // 'scheduled' too: a lead can reach 'scheduled' with no (or an expired)
+  // signing link — confirmed straight from 'new' after the waiver email
+  // failed, or the family lost the email — and sendConfirmedSessionEscalation
+  // cancels unsigned scheduled sessions, so staff must be able to send one.
+  const resendableStatuses = new Set(['new', 'waiver_sent', 'tour_scheduled', 'scheduled']);
   const waiverSignToken = crypto.randomUUID();
   const waiverSignTokenExpiresAt = DateTime.utc().plus({ days: WAIVER_SIGN_TOKEN_TTL_DAYS }).toISO();
 
@@ -4481,6 +4769,12 @@ exports.sendWaiverEmail = onCall(async (request) => {
     };
     if (leadData.status === 'new') {
       updateData.status = 'waiver_sent';
+    }
+    if (leadData.status === 'scheduled' && leadData.confirmedAt) {
+      // Restart the confirmed-session escalation clock so the family gets a
+      // real window to use the new link before the 48h auto-cancel.
+      updateData.confirmedAt = now;
+      updateData.cancelReminderSentAt = null;
     }
     transaction.update(leadRef, updateData);
     return { claimed: true, lead: leadData };
@@ -4654,7 +4948,9 @@ exports.signWaiverByToken = onCall(async (request) => {
 
   const now = DateTime.utc();
   const nowIso = now.toISO();
-  const signedDateDisplay = now.toFormat('MMMM d, yyyy');
+  // The legal "Date:" line is the business's calendar date, not UTC's — an
+  // evening signature in the Americas is already "tomorrow" in UTC.
+  const signedDateDisplay = now.setZone(await getAppTimezone()).toFormat('MMMM d, yyyy');
 
   // Loaded lazily (not at module scope) since it pulls in react and
   // @react-pdf/renderer — heavy to initialize and only needed by this one
@@ -4976,7 +5272,7 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
   const leadRef = getLeadRef(trimmedLeadId);
   const now = new Date().toISOString();
 
-  const { claimed, lead } = await db.runTransaction(async (transaction) => {
+  const { claimed, lead, signingToken } = await db.runTransaction(async (transaction) => {
     const leadSnap = await transaction.get(leadRef);
     if (!leadSnap.exists) {
       throw new HttpsError('not-found', 'Lead not found.');
@@ -4990,16 +5286,33 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
     // such a failure hits the "no longer in a state that can be confirmed"
     // error below even though the family may never have actually been
     // notified — the owner would have no clean way to get that email sent.
+    // An unsigned lead confirmed without a live signing link (e.g. straight
+    // from 'new' after the waiver email failed) would otherwise have no way
+    // to sign before sendConfirmedSessionEscalation cancels the session —
+    // mint one here and put it in the confirmation email.
+    const hasLiveToken = Boolean(leadData.waiverSignToken)
+      && Boolean(leadData.waiverSignTokenExpiresAt)
+      && DateTime.fromISO(leadData.waiverSignTokenExpiresAt) > DateTime.utc();
+    const signingToken = leadData.waiverSigned
+      ? null
+      : (hasLiveToken ? leadData.waiverSignToken : crypto.randomUUID());
+    const tokenUpdate = signingToken && !hasLiveToken
+      ? {
+        waiverSignToken: signingToken,
+        waiverSignTokenExpiresAt: DateTime.utc().plus({ days: WAIVER_SIGN_TOKEN_TTL_DAYS }).toISO()
+      }
+      : {};
     if (
       leadData.status === 'scheduled'
       && !leadData.confirmationEmailSentAt
       && leadData.scheduledAt === trimmedScheduledAt
       && (leadData.scheduledTutorId || null) === (trimmedTutorId || null)
     ) {
-      return { claimed: true, resending: true, lead: leadData };
+      if (Object.keys(tokenUpdate).length) transaction.update(leadRef, tokenUpdate);
+      return { claimed: true, resending: true, lead: leadData, signingToken };
     }
     if (leadData.status !== 'new' && leadData.status !== 'waiver_sent') {
-      return { claimed: false, resending: false, lead: leadData };
+      return { claimed: false, resending: false, lead: leadData, signingToken: null };
     }
     transaction.update(leadRef, {
       status: 'scheduled',
@@ -5007,9 +5320,10 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
       scheduledTutorId: trimmedTutorId || null,
       scheduledTutorEmail: trimmedTutorEmail || null,
       scheduledAt: trimmedScheduledAt,
-      confirmedAt: now
+      confirmedAt: now,
+      ...tokenUpdate
     });
-    return { claimed: true, resending: false, lead: leadData };
+    return { claimed: true, resending: false, lead: leadData, signingToken };
   });
 
   if (!claimed) {
@@ -5032,8 +5346,11 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
       at <strong>${displayScheduledAt}</strong>.</p>
       ${changedNotice}
       <p>This is contingent on completing your waiver/enrollment paperwork within 24 hours of this email —
-      if you haven't already, please reply or call us back to get that done.</p>
-    `
+      if you haven't already, please ${signingToken ? 'use the secure link below' : 'reply or call us back'} to get that done.</p>
+    `,
+    ...(signingToken
+      ? { ctaText: 'Complete Your Waiver', ctaUrl: `${APP_BASE_URL}/sign-waiver?token=${signingToken}` }
+      : {})
   });
 
   // Primary outcome — if this fails, the function throws and the owner

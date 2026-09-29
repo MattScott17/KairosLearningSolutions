@@ -92,9 +92,18 @@ const AddPaymentMethod = () => {
 
     setSubmitting(true);
     try {
-      const intuitToken = paymentType === 'card'
-        ? await fieldsHandle.tokenize()
-        : await fieldsHandle.tokenize(accountType, accountName.trim());
+      let intuitToken;
+      try {
+        intuitToken = paymentType === 'card'
+          ? await fieldsHandle.tokenize()
+          : await fieldsHandle.tokenize(accountType, accountName.trim());
+      } catch (tokenizeErr) {
+        // The SDK wrapper's rejections carry Intuit's moreInfo or a
+        // family-friendly fallback, so surface them directly.
+        console.error('Failed to tokenize payment details:', tokenizeErr);
+        setError(tokenizeErr?.message || 'Could not process those payment details. Please double-check them and try again.');
+        return;
+      }
 
       await attachPaymentMethodByToken({
         token: getTokenFromUrl(),

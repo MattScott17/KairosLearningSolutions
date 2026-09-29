@@ -79,8 +79,16 @@ export const generateCustomerBillingPDF = async (studentBilling, weekRange, cent
     doc.setFontSize(10);
     doc.setFont(undefined, 'normal');
     doc.text(`Total Hours: ${student.totalHours.toFixed(2)}`, 18, yPos);
-    doc.text(`Rate: $${student.rate.toFixed(2)}/hour`, 80, yPos);
-    doc.text(`Total: $${student.totalAmount.toFixed(2)}`, 140, yPos);
+    // A student with no billing rate on file must not read as a plain
+    // $0.00 bill — this PDF is what gets forwarded to parents.
+    if (student.rateConfigured === false) {
+      doc.setTextColor(185, 28, 28);
+      doc.text('Rate: NOT SET - not billed', 80, yPos);
+      doc.setTextColor(0, 0, 0);
+    } else {
+      doc.text(`Rate: $${student.rate.toFixed(2)}/hour`, 80, yPos);
+      doc.text(`Total: $${student.totalAmount.toFixed(2)}`, 140, yPos);
+    }
 
     yPos += 8;
 
@@ -122,12 +130,17 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
     const pdfBlob = pdf.output('blob');
 
     // Convert blob to base64
-    const pdfBase64 = await new Promise((resolve) => {
+    const pdfBase64 = await new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64 = reader.result.split(',')[1];
-        resolve(base64);
+      reader.onload = () => {
+        if (typeof reader.result !== 'string') {
+          reject(new Error('Failed to read PDF for email attachment'));
+          return;
+        }
+        resolve(reader.result.split(',')[1]);
       };
+      reader.onerror = () => reject(reader.error || new Error('Failed to read PDF for email attachment'));
+      reader.onabort = () => reject(new Error('Reading PDF for email attachment was aborted'));
       reader.readAsDataURL(pdfBlob);
     });
 
@@ -220,8 +233,10 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
             <div class="student">
               <h3>${escapeHtml(student.studentName)}</h3>
               <p><strong>Total Hours:</strong> ${student.totalHours.toFixed(2)}</p>
-              <p><strong>Rate:</strong> $${student.rate.toFixed(2)}/hour</p>
-              <p class="total">Total Amount: $${student.totalAmount.toFixed(2)}</p>
+              ${student.rateConfigured === false
+                ? `<p style="color: #b91c1c; font-weight: bold;">Warning: no billing rate is set for this student &mdash; these hours were not billed. Set a rate before forwarding this to parents.</p>`
+                : `<p><strong>Rate:</strong> $${student.rate.toFixed(2)}/hour</p>
+              <p class="total">Total Amount: $${student.totalAmount.toFixed(2)}</p>`}
               ${student.parentEmail ? `<p><strong>Parent Email:</strong> ${escapeHtml(student.parentEmail)}</p>` : ''}
 
               <table>

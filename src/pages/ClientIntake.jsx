@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow, format } from 'date-fns';
 import Modal from '../components/Modal';
 import { getSettings, updateSettings, subscribeToSettings, DEFAULT_LEAD_PHONE_SCRIPT } from '../services/settingsService';
 import { getAllTutorAvailability } from '../services/tutorAvailabilityService';
@@ -203,6 +203,11 @@ const ClientIntake = ({ user, onBack }) => {
   const [pickedTutor, setPickedTutor] = useState(null);
   const [pickedAt, setPickedAt] = useState('');
 
+  // Errors for the Schedule Tour / Mark Scheduled modals render inside
+  // them — the page-level banner sits behind the modal overlay.
+  const [tourError, setTourError] = useState('');
+  const [scheduleError, setScheduleError] = useState('');
+
   const [confirmLead, setConfirmLead] = useState(null);
   const [confirmTutorId, setConfirmTutorId] = useState('');
   const [confirmAt, setConfirmAt] = useState('');
@@ -313,13 +318,13 @@ const ClientIntake = ({ user, onBack }) => {
 
   const loadTutorRoster = useCallback(async () => {
     try {
-      const [accounts, availability] = await Promise.all([getAllAccounts(), getAllTutorAvailability()]);
+      const [accounts, availability] = await Promise.all([getAllAccounts(user), getAllTutorAvailability()]);
       setActiveTutors(accounts.filter((account) => account.isTutor && account.isActive !== false));
       setTutorAvailability(availability);
     } catch (err) {
       console.error('Failed to load tutor roster:', err);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     loadTutorRoster();
@@ -396,7 +401,7 @@ const ClientIntake = ({ user, onBack }) => {
   const handleSaveScript = async () => {
     setSavingScript(true);
     try {
-      await updateSettings({ leadPhoneScript: scriptDraft });
+      await updateSettings({ leadPhoneScript: scriptDraft }, user);
       setPhoneScript(scriptDraft);
       setEditingScript(false);
       setSuccess('Phone script updated.');
@@ -447,6 +452,7 @@ const ClientIntake = ({ user, onBack }) => {
           contactName: fields.contactName,
           contactEmail: fields.contactEmail,
           studentName: fields.studentName,
+          studentGrade: fields.studentGrade,
           subject: fields.subject
         });
         setConfirmTutorId(pickedTutorForConfirm.id);
@@ -848,6 +854,7 @@ const ClientIntake = ({ user, onBack }) => {
   const openTourModal = (lead) => {
     setTourLead(lead);
     setTourAt('');
+    setTourError('');
   };
 
   // Backdrop click, Escape, and Cancel all route here — closing without
@@ -864,10 +871,11 @@ const ClientIntake = ({ user, onBack }) => {
   const handleScheduleTour = async (e) => {
     e.preventDefault();
     if (!tourAt) {
-      setError('Pick a tour date/time.');
+      setTourError('Pick a tour date/time.');
       return;
     }
     setSavingTour(true);
+    setTourError('');
     try {
       await markLeadTourScheduled(tourLead.id, tourAt, user);
       setSuccess(`Tour scheduled for ${tourLead.contactName}.`);
@@ -875,7 +883,7 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to schedule tour:', err);
-      setError(err.message || 'Failed to schedule tour.');
+      setTourError(err.message || 'Failed to schedule tour.');
     } finally {
       setSavingTour(false);
     }
@@ -885,6 +893,7 @@ const ClientIntake = ({ user, onBack }) => {
     setScheduleLead(lead);
     setScheduleTutorId('');
     setScheduleAt('');
+    setScheduleError('');
   };
 
   // Same reasoning as closeTourModal above — a staffer could pick a tutor
@@ -942,7 +951,7 @@ const ClientIntake = ({ user, onBack }) => {
       const match = matchesTutor({
         availability,
         subject: confirmLead?.subject || '',
-        gradeLevel: '',
+        gradeLevel: confirmLead?.studentGrade || '',
         day: confirmAtDayHour.day,
         hour: confirmAtDayHour.hour
       });
@@ -956,7 +965,7 @@ const ClientIntake = ({ user, onBack }) => {
   const handleMarkScheduled = async (e) => {
     e.preventDefault();
     if (!scheduleTutorId || !scheduleAt) {
-      setError('Tutor and session date/time are required.');
+      setScheduleError('Tutor and session date/time are required.');
       return;
     }
     const tutorName = selectedTutorOption?.tutor.name || '';
@@ -964,6 +973,7 @@ const ClientIntake = ({ user, onBack }) => {
     // open the card-entry prompt for this same lead.
     const justScheduledLead = scheduleLead;
     setSavingSchedule(true);
+    setScheduleError('');
     try {
       await markLeadScheduled(scheduleLead.id, tutorName, scheduleTutorId, scheduleAt, user);
       setSuccess(`${scheduleLead.contactName} scheduled with ${tutorName}.`);
@@ -977,7 +987,7 @@ const ClientIntake = ({ user, onBack }) => {
       openPhoneEntryModal(justScheduledLead);
     } catch (err) {
       console.error('Failed to mark lead scheduled:', err);
-      setError(err.message || 'Failed to schedule session.');
+      setScheduleError(err.message || 'Failed to schedule session.');
     } finally {
       setSavingSchedule(false);
     }
@@ -1236,7 +1246,7 @@ const ClientIntake = ({ user, onBack }) => {
                     // studentDob at all — without a max, staff could fat-finger
                     // a future date (e.g. wrong century) and it would save
                     // silently, then show up wrong on the waiver/consent forms.
-                    max={new Date().toISOString().slice(0, 10)}
+                    max={format(new Date(), 'yyyy-MM-dd')}
                     onChange={(e) => handleIntakeChange('studentDob', e.target.value)}
                   />
                 </div>
@@ -1723,6 +1733,14 @@ const ClientIntake = ({ user, onBack }) => {
                       )}
                       {status === 'scheduled' && (
                         <>
+                          {/* A family scheduled before (or without) a working
+                              waiver link still has to sign before the session,
+                              or the escalation sweep cancels it. */}
+                          {!lead.waiverSigned && (
+                            <Button variant="secondary" size={btnSize} onClick={() => handleResendWaiver(lead)} disabled={actionLeadId === lead.id}>
+                              {actionLeadId === lead.id ? 'Sending…' : 'Resend Waiver Link'}
+                            </Button>
+                          )}
                           {/* Fixed, state-independent verbs rather than rewriting the whole
                               label per status — five near-identical labels for two
                               conceptually different actions (phone-entry vs. email-a-link)
@@ -1762,6 +1780,9 @@ const ClientIntake = ({ user, onBack }) => {
       {/* Schedule Tour Modal */}
       <Modal isOpen={!!tourLead} onClose={closeTourModal} title="Schedule Tour" size="sm">
         <form onSubmit={handleScheduleTour}>
+          {tourError && (
+            <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{tourError}</div>
+          )}
           <label style={labelStyle} htmlFor="tour-at">Tour Date &amp; Time</label>
           <input
             id="tour-at"
@@ -1797,6 +1818,9 @@ const ClientIntake = ({ user, onBack }) => {
           </div>
         )}
         <form onSubmit={handleMarkScheduled}>
+          {scheduleError && (
+            <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{scheduleError}</div>
+          )}
           <div style={{ marginBottom: '14px' }}>
             <label style={labelStyle} htmlFor="schedule-tutor">Tutor</label>
             <select id="schedule-tutor" style={inputStyle} value={scheduleTutorId} onChange={(e) => setScheduleTutorId(e.target.value)} required>
@@ -1948,6 +1972,7 @@ const ClientIntake = ({ user, onBack }) => {
               onAccountTypeChange={setPhoneAccountType}
               onReady={setPhoneFieldsHandle}
               onError={(err) => setPhoneEntryError(err.message || 'Failed to load the payment form.')}
+              onRetry={() => setPhoneEntryError('')}
             />
 
             {/* Disabled while saving — the underlying request can't actually
@@ -2043,7 +2068,7 @@ const ClientIntake = ({ user, onBack }) => {
                   type="date"
                   style={inputStyle}
                   value={editForm.studentDob}
-                  max={new Date().toISOString().slice(0, 10)}
+                  max={format(new Date(), 'yyyy-MM-dd')}
                   onChange={(e) => handleEditChange('studentDob', e.target.value)}
                 />
               </div>
