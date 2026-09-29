@@ -157,7 +157,10 @@ function AuthenticatedApp() {
             previous.id === user.id &&
             previous.role === user.role &&
             previous.name === user.name &&
-            previous.isActive === user.isActive
+            previous.isActive === user.isActive &&
+            // Tutor nav (Availability) follows isTutor — an owner can grant
+            // or revoke it while this user is signed in.
+            previous.isTutor === user.isTutor
           ) {
             return previous;
           }

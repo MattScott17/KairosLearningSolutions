@@ -3,33 +3,59 @@ import { collection, getDocs, query, where, orderBy, updateDoc, doc, runTransact
 
 const STUDENTS_COLLECTION = 'students';
 
+// Mirrors findOrCreateStudentForLead's MAX_STUDENT_SLUG_ATTEMPTS
+// (functions/index.js) so both creation paths share one slug scheme.
+const MAX_STUDENT_SLUG_ATTEMPTS = 20;
+
+const normalizeStudentName = (name) => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
 /**
  * Add a new student
  */
 export const addStudent = async (firstName, lastName, addedBy) => {
   try {
-    const fullName = `${firstName.trim()} ${lastName.trim()}`;
-    const docId = fullName.toLowerCase().replace(/\s+/g, '-');
-    const studentRef = doc(db, STUDENTS_COLLECTION, docId);
+    const trimmedFirst = firstName.trim();
+    const trimmedLast = lastName.trim();
+    const fullName = `${trimmedFirst} ${trimmedLast}`;
+    // The name becomes part of the doc id, and "/" there is a path
+    // separator — it would produce an invalid or nested doc path.
+    if (fullName.includes('/')) {
+      throw new Error('Student name cannot contain "/"');
+    }
+    const baseSlug = fullName.toLowerCase().replace(/\s+/g, '-');
 
     const student = {
       name: fullName,
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
+      firstName: trimmedFirst,
+      lastName: trimmedLast,
       addedBy,
       isActive: true,
       createdAt: new Date().toISOString()
     };
 
-    // Atomically check-and-set so two concurrent adds for the same name
-    // can't both succeed (last write silently winning with no error).
-    await runTransaction(db, async (transaction) => {
-      const existingSnap = await transaction.get(studentRef);
-      if (existingSnap.exists() && existingSnap.data().isActive) {
-        throw new Error('Student with this name already exists');
-      }
+    // Atomically find a free slug and create it, so two concurrent adds for
+    // the same name can't both succeed. A slug held by an archived student,
+    // or by an active student who has since been renamed, belongs to a
+    // different record (with its own waiver, DOB and time entries) — never
+    // overwrite it; try the next suffix instead, the same way
+    // findOrCreateStudentForLead does server-side.
+    const docId = await runTransaction(db, async (transaction) => {
+      for (let suffix = 0; suffix < MAX_STUDENT_SLUG_ATTEMPTS; suffix += 1) {
+        const candidateId = suffix === 0 ? baseSlug : `${baseSlug}-${suffix + 1}`;
+        const candidateRef = doc(db, STUDENTS_COLLECTION, candidateId);
+        const candidateSnap = await transaction.get(candidateRef);
 
-      transaction.set(studentRef, student);
+        if (!candidateSnap.exists()) {
+          transaction.set(candidateRef, student);
+          return candidateId;
+        }
+
+        const candidateData = candidateSnap.data();
+        if (candidateData.isActive && normalizeStudentName(candidateData.name) === normalizeStudentName(fullName)) {
+          throw new Error('Student with this name already exists');
+        }
+      }
+      throw new Error('Could not find an available student record slot');
     });
 
     return {

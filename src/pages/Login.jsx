@@ -76,6 +76,11 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   // first PIN of the day isn't slowed by a cold start.
   useEffect(() => keepLoginWarm(), []);
 
+  // Business-timezone date, re-derived on every `now` tick. Used as an effect
+  // dependency so the floor-plan subscription is recreated at midnight rather
+  // than staying pinned to the previous day's bookings/blocks.
+  const todayKey = getTodayInTimezone(roomTimezone);
+
   useEffect(() => {
     if (rightPanel !== 'floorplan') return undefined;
 
@@ -107,7 +112,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
       cancelled = true;
       unsubscribe();
     };
-  }, [rightPanel]);
+  }, [rightPanel, todayKey]);
 
   const handleNumberClick = (num) => {
     // Without this guard, a fast double-tap on the 4th digit (common on a
@@ -474,7 +479,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
           <FloorPlan
             bookings={roomBookings}
             blocks={roomBlocks}
-            todayDate={getTodayInTimezone(roomTimezone)}
+            todayDate={todayKey}
             timezone={roomTimezone}
             onBack={() => setRightPanel('pin')}
             backLabel="Back to PIN Login"

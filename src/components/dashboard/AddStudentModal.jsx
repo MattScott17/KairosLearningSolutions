@@ -1,6 +1,7 @@
 import Modal from '../Modal';
+import Notice from '../ui/Notice';
 
-const AddStudentModal = ({ isOpen, onClose, onSubmit, firstName, setFirstName, lastName, setLastName, adding }) => (
+const AddStudentModal = ({ isOpen, onClose, onSubmit, firstName, setFirstName, lastName, setLastName, adding, error }) => (
   <Modal isOpen={isOpen} onClose={onClose} title="Add New Student" size="sm">
     <form onSubmit={onSubmit}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
@@ -28,6 +29,9 @@ const AddStudentModal = ({ isOpen, onClose, onSubmit, firstName, setFirstName, l
           />
         </div>
       </div>
+      {error && (
+        <Notice tone="error" style={{ margin: '-12px 0 16px' }}>{error}</Notice>
+      )}
       <div style={{ display: 'flex', gap: '12px' }}>
         <button type="button" disabled={adding} onClick={onClose} style={{ flex: 1, padding: '12px', border: '1px solid #d1d5db', borderRadius: '12px', background: 'white', cursor: adding ? 'default' : 'pointer', opacity: adding ? 0.6 : 1 }}>Cancel</button>
         <button type="submit" disabled={adding || !firstName.trim() || !lastName.trim()} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: '#4e6b35', color: 'white', cursor: adding ? 'default' : 'pointer', opacity: (adding || !firstName.trim() || !lastName.trim()) ? 0.5 : 1 }}>{adding ? 'Adding…' : 'Add'}</button>

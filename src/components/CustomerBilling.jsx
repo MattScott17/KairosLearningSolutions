@@ -9,7 +9,7 @@ import {
   getAllCustomerRates,
   updateCustomerRate
 } from '../services/billingService';
-import { getAllEntries } from '../services/timeEntriesService';
+import { getAllEntries, formatInTimezone } from '../services/timeEntriesService';
 import { getActiveStudents } from '../services/studentsService';
 import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV } from '../services/customerEmailService';
 import { downloadCSV } from '../services/emailService';
@@ -33,20 +33,26 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
   const weekRange = useMemo(() => getCurrentWeek(timezone), [timezone]);
 
+  // Rebuilds only the report (billing + totals) from the server, leaving the
+  // rate-editing state alone — used after a partial rate-save failure so the
+  // exports reflect the rates that DID save without discarding the
+  // still-unsaved edits for the ones that failed.
+  const fetchReport = useCallback(async () => {
+    const entries = await getAllEntries(weekRange.start, weekRange.end);
+    const rates = await getAllCustomerRates();
+    const billing = generateCustomerBillingReport(entries, rates);
+    setStudentBilling(billing);
+    setTotals(calculateTotalBilling(billing));
+    return rates;
+  }, [weekRange.end, weekRange.start]);
+
   const loadBillingData = useCallback(async () => {
     setLoading(true);
     try {
-      const entries = await getAllEntries(weekRange.start, weekRange.end);
-      const rates = await getAllCustomerRates();
+      const rates = await fetchReport();
 
       const studentsData = await getActiveStudents();
       setStudents(studentsData);
-
-      const billing = generateCustomerBillingReport(entries, rates);
-      setStudentBilling(billing);
-
-      const totalsData = calculateTotalBilling(billing);
-      setTotals(totalsData);
 
       const editing = {};
       studentsData.forEach(student => {
@@ -64,7 +70,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     } finally {
       setLoading(false);
     }
-  }, [onError, weekRange.end, weekRange.start]);
+  }, [onError, fetchReport]);
 
   useEffect(() => {
     loadBillingData();
@@ -130,6 +136,12 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
           return next;
         });
         onError(`Failed to save ${failedStudentIds.size} of ${changedStudents.length} rate change(s) — those edits are still here, ready to retry.`);
+        // The rates that did save must still reach the report/exports.
+        try {
+          await fetchReport();
+        } catch (err) {
+          console.error('Error refreshing billing report:', err);
+        }
         return;
       }
 
@@ -207,7 +219,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   const handleExportCSV = () => {
     try {
       const csv = generateCustomerBillingCSV(studentBilling);
-      downloadCSV(csv, `customer-billing-${format(weekRange.start, 'yyyy-MM-dd')}.csv`);
+      downloadCSV(csv, `customer-billing-${formatInTimezone(weekRange.start, timezone, 'yyyy-MM-dd')}.csv`);
       onSuccess('CSV exported successfully!');
     } catch {
       onError('Failed to export CSV');
@@ -241,7 +253,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       }}>
         <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 4px' }}>Customer Billing</h2>
         <p style={{ fontSize: '15px', opacity: 0.85, margin: 0 }}>
-          Week of {format(weekRange.start, 'MMM d')} - {format(weekRange.end, 'MMM d, yyyy')}
+          Week of {formatInTimezone(weekRange.start, timezone, 'MMM d')} - {formatInTimezone(weekRange.end, timezone, 'MMM d, yyyy')}
         </p>
       </div>
 

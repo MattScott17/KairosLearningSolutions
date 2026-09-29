@@ -39,6 +39,8 @@ const SDK_SCRIPT_URL = 'https://js.appcenter.intuit.com/Content/IPP/intuitipp.pa
 
 let sdkLoadPromise = null;
 
+const SDK_UNAVAILABLE_MESSAGE = 'The payment provider\'s form could not be loaded. Please try again later or contact us to pay another way.';
+
 export const loadQuickbooksPaymentSdk = () => {
   if (window.intuit?.ipp?.payments) {
     return Promise.resolve();
@@ -49,7 +51,19 @@ export const loadQuickbooksPaymentSdk = () => {
     const script = document.createElement('script');
     script.src = SDK_SCRIPT_URL;
     script.async = true;
-    script.onload = () => resolve();
+    script.onload = () => {
+      // The script loading doesn't guarantee it defined the API this module
+      // expects (e.g. an Intuit version/URL mismatch). Treat that like a
+      // failed load — reset the cache so Retry actually reloads, and surface
+      // a friendly message instead of a raw TypeError later on.
+      if (!window.intuit?.ipp?.payments) {
+        sdkLoadPromise = null;
+        script.remove();
+        reject(new Error(SDK_UNAVAILABLE_MESSAGE));
+        return;
+      }
+      resolve();
+    };
     script.onerror = () => {
       // A failed load (e.g. a transient network blip) must not permanently
       // poison this module — without resetting the cache, every later
@@ -72,7 +86,9 @@ export const loadQuickbooksPaymentSdk = () => {
 // Returns a handle whose tokenize() reads directly from those iframes.
 export const mountCardFields = async ({ number, expiry, cvc, postalCode }) => {
   await loadQuickbooksPaymentSdk();
-  const fields = window.intuit.ipp.payments.card.create({
+  const card = window.intuit?.ipp?.payments?.card;
+  if (typeof card?.create !== 'function') throw new Error(SDK_UNAVAILABLE_MESSAGE);
+  const fields = card.create({
     number: { selector: `#${number}` },
     expiry: { selector: `#${expiry}` },
     cvc: { selector: `#${cvc}` },
@@ -99,7 +115,9 @@ export const mountCardFields = async ({ number, expiry, cvc, postalCode }) => {
 // than mounted.
 export const mountBankFields = async ({ accountNumber, routingNumber }) => {
   await loadQuickbooksPaymentSdk();
-  const fields = window.intuit.ipp.payments.bankAccount.create({
+  const bankAccount = window.intuit?.ipp?.payments?.bankAccount;
+  if (typeof bankAccount?.create !== 'function') throw new Error(SDK_UNAVAILABLE_MESSAGE);
+  const fields = bankAccount.create({
     accountNumber: { selector: `#${accountNumber}` },
     routingNumber: { selector: `#${routingNumber}` }
   });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import useConfirm from '../../hooks/useConfirm';
 import TutorAvailabilityEditor from './TutorAvailabilityEditor';
 import { cardStyle } from '../../styles/common';
@@ -9,7 +9,7 @@ import { cardStyle } from '../../styles/common';
  * customer call. allAccounts is passed down from AdminPanel (already loaded
  * for the Accounts tab) rather than re-fetched here.
  */
-const AdminTutorsTab = ({ allAccounts, user }) => {
+const AdminTutorsTab = ({ allAccounts, user, dirtyRef }) => {
   const confirm = useConfirm();
   const [expandedTutorId, setExpandedTutorId] = useState(null);
   const [editingTutorId, setEditingTutorId] = useState(null);
@@ -19,6 +19,18 @@ const AdminTutorsTab = ({ allAccounts, user }) => {
   // rows would unmount it to show a different tutor, silently discarding
   // whatever wasn't saved — this is what lets those clicks warn first.
   const [dirtyTutorId, setDirtyTutorId] = useState(null);
+  // Bumped to remount the editor (reloading saved data) when unsaved edits
+  // are discarded via Done Editing — otherwise the read-only view would keep
+  // showing the discarded edits as if they were persisted.
+  const [editorResetKey, setEditorResetKey] = useState(0);
+
+  // Report unsaved edits to AdminPanel so leaving the Tutors tab (or the
+  // admin panel) can warn before the editor unmounts.
+  useEffect(() => {
+    if (!dirtyRef) return undefined;
+    dirtyRef.current = Boolean(dirtyTutorId);
+    return () => { dirtyRef.current = false; };
+  }, [dirtyRef, dirtyTutorId]);
 
   const activeTutors = allAccounts.filter((account) => account.isTutor && account.isActive !== false);
 
@@ -69,6 +81,15 @@ const AdminTutorsTab = ({ allAccounts, user }) => {
                   <button
                     onClick={async () => {
                       if (!(await confirmDiscardIfDirty(tutor.id))) return;
+                      if (isEditing && dirtyTutorId === tutor.id) {
+                        const discard = await confirm({
+                          title: 'Discard availability changes?',
+                          message: `You have unsaved availability changes for ${tutor.name}. Discard them?`,
+                          tone: 'discard'
+                        });
+                        if (!discard) return;
+                        setEditorResetKey((k) => k + 1);
+                      }
                       setEditingTutorId(isEditing ? null : tutor.id);
                       setExpandedTutorId(tutor.id);
                     }}
@@ -84,6 +105,7 @@ const AdminTutorsTab = ({ allAccounts, user }) => {
               {isExpanded && (
                 <div style={{ marginTop: '14px' }}>
                   <TutorAvailabilityEditor
+                    key={editorResetKey}
                     employeeId={tutor.id}
                     currentUser={user}
                     readOnly={!isEditing}

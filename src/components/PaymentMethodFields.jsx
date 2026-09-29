@@ -81,6 +81,10 @@ const PaymentMethodFields = ({
     let cancelled = false;
     setMounting(true);
     setFailed(false);
+    // Drop any handle the parent still holds from a previous mount (e.g. the
+    // card handle after switching to ACH) so it can't tokenize against a
+    // destroyed/wrong field set while this mount is in flight or if it fails.
+    onReady(null);
 
     const mount = async () => {
       try {
@@ -130,6 +134,7 @@ const PaymentMethodFields = ({
       cancelled = true;
       handleRef.current?.destroy();
       handleRef.current = null;
+      onReady(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paymentType, idPrefix, attempt]);

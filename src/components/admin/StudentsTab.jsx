@@ -29,10 +29,21 @@ const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, 
   const handleDownloadWaiver = async (studentId, docType) => {
     const key = `${studentId}:${docType}`;
     setDownloadingWaiverKey(key);
+    // Open the tab synchronously while the click's user activation is still
+    // valid; popup blockers (Safari/iOS especially) reject window.open after
+    // an await. 'noopener' can't be passed here because it makes window.open
+    // return null, so sever the opener manually instead.
+    const win = window.open('', '_blank');
+    if (win) win.opener = null;
     try {
       const { url } = await getWaiverDownloadUrl(studentId, docType, user);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      if (win && !win.closed) {
+        win.location.href = url;
+      } else {
+        window.location.assign(url);
+      }
     } catch (err) {
+      if (win && !win.closed) win.close();
       console.error('Failed to get waiver download link:', err);
       onError(err.message || 'Failed to get download link.');
     } finally {

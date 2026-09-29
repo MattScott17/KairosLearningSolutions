@@ -12,7 +12,7 @@ import AccountsTab from '../components/admin/AccountsTab';
 import SettingsTab from '../components/admin/SettingsTab';
 import { ADMIN_SECTIONS } from '../components/admin/adminSections';
 import { primaryButtonStyle, secondaryButtonStyle } from '../components/admin/adminStyles';
-import { useEmployeesAndRates, useStudentsData, useAccountsData } from '../components/admin/useAdminData';
+import { useEmployeesAndRates, useStudentsData, useAccountsData, getChangedRateEntries } from '../components/admin/useAdminData';
 import useAdminLayout from '../components/admin/useAdminLayout';
 import { getCurrentPayPeriod } from '../services/timeEntriesService';
 import { getSettings } from '../services/settingsService';
@@ -37,6 +37,12 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   // SettingsTab keeps its form drafts privately; it reports "has unsaved
   // edits" through this ref so the tab-change guard below can consult it.
   const settingsDirtyRef = useRef(false);
+  // Same contract for AdminTutorsTab: true while a tutor's availability
+  // editor has unsaved edits (the tab sets it from its dirtyTutorId).
+  const tutorsDirtyRef = useRef(false);
+  // Set when the settings read fails — the Settings tab must not render
+  // (and so cannot save) the built-in defaults as if they were stored.
+  const [settingsLoadFailed, setSettingsLoadFailed] = useState(false);
 
   // quickbooksOAuthCallback redirects the browser back here with a query
   // param after the owner approves (or denies) the consent screen — this is
@@ -58,14 +64,18 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
 
   const { employees, editingRates, setEditingRates, originalRates, reload: reloadRates } = useEmployeesAndRates({ onError: setError });
   const { allStudents, waiverFlags, reload: reloadStudents } = useStudentsData({ user, onError: setError });
-  const { allAccounts, reload: reloadAccounts } = useAccountsData();
+  const { allAccounts, reload: reloadAccounts } = useAccountsData({ user, onError: setError });
 
   const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone);
 
   useEffect(() => {
-    getSettings()
+    getSettings({ strict: true })
       .then(setSettings)
-      .catch((err) => console.error('Failed to load settings:', err));
+      .catch((err) => {
+        console.error('Failed to load settings:', err);
+        setSettingsLoadFailed(true);
+        setError('Failed to load settings. Pay periods below use the defaults — refresh the page to try again.');
+      });
   }, []);
 
   useEffect(() => {
@@ -91,18 +101,50 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   // every navigation — sidebar, mobile strip, Settings' Cancel and the
   // "configure this first" redirects — goes through this dirty-check instead
   // of silently discarding unsaved settings edits.
-  const requestTabChange = useCallback(async (nextTab) => {
-    if (nextTab === activeTab) return;
-    if (activeTab === 'settings' && settingsDirtyRef.current && !(await confirm({
+  const confirmDiscardSettings = useCallback(async () => (
+    activeTab !== 'settings' || !settingsDirtyRef.current || confirm({
       title: 'Discard settings changes?',
       message: 'Discard these settings changes?',
+      tone: 'discard',
+    })
+  ), [activeTab, confirm]);
+
+  // Leaving the Tutors tab unmounts the availability editor with it.
+  const confirmDiscardTutors = useCallback(async () => (
+    activeTab !== 'tutors' || !tutorsDirtyRef.current || confirm({
+      title: 'Discard availability changes?',
+      message: 'You have unsaved tutor availability changes. Discard them?',
+      tone: 'discard',
+    })
+  ), [activeTab, confirm]);
+
+  const requestTabChange = useCallback(async (nextTab) => {
+    if (nextTab === activeTab) return;
+    if (!(await confirmDiscardSettings())) return;
+    if (!(await confirmDiscardTutors())) return;
+    if (nextTab === 'settings') setPreviousTab(activeTab);
+    setActiveTab(nextTab);
+  }, [activeTab, confirmDiscardSettings, confirmDiscardTutors]);
+
+  // Leaving the admin area entirely (Back to dashboard / Client Intake)
+  // unmounts AdminPanel, which drops unsaved settings drafts AND the unsaved
+  // pay-rate edits held in useEmployeesAndRates (those survive tab switches,
+  // so only leaving the panel loses them) — confirm both first.
+  const requestLeave = useCallback((leave) => async () => {
+    if (!(await confirmDiscardSettings())) return;
+    if (!(await confirmDiscardTutors())) return;
+    if (getChangedRateEntries(editingRates, originalRates).length > 0 && !(await confirm({
+      title: 'Discard pay-rate changes?',
+      message: 'You have unsaved pay-rate changes. Leave without saving them?',
       tone: 'discard',
     }))) {
       return;
     }
-    if (nextTab === 'settings') setPreviousTab(activeTab);
-    setActiveTab(nextTab);
-  }, [activeTab, confirm]);
+    leave();
+  }, [confirmDiscardSettings, confirmDiscardTutors, confirm, editingRates, originalRates]);
+
+  const handleBack = requestLeave(onBack);
+  const handleViewClientIntake = onViewClientIntake ? requestLeave(onViewClientIntake) : undefined;
 
   const handleNeedSettings = (message) => {
     setError(message);
@@ -114,15 +156,15 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   return (
     <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', height: '100vh', overflow: 'hidden' }}>
       {isMobile ? (
-        <AdminMobileNav activeTab={activeTab} onNavigate={requestTabChange} payPeriod={payPeriod} onBack={onBack} />
+        <AdminMobileNav activeTab={activeTab} onNavigate={requestTabChange} payPeriod={payPeriod} onBack={handleBack} />
       ) : (
         <AdminSidebar
           user={user}
           activeTab={activeTab}
           onNavigate={requestTabChange}
           payPeriod={payPeriod}
-          onBack={onBack}
-          onViewClientIntake={onViewClientIntake}
+          onBack={handleBack}
+          onViewClientIntake={handleViewClientIntake}
         />
       )}
 
@@ -210,7 +252,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
           )}
 
           {activeTab === 'tutors' && (
-            <AdminTutorsTab allAccounts={allAccounts} user={user} />
+            <AdminTutorsTab allAccounts={allAccounts} user={user} dirtyRef={tutorsDirtyRef} />
           )}
 
           {activeTab === 'rooms' && (
@@ -225,7 +267,13 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
             />
           )}
 
-          {activeTab === 'settings' && (
+          {activeTab === 'settings' && settingsLoadFailed && (
+            <Notice tone="error">
+              Settings could not be loaded, so they can't be edited right now. Refresh the page to try again.
+            </Notice>
+          )}
+
+          {activeTab === 'settings' && !settingsLoadFailed && (
             <SettingsTab
               // Remount once when the settings first arrive so the form
               // drafts initialise from real values (opening the tab before

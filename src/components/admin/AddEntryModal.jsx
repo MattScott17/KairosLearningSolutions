@@ -1,37 +1,44 @@
 import { useEffect, useState } from 'react';
-import { format } from 'date-fns';
+import { DateTime } from 'luxon';
 import Modal from '../Modal';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import useConfirm from '../../hooks/useConfirm';
-import { createManualEntry } from '../../services/timeEntriesService';
+import { createManualEntry, roundHours } from '../../services/timeEntriesService';
 import { getActiveStudents } from '../../services/studentsService';
 import { inputStyle } from '../../styles/common';
 import { fieldLabelStyle, autoFitGrid } from './adminStyles';
 
-const initialForm = () => ({
+// Dates/times on this form are the business's wall-clock (settings.timezone),
+// not the admin's browser zone — pay periods, billing weeks and auto
+// clock-out are all cut in the business zone.
+const todayIn = (timezone) => DateTime.now().setZone(timezone).toFormat('yyyy-MM-dd');
+
+const initialForm = (timezone) => ({
   employeeId: '',
   type: 'tutoring',
   studentId: '',
-  date: format(new Date(), 'yyyy-MM-dd'),
+  date: todayIn(timezone),
   clockIn: '09:00',
   clockOut: '10:00',
   notes: ''
 });
 
-const estimateHours = (clockIn, clockOut) => {
+// Same rounding the server applies on save (roundHours): tutoring floors to
+// 15 minutes, everything else is exact to two decimals.
+const estimateHours = (clockIn, clockOut, type) => {
   const [inH, inM] = clockIn.split(':').map(Number);
   const [outH, outM] = clockOut.split(':').map(Number);
   let diff = (outH * 60 + outM) - (inH * 60 + inM);
   if (diff <= 0) diff += 24 * 60;
-  return (Math.round((diff / 60) * 4) / 4).toFixed(2);
+  return roundHours(diff / 60, type).toFixed(2);
 };
 
 // Mounted only while open (fresh form each time). Loads the active-student
 // list itself on open. Errors show inside the modal.
-const AddEntryModal = ({ user, employees, onClose, onCreated, onSuccess }) => {
+const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSuccess }) => {
   const confirm = useConfirm();
-  const [form, setForm] = useState(initialForm);
+  const [form, setForm] = useState(() => initialForm(timezone));
   const [activeStudents, setActiveStudents] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -53,7 +60,7 @@ const AddEntryModal = ({ user, employees, onClose, onCreated, onSuccess }) => {
   // here — an admin who picked an employee/date/times (or typed notes)
   // before deciding to close shouldn't lose that with no warning.
   const handleClose = async () => {
-    const initial = initialForm();
+    const initial = initialForm(timezone);
     const isDirty = form.employeeId !== ''
       || form.studentId !== ''
       || form.type !== 'tutoring'
@@ -96,12 +103,13 @@ const AddEntryModal = ({ user, employees, onClose, onCreated, onSuccess }) => {
         studentName = selectedStudent?.name || null;
       }
 
-      const [year, month, day] = form.date.split('-').map(Number);
-      const [clockInHour, clockInMin] = form.clockIn.split(':').map(Number);
-      const [clockOutHour, clockOutMin] = form.clockOut.split(':').map(Number);
-
-      const clockInDate = new Date(year, month - 1, day, clockInHour, clockInMin, 0, 0);
-      const clockOutDate = new Date(year, month - 1, day, clockOutHour, clockOutMin, 0, 0);
+      const clockInDate = DateTime.fromISO(`${form.date}T${form.clockIn}`, { zone: timezone });
+      let clockOutDate = DateTime.fromISO(`${form.date}T${form.clockOut}`, { zone: timezone });
+      if (!clockInDate.isValid || !clockOutDate.isValid) {
+        setError('Please enter a valid date and times.');
+        setBusy(false);
+        return;
+      }
 
       if (clockOutDate <= clockInDate) {
         // A clock-out earlier than clock-in is far more often a typo (e.g.
@@ -116,10 +124,10 @@ const AddEntryModal = ({ user, employees, onClose, onCreated, onSuccess }) => {
           setBusy(false);
           return;
         }
-        clockOutDate.setDate(clockOutDate.getDate() + 1);
+        clockOutDate = clockOutDate.plus({ days: 1 });
       }
 
-      if (clockInDate > new Date()) {
+      if (clockInDate > DateTime.now()) {
         // A future-dated entry is almost always a typo'd date rather than a
         // deliberate pre-credit.
         const proceed = await confirm({
@@ -139,8 +147,8 @@ const AddEntryModal = ({ user, employees, onClose, onCreated, onSuccess }) => {
         type: form.type,
         studentId,
         studentName,
-        clockIn: clockInDate.toISOString(),
-        clockOut: clockOutDate.toISOString(),
+        clockIn: clockInDate.toUTC().toISO(),
+        clockOut: clockOutDate.toUTC().toISO(),
         notes: form.notes,
         createdBy: user.name
       }, user);
@@ -207,7 +215,7 @@ const AddEntryModal = ({ user, employees, onClose, onCreated, onSuccess }) => {
               id="add-date"
               type="date"
               value={form.date}
-              max={format(new Date(), 'yyyy-MM-dd')}
+              max={todayIn(timezone)}
               onChange={(e) => handleChange('date', e.target.value)}
               style={inputStyle}
             />
@@ -227,8 +235,10 @@ const AddEntryModal = ({ user, employees, onClose, onCreated, onSuccess }) => {
             padding: '10px 16px', backgroundColor: '#f9fafb', borderRadius: '8px',
             border: '1px solid #e5e7eb', fontSize: '14px', color: '#374151'
           }}>
-            <strong>Estimated hours:</strong> {estimateHours(form.clockIn, form.clockOut)}
-            <span style={{ fontSize: '12px', color: '#6b7280', marginLeft: '8px' }}>(rounded to nearest 15 min)</span>
+            <strong>Estimated hours:</strong> {estimateHours(form.clockIn, form.clockOut, form.type)}
+            <span style={{ fontSize: '12px', color: '#6b7280', marginLeft: '8px' }}>
+              {form.type === 'tutoring' ? '(rounded down to 15 min)' : '(exact)'}
+            </span>
           </div>
         )}
 

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { format, addDays } from 'date-fns';
+import { format } from 'date-fns';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
-import { getCurrentPayPeriodEntries } from '../../services/timeEntriesService';
+import { getCurrentPayPeriod, getAllEntries, addPayPeriodLength, formatInTimezone } from '../../services/timeEntriesService';
 import { generatePayPeriodReport, generateCSV, downloadCSV } from '../../services/emailService';
 import { sendPayPeriodEmailResend } from '../../services/resendService';
 import { cardStyle, inputStyle } from '../../styles/common';
@@ -57,6 +57,11 @@ const AutoLogoutAlerts = ({ entries, onFix }) => {
 const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onError, onSuccess }) => {
   const { btnSize } = useAdminLayout();
   const [entries, setEntries] = useState([]);
+  // The period `entries` actually belong to. AdminPanel's payPeriod is
+  // recomputed from "now" on every render, so a panel left open across a
+  // period boundary would otherwise label (and email/export) the old
+  // period's hours with the new period's dates.
+  const [loadedPeriod, setLoadedPeriod] = useState(null);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [editingEntry, setEditingEntry] = useState(null);
@@ -67,8 +72,10 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
   const loadEntries = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await getCurrentPayPeriodEntries(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone);
+      const period = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone);
+      const data = await getAllEntries(period.start, period.end);
       setEntries(data.filter((entry) => entry.clockOut));
+      setLoadedPeriod(period);
     } catch {
       onError('Failed to load entries');
     } finally {
@@ -85,8 +92,14 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
   }, [settings, loadEntries]);
 
   const ownerEmail = settings?.ownerEmail || '';
+  const displayPeriod = loadedPeriod || payPeriod;
+  // Boundaries are business-timezone midnights — format them there, not in
+  // the browser's zone.
+  const formatBoundary = (date, pattern) => formatInTimezone(date, settings?.timezone, pattern);
+  const lastDay = (end) => addPayPeriodLength(end, -1, settings?.timezone);
 
   const handleSendEmail = async () => {
+    if (!loadedPeriod) return;
     if (!ownerEmail) {
       onNeedSettings('Please set owner email in settings first');
       return;
@@ -99,8 +112,8 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
     setSending(true);
     onError('');
     try {
-      const employeeData = generatePayPeriodReport(entries, payPeriod);
-      await sendPayPeriodEmailResend(ownerEmail, employeeData, payPeriod, user);
+      const employeeData = generatePayPeriodReport(entries, loadedPeriod);
+      await sendPayPeriodEmailResend(ownerEmail, employeeData, loadedPeriod, user);
       onSuccess('Email sent successfully!');
     } catch (err) {
       onError(err.message || 'Failed to send email');
@@ -110,9 +123,10 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
   };
 
   const handleExportCSV = () => {
+    if (!loadedPeriod) return;
     try {
       const csv = generateCSV(entries);
-      const filename = `timesheet_${format(payPeriod.start, 'yyyy-MM-dd')}_to_${format(addDays(payPeriod.end, -1), 'yyyy-MM-dd')}.csv`;
+      const filename = `timesheet_${formatBoundary(loadedPeriod.start, 'yyyy-MM-dd')}_to_${formatBoundary(lastDay(loadedPeriod.end), 'yyyy-MM-dd')}.csv`;
       downloadCSV(csv, filename);
       onSuccess('CSV exported successfully!');
     } catch {
@@ -143,15 +157,15 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         <div>
           <h2 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Time entries</h2>
           <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '2px' }}>
-            Pay period {format(payPeriod.start, 'MMM d')} - {format(addDays(payPeriod.end, -1), 'MMM d')}
+            Pay period {formatBoundary(displayPeriod.start, 'MMM d')} - {formatBoundary(lastDay(displayPeriod.end), 'MMM d')}
           </div>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <Button size={btnSize} onClick={() => setShowAddEntryModal(true)}>Add Entry</Button>
-          <Button size={btnSize} variant="secondary" onClick={handleSendEmail} disabled={loading || sending}>
+          <Button size={btnSize} variant="secondary" onClick={handleSendEmail} disabled={loading || sending || !loadedPeriod}>
             {sending ? 'Sending...' : 'Email Report'}
           </Button>
-          <Button size={btnSize} variant="secondary" onClick={handleExportCSV}>Export CSV</Button>
+          <Button size={btnSize} variant="secondary" onClick={handleExportCSV} disabled={loading || !loadedPeriod}>Export CSV</Button>
         </div>
       </div>
 
@@ -190,6 +204,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         <EditEntryModal
           entry={editingEntry}
           user={user}
+          timezone={settings?.timezone}
           onClose={() => setEditingEntry(null)}
           onSaved={async () => { setEditingEntry(null); await loadEntries(); }}
           onDeleted={async () => { setEditingEntry(null); await loadEntries(); }}
@@ -201,6 +216,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         <AddEntryModal
           user={user}
           employees={employees}
+          timezone={settings?.timezone}
           onClose={() => setShowAddEntryModal(false)}
           onCreated={async () => { setShowAddEntryModal(false); await loadEntries(); }}
           onSuccess={onSuccess}
