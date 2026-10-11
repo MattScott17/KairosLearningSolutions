@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-Kairos can today track tutors, leads, waivers, rooms and a card on file in QuickBooks, but it has no concept of a *class*, no way to enroll a student in one, and no invoicing at all — the payment-on-file spec explicitly deferred it. This builds four independent layers: (1) classes an admin can create and manage; (2) enrollment of students into classes with capacity and a waitlist; (3) automatic QuickBooks Online invoices — a required registration fee ($75 or $150 tier, once per student per school year) plus tuition billed on a per-class schedule; and (4) a public `/register` page that auto-enrolls returning students of existing customers and starts the registration-fee invoice (anything unrecognised goes to a staff inbox instead of being written automatically). Each layer works without the ones above it (classes with no billing, enrollment with QuickBooks disconnected, a public form that only needs classes). It adds 5 new Firestore collections, ~25 Cloud Functions, 3 scheduled jobs, 2 admin tabs and 1 public page, touching ~30 files, mostly new. The main risk is that QuickBooks is wired to the **production** company only (no sandbox), so a bug in invoicing creates real customer invoices; the plan mitigates this with billing switched **off by default**, a dry-run preview, idempotent claim-then-act writes, and QuickBooks' own `requestid` idempotency.
+Kairos can today track tutors, leads, waivers, rooms and a card on file in QuickBooks, but it has no concept of a *class*, no way to enroll a student in one, and no invoicing at all — the payment-on-file spec explicitly deferred it. This builds four independent layers: (1) classes an admin can create and manage; (2) enrollment of students into classes with capacity and a waitlist; (3) automatic QuickBooks Online invoices — a required registration fee ($75 or $150 tier, once per student per school year) plus tuition billed on a per-class schedule; and (4) a public `/register` page that auto-enrolls returning students of existing customers and starts the registration-fee invoice (anything unrecognised goes to a staff inbox instead of being written automatically). Each layer works without the ones above it (classes with no billing, enrollment with QuickBooks disconnected, a public form that only needs classes). It adds 5 new Firestore collections, ~25 Cloud Functions, 3 scheduled jobs, 2 admin tabs and 1 public page, touching ~30 files, mostly new. The main risk is that QuickBooks is wired to the **production** company only (the API base URLs are hardcoded, `functions/index.js:86`/`:3082`; the plan adds an opt-in sandbox switch that defaults to production), so a bug in invoicing creates real customer invoices; the plan mitigates this with billing switched **off by default**, a dry-run preview, idempotent claim-then-act writes, and QuickBooks' own `requestid` idempotency.
 
 ---
 
@@ -21,7 +21,7 @@ Owner adds a student to a class from the class roster, choosing the family conta
 **Layer 3 — Invoicing (depends on Layers 1–2 and a QuickBooks connection).**
 All money moves only through QuickBooks. This app creates and sends QuickBooks **Invoices** on the family's existing QuickBooks customer (`families/{email}.quickbooksCustomerId`); QuickBooks emails the invoice with its own "Pay now" link (card/ACH via QuickBooks Payments). The app never handles card data, never charges, never refunds.
 - *Registration fee*: when a student is enrolled and has no registration-fee record for the current school year, a one-line invoice is created and sent immediately. The fee tier ($75 / $150, amounts editable in Settings) comes from the class's tier override, else the studio default tier. Once per student per school year — a second class in the same year does not re-charge. The school year is derived from the **class's start date** (the year the class actually runs in), never from "today", so a July sign-up for a September class is charged under the right year.
-- *Tuition*: a scheduled daily job bills every `active` enrollment's due periods, one invoice per family per run, with one line per student/class/period. A tuition period is never billed until the registration fee is paid (or waived).
+- *Tuition*: a scheduled daily job bills the due periods of every billing-enabled **`active` enrollment and every `dropped` enrollment that still has earned, unbilled periods**, one invoice per family per run, with one line per student/class/period. A tuition period is never billed until the registration fee is paid (or waived), and never for `waitlisted` or `pending_payment` enrollments.
 - *Timing is set per class* as **frequency** (`per_session` | `weekly` | `biweekly` | `monthly`) × **timing** (`advance` | `arrears`), presented in the UI as friendly labels:
 
 | What staff picks | frequency | timing |
@@ -50,24 +50,52 @@ A public `/register` page (same public-route pattern as `/sign-waiver`) lists op
 ### Architecture Decisions
 
 - **Build on the live Vite + React + Firebase app**, not the abandoned `rebuild/nextjs-app` branch (191 files diverged, last commit 2026-04-23, no PR, missing every feature since). Backend logic lives in Cloud Functions so it is not tied to the front-end framework.
-- **All new collections are deny-all in `firestore.rules`** and accessed only via owner-gated or public rate-limited callables — the same posture as `families`, `leads`, `calendarEvents`. Verified: `firestore.rules:166` (`families`), and there is no catch-all, so unlisted collections are denied by default but we add explicit blocks for clarity.
-- **Standalone layers via a billing snapshot flag.** Each enrollment stores `billingEnabled` (snapshot of settings `classBillingEnabled` at creation). Enabling billing later never retroactively invoices old enrollments; staff can flip a single enrollment on from the roster. Layer 2 never calls Layer 3 except through one best-effort `reconcileEnrollmentBilling()` call after its own commit that can never throw into the caller.
-- **`classBillingEnabled` defaults to `false`** and cannot be turned on unless QuickBooks is connected (checked inside `updateSettings`). Because the only QuickBooks base URL is production (`functions/index.js:86`), the first real invoice is a real invoice — hence the off-by-default flag and `dryRun`.
-- **Money is integer cents everywhere**; converted to dollars only at the QuickBooks boundary. Clients never send amounts for invoices — the server derives every line from the class and enrollment documents.
+- **"Boring code" structure — five small modules, thin handlers.** Money logic is deliberately dull and testable in isolation:
+  - `functions/classBilling.js` — **pure** billing math (periods, sessions, proration, line building, validation). No Firebase, no `Date.now()`; every date/"today" is a parameter.
+  - `functions/classStates.js` — **pure** state machines (`transitionEnrollmentStatus`, `transitionInvoiceStatus`) plus `explainEnrollmentBilling` (the "why is this blocked" reason).
+  - `functions/classStore.js` — all transactional Firestore access for classes/enrollments/fees/invoices/audit; `db` and `FieldValue` are injected so it runs against the Firestore emulator in integration tests.
+  - `functions/quickbooksClient.js` — the only code that talks to Intuit for invoices/items; `getAccessToken`, `fetchImpl` and base URLs injected so it is unit-tested with a fake `fetch`.
+  - `functions/index.js` — thin callables/jobs that authenticate, call the modules above, and return. Additions are one contiguous commented block (the file is touched by 3 of the last 5 commits). Precedent for sibling modules: `functions/waiverPdfTemplates.js`.
+- **No function mutates a status directly.** Every enrollment/invoice status change is `transition…(current, event)` → `classStore` applies the result (and the seat-counter and audit effects) in one transaction. Forbidden transitions throw and are unit-tested.
+- **Deny-all rules, owner callables.** All new collections are `allow read, write: if false` in `firestore.rules` and accessed only via owner-gated or public rate-limited callables — the same posture as `families`, `leads`, `calendarEvents` (`firestore.rules:166`).
+- **Standalone layers via a billing snapshot flag.** Each enrollment stores `billingEnabled` (snapshot of settings `classBillingEnabled` at creation). Enabling billing later never retroactively invoices old enrollments; staff can flip a single enrollment on from the roster. Layer 2 never calls Layer 3 except through one best-effort `reconcileEnrollmentBilling()` after its own commit, which can never throw into the caller.
+- **`classBillingEnabled` defaults to `false`** and cannot be turned on unless QuickBooks is connected (checked inside `updateSettings`); enabling/disabling writes an audit event.
+- **QuickBooks environment.** Today both Intuit base URLs are hardcoded to production (`functions/index.js:86`, `:3082`). A new `QUICKBOOKS_ENVIRONMENT` string param (`defineString`, default `production`) selects sandbox base URLs when set to `sandbox`, so a separate dev Firebase project can exercise the real invoice path without touching live books. Deployed behaviour is unchanged by default.
+- **Money is integer cents everywhere**; converted to dollars only inside `quickbooksClient.js` (and UI formatting). Clients never send amounts for invoices — the server derives every line from class and enrollment documents.
 - **Idempotency by construction (claim-then-act), mirroring `ensureQuickbooksCustomerForFamily`** (`functions/index.js:3000`):
   - Registration fee: deterministic doc id `registrationFees/{studentId}__{schoolYear}` created in the same transaction as the invoice doc.
-  - Tuition: `enrollments/{id}/billedPeriods/{periodKey}` docs written in the same transaction that creates the `invoices/{id}` doc, so a double-fired scheduler or a retry sees the period as already billed.
-  - QuickBooks create uses the invoice doc id as Intuit's `requestid`, so "QuickBooks created it but our write failed" cannot produce a duplicate on retry.
-  - Invoice sync states: `pending` → `syncing` (claim with timestamp + TTL) → `created` (QuickBooks id stored) → `sent` → `paid` | `void`; `failed` after validation errors or 5 send attempts (no infinite retry; staff retry from the Invoices tab). `created` invoices older than 15 minutes are re-sent by the queue job, but first QuickBooks' `EmailStatus` is checked so a family is never emailed twice. The transition table is a pure function (`nextInvoiceStatus`) so it is unit-testable.
-  - `requestid` = `{invoiceDocId}-{syncGeneration}`; `syncGeneration` increments only when staff retry a `failed` invoice (nothing was created in QuickBooks), so a corrected body is never rejected as a replay of the old one. Always ≤ 50 characters.
-- **Public abuse controls (challenger findings 1, 2, 3).** The existing `assertPinAttemptsAllowed`/`recordPinAttemptResult` pair only throttles *failed* attempts (a success refunds its reservation, `functions/index.js:462-485`) and would never limit a flood of successful submissions. `submitRegistration` therefore uses a **new, generic total-calls sliding-window limiter** modelled on `assertCreateAccountRateLimitAllowed`/`recordCreateAccountAttempt` (`:487-531`) — scope `submit_registration`, 5 calls / 10 min per IP, plus a per-normalized-email cap of 3 / hour so one family's inbox cannot be flooded. `createAccount`'s own limiter is left untouched.
-- **Out-of-band billing for public registrations.** The public callable only writes Firestore documents. A 15-minute scheduled **billing queue** job creates/sends registration-fee invoices, retries unsent/failed invoices, polls payment status and sends the staff notification emails. Admin-initiated enrollments additionally attempt reconciliation inline (the owner is waiting and there is no oracle concern).
-- **Customer identity comes from our records, not the request.** `ensureQuickbooksCustomerForFamily` is always called with `families/{email}.contactName`/`contactPhone`, never with form input; for admin enrollment a typed contact name is written to the family doc first by the owner-gated path (challenger finding 4).
-- **QuickBooks sends the invoice email**, so the "link to pay" is QuickBooks' own, and we store `payUrl` (from `?include=invoiceLink`) only so staff can copy it. We do not build a parallel payment page.
-- **Polling, not webhooks**, for payment status (hourly job + manual refresh): webhooks need an Intuit verifier token and public endpoint for little benefit at this scale.
-- **Pure logic in a new `functions/classBilling.js`** (CommonJS, no Firebase deps) with `node --test` unit tests — period windows, school year, proration, line building, input validation. Handlers stay in `functions/index.js` (flat-file convention; `functions/waiverPdfTemplates.js` is the precedent for a sibling module). `functions/index.js` is touched by 3 of the last 5 commits, so additions are appended in one contiguous, clearly-commented block to keep merges trivial.
-- **Class schedule is class-owned (`weekdays` + `startTime`/`endTime`), not projected into `calendarEventSeries`.** `calendarEventSeries` only supports integer `startHour` and hardcodes `type: 'freeform'`; syncing classes to the calendar and holding rooms is a separate, additive follow-up. The schedule shape is RRULE-compatible so that follow-up needs no data migration.
-- **School year** = 12 months starting at settings `schoolYearStartMonth` (default August), key like `2026-27`.
+  - Tuition: `enrollments/{id}/billedPeriods/{periodKey}` where `periodKey = {frequency}:{periodStart}:{periodEnd}` (plus `:flat` for flat) — written in the same transaction that creates the `invoices/{id}` doc, so a double-fired scheduler or retry sees the period already billed.
+  - QuickBooks create uses `requestid = {invoiceDocId}-{syncGeneration}` (≤ 50 chars); `syncGeneration` increments only when staff retry a `failed` invoice (nothing was created in QuickBooks), so a corrected body is never rejected as a replay.
+  - A QuickBooks invoice is never created unless the local invoice doc has first been claimed (`syncing`).
+- **Explicit state machines.**
+
+  Enrollment (`transitionEnrollmentStatus`; seats are held by `active` and `pending_payment`):
+
+  | from | event | guard | to |
+  |---|---|---|---|
+  | — | `ENROLL` | no seat free | `waitlisted` |
+  | — | `ENROLL` | seat, billing off **or** fee `paid`/`waived` | `active` |
+  | — | `ENROLL` | seat, fee absent/`invoiced` | `pending_payment` |
+  | `waitlisted` | `PROMOTE` (staff) | seat free; same fee rule as `ENROLL` | `active` / `pending_payment` |
+  | `pending_payment` | `FEE_PAID` / `FEE_WAIVED` / `OVERRIDE_ACTIVATE` (reason required) | — | `active` |
+  | `waitlisted`/`pending_payment`/`active` | `DROP` | — | `dropped` |
+  | `dropped` | `REINSTATE` (staff only) | same seat/fee rule as `ENROLL` | `waitlisted` / `pending_payment` / `active` |
+
+  Every other (from, event) pair is forbidden. A transition also returns its `seatDelta`/`waitlistDelta`.
+
+  Invoice (`transitionInvoiceStatus`): `pending` →(CLAIM)→ `syncing`; `syncing` →(QB_CREATED)→ `created`; `syncing` →(TRANSIENT_ERROR | CLAIM_EXPIRED)→ `pending`; `syncing` →(VALIDATION_ERROR)→ `failed`; `created` →(QB_SENT | EMAIL_ALREADY_SENT)→ `sent`; `created` →(SEND_FAILED, attempts < 5)→ `created`, at 5 → `failed`; `sent` →(BALANCE_ZERO)→ `paid`; `created`|`sent` →(VOIDED | MISSING_IN_QUICKBOOKS)→ `void`; `failed` →(STAFF_RETRY)→ `pending` (`syncGeneration + 1`); `paid`/`void` are terminal.
+- **Capacity is enforced by a counter on the class document, not by counting a query.** `classes/{id}.seatsTaken` and `.waitlistCount` are read and written in the **same transaction** as the enrollment change, so two concurrent enrollments for the last seat contend on one document and exactly one wins. Each class in a multi-class public submission is its own transaction (partial waitlisting is possible; over-filling is not). `recountClassSeats` lets staff repair drift. Waitlisted students are never invoiced; promotion is manual.
+- **Dry run is the real computation path.** `runClassBillingInternal({dryRun:true})` executes the identical selection → pricing → grouping → payload-building code and stops only at the persistence/QuickBooks boundary. It returns, per invoice: the exact lines, the QuickBooks payload from `buildQuickbooksInvoicePayload`, the `requestId` it would use, whether the customer exists or would be created, and per-enrollment `blockedReason`s (fee unpaid, billing disabled, tier missing, QuickBooks disconnected, …).
+- **Audit trail.** An append-only `classAuditEvents` collection records every money-affecting or status mutation (who/what actor, enrollment, class, invoice, QuickBooks request id and invoice id, retry count, reason, detail), written inside the same transaction as the mutation wherever one exists. Staff can open an enrollment's or invoice's history.
+- **Date and timezone rules (locked).** The school timezone is `settings.timezone` (`getAppTimezone`). Class dates, `cancelledDates`, `startDate`, `droppedOn`, period boundaries and `billOn` are **local calendar dates** `yyyy-MM-dd` — never UTC instants. "Today" is computed once per run in the school timezone and passed in. Periods are built with luxon calendar math (`startOf('month')`, ISO weeks), never 24-hour arithmetic, so DST cannot shift them. "The morning after a class" means local date + 1, picked up by the next daily run (11:30 UTC ≈ 04:30–07:30 local).
+- **Public abuse controls.** The existing `assertPinAttemptsAllowed`/`recordPinAttemptResult` pair only throttles *failed* attempts (a success refunds its reservation, `functions/index.js:462-485`). `submitRegistration` therefore uses a **new generic total-calls sliding-window limiter** modelled on `assertCreateAccountRateLimitAllowed`/`recordCreateAccountAttempt` (`:487-531`; left untouched) — scope `submit_registration`, 5 calls / 10 min per IP plus 3 / hour per normalized email — and a hidden **honeypot** field. It stores the raw input, the normalized fields and a salted IP hash for abuse investigation, and returns one uniform response.
+- **Out-of-band billing for public registrations.** The public callable only reads/writes Firestore. A 15-minute scheduled **billing queue** job creates/sends registration-fee invoices, retries unsent/failed invoices, polls payment status and sends staff notification emails. Admin-initiated enrollments additionally attempt reconciliation inline (the owner is waiting; no oracle concern).
+- **Customer identity comes from our records, not the request.** `ensureQuickbooksCustomerForFamily` is always called with `families/{email}.contactName`/`contactPhone`; for admin enrollment a typed contact name is written to the family doc by the owner-gated path first.
+- **QuickBooks boundary.** `quickbooksClient.js` exposes `ensureItem`, `createInvoice`, `sendInvoice`, `getInvoiceLink`, `getInvoiceStatuses` (balance + `EmailStatus`). It converts cents→dollars, always sends `requestid`, applies a 20-second `AbortController` timeout, normalizes every failure to `{kind: 'transient'|'validation'|'auth'|'not_found', message}`, and never retries internally — retry policy belongs to the queue job.
+- **QuickBooks sends the invoice email**, so the "link to pay" is QuickBooks' own; we store `payUrl` (from `?include=invoiceLink`) only so staff can copy it. No parallel payment page is built.
+- **Polling, not webhooks**, for payment status: the 15-minute queue job plus a manual "Refresh" button. Webhooks would need an Intuit verifier token and a public endpoint for little benefit at this scale.
+- **Class schedule is class-owned (`weekdays` + `startTime`/`endTime`), not projected into `calendarEventSeries`.** `calendarEventSeries` supports only integer `startHour` and hardcodes `type: 'freeform'`; calendar sync and room holds are a separate follow-up. The schedule shape is RRULE-compatible so that needs no migration.
+- **School year** = 12 months starting at settings `schoolYearStartMonth` (default August), key like `2026-27`, derived from the **class's start date**.
 - **Existing-customer match = `families/{normalizedEmail}` exists** (`normalizeFamilyEmail`, `functions/index.js:2938`). Students carry no parent email, so every enrollment stores its own `familyEmail`.
 
 ### Data Model Changes
@@ -87,6 +115,7 @@ term: string|null             // free-text label, e.g. 'Fall 2026'
 pricing: { model: 'flat'|'per_session'|'monthly', amountCents: int >= 0 }
 billing: { frequency: 'per_session'|'weekly'|'biweekly'|'monthly', timing: 'advance'|'arrears' }
 registrationFeeTier: string|null   // key into settings.registrationFeeTiers; null = studio default
+seatsTaken: int, waitlistCount: int   // maintained only inside enrollment transactions
 createdAt, createdBy, updatedAt
 ```
 
@@ -121,9 +150,20 @@ quickbooksInvoiceId|null, payUrl|null,
 createdAt, sentAt|null, paidAt|null, runKey   // runKey = local date of the run
 ```
 
+`classAuditEvents/{id}` (auto id, append-only)
+```
+at, actor: 'owner:<userId>'|'job:<name>'|'public',
+type: 'enrolled'|'status_changed'|'fee_invoiced'|'fee_paid'|'fee_waived'|'billing_toggled'|
+      'billing_enabled'|'billing_disabled'|'invoice_created'|'invoice_sent'|'invoice_failed'|
+      'invoice_paid'|'invoice_void'|'invoice_retried'|'request_resolved',
+classId|null, enrollmentId|null, studentId|null, invoiceId|null,
+quickbooksRequestId|null, quickbooksInvoiceId|null, reason|null, detail: {}
+```
+
 `registrationRequests/{id}` (auto id; staff inbox for unrecognised public submissions)
 ```
-email, contactName, contactPhone, studentName, classIds: [..] (<= 5),
+email, normalizedEmail, contactName, contactPhone, studentName, normalizedStudentName, classIds: [..] (<= 5),
+raw: {…original submitted fields…}, ipHash, honeypotTripped: bool,
 reason: 'unknown_email'|'unknown_student'|'previously_dropped'|'duplicate_pending',
 status: 'new'|'approved'|'converted'|'dismissed',
 staffNotifiedAt|null, createdAt, resolvedAt|null, resolvedBy|null, resultRef|null
@@ -135,7 +175,7 @@ Existing documents extended (additive, no migration):
 - `students` docs are **not** modified (rules allowlist `hasOnly`, `firestore.rules:119-135`).
 - `leads` docs converted from a registration request set `source: 'website_registration'` and `requestedClasses` (new optional fields; `updateLead` is untouched). The public path never creates leads or students itself.
 
-New composite indexes (`firestore.indexes.json`): `enrollments(classId, status)`, `enrollments(studentId, status)`, `enrollments(billingEnabled, status)`, `invoices(status, createdAt desc)`, `invoices(familyEmail, createdAt desc)`, `registrationRequests(status, createdAt desc)`.
+New composite indexes (`firestore.indexes.json`): `enrollments(classId, status)`, `enrollments(studentId, status)`, `enrollments(billingEnabled, status)`, `invoices(status, createdAt desc)`, `invoices(familyEmail, createdAt desc)`, `registrationRequests(status, createdAt desc)`, `classAuditEvents(enrollmentId, at desc)`, `classAuditEvents(invoiceId, at desc)`.
 
 ### API Changes
 
@@ -144,8 +184,8 @@ New Cloud Functions (v2 `onCall` unless noted). Owner-gated = `getAuthorizedOwne
 | Function | Auth | Purpose |
 |---|---|---|
 | `createClass`, `updateClass` (includes status changes), `listClasses`, `cancelClassSession` | owner | Layer 1 |
-| `listEnrollments`, `getEnrollmentFamilySuggestions`, `enrollStudent`, `dropEnrollment`, `promoteWaitlistedEnrollment`, `activateEnrollmentOverride`, `setEnrollmentBilling` | owner | Layer 2 |
-| `runClassBillingNow({dryRun})`, `listClassInvoices`, `retryClassInvoice`, `resendClassInvoice`, `refreshClassInvoiceStatuses` | owner | Layer 3 |
+| `listEnrollments`, `getEnrollmentFamilySuggestions`, `enrollStudent`, `dropEnrollment`, `reinstateEnrollment`, `promoteWaitlistedEnrollment`, `activateEnrollmentOverride`, `setEnrollmentBilling`, `recountClassSeats` | owner | Layer 2 |
+| `runClassBillingNow({dryRun})`, `listClassInvoices`, `retryClassInvoice`, `resendClassInvoice`, `refreshClassInvoiceStatuses`, `waiveRegistrationFee` (reason required), `listClassAuditEvents` | owner | Layer 3 |
 | `runClassBillingDaily` (`onSchedule`, timeout 540s), `processClassBillingQueue` (`onSchedule`, every 15 min, timeout 300s) | system | Layer 3 |
 | `listOpenClasses`, `submitRegistration` | public, total-calls limiter | Layer 4 |
 | `listRegistrationRequests`, `resolveRegistrationRequest` | owner | Layer 4 |
@@ -208,7 +248,7 @@ Public response contract: `submitRegistration` returns `{ ok: true }` for every 
 - **Discovery:** Students carry no parent email (`students/{slug}` holds name, dob, waiver flag only); the only joins are `leads.linkedStudentId` + `leads.contactEmail`, and the optional free-form `customerRates/{studentId}.parentEmail`.
   **Impact:** Enrollments store their own `familyEmail`; admin enrollment pre-fills it from leads/customerRates but requires confirmation.
 - **Discovery:** QuickBooks OAuth scope already includes `accounting` (`functions/index.js:82`), but there is no Invoice/Item code, no `requestid` use, and the base URL is production-only (`:86`).
-  **Impact:** No re-consent is needed, but invoicing is greenfield, idempotency must be built, and the plan adds billing-off-by-default + dry-run.
+  **Impact:** No re-consent is needed, but invoicing is greenfield, idempotency must be built, and the plan adds billing-off-by-default, a dry-run that exercises the real computation path, and an opt-in `QUICKBOOKS_ENVIRONMENT=sandbox` switch (default `production`, so deployed behaviour is unchanged). Re-verified for this repo: neither `QUICKBOOKS_API_BASE_URL` nor `QUICKBOOKS_PAYMENTS_API_BASE_URL` has any environment switch today.
 - **Discovery:** `getValidQuickbooksAccessToken` (`:2871`) rotates the refresh token with a compare-and-swap; a new scheduled job will contend with payment-on-file features.
   **Impact:** All new QuickBooks calls go through that helper unchanged; the jobs process families sequentially.
 - **Discovery:** `students` rules allowlist keys (`firestore.rules:119-135`) and `SETTINGS_EDITABLE_VALIDATORS` rejects unknown keys.
@@ -262,21 +302,22 @@ Existing code that CAN be extended:
 
 > Layers are ordered so each step set ships and works alone: after Step 6 an admin has classes; after Step 8 rosters; after Step 11 invoicing; after Step 13 public registration.
 
-### Step 1: Pure billing/validation module + unit tests
-- **Files:** Create `functions/classBilling.js`, `functions/test/classBilling.test.js`; modify `functions/package.json` (add `"scripts": { "test": "node --test test/*.test.js" }`).
-- **Contents:** `getSchoolYearKey(dateStr, startMonth)`; `listSessionDates(cls)` (weekdays within start/end minus `cancelledDates`, capped at 400); `getBillingPeriods(cls)` (flat → one period; per_session → one per session; weekly → ISO weeks; biweekly → 14-day windows anchored on the class's first week; monthly → calendar months) each with `{periodKey, periodStart, periodEnd, billOn, sessionDates}` where `billOn` follows the advance/arrears rules and `invoiceLeadDays`; `priceEnrollmentPeriod({cls, enrollment, period})` → `{qty, unitCents, amountCents, description}` (proration for monthly, sessions ≥ `startDate` and ≤ `droppedOn`); `getDueLines({cls, enrollment, todayStr, billedPeriodKeys, leadDays})` (handles `active` **and** `dropped` enrollments: a dropped enrollment bills only sessions ≤ `droppedOn`, and `flat`/arrears is not billed when dropped); `validateClassInput(input, {allowedSubjects, roomIds, gradeLevels})` returning `{value}` or `{errors}`; `centsToDollars`; `nextInvoiceStatus(current, outcome)` (pure transition table for the invoice sync state machine); `buildQuickbooksInvoicePayload({invoice, itemIds, requestId})` (pure builder: dollars conversion, ≤ 50-char `requestId`, `BillEmail`, online-payment flags); `getRegistrationFeeKey(studentId, schoolYear)`; `recognizeStudentForFamily(typedName, knownNames)` (normalised case/whitespace match, no fuzzy matching).
-- **Reuse:** `luxon`; `GRADE_LEVELS` index logic; mirror the cents/rounding approach of `billingService.js` (round each line to whole cents, sum integer cents).
-- **Watch out:** All dates are `'yyyy-MM-dd'` strings in the studio timezone — never `Date`; use luxon `startOf('month')` etc. so DST cannot shift a period. Zero amounts: free classes (`amountCents === 0`) produce no invoice lines — use `amountCents != null`, never falsy checks. This module must have no Firebase imports so tests run with `node --test` and no emulator.
+### Step 1: Pure modules + unit tests
+- **Files:** Create `functions/classBilling.js`, `functions/classStates.js`, `functions/test/unit/classBilling.test.js`, `functions/test/unit/classStates.test.js`; modify `functions/package.json` (`"scripts": { "test": "node --test test/unit/*.test.js", "test:integration": "firebase emulators:exec --only firestore --project demo-kairos \"node --test test/integration/*.test.js\"" }`).
+- **`classBilling.js`:** `getSchoolYearKey(classStartDate, startMonth)`; `getScheduledSessions({schedule, startDate, endDate, cancelledDates}, range)` (weekdays within range minus cancelled, hard cap 400); `getBillablePeriods(cls)` (flat → one period; per_session → one per session; weekly → ISO weeks; biweekly → 14-day windows anchored on the class's first week; monthly → calendar months) each `{periodKey, periodStart, periodEnd, billOn, sessionDates}` with `periodKey = {frequency}:{periodStart}:{periodEnd}`; `calculateProration(...)`; `getDueLines({cls, enrollment, todayStr, billedPeriodKeys, leadDays})` (handles `active` **and** `dropped`: a dropped enrollment bills only sessions ≤ `droppedOn`, and a `flat`/arrears period is not billed when dropped); `buildInvoiceLines(...)`; `buildQuickbooksInvoicePayload({invoice, itemIds, requestId})` (pure: dollars conversion, ≤ 50-char `requestId`, `BillEmail`, online-payment flags); `validateClassInput(input, {allowedSubjects, roomIds, gradeLevels})` → `{value}`|`{errors}`; `getRegistrationFeeKey`; `normalizeStudentName`; `recognizeStudentForFamily(typedName, knownNames)` (normalized exact match, no fuzzy matching).
+- **`classStates.js`:** `transitionEnrollmentStatus(current, event, ctx)`, `transitionInvoiceStatus(current, event, ctx)` implementing exactly the tables in Architecture Decisions, throwing `InvalidTransition` for anything else, plus `explainEnrollmentBilling({cls, enrollment, fee, settings, quickbooksConnected})` → `{state, blockedReason|null}`.
+- **Reuse:** `luxon`; `GRADE_LEVELS` index logic (`src/utils/tutorMatching.js:9-11`); the whole-cent rounding approach of `billingService.js` (round each line, sum integer cents).
+- **Watch out:** neither module may import Firebase or call `DateTime.now()`/`new Date()` — "today" is always a parameter. Dates are `'yyyy-MM-dd'` strings in the school timezone. Zero amounts: free classes (`amountCents === 0`) produce no invoice lines — use `!= null`, never falsy checks.
 
 ### Step 2: Security rules and indexes
 - **Files:** Modify `firestore.rules`, `firestore.indexes.json`.
-- **Add:** `match /classes/{id}`, `/enrollments/{id}` (+ `/billedPeriods/{p}`), `/registrationFees/{id}`, `/invoices/{id}`, `/registrationRequests/{id}` each `allow read, write: if false;` with a comment block in the style of `families` (`firestore.rules:160-168`). Add the four composite indexes listed under Data Model.
+- **Add:** `match /classes/{id}`, `/enrollments/{id}` (+ `/billedPeriods/{p}`), `/registrationFees/{id}`, `/invoices/{id}`, `/registrationRequests/{id}`, `/classAuditEvents/{id}` each `allow read, write: if false;` with a comment block in the style of `families` (`firestore.rules:160-168`). Add the four composite indexes listed under Data Model.
 - **Watch out:** Deploy rules and indexes **before** functions that write the collections (same ordering as `studentWaivers`); document in the PR.
 
 ### Step 3: Settings keys (backend + admin UI)
 - **Files:** Modify `functions/index.js` (`SETTINGS_EDITABLE_VALIDATORS` ~`:2562`, `updateSettings` ~`:2573`), `src/services/settingsService.js` (`DEFAULT_SETTINGS`), `src/components/admin/SettingsTab.jsx`.
 - **Modify details:** Validators: `registrationFeeTiers` (array ≤ 6 of `{id: /^[a-z0-9_-]{1,30}$/, label ≤ 60, amountCents int 0..1_000_000}`, ids unique), `defaultRegistrationFeeTier` (must exist in tiers — cross-key check done in the handler after merging with stored values), `schoolYearStartMonth` (1–12), `invoiceLeadDays` (0–14), `classBillingEnabled` (boolean; `true` requires `hasQuickbooksConnection`/secure tokens present, else `failed-precondition`). Settings tab section "Classes & Billing" with the existing dirty-ref/Save pattern; fee inputs in dollars converted to cents at the edge.
-- **Reuse:** The existing validator map and error shape; `Notice` for the warning.
+- **Reuse:** The existing validator map and error shape; `Notice` for the warning; `classStore.appendAuditEvent` so `updateSettings` records `billing_enabled`/`billing_disabled` with the acting owner.
 - **Watch out:** `settings/appSettings` is publicly readable (`firestore.rules:98`) — only non-secret values here. `getSettings` merges over `DEFAULT_SETTINGS`, so existing deployments get defaults without a migration.
 
 ### Step 4: Classes backend (Layer 1)
@@ -297,60 +338,76 @@ Existing code that CAN be extended:
 - **Reuse:** `enterPin`, `OWNER_PIN`; selector style from `client-intake.spec.js`.
 
 ### Step 7: Enrollment backend (Layer 2)
-- **Files:** Modify `functions/index.js`.
-- **Add:** internal `enrollStudentInternal({classId, studentId, studentName, familyEmail, contactName, source, ownerId, startDate, feeTierOverride})` used by both the owner callable and (Step 13) the public path; plus `listEnrollments`, `getEnrollmentFamilySuggestions` (leads where `linkedStudentId == studentId` → emails; `customerRates/{studentId}.parentEmail`), `enrollStudent`, `dropEnrollment`, `promoteWaitlistedEnrollment`, `activateEnrollmentOverride` (requires non-empty reason; sets fee doc `waived` if unpaid), `setEnrollmentBilling`.
-- **Concurrency note:** `enrollStudentInternal` runs a single transaction that (a) reads the class and counts `active`+`pending_payment` enrollments for capacity via `transaction.get(query)`, (b) reads the deterministic enrollment doc: if it is `active`/`pending_payment`/`waitlisted` it is returned unchanged (idempotent); if it is `dropped` it is **reinstated** in this same transaction (fresh `startDate`, `droppedOn: null`, status per capacity; `billedPeriods` untouched so nothing is billed twice) — except for `source: 'public'`, which never reinstates (staged as a request instead); (c) reads `registrationFees/{studentId}__{schoolYear(class.startDate)}` so a `paid`/`waived` fee yields `active` immediately, an `invoiced` or absent fee yields `pending_payment`, and billing-disabled yields `active`; (d) writes the enrollment. Two simultaneous enrollments for the last seat serialize on the transaction; the loser is waitlisted. `promoteWaitlistedEnrollment` re-checks capacity in its own transaction.
-- **Reuse:** `findOrCreateStudentForLead` is *not* used by admin enrollment (the student already exists); it is used in Step 13. `normalizeFamilyEmail`, `isValidEmailFormat`.
-- **Watch out:** Never write to `students`. Enrollment never throws because billing failed — it commits first, then calls `reconcileEnrollmentBilling` (Step 10) inside try/catch and logs. When `classBillingEnabled` is false the enrollment is created `active` with `billingEnabled: false`.
+- **Files:** Create `functions/classStore.js` (`enrollStudent`, `applyEnrollmentEvent`, `recountSeats`, `appendAuditEvent`; `db`/`FieldValue` injected); modify `functions/index.js`.
+- **Add (index.js):** internal `enrollStudentInternal(args)` — a thin wrapper over `classStore.enrollStudent` shared by the owner callable and (Step 13) the public path; callables `listEnrollments`, `getEnrollmentFamilySuggestions` (leads where `linkedStudentId == studentId` → emails; `customerRates/{studentId}.parentEmail`), `enrollStudent`, `dropEnrollment`, `reinstateEnrollment`, `promoteWaitlistedEnrollment`, `activateEnrollmentOverride` (non-empty reason; marks the fee `waived` if unpaid), `setEnrollmentBilling`, `recountClassSeats`.
+- **Concurrency note:** every status change runs inside one transaction that (1) reads the class doc (`seatsTaken`, `waitlistCount`, `capacity`), the enrollment doc and the `registrationFees` doc, (2) asks `transitionEnrollmentStatus` for the target status and counter deltas, (3) writes the enrollment, the updated counters and an audit event. Two enrollments racing for the last seat contend on the single class document, so exactly one is seated and the other is waitlisted. A re-enroll of an existing `active`/`pending_payment`/`waitlisted` enrollment is a no-op; a `dropped` one is reinstated only by the staff `REINSTATE` event (fresh `startDate`, `droppedOn: null`, `billedPeriods` untouched so nothing bills twice) and **never** by `source: 'public'`.
+- **Reuse:** `normalizeFamilyEmail`, `isValidEmailFormat`, owner-callable pattern of `createLead`.
+- **Watch out:** Never write to `students`. Enrollment never throws because billing failed — it commits first, then calls `reconcileEnrollmentBilling` (Step 10a) inside try/catch and logs. With `classBillingEnabled` false the enrollment is `active` with `billingEnabled: false`. Fee year is `schoolYear(class.startDate)`.
 
 ### Step 8: Enrollment frontend (Layer 2)
 - **Files:** Create `src/services/enrollmentService.js`, `src/components/classes/ClassRosterModal.jsx`, `src/components/classes/EnrollStudentModal.jsx`; modify `AdminClassesTab.jsx` (roster entry point).
 - **Reuse:** `StudentSelect.jsx` / `useStudentsData` (`useAdminData.js:78`) for the student picker; `MoreMenu` for row actions; `useConfirm` for drop; `usePrompt` for the override reason.
-- **Watch out:** The same actions must be exposed only from the roster (single surface) — no second entry point to keep gating consistent. Show capacity and pending/waitlist badges; drop is confirmed with a message that invoiced amounts are not credited.
+- **Watch out:** The same actions must be exposed only from the roster (single surface) — no second entry point to keep gating consistent. Show capacity and pending/waitlist badges and each enrollment's `blockedReason` from `explainEnrollmentBilling` ("why isn't this being billed?"); offer *Waive registration fee* and *Activate manually* (both require a reason), *Disable billing for this enrollment*, *Reinstate*, and an *History* drawer fed by `listClassAuditEvents`. Drop is confirmed with a message that invoiced amounts are not credited.
 
-### Step 9: QuickBooks invoice client helpers
-- **Files:** Modify `functions/index.js` (adjacent to the QuickBooks block, `:2734-3700`).
-- **Add:** `quickbooksRequest(path, {method, body})` thin wrapper (adds auth header, `minorversion=65`, parses `Fault` into `{isValidation, isTransient, message}`); `ensureQuickbooksItem(kind)` (read cached id from `secureSettings.quickbooksItemIds`; else query by name; else create using the first Income account; on duplicate-name error re-query); `createQuickbooksInvoice({customerId, billEmail, lines, privateNote, requestId})` (service items via `SalesItemLineDetail` with Qty/UnitPrice, `AllowOnlineCreditCardPayment`/`AllowOnlineACHPayment` true); `sendQuickbooksInvoice(id, email)`; `getQuickbooksInvoiceLink(id)` (`?include=invoiceLink`); `getQuickbooksInvoiceBalances(ids)` (chunked `select Id, Balance, TotalAmt … where Id in (…)`).
-- **Reuse:** `getValidQuickbooksAccessToken`, the URL shape from `createQuickbooksCustomer`, error-flagging approach (`error.isDuplicateName`).
-- **Watch out:** Verify each Intuit endpoint/field against current Intuit docs while implementing (assumption flagged); do not modify `getValidQuickbooksAccessToken`. Treat 5xx/network as transient (leave `pending`), validation errors as terminal (`failed`).
+### Step 9: QuickBooks invoice client module and environment switch
+- **Files:** Create `functions/quickbooksClient.js`, `functions/test/unit/quickbooksClient.test.js`; modify `functions/index.js` (two constants + `defineString`).
+- **Add:** `createQuickbooksInvoiceClient({getAccessToken, fetchImpl, baseUrl, timeoutMs = 20000})` returning `ensureItem(kind)` (read cached id from `secureSettings.quickbooksItemIds`, else query by name, else create against the first Income account, re-query on duplicate-name error), `createInvoice({customerId, billEmail, payload, requestId})`, `sendInvoice(id, email)`, `getInvoiceLink(id)` (`?include=invoiceLink`), `getInvoiceStatuses(ids)` (chunked `select Id, Balance, TotalAmt, EmailStatus … where Id in (…)`), all using `/v3/company/${realmId}/<entity>?minorversion=65`. In `index.js`: `defineString('QUICKBOOKS_ENVIRONMENT', {default: 'production'})` selecting `QUICKBOOKS_API_BASE_URL` / `QUICKBOOKS_PAYMENTS_API_BASE_URL` (sandbox: `https://sandbox-quickbooks.api.intuit.com` / `https://sandbox.api.intuit.com`); production values and behaviour unchanged.
+- **Reuse:** `getValidQuickbooksAccessToken` passed in as `getAccessToken` (not modified), the URL shape and `isDuplicateName`-style error flagging of `createQuickbooksCustomer` (`:2941`).
+- **Watch out:** Verify every Intuit endpoint, field and the `requestid` semantics against current Intuit documentation while implementing. Failures normalize to `{kind: 'transient'|'validation'|'auth'|'not_found', message}`; the client never retries — the queue job owns retry policy. Never log tokens or full invoice bodies containing family emails beyond what the audit event needs.
 
 ### Step 10a: Billing records and registration-fee reconciliation
-- **Files:** Modify `functions/index.js`.
-- **Add:** `createInvoiceRecord(...)` — one transaction that creates the `invoices` doc together with the `registrationFees` doc (or the `billedPeriods` docs), skipping any key that already exists; `reconcileEnrollmentBilling(enrollmentId)` — idempotent "ensure the student's fee for `schoolYear(class.startDate)` exists/invoiced, and move the enrollment to `active` if the fee is `paid`/`waived`". Called from `enrollStudentInternal` (admin path, best-effort, never throws), from `processClassBillingQueue` (for every `pending_payment` enrollment lacking a fee doc) and from `resolveRegistrationRequest`.
+- **Files:** Modify `functions/classStore.js`, `functions/index.js`.
+- **Add:** `classStore.createInvoiceRecord(...)` — one transaction that creates the `invoices` doc together with the `registrationFees` doc (or the `billedPeriods` docs) and audit events, skipping any key that already exists; `reconcileEnrollmentBilling(enrollmentId)` (index.js) — idempotent "ensure the fee for `schoolYear(class.startDate)` exists/invoiced, and apply `FEE_PAID`/`FEE_WAIVED` to the enrollment if the fee is already `paid`/`waived`". Called from `enrollStudentInternal` (admin path, best-effort, never throws), from `processClassBillingQueue` (every `pending_payment` enrollment lacking a fee doc) and from `resolveRegistrationRequest`.
 - **Concurrency-safety note:** `reconcileEnrollmentBilling` and the queue job can both reach the same enrollment. Safety comes from the deterministic `registrationFees/{studentId}__{schoolYear}` doc and `billedPeriods/{periodKey}` docs created *inside the same transaction as the invoice doc*; the second caller's transaction reads them and writes nothing. A scheduler double-fire is a no-op.
 - **Reuse:** `normalizeFamilyEmail`, `getFamilyRef`, `getAppTimezone`, claim-in-transaction style of `sendLeadWaiverReminders`.
-- **Watch out:** Fee tier comes from the class override, else `defaultRegistrationFeeTier`; if the tier id no longer exists in settings the invoice is `failed` with a clear `lastError`, not silently priced at 0.
+- **Watch out:** Fee tier comes from the class override, else `defaultRegistrationFeeTier`; if the tier id no longer exists the invoice is `failed` with a clear `lastError`, never silently priced at 0.
 
-### Step 10b: QuickBooks invoice sync state machine
-- **Files:** Modify `functions/index.js`.
-- **Add:** `syncInvoiceToQuickbooks(invoiceId)` — claim (`syncing` + `claimedAt`, TTL 120s) → `ensureQuickbooksCustomerForFamily(email, family.contactName, family.contactPhone)` (**from the family doc, never request data**) → `createQuickbooksInvoice` (requestid `{invoiceId}-{syncGeneration}`) → persist ids → check `EmailStatus`/send → mark `sent`. Transitions use `nextInvoiceStatus`. `created` invoices older than 15 min are re-sent (after an `EmailStatus` check) up to 5 `sendAttempts`, then `failed` + staff alert email. `retryClassInvoice` on a `failed` invoice increments `syncGeneration`.
-- **Reuse:** `ensureQuickbooksCustomerForFamily`, Step 9 helpers, `sendEmailViaResend`/`escapeHtml` for the failure alert.
-- **Watch out:** Process families sequentially (refresh-token contention). Transient (5xx/network) → leave `pending`; validation fault → `failed`.
+### Step 10b: QuickBooks invoice sync
+- **Files:** Modify `functions/index.js`, `functions/classStore.js`.
+- **Add:** `syncInvoiceToQuickbooks(invoiceId)` — every status change is `transitionInvoiceStatus` applied through `classStore`: CLAIM (`syncing`, `claimedAt`, TTL 120 s) → `ensureQuickbooksCustomerForFamily(email, family.contactName, family.contactPhone)` (**from the family doc, never request data**) → `client.createInvoice` (requestid `{invoiceId}-{syncGeneration}`) → persist ids → `client.getInvoiceStatuses` (`EmailStatus`) → `client.sendInvoice` if not already sent → `sent`. `created` invoices older than 15 min are re-sent (after the `EmailStatus` check) up to 5 `sendAttempts`, then `failed` plus a staff alert email. `retryClassInvoice` on a `failed` invoice applies `STAFF_RETRY` (`syncGeneration + 1`).
+- **Reuse:** `ensureQuickbooksCustomerForFamily`, Step 9 client, `sendEmailViaResend`/`escapeHtml` for the failure alert.
+- **Watch out:** Process families sequentially (refresh-token contention). `transient` → leave `pending`; `validation` → `failed`.
 
 ### Step 10c: Billing run, queue job, payment sync and callables
-- **Files:** Modify `functions/index.js`.
+- **Files:** Modify `functions/index.js`, `functions/classStore.js`.
 - **Add:**
-  - `runClassBillingInternal({dryRun, limit})` — loads billing-enabled `active` **and `dropped`-without-`billingSettledAt`** enrollments whose registration fee is `paid`/`waived`, computes due lines with `getDueLines`, groups by family, creates invoices, sets `billingSettledAt` on dropped enrollments with nothing left; processes at most `limit` invoices (default 40 for callables) and returns `{created, remaining}`.
-  - `syncClassInvoicePaymentsInternal()` — balances for `created`/`sent` invoices; `paid` marks the invoice and fee doc and activates that student's `pending_payment` enrollments (query `enrollments(studentId, status)`); `TotalAmt == 0` or an id missing from QuickBooks (confirmed by an individual GET returning not-found) → `void` and fee `void`.
-  - `processClassBillingQueue` (`onSchedule({schedule:'every 15 minutes', timeZone:'UTC', timeoutSeconds:300})`): reconcile pending registrations → sync pending/stale invoices → payment sync → send queued staff notification emails for `registrationRequests`/public enrollments (`staffNotifiedAt`). `runClassBillingDaily` (`onSchedule({schedule:'30 11 * * *', timeZone:'UTC', timeoutSeconds:540})`) runs `runClassBillingInternal` using "today" from `getAppTimezone`.
-  - Owner callables: `runClassBillingNow({dryRun})` (`timeoutSeconds: 300`), `listClassInvoices`, `retryClassInvoice`, `resendClassInvoice`, `refreshClassInvoiceStatuses`.
+  - `runClassBillingInternal({dryRun, todayStr, limit})` — loads billing-enabled `active` **and `dropped`-without-`billingSettledAt`** enrollments whose fee is `paid`/`waived`, runs `getDueLines`, groups by family, builds payloads with `buildQuickbooksInvoicePayload`, and either persists + syncs (real run) or returns the exact lines/payloads/requestIds/`blockedReason`s (dry run — **same code path, only the persistence boundary differs**); processes at most `limit` invoices (default 40 for callables), returns `{created, remaining}`; sets `billingSettledAt` on dropped enrollments with nothing left.
+  - `syncClassInvoicePaymentsInternal()` — statuses for `created`/`sent` invoices via the client; `paid` → `BALANCE_ZERO` on the invoice, fee `paid`, then `FEE_PAID` for that student's `pending_payment` enrollments (query `enrollments(studentId, status)`); `TotalAmt == 0` or an id missing in QuickBooks (confirmed by an individual GET returning `not_found`) → `VOIDED`/`MISSING_IN_QUICKBOOKS`.
+  - `processClassBillingQueue` (`onSchedule({schedule: 'every 15 minutes', timeZone: 'UTC', timeoutSeconds: 300})`): reconcile pending registrations → sync pending/stale invoices → payment sync → send queued staff notification emails (`staffNotifiedAt`). `runClassBillingDaily` (`onSchedule({schedule: '30 11 * * *', timeZone: 'UTC', timeoutSeconds: 540})`) runs `runClassBillingInternal` with "today" from `getAppTimezone`.
+  - Owner callables: `runClassBillingNow({dryRun})` (`timeoutSeconds: 300`), `listClassInvoices`, `retryClassInvoice`, `resendClassInvoice`, `refreshClassInvoiceStatuses`, `waiveRegistrationFee`, `listClassAuditEvents`.
 - **Reuse:** `onSchedule` pattern (`:5518`), `getAppTimezone`, `getAuthorizedOwner`.
-- **Watch out:** Pass raw class + enrollment into `getDueLines` — do not pre-compute amounts in handlers. `dryRun` performs no writes. Jobs no-op (log once) when `classBillingEnabled` is false or QuickBooks is disconnected. All emailed data goes through `escapeHtml`.
+- **Watch out:** Pass raw class + enrollment into `getDueLines` — handlers never pre-compute amounts. Jobs no-op (log once) when `classBillingEnabled` is false or QuickBooks is disconnected. All emailed data goes through `escapeHtml`.
 
 ### Step 11: Invoicing frontend (Layer 3)
 - **Files:** Create `src/services/classInvoicingService.js`, `src/components/invoices/AdminClassInvoicesTab.jsx`; modify `adminSections.js` (`{ id: 'class-invoices', label: 'Class Invoices', title: 'Class Invoices' }` after `classes`), `AdminPanel.jsx`.
 - **Reuse:** `FilterChips`, `Badge`, `Notice`, `useConfirm` ("Run billing now" confirmation shows the dry-run totals first).
-- **Watch out:** Show a persistent banner when `classBillingEnabled` is false or QuickBooks is disconnected, with a link to Settings, so an empty list is explained.
+- **Watch out:** Show a persistent banner when `classBillingEnabled` is false or QuickBooks is disconnected, with a link to Settings, so an empty list is explained. The dry-run result renders the exact lines, customer (existing/would-create), request id and every `blockedReason`; each invoice row has an *History* drawer (audit events with actor, QuickBooks request/invoice ids, retry count, last error).
 
-### Step 12: Layer-3 verification
-- **Files:** Extend `functions/test/classBilling.test.js` and `e2e/tests/classes.spec.js`.
-- **Covers:** unit tests for every timing combination, mid-month join proration, drop (including arrears tail after drop and flat/arrears not billed when dropped), cancelled sessions, DST boundary months, zero price, school-year boundary (fee year from class start), idempotent re-run (second `getDueLines` with billed keys returns none), `nextInvoiceStatus` transitions (including `created`→re-send and missing-in-QuickBooks→`void`), `buildQuickbooksInvoicePayload` (cents→dollars, `requestId` ≤ 50 chars, generation suffix), `recognizeStudentForFamily`; e2e for dry-run preview rendering and the disabled-billing banner. The Firestore claim/transaction code in `index.js` is *not* unit-tested; it is covered by review against the `ensureQuickbooksCustomerForFamily` pattern and by the manual first-live-invoice check.
-- **Watch out:** Do not hit live QuickBooks from tests. The first live invoice is a documented manual step in the PR (single test family, then void in QuickBooks).
+### Step 12: Billing verification (required before billing is turned on)
+- **Files:** Create `functions/test/integration/classStore.test.js` and extend the unit tests and `e2e/tests/classes.spec.js`.
+- **Test matrix** (U = pure unit, I = Firestore-emulator integration via `npm run test:integration`, E = Playwright):
+  1. Registration fee charged once per student per school year (U `getRegistrationFeeKey`, I two classes → one fee doc/invoice).
+  2. A second class in the same school year charges no second fee (I).
+  3. The same student in the next school year is charged again (U/I).
+  4. Class starting in September, registered in July → fee year from class start (U).
+  5. Monthly proration for a mid-month join; cancelled session inside a prorated month (U).
+  6. Drop stops future billing but bills earned arrears periods; `flat`/arrears not billed when dropped (U/I).
+  7. Cancelled sessions excluded; month-boundary and DST-week periods (U).
+  8. Waitlisted students never billed (U `getDueLines`/I).
+  9. A paid fee activates `pending_payment` enrollments, a waived fee does too, and a new enrollment with a paid fee is `active` immediately (I).
+  10. Failed QuickBooks create never marks an invoice `sent`; transient → `pending`, validation → `failed` (U `transitionInvoiceStatus` + `quickbooksClient` with fake `fetch`).
+  11. Duplicate scheduler run creates exactly one invoice (I: run `runClassBillingInternal` twice).
+  12. Race for the last seat never over-enrolls, including two classes in one submission (I: parallel `enrollStudent`).
+  13. Every allowed and every forbidden enrollment/invoice transition (U, exhaustive over the tables).
+  14. Public: unknown family → request only; known family + known student → enrollment only (billed later by the queue); typo'd student name → no student created; honeypot → nothing stored but the abuse row; 6th call from one IP limited (U `recognizeStudentForFamily`/I; E for the page).
+  15. `buildQuickbooksInvoicePayload`: cents→dollars, `requestId` ≤ 50 chars and generation suffix, `BillEmail`; `quickbooksClient`: always sends `requestid`, normalizes errors, times out (U).
+  16. Dry run returns the same lines/payloads a real run would persist (I: dry-run then real run, deep-equal).
+- **Watch out:** The integration tests need the Firestore emulator (`firebase.json` already configures it; Java and `firebase-tools` are installed here). If the emulator cannot start in a given environment they are skipped *loudly* and the PR must say so. Tests never hit live QuickBooks. The first live invoice is a documented manual step (single test family, then void in QuickBooks), or run against a sandbox deployment via `QUICKBOOKS_ENVIRONMENT=sandbox`.
 
 ### Step 13: Public registration backend (Layer 4)
 - **Files:** Modify `functions/index.js`.
 - **Add:** generic `assertTotalCallsRateLimitAllowed(key, scope, opts)` / `recordTotalCallsAttempt(key, scope, opts)` modelled on the `createAccount` limiter (`:487-531`, which is left untouched); refactor `createLead` into `createLeadRecord(...)` (same writes/cleanup/Mailchimp sync, no behaviour change; used only by the owner-gated conversion); `listOpenClasses` (public; `id, name, description, subject, grade range, schedule text, dates, price text, isFull` for `open` classes only — no instructor id, no capacity numbers, no PII); `submitRegistration` (public); owner callables `listRegistrationRequests`, `resolveRegistrationRequest` (`approve` → `findOrCreateStudentForLead` + `enrollStudentInternal` + reconcile; `convert` → `createLeadRecord`; `dismiss`).
-- **`submitRegistration` flow:** total-calls limiter (IP and normalized email) → validate/length-bound inputs (≤ 5 classes, name ≤ 100) → read `families/{email}` and the family's known student names (leads by `contactEmail`, `customerRates` by `parentEmail`) → **recognised** (family exists, name matches via `recognizeStudentForFamily`, enrollment not previously dropped): `enrollStudentInternal({source:'public', studentId})` per class → **otherwise**: write a `registrationRequests` doc (de-duplicated by email + student name + pending status) → return the uniform `{ ok: true }`. No QuickBooks, Resend or Mailchimp call occurs in this callable; `staffNotifiedAt: null` is picked up by `processClassBillingQueue`.
+- **`submitRegistration` flow:** honeypot check (a filled hidden field returns the uniform success and records only an abuse-log row) → total-calls limiter (IP and normalized email) → validate/length-bound inputs (≤ 5 classes, name ≤ 100) and normalize email/name → read `families/{email}` and the family's known student names (leads by `contactEmail`, `customerRates` by `parentEmail`) → **recognised** (family exists, name matches via `recognizeStudentForFamily`, enrollment not previously dropped): `enrollStudentInternal({source:'public', studentId})` per class (each class is its own seat-counter transaction, so a multi-class submission can be partially waitlisted but never over-fills) → **otherwise**: write a `registrationRequests` doc (de-duplicated by normalized email + normalized student name + pending status; stores raw input, normalized fields and a salted IP hash) → return the uniform `{ ok: true }`. No QuickBooks, Resend or Mailchimp call occurs in this callable; `staffNotifiedAt: null` is picked up by `processClassBillingQueue`.
 - **Reuse:** `normalizeFamilyEmail`, `isValidEmailFormat`, the length-bound style of `attachPaymentMethodByToken`, `findOrCreateStudentForLead` (owner path only).
 - **Watch out:** Never create `students`, `leads`, Mailchimp members or QuickBooks customers from this callable. `addedBy` strings on owner-resolved records use the resolving owner's id. A QuickBooks outage cannot affect registration because registration does not call QuickBooks.
 
@@ -366,7 +423,8 @@ Existing code that CAN be extended:
 ### Final Step: Lint + Build
 - Run `npm run lint` — must pass
 - Run `npm run build` — must pass
-- Run `cd functions && npm test` (`node --test test/*.test.js`) — must pass
+- Run `cd functions && npm test` (`node --test test/unit/*.test.js`) — must pass
+- Run `cd functions && npm run test:integration` (Firestore emulator) — must pass, or be reported as skipped with the reason
 - Run `npx playwright test e2e/tests/classes.spec.js e2e/tests/admin-panel.spec.js` where the backend supports it
 - Fix any issues and rerun until all pass
 
@@ -378,7 +436,15 @@ Existing code that CAN be extended:
 - [ ] Every new Firestore collection (`classes`, `enrollments` + `billedPeriods`, `registrationFees`, `invoices`, `registrationRequests`) has an explicit `allow read, write: if false` block in `firestore.rules`, and no client code reads/writes them directly (`grep -n "collection(db, '(classes|enrollments|invoices|registrationFees)'" src` returns nothing).
 - [ ] Every money value in new code is an integer number of cents; dollars appear only at the QuickBooks request boundary and in UI formatting; no `parseFloat` result is stored.
 - [ ] Zero-price classes: all amount checks use `!= null` / `=== 0` semantics (a free class creates no invoice lines and is not treated as "unpriced"); a `0` tier amount is valid.
-- [ ] Idempotency: unit tests prove `getDueLines` with already-billed keys returns nothing, `nextInvoiceStatus` has no path that re-creates a QuickBooks invoice, and `buildQuickbooksInvoicePayload` always emits a `requestId` ≤ 50 chars; by review, `registrationFees` doc id is `{studentId}__{schoolYear}` and the fee/`billedPeriods` docs are written in the same transaction as the invoice doc (grep `runTransaction` blocks in `createInvoiceRecord`).
+- [ ] Idempotency is test-proven: unit tests show `getDueLines` with already-billed keys returns nothing and `buildQuickbooksInvoicePayload` always emits a `requestId` ≤ 50 chars; the emulator integration test runs the billing job twice and asserts exactly one invoice, one fee doc and one `billedPeriods` doc per period; `registrationFees` doc id is `{studentId}__{schoolYear}` and `periodKey` is `{frequency}:{periodStart}:{periodEnd}`.
+- [ ] No status is mutated outside the state machines: grep shows every write of `enrollment.status`/`invoice.status` goes through `classStore` using the result of `transitionEnrollmentStatus`/`transitionInvoiceStatus`; both transition tables have exhaustive allowed/forbidden unit tests.
+- [ ] Capacity: `seatsTaken`/`waitlistCount` live on the class doc and are changed only inside the enrollment transaction; an integration test races two enrollments for the last seat and a two-class submission, and neither over-fills.
+- [ ] Dry run uses the same code path as the real run (one function, a single flag gating persistence) and returns lines, payloads, request ids, customer status and blocked reasons.
+- [ ] Audit trail: every enrollment status change, fee waive/activation override, billing toggle, invoice create/send/fail/paid/void/retry writes a `classAuditEvents` doc in the same transaction (or immediately after the QuickBooks call for external effects) carrying actor, QuickBooks request id and invoice id where applicable.
+- [ ] All Intuit invoice/item calls go through `quickbooksClient.js` (grep for `quickbooks.api.intuit.com`/`fetch(` in new invoicing code outside that module finds nothing); every call has a timeout and `requestid`; the module never retries internally.
+- [ ] `classBilling.js` and `classStates.js` contain no `Date.now`, `new Date(`, `DateTime.now` or Firebase imports (grep), and the timezone/DST/July-registration/cancelled-in-prorated-period cases are unit-tested.
+- [ ] Public registration has a honeypot, stores raw + normalized input and a salted IP hash, and the limiter keys on both IP and normalized email.
+- [ ] Staff controls exist and are reachable from the roster/invoices UI: dry-run preview, blocked reason, retry failed invoice, waive fee (reason), activate manually (reason), disable billing per enrollment, reinstate, history.
 - [ ] No-duplicate rules cover both scopes: same student re-enrolled in the **same** class (deterministic id returns the existing enrollment) and the same student in **different** classes (one registration fee per year, one invoice line per class/period).
 - [ ] Caller/helper boundary: invoice handlers pass raw class + enrollment + dates into `priceEnrollmentPeriod`/`getDueLines`; no handler pre-computes quantities or amounts before calling them.
 - [ ] Every new exported function/service/component has a named caller in this PR (service wrappers → tab components; `createLeadRecord` → `createLead` and `submitRegistration`; `reconcileEnrollmentBilling` → `enrollStudentInternal` and `runClassBillingInternal`); none is left unused.
@@ -391,7 +457,7 @@ Existing code that CAN be extended:
 - [ ] Every UI surface that triggers an enrollment mutation (drop, reinstate, promote, override, billing toggle) is the roster modal only, and each is gated for status (e.g. promote only on `waitlisted`; override only on `pending_payment`) — grep all components that import `enrollmentService`.
 - [ ] `classBillingEnabled` defaults to false in both `DEFAULT_SETTINGS` and the server read path, and `updateSettings` rejects enabling it without a QuickBooks connection.
 - [ ] `getValidQuickbooksAccessToken`, `ensureQuickbooksCustomerForFamily` and `createLead`'s observable behaviour are unchanged (diff review; existing `client-intake.spec.js` still passes).
-- [ ] `functions/classBilling.js` imports nothing from `firebase-*`, and `cd functions && npm test` (`node --test test/*.test.js`) passes covering every frequency × timing combination, proration, drop and arrears tail, cancelled dates, fee year from class start, and a DST-spanning month.
+- [ ] `cd functions && npm test` (`node --test test/unit/*.test.js`) passes covering every frequency × timing combination, proration, drop and arrears tail, cancelled dates, fee year from class start, and a DST-spanning month; `npm run test:integration` passes or is reported skipped with the reason.
 - [ ] Lifecycle completeness: no status value exists that no code path sets (`grep -rn "'completed'"` finds nothing); `dropped` is exited only via the reinstatement branch of `enrollStudentInternal`; a `paid`/`waived` fee activates a new enrollment without waiting for a payment event.
 - [ ] Every scheduled/long-running function sets an explicit `timeoutSeconds` and a per-run cap, and a run killed mid-way leaves only `pending`/`syncing`-with-TTL invoices that the next run reclaims.
 - [ ] `npm run lint` and `npm run build` pass; the new admin tabs and `/register` page render without horizontal scroll at 375px width (Playwright screenshot or viewport assertion).
@@ -410,9 +476,17 @@ Existing code that CAN be extended:
 - **F7** `dropped` terminal / dead `completed` → reinstatement branch; `completed` removed; public path never reinstates.
 - **F8** paid-fee activation gap and undefined school-year basis → fee year from class start; paid/waived fee activates immediately.
 - **F9** `node --test test/` fails on Node 22 → `node --test test/*.test.js`.
-- **F10** criteria not provable by planned tests → pure `nextInvoiceStatus`/`buildQuickbooksInvoicePayload` added and criteria reworded; Step 10 split into 10a/10b/10c.
+- **F10** criteria not provable by planned tests → pure `transitionInvoiceStatus`/`buildQuickbooksInvoicePayload` added and criteria reworded; Step 10 split into 10a/10b/10c.
 - **F11** timeout budget → explicit `timeoutSeconds` and caps.
 - **F12** redundant surface → `setClassStatus` folded into `updateClass`.
+
+**Round 2 — external review feedback (pre-execution), accepted and applied:**
+- Status contradiction (tuition "every `active` enrollment" vs dropped tail) → Layer 3 text and Step 10c explicitly select `active` + `dropped`-without-`billingSettledAt`.
+- Polling frequency conflict (15 min vs hourly) → one policy: the 15-minute queue job + manual refresh.
+- "Production-only QuickBooks" re-verified against this repo: both Intuit base URLs are hardcoded to production (`functions/index.js:86`, `:3082`); an opt-in `QUICKBOOKS_ENVIRONMENT` switch (default production) is added. (The reviewer's note that QuickBooks defaults to sandbox described a different workspace, not Kairos.)
+- Capacity/waitlist concurrency → seat counters on the class doc updated inside the enrollment transaction; emulator race tests.
+- Dry run → defined as the real computation path returning lines, payloads, request ids and blocked reasons.
+- Explicit state machines, pure `classStates.js`, `classStore.js` transactional module, `quickbooksClient.js` boundary, audit trail, honeypot/raw+normalized storage, staff controls and the 16-item test matrix adopted from the second review.
 
 ### Minor Notes from Challenger
 - LIMITED_AXIS: Intuit `requestid` replay semantics (same id, changed body), the exact `send` behaviour and the Item/Income-account assumption could not be verified offline. Step 9 requires verifying each against current Intuit documentation during implementation; the `syncGeneration` suffix is the defensive design for the replay case.
