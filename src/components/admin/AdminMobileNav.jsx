@@ -2,6 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { format, addDays } from 'date-fns';
 import { ADMIN_SECTIONS } from './adminSections';
 
+const srOnlyStyle = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap'
+};
+
 const fade = (side) => ({
   position: 'absolute',
   top: 0,
@@ -30,7 +39,7 @@ const chevron = {
 // period) and a horizontally scrollable strip of ALL sections. Fades with a
 // chevron on whichever edge has more content make the scroll discoverable;
 // the active tab is scrolled into view.
-const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack }) => {
+const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} }) => {
   const scrollRef = useRef(null);
   const [edges, setEdges] = useState({ left: false, right: false });
 
@@ -102,10 +111,26 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack }) => {
                   padding: '8px 16px', minHeight: '44px', borderRadius: '8px', border: 'none', fontSize: '14px',
                   fontWeight: active ? 700 : 500, fontFamily: 'inherit', cursor: 'pointer',
                   backgroundColor: active ? '#4e6b35' : '#f3f4f6', color: active ? 'white' : '#4b5563',
-                  whiteSpace: 'nowrap', flexShrink: 0, scrollSnapAlign: 'start'
+                  whiteSpace: 'nowrap', flexShrink: 0, scrollSnapAlign: 'start',
+                  display: 'inline-flex', alignItems: 'center', gap: '8px'
                 }}
               >
                 {section.label}
+                {badges[section.id] > 0 && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        fontSize: '12px', fontWeight: 700, padding: '1px 8px', borderRadius: '999px',
+                        backgroundColor: active ? 'rgba(255,255,255,0.25)' : '#e5e7eb',
+                        color: active ? 'white' : '#374151'
+                      }}
+                    >
+                      {badges[section.id]}
+                    </span>
+                    <span style={srOnlyStyle}>{` ${badges[section.id]} waiting`}</span>
+                  </>
+                )}
               </button>
             );
           })}

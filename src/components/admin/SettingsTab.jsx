@@ -7,6 +7,7 @@ import { getCurrentPayPeriod, addPayPeriodLength, formatInTimezone } from '../..
 import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
 import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
+import ClassBillingSettings from './ClassBillingSettings';
 
 const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
   try {
@@ -45,7 +46,7 @@ const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
 // so leaving the tab discards them — AdminPanel's requestTabChange confirms
 // first). `dirtyRef` is how AdminPanel's tab guard learns whether there is
 // anything to discard.
-const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onError, onSuccess }) => {
+const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onError, onSuccess, focusClassBilling = false }) => {
   const confirm = useConfirm();
   const { touch, btnSize } = useAdminLayout();
   const [ownerEmail, setOwnerEmail] = useState(settings?.ownerEmail || '');
@@ -60,6 +61,12 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
   const [connectingQuickbooks, setConnectingQuickbooks] = useState(false);
   const [backfillingPaymentRequests, setBackfillingPaymentRequests] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [classBillingDirty, setClassBillingDirty] = useState(false);
+  // "Open Settings" from the Invoices checklist sets #classes-invoicing (or the
+  // parent passes focusClassBilling): land on the Classes & invoicing card.
+  const [focusBilling] = useState(
+    () => focusClassBilling || (typeof window !== 'undefined' && window.location.hash === '#classes-invoicing')
+  );
   const [payPeriodStartDate, setPayPeriodStartDate] = useState(settings?.payPeriodStartDate || '2025-01-26');
   const [payPeriodLengthDays, setPayPeriodLengthDays] = useState(settings?.payPeriodLengthDays || 14);
 
@@ -73,9 +80,14 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
     || quickbooksClientSecret.trim() !== '';
 
   useEffect(() => {
-    dirtyRef.current = isDirty;
+    dirtyRef.current = isDirty || classBillingDirty;
     return () => { dirtyRef.current = false; };
-  }, [isDirty, dirtyRef]);
+  }, [isDirty, classBillingDirty, dirtyRef]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.location.hash !== '#classes-invoicing') return;
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  }, []);
 
   const addSubject = () => {
     const trimmed = newSubject.trim();
@@ -235,6 +247,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
   const qbConnectDisabled = connectingQuickbooks || !settings?.hasQuickbooksCredentials;
 
   return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
     <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
       <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
         <h2 style={cardHeaderTitleStyle}>Business and integrations</h2>
@@ -442,6 +455,8 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
           </Button>
         </div>
       </form>
+    </div>
+    <ClassBillingSettings user={user} onError={onError} onSuccess={onSuccess} onDirtyChange={setClassBillingDirty} focusOnMount={focusBilling} />
     </div>
   );
 };

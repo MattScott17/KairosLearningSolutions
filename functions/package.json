@@ -12,5 +12,9 @@
     "luxon": "^3.7.0",
     "react": "^19.3.0",
     "rrule": "^2.8.1"
+  },
+  "scripts": {
+    "test": "node --test test/unit/*.test.js",
+    "test:integration": "firebase emulators:exec --config test/firebase.integration.json --only firestore --project demo-kairos \"node --test --test-concurrency=1 test/integration/*.test.js\""
   }
 }

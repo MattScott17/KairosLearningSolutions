@@ -9,7 +9,24 @@ const NAV_CSS = `
 .admin-nav-item:not([aria-current="page"]):hover { background-color: rgba(255,255,255,0.14) !important; }
 .admin-nav-item:focus-visible, .admin-side-btn:focus-visible { outline: 2px solid #ffffff; outline-offset: -2px; }
 .admin-side-btn:hover { background-color: rgba(255,255,255,0.2) !important; }
+@media (max-height: 820px) {
+  .admin-clock-time { font-size: 32px !important; letter-spacing: -1px !important; }
+  .admin-clock-ampm { font-size: 18px !important; }
+  .admin-clock-period { margin-top: 4px !important; padding-top: 4px !important; }
+  .admin-nav { gap: 2px !important; margin: 8px 0 !important; padding: 8px 0 !important; }
+  .admin-nav-item { min-height: 38px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
+  .admin-side-btn { min-height: 40px !important; padding: 6px 16px !important; margin-bottom: 6px !important; }
+}
 `;
+
+const srOnlyStyle = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap'
+};
 
 const sideButtonStyle = {
   width: '100%',
@@ -34,7 +51,7 @@ const sideButtonStyle = {
 // middle (solid fill + left bar + aria-current on the active one), and
 // Client Intake / Back at the bottom. The clock ticks here so the rest of the
 // admin panel doesn't re-render every second.
-const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewClientIntake }) => {
+const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewClientIntake, badges = {} }) => {
   const [now, setNow] = useState(new Date());
 
   useEffect(() => {
@@ -64,14 +81,14 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewCl
           {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
         </div>
         <div style={{ marginTop: '4px', display: 'flex', alignItems: 'baseline' }}>
-          <span style={{ fontSize: '48px', fontWeight: 300, letterSpacing: '-2px' }}>
+          <span className="admin-clock-time" style={{ fontSize: '48px', fontWeight: 300, letterSpacing: '-2px' }}>
             {hour % 12 || 12}:{minute}
           </span>
-          <span style={{ fontSize: '24px', marginLeft: '8px', opacity: 0.8 }}>
+          <span className="admin-clock-ampm" style={{ fontSize: '24px', marginLeft: '8px', opacity: 0.8 }}>
             {hour >= 12 ? 'pm' : 'am'}
           </span>
         </div>
-        <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+        <div className="admin-clock-period" style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
           <div style={{ fontSize: '12px', opacity: 0.7, marginBottom: '4px' }}>Pay Period</div>
           <div style={{ fontSize: '16px', fontWeight: 500 }}>
             {format(payPeriod.start, 'MMM d')} - {format(addDays(payPeriod.end, -1), 'MMM d')}
@@ -80,6 +97,7 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewCl
       </div>
 
       <nav
+        className="admin-nav"
         aria-label="Admin sections"
         style={{
           flex: 1, minHeight: 0, overflowY: 'auto', margin: '12px 0',
@@ -110,10 +128,32 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewCl
                 borderRadius: '8px',
                 backgroundColor: active ? 'white' : 'transparent',
                 color: active ? '#3d5429' : 'white',
-                flexShrink: 0
+                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px'
               }}
             >
               {section.label}
+              {badges[section.id] > 0 && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      padding: '1px 8px',
+                      borderRadius: '999px',
+                      backgroundColor: active ? '#4e6b35' : 'white',
+                      color: active ? 'white' : '#3d5429'
+                    }}
+                  >
+                    {badges[section.id]}
+                  </span>
+                  <span style={srOnlyStyle}>{` ${badges[section.id]} waiting`}</span>
+                </>
+              )}
             </button>
           );
         })}

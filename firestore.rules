@@ -229,5 +229,37 @@ service cloud.firestore {
       allow read: if true;
       allow write: if false;
     }
+
+    // Class enrollment and invoicing. These hold family contact details,
+    // what each family was billed, and the audit trail, so — like families
+    // and leads above — they are reachable only through the owner-gated and
+    // rate-limited Cloud Functions (createClass, enrollStudent,
+    // runClassBillingNow, submitRegistration, ...), never a direct client
+    // read or write. Deploy these rules BEFORE the functions that write the
+    // collections.
+    match /classes/{classId} {
+      allow read, write: if false;
+    }
+
+    // Includes the billedPeriods subcollection (idempotency markers).
+    match /enrollments/{enrollmentId}/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /registrationFees/{feeKey} {
+      allow read, write: if false;
+    }
+
+    match /invoices/{invoiceId} {
+      allow read, write: if false;
+    }
+
+    match /classAuditEvents/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /registrationRequests/{requestId} {
+      allow read, write: if false;
+    }
   }
 }

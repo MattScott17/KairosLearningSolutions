@@ -11,6 +11,13 @@ const { defineSecret } = require('firebase-functions/params');
 const { DateTime } = require('luxon');
 const { RRule } = require('rrule');
 const crypto = require('crypto');
+const classBilling = require('./classBilling');
+const classStates = require('./classStates');
+const classViews = require('./classViews');
+const money = require('./money');
+const { createClassStore, StoreError } = require('./classStore');
+const { createBillingEngine } = require('./classBillingEngine');
+const { createQuickbooksInvoiceClient, QuickbooksError } = require('./quickbooksClient');
 
 admin.initializeApp();
 const db = getFirestore();
@@ -84,6 +91,16 @@ const QUICKBOOKS_OAUTH_CALLBACK_URL = 'https://us-central1-kairostimetracker.clo
 const QUICKBOOKS_AUTH_BASE_URL = 'https://appcenter.intuit.com/connect/oauth2';
 const QUICKBOOKS_TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
 const QUICKBOOKS_API_BASE_URL = 'https://quickbooks.api.intuit.com';
+const QUICKBOOKS_SANDBOX_API_BASE_URL = 'https://sandbox-quickbooks.api.intuit.com';
+// Unset (every existing deployment) means production. A separate dev
+// project can set QUICKBOOKS_ENVIRONMENT=sandbox in functions/.env to
+// exercise the invoice path against Intuit's sandbox company. A plain
+// environment variable, deliberately NOT defineString(): a declared param
+// makes `firebase deploy` and the emulator prompt for a value.
+const isQuickbooksSandbox = () => process.env.QUICKBOOKS_ENVIRONMENT === 'sandbox';
+const getQuickbooksApiBaseUrl = () => (
+  isQuickbooksSandbox() ? QUICKBOOKS_SANDBOX_API_BASE_URL : QUICKBOOKS_API_BASE_URL
+);
 const QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS = 120;
 const QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS = 30;
 // A family's transient 'attaching' payment claim older than this is from an
@@ -390,7 +407,8 @@ const sanitizeRateLimitKey = (key) => String(key || 'unknown').replace(/[^a-zA-Z
 // email-accepting callables — six copies of the same validator with no
 // signal if one was ever tweaked (e.g. to allow a "+" alias) while the
 // other five silently diverged.
-const isValidEmailFormat = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+// "/" is excluded: addresses become Firestore document ids.
+const isValidEmailFormat = (email) => /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email);
 
 // Same duplication, for the 4-digit PIN format check.
 const isValidPinFormat = (pin) => /^\d{4}$/.test(pin);
@@ -2567,12 +2585,41 @@ const SETTINGS_EDITABLE_VALIDATORS = {
   payPeriodLengthDays: (v) => Number.isInteger(v) && v >= 1 && v <= 366,
   timezone: (v) => typeof v === 'string' && DateTime.now().setZone(v).isValid,
   tutorSubjects: (v) => Array.isArray(v) && v.length <= 200
-    && v.every((subject) => typeof subject === 'string' && subject.trim() && subject.length <= 100)
+    && v.every((subject) => typeof subject === 'string' && subject.trim() && subject.length <= 100),
+  // Class invoicing (see the "Classes" section at the bottom of this file).
+  // registrationFeeTiers arrives as [{id, label, amount: '75.00'}] and is
+  // stored as integer cents (see parseRegistrationFeeTiers).
+  registrationFeeTiers: (v) => parseRegistrationFeeTiers(v) !== null,
+  defaultRegistrationFeeTier: (v) => typeof v === 'string' && /^[a-z0-9_-]{1,30}$/.test(v),
+  schoolYearStartMonth: (v) => Number.isInteger(v) && v >= 1 && v <= 12,
+  invoiceLeadDays: (v) => Number.isInteger(v) && v >= 0 && v <= 14,
+  classBillingEnabled: (v) => typeof v === 'boolean'
+};
+
+// [{id, label, amount}] → [{id, label, amountCents}], or null when the shape
+// or any amount is invalid. Amounts go through money.js (no clamping).
+const parseRegistrationFeeTiers = (value) => {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 6) return null;
+  const seen = new Set();
+  const tiers = [];
+  for (const tier of value) {
+    if (!tier || typeof tier.id !== 'string' || !/^[a-z0-9_-]{1,30}$/.test(tier.id) || seen.has(tier.id)) return null;
+    if (typeof tier.label !== 'string' || !tier.label.trim() || tier.label.length > 60) return null;
+    let amountCents;
+    try {
+      amountCents = money.parseDollarsToCents(tier.amount, { label: 'Registration fee' });
+    } catch {
+      return null;
+    }
+    seen.add(tier.id);
+    tiers.push({ id: tier.id, label: tier.label.trim(), amountCents });
+  }
+  return tiers;
 };
 
 exports.updateSettings = onCall(async (request) => {
   const { settings, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
     throw new HttpsError('invalid-argument', 'settings is required.');
@@ -2587,13 +2634,62 @@ exports.updateSettings = onCall(async (request) => {
     if (!validate(value)) {
       throw new HttpsError('invalid-argument', `Invalid value for ${key}.`);
     }
-    update[key] = typeof value === 'string' && key !== 'leadPhoneScript' ? value.trim() : value;
+    if (key === 'registrationFeeTiers') {
+      update[key] = parseRegistrationFeeTiers(value);
+    } else {
+      update[key] = typeof value === 'string' && key !== 'leadPhoneScript' ? value.trim() : value;
+    }
   }
   if (Object.keys(update).length === 0) {
     throw new HttpsError('invalid-argument', 'No settings to update.');
   }
 
+  const touchesClassBilling = ['registrationFeeTiers', 'defaultRegistrationFeeTier', 'classBillingEnabled']
+    .some((key) => key in update);
+  if (touchesClassBilling) {
+    const existingSnap = await getSettingsRef().get();
+    const existing = existingSnap.exists ? existingSnap.data() : {};
+    const merged = classBilling.normalizeBillingSettings({ ...existing, ...update });
+    // The default must be a real, explicitly chosen level — not whatever the
+    // normalizer would silently fall back to when the old one is removed.
+    const wantedDefault = update.defaultRegistrationFeeTier || existing.defaultRegistrationFeeTier;
+    if (wantedDefault && !merged.registrationFeeTiers.some((tier) => tier.id === wantedDefault)) {
+      throw new HttpsError('invalid-argument', 'Choose a default registration fee level from the fee levels you saved.');
+    }
+    if (update.classBillingEnabled === true && existing.hasQuickbooksConnection !== true) {
+      throw new HttpsError('failed-precondition', 'Connect QuickBooks before turning on invoicing.');
+    }
+    if (update.classBillingEnabled === true && !merged.tiersConfigured) {
+      throw new HttpsError('failed-precondition', 'Save your registration fee levels before turning on invoicing.');
+    }
+    if ('registrationFeeTiers' in update) {
+      // A fee level that a live class still points at cannot be removed:
+      // its students would be stuck waiting for a fee that can't be priced.
+      const keptIds = new Set(update.registrationFeeTiers.map((tier) => tier.id));
+      const inUse = (await classStore.listClasses()).find((cls) => (
+        cls.registrationFeeTier && !keptIds.has(cls.registrationFeeTier)
+      ));
+      if (inUse) {
+        throw new HttpsError('failed-precondition', `The fee level used by "${inUse.name}" can't be removed. Change that class first.`);
+      }
+    }
+  }
+  if ('schoolYearStartMonth' in update) {
+    const existingSnap = await getSettingsRef().get();
+    // Compare against the EFFECTIVE month (the default when never saved).
+    const current = classBilling.normalizeBillingSettings(existingSnap.exists ? existingSnap.data() : {}).schoolYearStartMonth;
+    if (current !== update.schoolYearStartMonth && (await classStore.hasSchoolYearData())) {
+      throw new HttpsError('failed-precondition', 'The school year start month can\'t change once registration fees exist, or families could be charged twice.');
+    }
+  }
+
   await getSettingsRef().set(update, { merge: true });
+  if ('classBillingEnabled' in update) {
+    await classStore.appendAuditEvent({
+      actor: `owner:${owner.id}`,
+      type: update.classBillingEnabled ? 'billing_enabled' : 'billing_disabled'
+    });
+  }
   return { success: true };
 });
 
@@ -2939,7 +3035,7 @@ const normalizeFamilyEmail = (email) => String(email || '').trim().toLowerCase()
 const getFamilyRef = (email) => db.collection(FAMILIES_COLLECTION).doc(normalizeFamilyEmail(email));
 
 const createQuickbooksCustomer = async (accessToken, realmId, displayName, contactEmail, contactPhone) => {
-  const response = await fetch(`${QUICKBOOKS_API_BASE_URL}/v3/company/${realmId}/customer?minorversion=65`, {
+  const response = await fetch(`${getQuickbooksApiBaseUrl()}/v3/company/${realmId}/customer?minorversion=65`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -2950,7 +3046,8 @@ const createQuickbooksCustomer = async (accessToken, realmId, displayName, conta
       DisplayName: displayName,
       PrimaryEmailAddr: contactEmail ? { Address: contactEmail } : undefined,
       PrimaryPhone: contactPhone ? { FreeFormNumber: contactPhone } : undefined
-    })
+    }),
+    signal: AbortSignal.timeout(20000)
   });
 
   if (!response.ok) {
@@ -2958,6 +3055,7 @@ const createQuickbooksCustomer = async (accessToken, realmId, displayName, conta
     const isDuplicateName = errorBody.includes('Duplicate Name Exists');
     const error = new Error(`QuickBooks customer creation failed: ${errorBody}`);
     error.isDuplicateName = isDuplicateName;
+    error.status = response.status;
     throw error;
   }
 
@@ -3080,6 +3178,10 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
 };
 
 const QUICKBOOKS_PAYMENTS_API_BASE_URL = 'https://api.intuit.com';
+const QUICKBOOKS_SANDBOX_PAYMENTS_API_BASE_URL = 'https://sandbox.api.intuit.com';
+const getQuickbooksPaymentsApiBaseUrl = () => (
+  isQuickbooksSandbox() ? QUICKBOOKS_SANDBOX_PAYMENTS_API_BASE_URL : QUICKBOOKS_PAYMENTS_API_BASE_URL
+);
 
 // Attaches an already-tokenized card or bank account (from Intuit's Web
 // Payments SDK, run client-side on either the public payment page or the
@@ -3116,7 +3218,7 @@ const QUICKBOOKS_PAYMENTS_API_BASE_URL = 'https://api.intuit.com';
 // not a broken attach.
 const listQuickbooksPaymentMethods = async (customerId, type, accessToken) => {
   const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
-  const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
+  const response = await fetch(`${getQuickbooksPaymentsApiBaseUrl()}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
     method: 'GET',
     headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }
   });
@@ -3132,7 +3234,7 @@ const listQuickbooksPaymentMethods = async (customerId, type, accessToken) => {
 
 const deleteQuickbooksPaymentMethod = async (customerId, type, methodId, accessToken) => {
   const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
-  const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}/${methodId}`, {
+  const response = await fetch(`${getQuickbooksPaymentsApiBaseUrl()}/quickbooks/v4/customers/${customerId}/${endpointPath}/${methodId}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }
   });
@@ -3167,7 +3269,7 @@ const attachPaymentMethodToQuickbooksCustomer = async (customerId, intuitToken, 
     console.error(`Non-blocking: failed to list existing QuickBooks ${endpointPath} for customer ${customerId}, skipping cleanup:`, listError);
   }
 
-  const response = await fetch(`${QUICKBOOKS_PAYMENTS_API_BASE_URL}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
+  const response = await fetch(`${getQuickbooksPaymentsApiBaseUrl()}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -4391,7 +4493,9 @@ exports.listLeads = onCall(async (request) => {
 // students that predate this field) and backfills the DOB once known.
 const MAX_STUDENT_SLUG_ATTEMPTS = 20;
 
-const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId }) => {
+// `neverMerge` always creates a separate record (suffixing the id), for staff
+// who have confirmed this is a different child with the same name.
+const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId, neverMerge = false }) => {
   const trimmedName = String(studentName || '').trim();
   const trimmedDob = String(studentDob || '').trim();
   const lastSpaceIdx = trimmedName.lastIndexOf(' ');
@@ -4400,7 +4504,8 @@ const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId }) 
   // Never a trailing space/dash for a single-word name, unlike a bare
   // `${firstName} ${lastName}` template would produce.
   const fullName = lastName ? `${firstName} ${lastName}`.trim() : firstName;
-  const baseSlug = fullName.toLowerCase().replace(/\s+/g, '-');
+  // A "/" would split the document path.
+  const baseSlug = fullName.toLowerCase().replace(/\s+/g, '-').replace(/\//g, '-');
 
   return db.runTransaction(async (transaction) => {
     for (let suffix = 0; suffix < MAX_STUDENT_SLUG_ATTEMPTS; suffix += 1) {
@@ -4426,7 +4531,7 @@ const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId }) 
       }
 
       const candidateData = candidateSnap.data();
-      if (candidateData.isActive) {
+      if (candidateData.isActive && !neverMerge) {
         const candidateDob = String(candidateData.dob || '').trim();
         if (!candidateDob || !trimmedDob || candidateDob === trimmedDob) {
           if (!candidateDob && trimmedDob) {
@@ -4516,6 +4621,100 @@ const syncLeadToMailchimp = async (leadId, lead) => {
   }
 };
 
+// The shared "create a lead + its linked student + Mailchimp sync" write used
+// by createLead (staff phone intake) and by resolveRegistrationRequest (a
+// staff member converting an online registration request). Inputs are
+// already validated by the caller. `extraFields` lets a caller stamp extra
+// provenance fields (e.g. source) onto the lead without changing the shape
+// createLead has always produced.
+const createLeadRecord = async ({
+  trimmedContactName, trimmedContactEmail, trimmedStudentName, trimmedSubject,
+  contactPhone, studentDob, studentGrade, reason, availability, notes,
+  tentativeTutor, tentativeAt, ownerId, extraFields = {}, skipMailchimp = false
+}) => {
+  const trimmedStudentDob = String(studentDob || '').trim();
+
+  // Every lead now always gets a linked student record at creation — the
+  // separate "Add to System Only" action is gone, since there's nothing
+  // left for it to do.
+  const { studentId: linkedStudentId, wasCreated: studentWasCreated } = await findOrCreateStudentForLead({
+    studentName: trimmedStudentName,
+    studentDob: trimmedStudentDob,
+    ownerId
+  });
+
+  const now = new Date().toISOString();
+  const lead = {
+    contactName: trimmedContactName,
+    contactPhone: String(contactPhone || '').trim(),
+    contactEmail: trimmedContactEmail,
+    studentName: trimmedStudentName,
+    studentDob: trimmedStudentDob,
+    studentGrade: String(studentGrade || '').trim(),
+    subject: trimmedSubject,
+    reason: String(reason || '').trim(),
+    availability: String(availability || '').trim(),
+    notes: String(notes || '').trim(),
+    status: 'new',
+    mailingListStatus: 'not_synced',
+    createdAt: now,
+    createdBy: ownerId,
+    waiverSentAt: null,
+    reminderCount: 0,
+    lastReminderAt: null,
+    scheduledTutor: null,
+    scheduledTutorId: null,
+    scheduledTutorEmail: null,
+    scheduledAt: null,
+    firstSessionNotifiedAt: null,
+    tourAt: null,
+    lostAt: null,
+    lostReason: null,
+    canceledAt: null,
+    cancelReason: null,
+    waiverSigned: false,
+    waiverSignedAt: null,
+    waiverSignToken: null,
+    waiverSignTokenExpiresAt: null,
+    addedToSystemAt: now,
+    linkedStudentId,
+    tentativeTutor: String(tentativeTutor || '').trim() || null,
+    tentativeAt: String(tentativeAt || '').trim() || null,
+    confirmedAt: null,
+    cancelReminderSentAt: null,
+    ...extraFields
+  };
+
+  let docRef;
+  try {
+    docRef = await db.collection(LEADS_COLLECTION).add(lead);
+  } catch (error) {
+    // The student record above is already committed by this point (a
+    // separate transaction, not atomic with this write — combining them
+    // would span two collections in one transaction while only reading
+    // one, which gives no real compare-and-swap protection, per this
+    // file's established reasoning elsewhere). If a brand-new student was
+    // just created and the lead itself then failed to write, clean it up
+    // rather than leaving an orphaned PII record with no lead ever
+    // pointing to it. Only ever deletes a student THIS call created —
+    // never one it merely reused.
+    if (studentWasCreated) {
+      await db.collection(STUDENTS_COLLECTION).doc(linkedStudentId).delete().catch((cleanupError) => {
+        console.error(`Failed to clean up orphaned student ${linkedStudentId} after lead creation failure:`, cleanupError);
+      });
+    }
+    throw error;
+  }
+
+  // Never subscribe an address nobody verified: leads converted from an
+  // online registration carry an email a stranger typed into a public form.
+  if (!skipMailchimp) {
+    await syncLeadToMailchimp(docRef.id, lead);
+  }
+
+  return { id: docRef.id, ...lead };
+};
+
 exports.createLead = onCall(async (request) => {
   const {
     contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
@@ -4555,82 +4754,11 @@ exports.createLead = onCall(async (request) => {
     }
   }
 
-  const trimmedStudentDob = String(studentDob || '').trim();
-
-  // Every lead now always gets a linked student record at creation — the
-  // separate "Add to System Only" action is gone, since there's nothing
-  // left for it to do.
-  const { studentId: linkedStudentId, wasCreated: studentWasCreated } = await findOrCreateStudentForLead({
-    studentName: trimmedStudentName,
-    studentDob: trimmedStudentDob,
-    ownerId: owner.id
+  return createLeadRecord({
+    trimmedContactName, trimmedContactEmail, trimmedStudentName, trimmedSubject,
+    contactPhone, studentDob, studentGrade, reason, availability, notes,
+    tentativeTutor, tentativeAt, ownerId: owner.id
   });
-
-  const now = new Date().toISOString();
-  const lead = {
-    contactName: trimmedContactName,
-    contactPhone: String(contactPhone || '').trim(),
-    contactEmail: trimmedContactEmail,
-    studentName: trimmedStudentName,
-    studentDob: trimmedStudentDob,
-    studentGrade: String(studentGrade || '').trim(),
-    subject: trimmedSubject,
-    reason: String(reason || '').trim(),
-    availability: String(availability || '').trim(),
-    notes: String(notes || '').trim(),
-    status: 'new',
-    mailingListStatus: 'not_synced',
-    createdAt: now,
-    createdBy: owner.id,
-    waiverSentAt: null,
-    reminderCount: 0,
-    lastReminderAt: null,
-    scheduledTutor: null,
-    scheduledTutorId: null,
-    scheduledTutorEmail: null,
-    scheduledAt: null,
-    firstSessionNotifiedAt: null,
-    tourAt: null,
-    lostAt: null,
-    lostReason: null,
-    canceledAt: null,
-    cancelReason: null,
-    waiverSigned: false,
-    waiverSignedAt: null,
-    waiverSignToken: null,
-    waiverSignTokenExpiresAt: null,
-    addedToSystemAt: now,
-    linkedStudentId,
-    tentativeTutor: String(tentativeTutor || '').trim() || null,
-    tentativeAt: String(tentativeAt || '').trim() || null,
-    confirmedAt: null,
-    cancelReminderSentAt: null
-  };
-
-  let docRef;
-  try {
-    docRef = await db.collection(LEADS_COLLECTION).add(lead);
-  } catch (error) {
-    // The student record above is already committed by this point (a
-    // separate transaction, not atomic with this write — combining them
-    // would span two collections in one transaction while only reading
-    // one, which gives no real compare-and-swap protection, per this
-    // file's established reasoning elsewhere). If a brand-new student was
-    // just created and the lead itself then failed to write, clean it up
-    // rather than leaving an orphaned PII record with no lead ever
-    // pointing to it. Only ever deletes a student THIS call created —
-    // never one it merely reused.
-    if (studentWasCreated) {
-      await db.collection(STUDENTS_COLLECTION).doc(linkedStudentId).delete().catch((cleanupError) => {
-        console.error(`Failed to clean up orphaned student ${linkedStudentId} after lead creation failure:`, cleanupError);
-      });
-    }
-    throw error;
-  }
-
-  await syncLeadToMailchimp(docRef.id, lead);
-
-  return { id: docRef.id, ...lead };
 });
 
 // Owner-only. Corrects intake data entered wrong on the call (misheard
@@ -5729,3 +5857,1122 @@ exports.sendConfirmedSessionEscalation = onSchedule(
   }
 );
 
+// ===========================================================================
+// Classes, enrollment and QuickBooks class invoicing
+//
+// Thin callables and jobs over: classBilling.js (pure billing math),
+// classStates.js (state machines), classStore.js (transactional Firestore
+// access), classBillingEngine.js (invoicing orchestration),
+// quickbooksClient.js (the only QuickBooks invoice/item client) and
+// classViews.js (everything returned to the client). Money is integer cents
+// and only goes through money.js; the client does no money arithmetic.
+// ===========================================================================
+
+const classStore = createClassStore({ db });
+
+const CLASS_RATE_LIMITS = {
+  listOpenClasses: { windowMs: 10 * 60 * 1000, max: 60, lockoutMs: 5 * 60 * 1000 },
+  registrationByIp: { windowMs: 10 * 60 * 1000, max: 5, lockoutMs: 10 * 60 * 1000 },
+  registrationByEmail: { windowMs: 60 * 60 * 1000, max: 6, lockoutMs: 60 * 60 * 1000 }
+};
+
+// A plain "total calls in a window" limiter, counting successes too. The
+// PIN-attempt helpers above only throttle FAILED attempts (a success refunds
+// its reservation), which is no defence for a tokenless public write like
+// online registration; this is the same shape as the createAccount limiter.
+const consumeTotalCallsAllowance = async (baseKey, scope, { windowMs, max, lockoutMs }) => {
+  if (!baseKey) return;
+  const ref = db.collection(PIN_ATTEMPTS_COLLECTION).doc(sanitizeRateLimitKey(`${baseKey}:${scope}`));
+  await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(ref);
+    const now = Date.now();
+    const state = snap.exists ? snap.data() : { count: 0, windowStart: 0, lockedUntil: 0 };
+    if (state.lockedUntil && state.lockedUntil > now) {
+      throw new HttpsError('resource-exhausted', `Too many registrations were submitted recently. Please wait ${formatWaitDuration(state.lockedUntil - now)} and try again, or call the office.`);
+    }
+    const inWindow = state.windowStart && now - state.windowStart < windowMs;
+    const windowStart = inWindow ? state.windowStart : now;
+    const count = (inWindow ? state.count || 0 : 0) + 1;
+    transaction.set(ref, { count, windowStart, lockedUntil: count >= max ? now + lockoutMs : 0, updatedAt: now });
+  });
+};
+
+const classToHttpsError = (error) => {
+  if (error instanceof HttpsError) return error;
+  if (error instanceof StoreError) {
+    const codes = {
+      not_found: 'not-found',
+      precondition: 'failed-precondition',
+      conflict: 'failed-precondition',
+      invalid: 'invalid-argument'
+    };
+    return new HttpsError(codes[error.code] || 'internal', error.message);
+  }
+  if (error instanceof money.MoneyError) return new HttpsError('invalid-argument', error.message);
+  if (error instanceof QuickbooksError) {
+    if (error.kind === 'transient') return new HttpsError('unavailable', 'QuickBooks is not responding right now. Please try again in a few minutes.');
+    if (error.kind === 'auth') return new HttpsError('failed-precondition', 'QuickBooks needs to be reconnected in Settings.');
+    return new HttpsError('failed-precondition', error.message);
+  }
+  if (error instanceof classStates.InvalidTransition) return new HttpsError('failed-precondition', error.message);
+  return error;
+};
+
+// onCall wrapper: authenticated-owner callables share one error mapping.
+const classCallable = (handler, options = {}) => onCall(options, async (request) => {
+  try {
+    return await handler(request);
+  } catch (error) {
+    throw classToHttpsError(error);
+  }
+});
+
+const requireClassOwner = async (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  const owner = await getAuthorizedOwner({
+    adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request)
+  });
+  return { owner, actor: `owner:${owner.id}` };
+};
+
+// An id the client sent that will be used as a Firestore document id: no
+// slashes, no path tricks, bounded.
+// A Firestore document id. Student ids are name slugs, so apostrophes,
+// accents and commas are ordinary; only what Firestore itself rejects (or the
+// app reserves for its composite ids) is refused.
+const requiredId = (value, label) => {
+  const text = String(value || '').trim();
+  // eslint-disable-next-line no-control-regex
+  const invalid = !text || text.length > 200 || /[/\u0000-\u001f\u007f]/.test(text)
+    || text === '.' || text === '..' || /^__.*__$/.test(text)
+    // Composite ids are "<classId>__<studentId>", so the parts must not hold "__".
+    || ((label === 'studentId' || label === 'classId') && text.includes('__'));
+  if (invalid) {
+    throw new HttpsError('invalid-argument', `${label} is not valid.`);
+  }
+  return text;
+};
+
+const loadClassSettings = async () => {
+  const snap = await getSettingsRef().get();
+  const raw = snap.exists ? snap.data() : {};
+  const subjects = Array.isArray(raw.tutorSubjects) && raw.tutorSubjects.length > 0 ? raw.tutorSubjects : DEFAULT_TUTOR_SUBJECTS;
+  return {
+    raw,
+    billing: { ...classBilling.normalizeBillingSettings(raw), timezone: resolveAppTimezone(raw) },
+    tutorSubjects: subjects,
+    quickbooksConnected: raw.hasQuickbooksConnection === true
+  };
+};
+
+const getTodayStr = (timezone) => DateTime.now().setZone(timezone).toISODate();
+
+// --- QuickBooks wiring for the billing engine -------------------------------
+
+// The QuickBooks customer for a family — always created from OUR family
+// record's name/phone, never from request data.
+const ensureClassFamilyCustomer = async (email) => {
+  const snap = await getFamilyRef(email).get();
+  const family = snap.exists ? snap.data() : {};
+  try {
+    // A family with no name on file (enrolled while invoicing was off) is
+    // known to QuickBooks by their email address rather than left stuck.
+    return await ensureQuickbooksCustomerForFamily(
+      normalizeFamilyEmail(email), family.contactName || normalizeFamilyEmail(email), family.contactPhone || ''
+    );
+  } catch (error) {
+    if (error instanceof QuickbooksError) throw error;
+    // Say what kind of failure this was, so the billing engine can retry an
+    // outage but stop on a rejection that retrying cannot fix.
+    const status = Number(error && error.status);
+    if (status === 401 || status === 403) throw new QuickbooksError('auth', 'QuickBooks needs to be reconnected.', { status });
+    if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+      throw new QuickbooksError('validation', 'QuickBooks would not create a customer for this family — check their name and email.', { status });
+    }
+    const refused = error && (error.code === 'failed-precondition' || error.code === 'unauthenticated');
+    throw new QuickbooksError(refused ? 'auth' : 'transient', refused
+      ? 'QuickBooks needs to be reconnected.'
+      : `QuickBooks could not be reached: ${error && error.message}`);
+  }
+};
+
+const buildClassBillingEngine = () => {
+  const quickbooks = createQuickbooksInvoiceClient({
+    getAccessToken: getValidQuickbooksAccessToken,
+    baseUrl: getQuickbooksApiBaseUrl()
+  });
+
+  // Item ids are cached in secureSettings; QuickBooks remains the source of
+  // truth (ensureItem re-resolves by name when missing).
+  // Cached per QuickBooks company: ids from a previously connected company
+  // are ignored, and a stale cache can be dropped (invalidateItemIds).
+  const getItemIds = async () => {
+    const { realmId } = await getValidQuickbooksAccessToken();
+    const secureSnap = await getSecureSettingsRef().get();
+    const cached = (secureSnap.exists && secureSnap.data().quickbooksItemIds) || {};
+    if (cached.realmId === realmId && cached.tuition && cached.registration) {
+      return { tuition: cached.tuition, registration: cached.registration };
+    }
+    const itemIds = {
+      tuition: await quickbooks.ensureItem('Class Tuition'),
+      registration: await quickbooks.ensureItem('Registration Fee')
+    };
+    await getSecureSettingsRef().set({ quickbooksItemIds: { realmId, ...itemIds } }, { merge: true });
+    return itemIds;
+  };
+  const invalidateItemIds = async () => {
+    await getSecureSettingsRef().set({ quickbooksItemIds: FieldValue.delete() }, { merge: true });
+  };
+  // The stored QuickBooks customer id was rejected (customer deleted/merged,
+  // or the app was reconnected to a different company): forget it so the
+  // next attempt creates/finds the customer again.
+  const invalidateCustomer = async (email) => {
+    await getFamilyRef(email).set({ quickbooksCustomerId: FieldValue.delete() }, { merge: true });
+    await classStore.appendAuditEvent({
+      actor: 'job:billing', type: 'quickbooks_customer_reset', detail: { email: normalizeFamilyEmail(email) }
+    });
+  };
+
+  return createBillingEngine({
+    store: classStore,
+    quickbooks,
+    getSettings: async () => (await loadClassSettings()).raw,
+    isQuickbooksConnected: async () => (await loadClassSettings()).quickbooksConnected,
+    ensureCustomer: ensureClassFamilyCustomer,
+    getItemIds,
+    invalidateItemIds,
+    invalidateCustomer,
+    getRealmId: async () => (await getValidQuickbooksAccessToken()).realmId,
+    getToday: getTodayStr,
+    log: (...args) => console.warn('[class-billing]', ...args)
+  });
+};
+
+// Enrollment never fails because billing did: the enrollment is already
+// committed, and the 15-minute queue will pick up anything this misses.
+const reconcileBestEffort = async (enrollmentId, actor) => {
+  try {
+    await buildClassBillingEngine().reconcileEnrollmentBilling(enrollmentId, { actor });
+  } catch (error) {
+    console.error(`Registration fee reconciliation failed for ${enrollmentId}:`, error);
+  }
+};
+
+// --- Classes -----------------------------------------------------------------
+
+const prepareClassValue = async (input) => {
+  const { tutorSubjects, billing } = await loadClassSettings();
+  const result = classBilling.validateClassInput(input, {
+    allowedSubjects: tutorSubjects,
+    roomIds: Array.from(BOOKABLE_ROOM_IDS),
+    gradeLevels: GRADE_LEVELS,
+    tierIds: billing.registrationFeeTiers.map((tier) => tier.id)
+  });
+  if (result.errors) {
+    throw new HttpsError('invalid-argument', Object.values(result.errors)[0], { fields: result.errors });
+  }
+
+  let instructorName = null;
+  if (result.value.instructorId) {
+    const snap = await db.collection(USERS_COLLECTION).doc(result.value.instructorId).get();
+    const user = snap.exists ? snap.data() : null;
+    if (!user || !user.isActive || !user.isTutor) {
+      throw new HttpsError('invalid-argument', 'Choose an instructor from the list.', {
+        fields: { instructorId: 'Choose an instructor from the list.' }
+      });
+    }
+    instructorName = user.name || null;
+  }
+  return { ...result.value, instructorName };
+};
+
+exports.getClassBillingConfig = classCallable(async (request) => {
+  await requireClassOwner(request);
+  const { billing, tutorSubjects, quickbooksConnected } = await loadClassSettings();
+  const schoolYearLocked = await classStore.hasSchoolYearData();
+  return {
+    classBillingEnabled: billing.classBillingEnabled,
+    quickbooksConnected,
+    tiers: classViews.feeTiersView(billing.registrationFeeTiers),
+    tiersConfigured: billing.tiersConfigured,
+    defaultRegistrationFeeTier: billing.defaultRegistrationFeeTier,
+    schoolYearStartMonth: billing.schoolYearStartMonth,
+    // Once any registration fee or school-year enrollment exists the start
+    // month can no longer change.
+    schoolYearLocked,
+    invoiceLeadDays: billing.invoiceLeadDays,
+    subjects: tutorSubjects,
+    gradeLevels: GRADE_LEVELS,
+    roomIds: Array.from(BOOKABLE_ROOM_IDS)
+  };
+});
+
+exports.listClasses = classCallable(async (request) => {
+  await requireClassOwner(request);
+  const classes = await classStore.listClasses();
+  classes.sort((a, b) => (a.startDate === b.startDate ? a.name.localeCompare(b.name) : (a.startDate < b.startDate ? 1 : -1)));
+  return { classes: classes.map(classViews.classView) };
+});
+
+exports.createClass = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const value = await prepareClassValue((request.data || {}).class);
+  const created = await classStore.createClass({ value, actor });
+  return { class: classViews.classView(created) };
+});
+
+exports.updateClass = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const classId = requiredId((request.data || {}).classId, 'classId');
+  const value = await prepareClassValue((request.data || {}).class);
+  const updated = await classStore.updateClass({ classId, value, actor });
+  return { class: classViews.classView(updated) };
+});
+
+// Open / close / archive without re-validating the rest of the class, so a
+// class can always be closed even if its instructor/subject/room/fee level
+// has since become invalid.
+exports.setClassStatus = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const data = request.data || {};
+  const updated = await classStore.setClassStatus({
+    classId: requiredId(data.classId, 'classId'),
+    status: String(data.status || ''),
+    actor
+  });
+  return { class: classViews.classView(updated) };
+});
+
+exports.cancelClassSession = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const { classId, date, cancelled } = request.data || {};
+  const updated = await classStore.setSessionCancelled({
+    classId: requiredId(classId, 'classId'),
+    date: String(date || ''),
+    cancelled: cancelled !== false,
+    actor
+  });
+  return { class: classViews.classView(updated) };
+});
+
+// Read-only: what a class would look like (sessions, first invoice) before
+// the owner saves it.
+exports.previewClassBilling = classCallable(async (request) => {
+  await requireClassOwner(request);
+  const { billing, tutorSubjects } = await loadClassSettings();
+  const result = classBilling.validateClassInput((request.data || {}).class, {
+    allowedSubjects: tutorSubjects,
+    roomIds: Array.from(BOOKABLE_ROOM_IDS),
+    gradeLevels: GRADE_LEVELS,
+    tierIds: billing.registrationFeeTiers.map((tier) => tier.id)
+  });
+  if (result.errors) return { valid: false, errors: result.errors };
+
+  const cls = { ...result.value, cancelledDates: [], seatsTaken: 0 };
+  const preview = classBilling.previewClassBilling(cls, { leadDays: billing.invoiceLeadDays });
+  const summary = classBilling.summarizeClass(cls);
+  const sessionsText = `${preview.sessionCount} ${preview.sessionCount === 1 ? 'session' : 'sessions'}`;
+  const sessions = `${sessionsText} · first class ${classBilling.formatDate(preview.firstSession, 'ccc LLL d')} · last class ${classBilling.formatDate(preview.lastSession, 'ccc LLL d')}`;
+  let invoice = null;
+  if (preview.firstInvoice) {
+    const sessionLabel = preview.firstInvoice.sessionCount === 1 ? 'session' : 'sessions';
+    invoice = `First invoice: ${preview.firstInvoice.billOnLabel} for ${preview.firstInvoice.sessionCount} ${sessionLabel} — ${money.formatUsd(preview.firstInvoice.amountCents)}`;
+  }
+  return {
+    valid: true,
+    sessions,
+    sentence: `${summary.pricing}. ${summary.billing}.`,
+    firstInvoice: invoice
+  };
+});
+
+exports.getClassesAttentionCounts = classCallable(async (request) => {
+  await requireClassOwner(request);
+  const [registrations, failedOrUnsent, voidedAwaitingDecision, heldFees] = await Promise.all([
+    classStore.countRegistrationRequests('new'),
+    classStore.countInvoicesByStatus(['failed', 'created']),
+    classStore.countVoidedAwaitingDecision(),
+    classStore.countHeldFeeInvoices()
+  ]);
+  return { registrations, invoices: failedOrUnsent + voidedAwaitingDecision + heldFees };
+});
+
+// --- Enrollment ----------------------------------------------------------------
+
+const getActiveStudent = async (studentId) => {
+  const snap = await db.collection(STUDENTS_COLLECTION).doc(requiredId(studentId, 'studentId')).get();
+  if (!snap.exists || snap.data().isActive === false) {
+    throw new HttpsError('not-found', 'Student not found.');
+  }
+  return { id: snap.id, name: snap.data().name };
+};
+
+// Students this family is already known to have: from intake leads (matched
+// by contact email) and from billing-rate records (matched by parent email).
+const getKnownStudentsForEmail = async (email) => {
+  const typed = String(email || '').trim();
+  const variants = Array.from(new Set([typed, normalizeFamilyEmail(typed)])).filter(Boolean);
+  if (variants.length === 0) return [];
+  const [leadsSnap, ratesSnap] = await Promise.all([
+    db.collection(LEADS_COLLECTION).where('contactEmail', 'in', variants).limit(50).get(),
+    db.collection(CUSTOMER_RATES_COLLECTION).where('parentEmail', 'in', variants).limit(50).get()
+  ]);
+  const known = new Map();
+  // Students staff have enrolled for this family directly.
+  const familySnap = await getFamilyRef(typed).get();
+  const linkedIds = familySnap.exists && Array.isArray(familySnap.data().knownStudentIds)
+    ? familySnap.data().knownStudentIds.slice(0, 50)
+    : [];
+  const linkedSnaps = await Promise.all(linkedIds.map((id) => db.collection(STUDENTS_COLLECTION).doc(id).get()));
+  linkedSnaps.forEach((doc) => {
+    if (doc.exists && doc.data().isActive !== false && doc.data().name) {
+      known.set(doc.id, { id: doc.id, name: doc.data().name });
+    }
+  });
+  leadsSnap.forEach((doc) => {
+    const lead = doc.data();
+    if (lead.linkedStudentId) known.set(lead.linkedStudentId, { id: lead.linkedStudentId, name: lead.studentName });
+  });
+  ratesSnap.forEach((doc) => {
+    const rate = doc.data();
+    if (!known.has(doc.id)) known.set(doc.id, { id: doc.id, name: rate.studentName });
+  });
+  return Array.from(known.values()).filter((student) => student.name);
+};
+
+exports.getEnrollmentFamilySuggestions = classCallable(async (request) => {
+  await requireClassOwner(request);
+  const studentId = requiredId((request.data || {}).studentId, 'studentId');
+  const suggestions = new Map();
+  const [leadsSnap, rateSnap] = await Promise.all([
+    db.collection(LEADS_COLLECTION).where('linkedStudentId', '==', studentId).limit(20).get(),
+    db.collection(CUSTOMER_RATES_COLLECTION).doc(studentId).get()
+  ]);
+  leadsSnap.forEach((doc) => {
+    const lead = doc.data();
+    const email = normalizeFamilyEmail(lead.contactEmail);
+    if (email && !suggestions.has(email)) {
+      suggestions.set(email, { email, contactName: lead.contactName || '', source: 'intake' });
+    }
+  });
+  if (rateSnap.exists && rateSnap.data().parentEmail) {
+    const email = normalizeFamilyEmail(rateSnap.data().parentEmail);
+    if (!suggestions.has(email)) suggestions.set(email, { email, contactName: '', source: 'billing_rates' });
+  }
+  return { suggestions: Array.from(suggestions.values()) };
+});
+
+exports.listEnrollments = classCallable(async (request) => {
+  await requireClassOwner(request);
+  const classId = requiredId((request.data || {}).classId, 'classId');
+  const cls = await classStore.getClass(classId);
+  if (!cls) throw new HttpsError('not-found', 'Class not found.');
+  const { billing, quickbooksConnected } = await loadClassSettings();
+  const enrollments = await classStore.listEnrollmentsForClass(classId);
+
+  const feeKeys = Array.from(new Set(enrollments.map((e) => e.registrationFeeKey).filter(Boolean)));
+  const fees = new Map();
+  await Promise.all(feeKeys.map(async (key) => fees.set(key, await classStore.getFee(key))));
+  const feeInvoices = new Map();
+  await Promise.all(Array.from(fees.values()).filter((fee) => fee && fee.invoiceId).map(async (fee) => {
+    feeInvoices.set(fee.invoiceId, await classStore.getInvoice(fee.invoiceId));
+  }));
+
+  const order = { pending_payment: 0, active: 1, waitlisted: 2, dropped: 3 };
+  enrollments.sort((a, b) => (order[a.status] - order[b.status]) || a.studentName.localeCompare(b.studentName));
+  return {
+    class: classViews.classView(cls),
+    enrollments: enrollments.map((enrollment) => {
+      const fee = fees.get(enrollment.registrationFeeKey) || null;
+      const feeInvoice = fee && fee.invoiceId ? feeInvoices.get(fee.invoiceId) || null : null;
+      return classViews.enrollmentView(
+        enrollment,
+        classStates.explainEnrollmentBilling({
+          cls, enrollment, fee, feeInvoice, settings: billing, quickbooksConnected
+        }),
+        fee,
+        feeInvoice
+      );
+    })
+  };
+});
+
+// Shared by the owner callable and the "approve" path of a registration
+// request. `dryRun` runs the identical code path and writes nothing.
+const enrollStudentForOwner = async ({ classId, student, familyEmail, contactName, contactPhone, startDate, dryRun, actor, source = 'admin', reconcile = true, requireContactName = true }) => {
+  const email = normalizeFamilyEmail(familyEmail);
+  if (!email || !isValidEmailFormat(email)) {
+    throw new HttpsError('invalid-argument', 'Enter a valid family email address.');
+  }
+  const cls = await classStore.getClass(classId);
+  if (!cls) throw new HttpsError('not-found', 'Class not found.');
+  const { billing } = await loadClassSettings();
+  const todayStr = getTodayStr(billing.timezone);
+  const start = startDate ? String(startDate) : todayStr;
+  if (!classBilling.isDateString(start)) {
+    throw new HttpsError('invalid-argument', 'Choose a valid start date.');
+  }
+  const schoolYear = classBilling.getSchoolYearKey(cls.startDate, billing.schoolYearStartMonth);
+
+  const familySnap = await getFamilyRef(email).get();
+  const familyHasName = Boolean(familySnap.exists && familySnap.data().contactName);
+  const trimmedName = String(contactName || '').trim();
+  if (billing.classBillingEnabled && requireContactName && !dryRun && !familyHasName && !trimmedName) {
+    throw new HttpsError('invalid-argument', 'Enter the parent or guardian’s name so invoices can be addressed.');
+  }
+  if (!dryRun && !familyHasName && trimmedName) {
+    await getFamilyRef(email).set({
+      contactName: trimmedName.slice(0, 200),
+      ...(contactPhone ? { contactPhone: String(contactPhone).trim().slice(0, 40) } : {})
+    }, { merge: true });
+  }
+
+  const result = await classStore.enrollStudent({
+    classId,
+    studentId: student.id,
+    studentName: student.name,
+    familyEmail: email,
+    contactName: trimmedName || (familySnap.exists ? familySnap.data().contactName : null) || null,
+    source,
+    actor,
+    startDate: start,
+    billingEnabled: billing.classBillingEnabled,
+    schoolYear,
+    dryRun
+  });
+
+  // Fee levels are only usable once the owner has actually saved some.
+  const tier = billing.tiersConfigured ? classBilling.resolveFeeTier(cls, billing) : null;
+  // A re-enrolled student keeps their own billing flag and billing contact,
+  // so describe what will really happen, not what the studio default implies.
+  const effective = result.enrollment || {};
+  const effectiveEmail = effective.familyEmail || email;
+  const consequence = classViews.consequenceView({
+    studentName: student.name,
+    cls,
+    result,
+    billingEnabled: typeof effective.billingEnabled === 'boolean' ? effective.billingEnabled : billing.classBillingEnabled,
+    schoolYear,
+    tier,
+    familyEmail: effectiveEmail
+  });
+
+  if (!dryRun && result.outcome !== 'existing') {
+    // Remember the child for this family, so a later public registration
+    // recognises them.
+    await getFamilyRef(effectiveEmail).set(
+      { knownStudentIds: FieldValue.arrayUnion(student.id) },
+      { merge: true }
+    ).catch((error) => console.error('Could not link student to family:', error.message));
+    if (billing.classBillingEnabled && reconcile) await reconcileBestEffort(result.enrollment.id, actor);
+  }
+  return {
+    outcome: result.outcome,
+    dryRun,
+    // Only asked for when invoicing is on: that is when an invoice has to be
+    // addressed to someone.
+    familyNeedsContactName: billing.classBillingEnabled && !familyHasName && !trimmedName,
+    consequence,
+    enrollment: classViews.enrollmentView(result.enrollment, null)
+  };
+};
+
+exports.enrollStudent = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const data = request.data || {};
+  const student = await getActiveStudent(data.studentId);
+  return enrollStudentForOwner({
+    classId: requiredId(data.classId, 'classId'),
+    student,
+    familyEmail: data.familyEmail,
+    contactName: data.contactName,
+    contactPhone: data.contactPhone,
+    startDate: data.startDate,
+    dryRun: data.dryRun === true,
+    actor
+  });
+});
+
+const applyOwnerEnrollmentEvent = async (request, event, { reason = null, needsToday = false, reconcile = false } = {}) => {
+  const { actor } = await requireClassOwner(request);
+  const enrollmentId = requiredId((request.data || {}).enrollmentId, 'enrollmentId');
+  const { billing } = await loadClassSettings();
+  const updated = await classStore.applyEnrollmentEvent({
+    enrollmentId,
+    event,
+    actor,
+    reason,
+    todayStr: needsToday ? getTodayStr(billing.timezone) : null
+  });
+  if (reconcile) await reconcileBestEffort(enrollmentId, actor);
+  return { enrollment: classViews.enrollmentView(updated, null) };
+};
+
+const ENROLLMENT_EVENT = classStates.ENROLLMENT_EVENTS;
+
+exports.dropEnrollment = classCallable((request) => applyOwnerEnrollmentEvent(request, ENROLLMENT_EVENT.DROP, { needsToday: true }));
+// With { dryRun: true } nothing changes: it returns what promoting would do
+// (seat, fee, tuition) so staff see the money consequence before confirming.
+exports.promoteWaitlistedEnrollment = classCallable(async (request) => {
+  const data = request.data || {};
+  if (data.dryRun !== true) {
+    return applyOwnerEnrollmentEvent(request, ENROLLMENT_EVENT.PROMOTE, { needsToday: true, reconcile: true });
+  }
+  await requireClassOwner(request);
+  const enrollment = await classStore.getEnrollment(requiredId(data.enrollmentId, 'enrollmentId'));
+  if (!enrollment) throw new HttpsError('not-found', 'Enrollment not found.');
+  if (enrollment.status !== 'waitlisted') {
+    throw new HttpsError('failed-precondition', 'Only a waitlisted student can be promoted.');
+  }
+  const cls = await classStore.getClass(enrollment.classId);
+  if (!cls) throw new HttpsError('not-found', 'Class not found.');
+  const { billing } = await loadClassSettings();
+  const fee = enrollment.registrationFeeKey ? await classStore.getFee(enrollment.registrationFeeKey) : null;
+  const feeState = classBilling.effectiveFeeState(fee);
+  const hasSeat = cls.capacity === null || cls.capacity === undefined || (cls.seatsTaken || 0) < cls.capacity;
+  const consequence = hasSeat
+    ? classViews.consequenceView({
+      studentName: enrollment.studentName,
+      cls,
+      result: {
+        outcome: 'enrolled',
+        feeState,
+        seatsTaken: (cls.seatsTaken || 0) + 1,
+        enrollment: { status: 'pending_payment' }
+      },
+      billingEnabled: Boolean(enrollment.billingEnabled) && billing.classBillingEnabled,
+      schoolYear: enrollment.schoolYear
+        || (classBilling.parseRegistrationFeeKey(enrollment.registrationFeeKey) || {}).schoolYear,
+      tier: billing.tiersConfigured ? classBilling.resolveFeeTier(cls, billing) : null,
+      familyEmail: enrollment.familyEmail
+    })
+    : { lines: ['This class is full — free a seat before promoting.'], primaryLabel: 'Promote' };
+  return { dryRun: true, hasSeat, consequence };
+});
+exports.activateEnrollmentOverride = classCallable((request) => applyOwnerEnrollmentEvent(request, ENROLLMENT_EVENT.OVERRIDE_ACTIVATE, {
+  reason: String(((request.data || {}).reason) || '').trim()
+}));
+exports.setEnrollmentBilling = classCallable(async (request) => {
+  const enabling = (request.data || {}).enabled === true;
+  if (enabling) {
+    await requireClassOwner(request);
+    const { billing } = await loadClassSettings();
+    if (!billing.classBillingEnabled) {
+      throw new HttpsError('failed-precondition', 'Turn invoicing on in Settings first, then switch billing on for this student.');
+    }
+  }
+  return applyOwnerEnrollmentEvent(
+    request,
+    enabling ? ENROLLMENT_EVENT.BILLING_ENABLED : ENROLLMENT_EVENT.BILLING_DISABLED,
+    { needsToday: true, reconcile: enabling }
+  );
+});
+
+// A voided registration fee can be re-issued: the void fee record is dropped
+// and the next reconcile invoices the fee again.
+exports.reissueRegistrationFee = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const enrollment = await classStore.getEnrollment(requiredId((request.data || {}).enrollmentId, 'enrollmentId'));
+  if (!enrollment || !enrollment.registrationFeeKey) throw new HttpsError('not-found', 'Enrollment not found.');
+  await classStore.releaseVoidedFee({ feeKey: enrollment.registrationFeeKey, actor });
+  await reconcileBestEffort(enrollment.id, actor);
+  return { ok: true };
+});
+
+exports.reinstateEnrollment = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const data = request.data || {};
+  const enrollment = await classStore.getEnrollment(requiredId(data.enrollmentId, 'enrollmentId'));
+  if (!enrollment) throw new HttpsError('not-found', 'Enrollment not found.');
+  if (enrollment.status !== 'dropped') {
+    throw new HttpsError('failed-precondition', 'Only a dropped enrollment can be re-enrolled.');
+  }
+  return enrollStudentForOwner({
+    classId: enrollment.classId,
+    student: { id: enrollment.studentId, name: enrollment.studentName },
+    familyEmail: enrollment.familyEmail,
+    contactName: enrollment.contactName,
+    startDate: data.startDate,
+    dryRun: false,
+    // The roster has no name field; a missing name is reported on the invoice.
+    requireContactName: false,
+    actor
+  });
+});
+
+exports.recountClassSeats = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const counts = await classStore.recountSeats({
+    classId: requiredId((request.data || {}).classId, 'classId'),
+    actor
+  });
+  return counts;
+});
+
+exports.waiveRegistrationFee = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const data = request.data || {};
+  const enrollment = await classStore.getEnrollment(requiredId(data.enrollmentId, 'enrollmentId'));
+  if (!enrollment || !enrollment.registrationFeeKey) {
+    throw new HttpsError('not-found', 'Enrollment not found.');
+  }
+  const schoolYear = enrollment.schoolYear
+    || (classBilling.parseRegistrationFeeKey(enrollment.registrationFeeKey) || {}).schoolYear;
+  const result = await classStore.waiveRegistrationFee({
+    studentId: enrollment.studentId,
+    familyEmail: enrollment.familyEmail,
+    schoolYear,
+    reason: String(data.reason || '').trim(),
+    actor
+  });
+  return { activated: result.activated };
+});
+
+// --- Invoicing -----------------------------------------------------------------
+
+exports.runClassBillingNow = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const dryRun = (request.data || {}).dryRun === true;
+  const run = await buildClassBillingEngine().runBilling({ dryRun, limit: 40, actor, deadlineMs: Date.now() + 100 * 1000 });
+  return classViews.dryRunView(run);
+}, { timeoutSeconds: 300 });
+
+// The QuickBooks Online web app address invoice deep links point at.
+const getQuickbooksAppBaseUrl = () => (
+  isQuickbooksSandbox() ? 'https://app.sandbox.qbo.intuit.com' : 'https://app.qbo.intuit.com'
+);
+
+exports.listClassInvoices = classCallable(async (request) => {
+  await requireClassOwner(request);
+  const invoices = await classStore.listInvoices({ limit: 300 });
+  const options = { quickbooksAppBaseUrl: getQuickbooksAppBaseUrl() };
+  return { invoices: invoices.map((invoice) => classViews.invoiceView(invoice, options)) };
+});
+
+// "Leave void": staff decided not to bill a voided tuition invoice again, so
+// it stops counting as work waiting.
+exports.acknowledgeVoidedInvoice = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  await classStore.acknowledgeVoidedInvoice({
+    invoiceId: requiredId((request.data || {}).invoiceId, 'invoiceId'),
+    actor
+  });
+  return { ok: true };
+});
+
+// Releases a voided tuition invoice's periods so the next run bills them
+// again. A void is never re-billed unless staff explicitly choose this.
+exports.rebillClassInvoice = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const invoiceId = requiredId((request.data || {}).invoiceId, 'invoiceId');
+  const result = await classStore.rebillVoidedInvoice({ invoiceId, actor });
+  return { released: result.released };
+});
+
+exports.retryClassInvoice = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const invoiceId = requiredId((request.data || {}).invoiceId, 'invoiceId');
+  await buildClassBillingEngine().retryInvoice(invoiceId, { actor });
+  return { invoice: classViews.invoiceView(await classStore.getInvoice(invoiceId), { quickbooksAppBaseUrl: getQuickbooksAppBaseUrl() }) };
+}, { timeoutSeconds: 120 });
+
+exports.resendClassInvoice = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const invoiceId = requiredId((request.data || {}).invoiceId, 'invoiceId');
+  const outcome = await buildClassBillingEngine().resendInvoice(invoiceId, { actor });
+  if (outcome && outcome.skipped) {
+    throw new HttpsError('failed-precondition', 'This invoice can\'t be re-sent right now — refresh the list to see its current state.');
+  }
+  // Reaching QuickBooks is not the same as the family being emailed: say so
+  // when nothing went out.
+  if (outcome && (outcome.held || (outcome.invoice && outcome.invoice.status === 'created'))) {
+    const why = outcome.invoice && outcome.invoice.lastError;
+    throw new HttpsError('failed-precondition', why
+      ? `The invoice was not emailed: ${why}`
+      : 'The invoice was not emailed — it is on hold. Check it in QuickBooks.');
+  }
+  return { invoice: classViews.invoiceView(await classStore.getInvoice(invoiceId), { quickbooksAppBaseUrl: getQuickbooksAppBaseUrl() }) };
+}, { timeoutSeconds: 120 });
+
+exports.refreshClassInvoiceStatuses = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const summary = await buildClassBillingEngine().syncPayments({ actor, deadlineMs: Date.now() + 90 * 1000 });
+  return { summary };
+}, { timeoutSeconds: 120 });
+
+exports.listClassAuditEvents = classCallable(async (request) => {
+  await requireClassOwner(request);
+  const data = request.data || {};
+  const events = await classStore.listAuditEvents({
+    enrollmentId: data.enrollmentId ? String(data.enrollmentId) : null,
+    invoiceId: data.invoiceId ? String(data.invoiceId) : null,
+    classId: data.classId ? String(data.classId) : null,
+    limit: 100
+  });
+  return { events: events.map(classViews.auditView) };
+});
+
+// --- Staff notifications (public registrations) ---------------------------------
+
+const sendClassStaffNotifications = async () => {
+  const { requests, enrollments } = await classStore.listUnnotified();
+  if (requests.length === 0 && enrollments.length === 0) return;
+
+  const { raw } = await loadClassSettings();
+  const toEmail = raw.leadNotifyEmail || raw.ownerEmail;
+  if (!toEmail) {
+    console.warn('Class registrations are waiting but no notification email is configured in Settings.');
+    return;
+  }
+
+  const requestItems = requests.map((request) => (
+    `<li>${escapeHtml(request.contactName)} (${escapeHtml(request.email)}) registered ${escapeHtml(request.studentName)} — `
+    + `${escapeHtml(classViews.requestView(request).reasonText)}</li>`
+  )).join('');
+  const enrollmentItems = enrollments.map((enrollment) => (
+    `<li>${escapeHtml(enrollment.studentName)} was ${enrollment.status === 'waitlisted' ? 'added to the waitlist for' : 'enrolled in'} `
+    + `${escapeHtml(enrollment.className)} (${escapeHtml(enrollment.familyEmail)}).</li>`
+  )).join('');
+
+  const bodyHtml = `
+    <p>New online class registrations:</p>
+    ${requests.length ? `<p><strong>Needs your decision</strong></p><ul>${requestItems}</ul>` : ''}
+    ${enrollments.length ? `<p><strong>Enrolled automatically</strong></p><ul>${enrollmentItems}</ul>` : ''}
+    <p>Review them in the Classes tab of the admin panel.</p>`;
+
+  await sendEmailViaResend({
+    toEmail,
+    subject: `New class registrations (${requests.length + enrollments.length})`,
+    htmlBody: buildBrandedEmailHtml({ bodyHtml, variant: 'lighter' })
+  });
+  await classStore.markNotified({
+    requestIds: requests.map((r) => r.id),
+    enrollmentIds: enrollments.map((e) => e.id)
+  });
+};
+
+// --- Scheduled jobs ----------------------------------------------------------------
+
+exports.runClassBillingDaily = onSchedule(
+  { schedule: '30 11 * * *', timeZone: 'UTC', timeoutSeconds: 540 },
+  async () => {
+    // Leave headroom under the 540s function timeout; anything not reached is
+    // reported as `remaining` and handled by the next run.
+    const run = await buildClassBillingEngine().runBilling({
+      actor: 'job:daily', limit: 200, deadlineMs: Date.now() + 480000
+    });
+    console.log('Class billing run:', JSON.stringify({
+      skipped: run.skipped, todayStr: run.todayStr, created: run.created, remaining: run.remaining, blocked: run.blocked.length
+    }));
+  }
+);
+
+exports.processClassBillingQueue = onSchedule(
+  { schedule: 'every 15 minutes', timeZone: 'UTC', timeoutSeconds: 300 },
+  async () => {
+    try {
+      await sendClassStaffNotifications();
+    } catch (error) {
+      console.error('Class registration notification failed:', error);
+    }
+    const summary = await buildClassBillingEngine().processQueue({ actor: 'job:queue', deadlineMs: Date.now() + 240 * 1000 });
+    if (!summary.skipped) console.log('Class billing queue:', JSON.stringify(summary));
+  }
+);
+
+// --- Public registration ---------------------------------------------------------------
+
+exports.listOpenClasses = onCall(async (request) => {
+  await consumeTotalCallsAllowance(getRateLimitKeyFromRequest(request), 'list_open_classes', CLASS_RATE_LIMITS.listOpenClasses);
+  const { billing, quickbooksConnected } = await loadClassSettings();
+  const today = getTodayStr(billing.timezone);
+  const classes = (await classStore.listOpenClassDocs())
+    .filter((cls) => classBilling.isOpenForRegistration(cls, today))
+    .sort((a, b) => (a.startDate === b.startDate ? a.name.localeCompare(b.name) : (a.startDate < b.startDate ? -1 : 1)));
+  return {
+    classes: classes.map((cls) => classViews.publicClassView(cls, billing)),
+    // Whether a registration-fee invoice will actually be emailed — the page
+    // only promises one when that is true.
+    invoicing: billing.classBillingEnabled && billing.tiersConfigured && quickbooksConnected
+  };
+});
+
+// A salted, one-way fingerprint for the abuse log (never the raw IP). The key
+// is derived from the app secret with a distinct label, so it is never the
+// same key the QuickBooks token encryption uses.
+const hashForAbuseLog = (value) => crypto
+  .createHmac('sha256', crypto.createHash('sha256').update(`abuse-log:${QUICKBOOKS_TOKEN_ENCRYPTION_KEY.value()}`).digest())
+  .update(String(value || ''))
+  .digest('hex')
+  .slice(0, 24);
+
+const parsePublicRegistration = (data) => {
+  const fields = {};
+  const email = String(data.email || '').trim();
+  const contactName = String(data.contactName || '').trim();
+  const contactPhone = String(data.contactPhone || '').trim();
+  const studentName = String(data.studentName || '').trim();
+  const classIds = Array.isArray(data.classIds)
+    ? Array.from(new Set(data.classIds.map((id) => String(id || '').trim()).filter(Boolean)))
+    : [];
+
+  if (!email || email.length > 200 || !isValidEmailFormat(email)) fields.email = 'Enter a valid email address.';
+  if (!contactName || contactName.length > 100) fields.contactName = 'Enter your name.';
+  if (contactPhone.length > 40) fields.contactPhone = 'That phone number is too long.';
+  if (!studentName || studentName.length > 100 || studentName.includes('/') || !/[\p{L}\p{N}]/u.test(studentName)) {
+    fields.studentName = 'Enter the student’s name.';
+  }
+  if (classIds.length < 1) fields.classIds = 'Choose at least one class.';
+  else if (classIds.length > 5 || classIds.some((id) => !/^[A-Za-z0-9]{1,40}$/.test(id))) fields.classIds = 'Choose up to five classes.';
+
+  if (Object.keys(fields).length > 0) {
+    throw new HttpsError('invalid-argument', 'Please check the form and try again.', { fields });
+  }
+  return { email, contactName, contactPhone, studentName, classIds };
+};
+
+// PUBLIC. Every well-formed submission gets the same response, whatever
+// happens behind it, and nothing here calls QuickBooks, Resend or Mailchimp.
+// The message never says whether an email was a customer; the only remaining
+// difference is a few extra Firestore reads for a known family (a small,
+// accepted timing signal — the external calls that would dominate it are
+// deliberately out of this path). Recognised returning students are
+// enrolled; anything else is staged for a human in registrationRequests.
+exports.submitRegistration = onCall(async (request) => {
+  const data = request.data || {};
+  const ipKey = getRateLimitKeyFromRequest(request);
+  await consumeTotalCallsAllowance(ipKey, 'submit_registration', CLASS_RATE_LIMITS.registrationByIp);
+
+  // Honeypot: a real visitor never fills the hidden field. Respond exactly
+  // like a success and keep only an abuse-log row.
+  if (String(data.website || '').trim()) {
+    await classStore.appendAuditEvent({
+      actor: 'public',
+      type: 'registration_honeypot',
+      detail: { ipHash: hashForAbuseLog(ipKey) }
+    });
+    return { ok: true };
+  }
+
+  const input = parsePublicRegistration(data);
+  const normalizedEmail = normalizeFamilyEmail(input.email);
+  const emailKey = crypto.createHash('sha256').update(normalizedEmail).digest('hex').slice(0, 32);
+  await consumeTotalCallsAllowance(emailKey, 'submit_registration_email', CLASS_RATE_LIMITS.registrationByEmail);
+
+  const { billing } = await loadClassSettings();
+  const todayStr = getTodayStr(billing.timezone);
+  const familySnap = await getFamilyRef(normalizedEmail).get();
+  const known = familySnap.exists ? await getKnownStudentsForEmail(input.email) : [];
+  const matched = familySnap.exists ? classBilling.recognizeStudentForFamily(input.studentName, known) : null;
+
+  let studentDoc = null;
+  if (matched) {
+    const snap = await db.collection(STUDENTS_COLLECTION).doc(matched.id).get();
+    if (snap.exists && snap.data().isActive !== false) studentDoc = { id: snap.id, name: snap.data().name };
+  }
+
+  const classDocs = await Promise.all(input.classIds.map((id) => classStore.getClass(id)));
+  const openClasses = classDocs.filter((cls) => cls && classBilling.isOpenForRegistration(cls, todayStr));
+  const allOpen = openClasses.length === input.classIds.length;
+
+  const stage = async (reason, classIds) => {
+    await classStore.createRegistrationRequest({
+      email: input.email,
+      normalizedEmail,
+      contactName: input.contactName,
+      contactPhone: input.contactPhone,
+      studentName: input.studentName,
+      normalizedStudentName: classBilling.normalizeStudentName(input.studentName),
+      classIds,
+      reason,
+      raw: { email: input.email, contactName: input.contactName, contactPhone: input.contactPhone, studentName: input.studentName, classIds: input.classIds },
+      ipHash: hashForAbuseLog(ipKey),
+      honeypotTripped: false
+    });
+  };
+
+  if (!familySnap.exists) {
+    await stage('unknown_email', input.classIds);
+    return { ok: true };
+  }
+  if (!studentDoc) {
+    await stage('unknown_student', input.classIds);
+    return { ok: true };
+  }
+  if (!allOpen) {
+    await stage('class_unavailable', input.classIds);
+    return { ok: true };
+  }
+
+  const family = familySnap.data();
+  const staged = [];
+  const unavailable = [];
+  for (const cls of openClasses) {
+    const schoolYear = classBilling.getSchoolYearKey(cls.startDate, billing.schoolYearStartMonth);
+    try {
+      const result = await classStore.enrollStudent({
+        classId: cls.id,
+        studentId: studentDoc.id,
+        studentName: studentDoc.name,
+        familyEmail: normalizedEmail,
+        contactName: family.contactName || null,
+        source: 'public',
+        actor: 'public',
+        startDate: todayStr,
+        billingEnabled: billing.classBillingEnabled,
+        schoolYear,
+        requireOpen: true
+      });
+      if (result.outcome === 'previously_dropped') staged.push(cls.id);
+    } catch (error) {
+      if (error instanceof StoreError) {
+        // Closed, archived or otherwise unavailable between listing and submitting.
+        unavailable.push(cls.id);
+      } else {
+        throw error;
+      }
+    }
+  }
+  if (staged.length > 0) await stage('previously_dropped', staged);
+  if (unavailable.length > 0) await stage('class_unavailable', unavailable);
+  return { ok: true };
+});
+
+// --- Registration inbox (owner) ------------------------------------------------------------
+
+exports.listRegistrationRequests = classCallable(async (request) => {
+  await requireClassOwner(request);
+  const requests = await classStore.listRegistrationRequests({ status: 'new' });
+  const classCache = new Map();
+  const getClassName = async (id) => {
+    if (!classCache.has(id)) classCache.set(id, await classStore.getClass(id));
+    return classCache.get(id);
+  };
+
+  const views = [];
+  for (const item of requests) {
+    const familySnap = await getFamilyRef(item.normalizedEmail || item.email).get();
+    const knownStudents = familySnap.exists ? await getKnownStudentsForEmail(item.email) : [];
+    const classes = (await Promise.all((item.classIds || []).map(getClassName))).filter(Boolean);
+    views.push(classViews.requestView(item, { knownStudents, classes }));
+  }
+  return { requests: views };
+});
+
+exports.resolveRegistrationRequest = classCallable(async (request) => {
+  const { owner, actor } = await requireClassOwner(request);
+  const data = request.data || {};
+  const requestId = requiredId(data.requestId, 'requestId');
+  const action = String(data.action || '');
+  const item = await classStore.getRegistrationRequest(requestId);
+  if (!item) throw new HttpsError('not-found', 'Registration request not found.');
+  if (item.status !== 'new') throw new HttpsError('failed-precondition', 'This request was already handled.');
+
+  if (action === 'dismiss') {
+    await classStore.resolveRegistrationRequest({ requestId, status: 'dismissed', actor });
+    return { status: 'dismissed' };
+  }
+
+  if (action === 'convert') {
+    const classes = (await Promise.all((item.classIds || []).map((id) => classStore.getClass(id)))).filter(Boolean);
+    const lead = await createLeadRecord({
+      trimmedContactName: item.contactName,
+      trimmedContactEmail: item.email,
+      trimmedStudentName: item.studentName,
+      trimmedSubject: '',
+      contactPhone: item.contactPhone || '',
+      studentDob: '',
+      studentGrade: '',
+      reason: 'Online class registration',
+      availability: '',
+      notes: classes.length ? `Asked to register for: ${classes.map((cls) => cls.name).join(', ')}` : '',
+      tentativeTutor: null,
+      tentativeAt: null,
+      ownerId: owner.id,
+      extraFields: { source: 'website_registration', requestedClasses: item.classIds || [] },
+      skipMailchimp: true
+    });
+    await classStore.resolveRegistrationRequest({ requestId, status: 'converted', actor, resultRef: `lead:${lead.id}` });
+    return { status: 'converted', leadId: lead.id };
+  }
+
+  // Students already on file with this exact name. Approving with no chosen
+  // student would otherwise merge into one of them (they may belong to a
+  // different family), so staff must pick one or ask for a separate record.
+  const sameNameStudents = async () => {
+    const snap = await db.collection(STUDENTS_COLLECTION).where('name', '==', item.studentName).limit(10).get();
+    return snap.docs
+      .filter((doc) => doc.data().isActive !== false)
+      .map((doc) => ({ id: doc.id, name: doc.data().name }));
+  };
+
+  if (action === 'approve' && data.dryRun === true) {
+    // Same enrollment code path, nothing written: what approving would do,
+    // class by class, so the owner sees the consequences before committing.
+    const existingStudents = data.studentId || data.createNew === true ? [] : await sameNameStudents();
+    if (existingStudents.length > 0) {
+      return { dryRun: true, needsStudentChoice: true, studentName: item.studentName, existingStudents, outcomes: [] };
+    }
+    const student = data.studentId
+      ? await getActiveStudent(data.studentId)
+      : { id: 'new-student', name: item.studentName };
+    const outcomes = [];
+    for (const classId of item.classIds || []) {
+      const cls = await classStore.getClass(classId);
+      const result = await enrollStudentForOwner({
+        classId,
+        student,
+        familyEmail: item.email,
+        contactName: item.contactName,
+        contactPhone: item.contactPhone,
+        dryRun: true,
+        actor
+      });
+      outcomes.push({
+        classId,
+        className: cls ? cls.name : 'Class',
+        outcome: result.outcome,
+        consequence: result.consequence
+      });
+    }
+    return { dryRun: true, newStudent: !data.studentId, studentName: student.name, outcomes };
+  }
+
+  if (action === 'approve') {
+    let student;
+    if (data.studentId) {
+      student = await getActiveStudent(data.studentId);
+    } else {
+      if (data.createNew !== true && (await sameNameStudents()).length > 0) {
+        throw new HttpsError('failed-precondition', `A student named ${item.studentName} is already on file. Choose that student, or confirm creating a separate record.`);
+      }
+      const created = await findOrCreateStudentForLead({
+        studentName: item.studentName, ownerId: owner.id, neverMerge: true
+      });
+      student = await getActiveStudent(created.studentId);
+    }
+    const outcomes = [];
+    for (const classId of item.classIds || []) {
+      const result = await enrollStudentForOwner({
+        classId,
+        student,
+        familyEmail: item.email,
+        contactName: item.contactName,
+        contactPhone: item.contactPhone,
+        dryRun: false,
+        actor,
+        // Enroll in every class first, then invoice once, so the fee level
+        // reflects all of them.
+        reconcile: false
+      });
+      outcomes.push({ classId, outcome: result.outcome, enrollmentId: result.enrollment && result.enrollment.id });
+    }
+    for (const entry of outcomes) {
+      if (entry.enrollmentId && entry.outcome !== 'existing') await reconcileBestEffort(entry.enrollmentId, actor);
+    }
+    await classStore.resolveRegistrationRequest({ requestId, status: 'approved', actor, resultRef: `student:${student.id}` });
+    return { status: 'approved', outcomes };
+  }
+
+  throw new HttpsError('invalid-argument', 'Choose approve, convert or dismiss.');
+});
