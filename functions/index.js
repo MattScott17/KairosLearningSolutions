@@ -5971,13 +5971,6 @@ const requiredId = (value, label) => {
   return text;
 };
 
-const requiredText = (value, label, max = 200) => {
-  const text = String(value || '').trim();
-  if (!text) throw new HttpsError('invalid-argument', `${label} is required.`);
-  if (text.length > max) throw new HttpsError('invalid-argument', `${label} is too long.`);
-  return text;
-};
-
 const loadClassSettings = async () => {
   const snap = await getSettingsRef().get();
   const raw = snap.exists ? snap.data() : {};
