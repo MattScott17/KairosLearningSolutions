@@ -6592,6 +6592,9 @@ exports.resendClassInvoice = classCallable(async (request) => {
   // Reaching QuickBooks is not the same as the family being emailed: say so
   // when nothing went out.
   if (outcome && (outcome.held || (outcome.invoice && outcome.invoice.status === 'created'))) {
+    if (outcome.reason === 'busy') {
+      throw new HttpsError('failed-precondition', 'This invoice is already being sent — check its status in a moment.');
+    }
     const why = outcome.invoice && outcome.invoice.lastError;
     throw new HttpsError('failed-precondition', why
       ? `The invoice was not emailed: ${why}`

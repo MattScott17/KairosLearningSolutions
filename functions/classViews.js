@@ -90,12 +90,15 @@ const invoiceView = (invoice, { quickbooksAppBaseUrl = null } = {}) => ({
   rebilledAt: invoice.rebilledAt || null,
   acknowledgedAt: invoice.acknowledgedAt || null,
   feeWaived: Boolean(invoice.feeWaived),
+  qbMayExist: Boolean(invoice.qbMayExist),
   // Work for staff: failed / not-yet-emailed invoices, and voided tuition
   // that nobody has decided about (bill again, or leave void).
   needsAttention: invoice.status === 'failed' || invoice.status === 'created'
     // a fee was waived but its invoice is still open in QuickBooks
     || (invoice.feeWaived && invoice.status !== 'void' && invoice.status !== 'paid')
-    || (invoice.kind === 'tuition' && invoice.status === 'void' && !invoice.rebilledAt && !invoice.acknowledgedAt),
+    || (invoice.kind === 'tuition' && invoice.status === 'void' && !invoice.rebilledAt && !invoice.acknowledgedAt)
+    // withdrawn after a create attempt: QuickBooks may still hold it
+    || (invoice.status === 'void' && invoice.qbMayExist === true && !invoice.acknowledgedAt),
   payUrl: invoice.payUrl || null,
   lastError: invoice.lastError || null,
   sendAttempts: invoice.sendAttempts || 0,

@@ -103,7 +103,12 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       tx.update(invoiceRef, {
         status: next.status,
         claimedAt: null,
-        lastError: 'This registration fee was waived, so the invoice was not sent.',
+        lastError: invoice.attempts > 0
+          ? 'This registration fee was withdrawn, but QuickBooks may already have created this invoice — check QuickBooks and void it there if it exists.'
+          : 'This registration fee was waived, so the invoice was not sent.',
+        // A create attempt was made, so QuickBooks may hold an invoice we
+        // never heard about: staff must look.
+        qbMayExist: invoice.attempts > 0,
         updatedAt: clock()
       });
       return 'voided';
@@ -572,8 +577,20 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
   // A dropped enrollment with nothing left to bill is settled: the billing
   // run stops considering it.
-  const markBillingSettled = async (enrollmentId) => {
-    await col('enrollments').doc(enrollmentId).update({ billingSettledAt: clock() });
+  // `classUpdatedAt` is the class version the caller planned against: if the
+  // class changed since (a session restored, a date moved), the decision is
+  // stale and nothing is written — the next run decides again.
+  const markBillingSettled = async (enrollmentId, { classUpdatedAt = null, classId = null } = {}) => {
+    const ref = col('enrollments').doc(enrollmentId);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists || snap.data().status !== 'dropped') return;
+      if (classId) {
+        const classSnap = await tx.get(col('classes').doc(classId));
+        if (classSnap.exists && (classSnap.data().updatedAt || null) !== classUpdatedAt) return;
+      }
+      tx.update(ref, { billingSettledAt: clock() });
+    });
   };
 
   // Activates every awaiting-fee enrollment tied to a settled fee.
@@ -924,6 +941,28 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
   const getInvoice = async (invoiceId) => withId(await col('invoices').doc(invoiceId).get());
 
+  // Only one worker at a time may email an invoice, and only if it is still
+  // `created` and not held when the claim is made (a queue snapshot can be
+  // stale). `force` is staff explicitly choosing to send a held invoice.
+  const claimInvoiceForSend = async ({ invoiceId, force = false, ttlSeconds = 120 }) => {
+    const ref = col('invoices').doc(invoiceId);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return { ok: false, reason: 'missing', invoice: null };
+      const invoice = { id: invoiceId, ...snap.data() };
+      if (invoice.status !== 'created') return { ok: false, reason: 'not_created', invoice };
+      if (!force && (invoice.amountMismatch || invoice.feeWaived)) return { ok: false, reason: 'held', invoice };
+      const claimedAt = invoice.sendClaimedAt ? Date.parse(invoice.sendClaimedAt) : 0;
+      if ((Date.parse(clock()) - claimedAt) / 1000 < ttlSeconds) return { ok: false, reason: 'busy', invoice };
+      tx.update(ref, { sendClaimedAt: clock() });
+      return { ok: true, invoice };
+    });
+  };
+
+  const releaseInvoiceSend = async (invoiceId) => {
+    await col('invoices').doc(invoiceId).update({ sendClaimedAt: null }).catch(() => {});
+  };
+
   // Everything that still needs a look (never truncated), plus the most
   // recent paid/void history.
   const listInvoices = async ({ limit = 300 } = {}) => {
@@ -998,7 +1037,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
           tx.update(ref, {
             status: superseded.status,
             claimedAt: null,
-            lastError: 'This registration fee was settled another way, so the invoice was not sent.',
+            lastError: invoice.attempts > 0
+              ? 'This registration fee was settled another way, but QuickBooks may already have created this invoice — check QuickBooks and void it there if it exists.'
+              : 'This registration fee was settled another way, so the invoice was not sent.',
+            qbMayExist: invoice.attempts > 0,
             updatedAt: nowIso
           });
           return null;
@@ -1135,8 +1177,8 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new StoreError('not_found', 'Invoice not found.');
       const invoice = snap.data();
-      if (invoice.kind !== 'tuition' || invoice.status !== 'void') {
-        throw new StoreError('precondition', 'Only a voided tuition invoice can be marked as handled.');
+      if (invoice.status !== 'void' || (invoice.kind !== 'tuition' && invoice.qbMayExist !== true)) {
+        throw new StoreError('precondition', 'Only a voided tuition invoice, or one that may still exist in QuickBooks, can be marked as handled.');
       }
       tx.update(ref, { acknowledgedAt: clock(), updatedAt: clock() });
       writeAudit(tx, { actor, type: 'invoice_acknowledged', invoiceId });
@@ -1319,6 +1361,8 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     createRegistrationRequest,
     listRegistrationRequests,
     getRegistrationRequest,
+    claimInvoiceForSend,
+    releaseInvoiceSend,
     claimRegistrationRequest,
     releaseRegistrationRequest,
     resolveRegistrationRequest,
