@@ -7,6 +7,7 @@ import { getCurrentPayPeriod, addPayPeriodLength, formatInTimezone } from '../..
 import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
 import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
+import ClassBillingSettings from './ClassBillingSettings';
 
 const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
   try {
@@ -235,6 +236,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
   const qbConnectDisabled = connectingQuickbooks || !settings?.hasQuickbooksCredentials;
 
   return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
     <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
       <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
         <h2 style={cardHeaderTitleStyle}>Business and integrations</h2>
@@ -442,6 +444,8 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
           </Button>
         </div>
       </form>
+    </div>
+    <ClassBillingSettings user={user} onError={onError} onSuccess={onSuccess} />
     </div>
   );
 };

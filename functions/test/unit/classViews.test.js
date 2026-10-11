@@ -57,6 +57,7 @@ test('dryRunView formats each invoice and keeps blocked reasons', () => {
     blocked: [{ enrollmentId: 'e', studentName: 'Ava', className: 'W', code: 'fee_not_settled', message: 'Registration fee not paid yet.' }]
   });
   assert.equal(view.invoices[0].total.display, '$80.00');
+  assert.equal(view.total.display, '$80.00');
   assert.equal(view.blocked[0].code, 'fee_not_settled');
 });
 

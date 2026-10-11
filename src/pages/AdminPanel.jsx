@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import CustomerBilling from '../components/CustomerBilling';
 import AdminRoomsTab from '../components/rooms/AdminRoomsTab';
+import AdminClassesTab from '../components/classes/AdminClassesTab';
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import Notice from '../components/ui/Notice';
 import AdminSidebar from '../components/admin/AdminSidebar';
@@ -16,6 +17,7 @@ import { useEmployeesAndRates, useStudentsData, useAccountsData, getChangedRateE
 import useAdminLayout from '../components/admin/useAdminLayout';
 import { getCurrentPayPeriod } from '../services/timeEntriesService';
 import { getSettings } from '../services/settingsService';
+import { getClassesAttentionCounts } from '../services/classesService';
 import useConfirm from '../hooks/useConfirm';
 import { cardStyle, inputStyle } from '../styles/common';
 
@@ -65,6 +67,16 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   const { employees, editingRates, setEditingRates, originalRates, reload: reloadRates } = useEmployeesAndRates({ onError: setError });
   const { allStudents, waiverFlags, reload: reloadStudents } = useStudentsData({ user, onError: setError });
   const { allAccounts, reload: reloadAccounts } = useAccountsData({ user, onError: setError });
+
+  // Work waiting in the Classes section (online registrations to decide,
+  // invoices that need attention), shown as a count on its nav entry.
+  const [classAttention, setClassAttention] = useState({ registrations: 0, invoices: 0 });
+  useEffect(() => {
+    getClassesAttentionCounts(user)
+      .then(setClassAttention)
+      .catch((err) => console.error('Failed to load class attention counts:', err));
+  }, [user]);
+  const navBadges = { classes: classAttention.registrations + classAttention.invoices };
 
   const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone);
 
@@ -156,7 +168,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   return (
     <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', height: '100vh', overflow: 'hidden' }}>
       {isMobile ? (
-        <AdminMobileNav activeTab={activeTab} onNavigate={requestTabChange} payPeriod={payPeriod} onBack={handleBack} />
+        <AdminMobileNav activeTab={activeTab} onNavigate={requestTabChange} payPeriod={payPeriod} onBack={handleBack} badges={navBadges} />
       ) : (
         <AdminSidebar
           user={user}
@@ -165,6 +177,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
           payPeriod={payPeriod}
           onBack={handleBack}
           onViewClientIntake={handleViewClientIntake}
+          badges={navBadges}
         />
       )}
 
@@ -264,6 +277,18 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
               primaryButtonStyle={primaryButtonStyle}
               secondaryButtonStyle={secondaryButtonStyle}
               timezone={settings?.timezone || 'America/New_York'}
+            />
+          )}
+
+          {activeTab === 'classes' && (
+            <AdminClassesTab
+              user={user}
+              allStudents={allStudents}
+              allAccounts={allAccounts}
+              onOpenSettings={() => requestTabChange('settings')}
+              onAttentionChange={setClassAttention}
+              onError={setError}
+              onSuccess={setSuccess}
             />
           )}
 

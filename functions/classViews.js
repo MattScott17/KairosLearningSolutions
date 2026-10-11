@@ -89,6 +89,9 @@ const dryRunView = (run) => ({
   todayStr: run.todayStr,
   created: run.created || 0,
   remaining: run.remaining || 0,
+  // The grand total of the invoices in this run, so the confirmation can
+  // state it without any arithmetic on the client.
+  total: money.moneyView(money.sumCents((run.invoices || []).map((item) => item.totalCents))),
   invoices: (run.invoices || []).map((item) => ({
     familyEmail: item.familyEmail,
     invoiceId: item.invoiceId || null,

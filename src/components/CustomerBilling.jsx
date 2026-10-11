@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import useConfirm from '../hooks/useConfirm';
 import { format } from 'date-fns';
 import Modal from './Modal';
+import Notice from './ui/Notice';
 import {
   getCurrentWeek,
   generateCustomerBillingReport,
@@ -256,6 +257,10 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
           Week of {formatInTimezone(weekRange.start, timezone, 'MMM d')} - {formatInTimezone(weekRange.end, timezone, 'MMM d, yyyy')}
         </p>
       </div>
+
+      <Notice tone="info">
+        Class tuition and registration fees are invoiced separately in Classes → Invoices. This report covers tutoring hours only.
+      </Notice>
 
       {/* Summary Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>

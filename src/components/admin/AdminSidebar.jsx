@@ -34,7 +34,7 @@ const sideButtonStyle = {
 // middle (solid fill + left bar + aria-current on the active one), and
 // Client Intake / Back at the bottom. The clock ticks here so the rest of the
 // admin panel doesn't re-render every second.
-const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewClientIntake }) => {
+const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewClientIntake, badges = {} }) => {
   const [now, setNow] = useState(new Date());
 
   useEffect(() => {
@@ -110,10 +110,29 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewCl
                 borderRadius: '8px',
                 backgroundColor: active ? 'white' : 'transparent',
                 color: active ? '#3d5429' : 'white',
-                flexShrink: 0
+                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px'
               }}
             >
               {section.label}
+              {badges[section.id] > 0 && (
+                <span
+                  aria-label={`${badges[section.id]} waiting`}
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    padding: '1px 8px',
+                    borderRadius: '999px',
+                    backgroundColor: active ? '#4e6b35' : 'white',
+                    color: active ? 'white' : '#3d5429'
+                  }}
+                >
+                  {badges[section.id]}
+                </span>
+              )}
             </button>
           );
         })}
