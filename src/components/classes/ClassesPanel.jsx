@@ -16,6 +16,7 @@ import CancelSessionModal from './CancelSessionModal';
 import { CLASS_STATUS } from './statusLabels';
 
 const FILTER_OPTIONS = ['active', 'closed', 'archived', 'all'];
+const FILTER_LABELS = { active: 'Active', closed: 'Closed', archived: 'Archived', all: 'All' };
 
 const matchesFilter = (cls, filter) => {
   if (filter === 'all') return true;
@@ -52,6 +53,7 @@ const ClassesPanel = ({
   loading,
   loadError,
   config,
+  configLoading = false,
   tutors,
   isMobile: isMobileProp,
   btnSize: btnSizeProp,
@@ -279,9 +281,10 @@ const ClassesPanel = ({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
         <h2 style={cardHeaderTitleStyle}>Classes</h2>
         {config && <Button variant="primary" size={btnSize} onClick={openCreate}>New class</Button>}
+        {!config && configLoading && <Button variant="primary" size={btnSize} disabled>New class</Button>}
       </div>
 
-      {!config && (
+      {!config && !configLoading && (
         <Notice tone="warning" onRetry={onRetryConfig} style={{ marginBottom: '12px' }}>
           Class settings (fee levels and billing options) haven’t loaded yet, so new classes can’t be created. Try again.
         </Notice>
@@ -296,7 +299,7 @@ const ClassesPanel = ({
       {showControls && (
         <>
           <div style={{ marginBottom: '12px' }}>
-            <FilterChips label="Filter classes" options={FILTER_OPTIONS} value={filter} onChange={setFilter} />
+            <FilterChips label="Filter classes" options={FILTER_OPTIONS} labels={FILTER_LABELS} value={filter} onChange={setFilter} />
           </div>
           <div style={{ display: 'flex', gap: '8px', flexDirection: isMobile ? 'column' : 'row', marginBottom: '12px' }}>
             <input

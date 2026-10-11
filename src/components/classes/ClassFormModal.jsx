@@ -145,6 +145,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
   const [preview, setPreview] = useState(null);
   const [checkingKey, setCheckingKey] = useState('');
   const [weekdaysFocused, setWeekdaysFocused] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const summaryRef = useRef(null);
 
   const locked = Boolean(existingClass?.billingLocked);
@@ -233,11 +234,16 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
   const previewResult = previewSettled ? preview.result : null;
   const previewFailed = previewSettled && !previewResult;
   const previewChecking = previewLoading && checkingKey === previewKey;
-  const previewHasContent = Boolean(previewResult) || previewFailed || previewChecking;
+  // Before a submit attempt, an unavailable preview just means something is
+  // still missing; only after an attempt do we point at highlighted fields.
+  const previewMissing = !previewReady;
+  const previewUnavailableNotice = previewFailed && attempted;
+  const previewHasContent = Boolean(previewResult) || previewFailed || previewChecking || previewMissing;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (busy) return;
+    setAttempted(true);
     setBusy(true);
     setErrors({});
     setSummary('');
@@ -694,8 +700,15 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                 {previewResult.firstInvoice && <div style={{ color: '#6b7280' }}>{previewResult.firstInvoice}</div>}
               </>
             )}
+            {previewMissing && (
+              <span style={{ color: '#6b7280' }}>Choose meeting days, times, dates and a price to see a preview.</span>
+            )}
             {previewFailed && (
-              <span style={{ color: '#6b7280' }}>Preview unavailable — check the highlighted fields.</span>
+              <span style={{ color: '#6b7280' }}>
+                {previewUnavailableNotice
+                  ? 'Preview unavailable until the highlighted fields are fixed.'
+                  : 'Choose meeting days, times, dates and a price to see a preview.'}
+              </span>
             )}
             {!previewResult && !previewFailed && previewChecking && (
               <span style={{ color: '#6b7280' }}>Checking…</span>

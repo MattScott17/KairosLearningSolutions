@@ -13,23 +13,32 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
   const [loaded, setLoaded] = useState(null); // { attempt, preview?, error? }
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  // When a student of that exact name already exists, staff pick one of them
+  // (chosenId) or ask for a separate record (createNew); the same choice is
+  // sent with the final approve.
+  const [chosenId, setChosenId] = useState(studentId || '');
+  const [createNew, setCreateNew] = useState(false);
 
-  const fields = studentId ? { studentId } : {};
+  const fields = chosenId ? { studentId: chosenId } : (createNew ? { createNew: true } : {});
+  const choiceKey = chosenId ? `id:${chosenId}` : (createNew ? 'new' : 'none');
+  const loadKey = `${attempt}|${choiceKey}`;
 
   useEffect(() => {
     let cancelled = false;
     resolveRegistrationRequest(request.id, 'approve', { ...fields, dryRun: true }, user)
-      .then((preview) => { if (!cancelled) setLoaded({ attempt, preview }); })
+      .then((preview) => { if (!cancelled) setLoaded({ key: loadKey, preview }); })
       .catch((err) => {
-        if (!cancelled) setLoaded({ attempt, error: getCallableErrorInfo(err).message });
+        if (!cancelled) setLoaded({ key: loadKey, error: getCallableErrorInfo(err).message });
       });
     return () => { cancelled = true; };
-    // `fields` is derived from studentId.
+    // `fields` is derived from the choice, which is part of loadKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [request.id, studentId, attempt, user]);
+  }, [request.id, loadKey, user]);
 
-  const current = loaded && loaded.attempt === attempt ? loaded : null;
+  const current = loaded && loaded.key === loadKey ? loaded : null;
   const preview = current && current.preview ? current.preview : null;
+  const needsChoice = Boolean(preview && preview.needsStudentChoice);
+  const existingStudents = (preview && preview.existingStudents) || [];
   const outcomes = (preview && preview.outcomes) || [];
 
   const labels = outcomes.map((o) => o.consequence && o.consequence.primaryLabel).filter(Boolean);
@@ -37,7 +46,7 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!preview || submitting) return;
+    if (!preview || needsChoice || submitting) return;
     setSubmitting(true);
     setSubmitError('');
     try {
@@ -55,7 +64,7 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
   const footer = (
     <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
       <Button variant="secondary" size={btnSize} onClick={onClose} disabled={submitting}>Cancel</Button>
-      <Button type="submit" form="approve-request-form" size={btnSize} disabled={!preview || submitting}>
+      <Button type="submit" form="approve-request-form" size={btnSize} disabled={!preview || needsChoice || submitting}>
         {submitting ? 'Enrolling…' : primaryLabel}
       </Button>
     </div>
@@ -77,7 +86,40 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
           <Notice tone="error" onRetry={() => setAttempt((n) => n + 1)}>{current.error}</Notice>
         )}
 
-        {preview && (
+        {needsChoice && (
+          <section aria-labelledby="approve-request-choice-heading">
+            <h3
+              id="approve-request-choice-heading"
+              style={{ margin: '0 0 8px', fontSize: '15px', fontWeight: 600, color: '#111827' }}
+            >
+              A student named {preview.studentName || request.studentName} is already on file.
+            </h3>
+            <p style={{ margin: '0 0 12px', fontSize: '14px', color: '#4b5563' }}>
+              Choose whether this registration is for that student or for someone new.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-start' }}>
+              {existingStudents.map((student) => (
+                <Button
+                  key={student.id}
+                  variant="secondary"
+                  size={btnSize}
+                  onClick={() => { setCreateNew(false); setChosenId(student.id); }}
+                >
+                  Use {student.name}
+                </Button>
+              ))}
+              <Button
+                variant="secondary"
+                size={btnSize}
+                onClick={() => { setChosenId(''); setCreateNew(true); }}
+              >
+                Create a separate student record
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {preview && !needsChoice && (
           <section aria-labelledby="approve-request-heading">
             <h3
               id="approve-request-heading"

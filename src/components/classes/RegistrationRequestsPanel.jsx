@@ -65,12 +65,20 @@ const RegistrationRequestsPanel = ({
     if (onResolved) onResolved();
   };
 
-  const convert = (request) => run(
-    request,
-    'convert',
-    {},
-    `Converted ${request.contactName}'s request to a lead.`
-  );
+  const convert = async (request) => {
+    const ok = await confirm({
+      title: 'Convert to a lead?',
+      message: `Create a lead in Client Intake for ${request.studentName}? Nothing is enrolled.`,
+      confirmLabel: 'Convert to lead'
+    });
+    if (!ok) return;
+    await run(
+      request,
+      'convert',
+      {},
+      `Created a lead for ${request.studentName} in Client Intake. Nothing was enrolled.`
+    );
+  };
 
   const dismiss = async (request) => {
     const ok = await confirm({
@@ -82,11 +90,13 @@ const RegistrationRequestsPanel = ({
     await run(request, 'dismiss', {}, `Dismissed the request for ${request.studentName}.`);
   };
 
-  if (loadError) {
+  const hasData = (requests || []).length > 0;
+
+  if (loadError && !hasData) {
     return <Notice tone="error" onRetry={onReload}>{loadError}</Notice>;
   }
 
-  if (loading) {
+  if (loading && !hasData) {
     return (
       <div role="status">
         <span style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>Loading registrations</span>
@@ -112,6 +122,11 @@ const RegistrationRequestsPanel = ({
 
   return (
     <>
+    {loadError && (
+      <Notice tone="error" onRetry={onReload} style={{ marginBottom: '12px' }}>
+        Couldn&apos;t refresh registrations. {loadError}
+      </Notice>
+    )}
     <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
       {list.map((request) => {
         const rowBusy = busy && busy.id === request.id ? busy.action : null;
@@ -120,8 +135,7 @@ const RegistrationRequestsPanel = ({
         const contact = [request.contactName, request.email, request.contactPhone].filter(Boolean).join(' · ');
         const known = request.knownStudents || [];
         const unknownEmail = request.reason === 'unknown_email';
-        const hintId = `reg-req-${request.id}-hint`;
-        return (
+                return (
           <li key={request.id} style={rowStyle}>
             {received && <p style={{ ...mutedStyle, marginBottom: '4px' }}>Received {received}</p>}
             <div style={{ fontSize: '15px', fontWeight: 600, color: '#111827', overflowWrap: 'anywhere' }}>{contact}</div>
@@ -162,7 +176,7 @@ const RegistrationRequestsPanel = ({
                   size={btnSize}
                   fullWidth={isMobile}
                   disabled={anyBusy}
-                  aria-label={`Approve and enroll ${request.studentName}`}
+                  aria-label={`Approve & enroll ${request.studentName}`}
                   onClick={() => approve(request)}
                 >
                   Approve &amp; enroll
@@ -173,7 +187,7 @@ const RegistrationRequestsPanel = ({
                 size={btnSize}
                 fullWidth={isMobile}
                 disabled={anyBusy}
-                aria-label={`Convert ${request.studentName}'s request to a lead`}
+                aria-label={`Convert to lead: ${request.studentName}`}
                 onClick={() => convert(request)}
               >
                 {rowBusy === 'convert' ? 'Working…' : 'Convert to lead'}
@@ -183,17 +197,12 @@ const RegistrationRequestsPanel = ({
                 size={btnSize}
                 fullWidth={isMobile}
                 disabled={anyBusy}
-                aria-label={`Dismiss ${request.studentName}'s request`}
+                aria-label={`Dismiss: ${request.studentName}`}
                 onClick={() => dismiss(request)}
               >
                 {rowBusy === 'dismiss' ? 'Working…' : 'Dismiss'}
               </Button>
             </div>
-            {unknownEmail && (
-              <p id={hintId} style={{ ...mutedStyle, marginTop: '8px' }}>
-                We don&apos;t have this email on file, so there is no family to enroll under.
-              </p>
-            )}
           </li>
         );
       })}

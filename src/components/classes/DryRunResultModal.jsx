@@ -19,7 +19,7 @@ const rowStyle = {
 // Result of a billing run that wrote nothing (dryRun: true). Shows what
 // would be invoiced and what would be skipped, with the server's reasons.
 // Totals are server-formatted strings; nothing is summed here.
-const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false }) => {
+const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false, error = '' }) => {
   const { isMobile, btnSize } = useAdminLayout();
   const invoices = result?.invoices || [];
   const blocked = result?.blocked || [];
@@ -48,6 +48,11 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
     <Modal isOpen={isOpen} onClose={onClose} title="Billing run preview" size="lg" footer={footer}>
       {result && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {error && (
+            <Notice tone="error">
+              The billing run didn&apos;t complete. {error} Check the Invoices list before trying again — some invoices may already have been created.
+            </Notice>
+          )}
           <Notice tone="info">
             This is a preview. Nothing has been created or sent.
           </Notice>

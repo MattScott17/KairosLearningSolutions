@@ -12,6 +12,7 @@ const activateEnrollmentOverrideCallable = httpsCallable(functions, 'activateEnr
 const setEnrollmentBillingCallable = httpsCallable(functions, 'setEnrollmentBilling');
 const recountClassSeatsCallable = httpsCallable(functions, 'recountClassSeats');
 const waiveRegistrationFeeCallable = httpsCallable(functions, 'waiveRegistrationFee');
+const reissueRegistrationFeeCallable = httpsCallable(functions, 'reissueRegistrationFee');
 const listClassAuditEventsCallable = httpsCallable(functions, 'listClassAuditEvents');
 
 // Resolves { class, enrollments } — each enrollment carries a plain-English
@@ -43,9 +44,20 @@ export const reinstateEnrollment = async (enrollmentId, currentUser) => {
   return response.data;
 };
 
-export const promoteWaitlistedEnrollment = async (enrollmentId, currentUser) => {
-  const response = await promoteWaitlistedEnrollmentCallable({ enrollmentId, ...ownerAuthArgs(currentUser) });
-  return response.data.enrollment;
+// With { dryRun: true } nothing changes and this resolves
+// { dryRun: true, hasSeat, consequence: { lines, primaryLabel } }; otherwise
+// it resolves the promoted enrollment.
+export const promoteWaitlistedEnrollment = async (enrollmentId, currentUser, { dryRun } = {}) => {
+  const response = await promoteWaitlistedEnrollmentCallable({
+    enrollmentId, ...(dryRun ? { dryRun: true } : {}), ...ownerAuthArgs(currentUser)
+  });
+  return dryRun ? response.data : response.data.enrollment;
+};
+
+// Sends a fresh registration fee invoice when the earlier one was voided in QuickBooks.
+export const reissueRegistrationFee = async (enrollmentId, currentUser) => {
+  const response = await reissueRegistrationFeeCallable({ enrollmentId, ...ownerAuthArgs(currentUser) });
+  return response.data;
 };
 
 export const activateEnrollmentOverride = async (enrollmentId, reason, currentUser) => {

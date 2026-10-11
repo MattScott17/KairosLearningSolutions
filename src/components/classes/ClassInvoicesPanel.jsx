@@ -13,11 +13,12 @@ import {
   retryClassInvoice,
   resendClassInvoice,
   rebillClassInvoice,
+  acknowledgeVoidedInvoice,
   refreshClassInvoiceStatuses,
   runClassBillingNow
 } from '../../services/classInvoicingService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
-import { INVOICE_STATUS, INVOICE_KIND, INVOICE_NEEDS_ATTENTION } from './statusLabels';
+import { INVOICE_STATUS, INVOICE_KIND } from './statusLabels';
 import BillingSetupChecklist from './BillingSetupChecklist';
 import DryRunResultModal from './DryRunResultModal';
 import AuditHistoryDrawer from './AuditHistoryDrawer';
@@ -27,7 +28,7 @@ const FILTER_OPTIONS = ['needs attention', 'awaiting payment', 'paid', 'all'];
 const AWAITING_PAYMENT = ['sent', 'pending', 'syncing'];
 
 const matchesFilter = (invoice, filter) => {
-  if (filter === 'needs attention') return INVOICE_NEEDS_ATTENTION.includes(invoice.status);
+  if (filter === 'needs attention') return Boolean(invoice.needsAttention);
   if (filter === 'awaiting payment') return AWAITING_PAYMENT.includes(invoice.status);
   if (filter === 'paid') return invoice.status === 'paid';
   return true;
@@ -61,6 +62,7 @@ const ClassInvoicesPanel = ({
   onConfigChanged,
   onOpenSettings,
   onCountsChanged,
+  refreshToken = 0,
   onError,
   onSuccess
 }) => {
@@ -79,6 +81,7 @@ const ClassInvoicesPanel = ({
   const [previewing, setPreviewing] = useState(false);
   const [dryRun, setDryRun] = useState({ open: false, result: null, canRun: false });
   const [running, setRunning] = useState(false);
+  const [runError, setRunError] = useState('');
   const [previewDone, setPreviewDone] = useState(false);
   const [historyInvoice, setHistoryInvoice] = useState(null);
 
@@ -95,7 +98,7 @@ const ClassInvoicesPanel = ({
       setInvoices(rows);
       setFilter((current) => {
         if (current) return current;
-        return rows.some((r) => INVOICE_NEEDS_ATTENTION.includes(r.status)) ? 'needs attention' : 'awaiting payment';
+        return rows.some((r) => r.needsAttention) ? 'needs attention' : 'awaiting payment';
       });
     } catch (err) {
       console.error('Failed to load class invoices:', err);
@@ -105,7 +108,9 @@ const ClassInvoicesPanel = ({
     }
   }, [user]);
 
-  useEffect(() => { load(); }, [load]);
+  // The page bumps refreshToken (tab selected, roster changed) to ask for a
+  // fresh list; the current rows stay on screen while it loads.
+  useEffect(() => { load(); }, [load, refreshToken]);
 
   const reloadAfterChange = async () => {
     await load();
@@ -131,7 +136,35 @@ const ClassInvoicesPanel = ({
   };
 
   const handleRetry = (invoice) => runRowAction(invoice, 'Retrying…', retryClassInvoice, 'Retrying the invoice in QuickBooks.');
-  const handleResend = (invoice) => runRowAction(invoice, 'Resending…', resendClassInvoice, 'Invoice email resent.');
+  const handleResend = async (invoice) => {
+    // A held invoice was deliberately not emailed; sending is a decision.
+    const warnings = [];
+    if (invoice.amountMismatch) {
+      warnings.push('QuickBooks shows a different total than ours. The family will be emailed the QuickBooks amount. Send it?');
+    }
+    if (invoice.feeWaived) {
+      warnings.push('The registration fee for this invoice was waived. Send it anyway?');
+    }
+    if (warnings.length > 0) {
+      const ok = await confirm({
+        title: 'Send this invoice?',
+        message: warnings.join(' '),
+        confirmLabel: 'Send invoice'
+      });
+      if (!ok) return;
+    }
+    await runRowAction(invoice, 'Resending…', resendClassInvoice, 'Invoice email resent.');
+  };
+
+  const handleLeaveVoid = async (invoice) => {
+    const ok = await confirm({
+      title: 'Leave this invoice void?',
+      message: 'Mark this voided invoice as handled? It will not be billed again.',
+      confirmLabel: 'Leave void'
+    });
+    if (!ok) return;
+    await runRowAction(invoice, 'Saving…', acknowledgeVoidedInvoice, 'Marked as handled. It will not be billed again.');
+  };
 
   const handleRebill = async (invoice) => {
     const ok = await confirm({
@@ -173,6 +206,7 @@ const ClassInvoicesPanel = ({
 
   const openDryRun = async (canRun) => {
     setPreviewing(true);
+    setRunError('');
     try {
       const result = await runClassBillingNow({ dryRun: true }, user);
       setPreviewDone(true);
@@ -187,6 +221,7 @@ const ClassInvoicesPanel = ({
 
   const closeDryRun = () => {
     if (running) return;
+    setRunError('');
     setDryRun({ open: false, result: null, canRun: false });
   };
 
@@ -202,15 +237,20 @@ const ClassInvoicesPanel = ({
     if (!ok) return;
 
     setRunning(true);
+    setRunError('');
     try {
       const result = await runClassBillingNow({ dryRun: false }, user);
       const created = result?.created || 0;
       const more = result?.remaining ? ` ${result.remaining} more will be handled on the next run.` : '';
       onSuccess(`Created ${created} ${created === 1 ? 'invoice' : 'invoices'}.${more}`);
+      setRunError('');
       setDryRun({ open: false, result: null, canRun: false });
     } catch (err) {
       console.error('Billing run failed:', err);
-      onError(getCallableErrorInfo(err).message);
+      // Shown inside the preview, which stays open: the page-level notice sits behind its backdrop.
+      const message = getCallableErrorInfo(err).message;
+      setRunError(message);
+      onError(message);
     } finally {
       setRunning(false);
       await reloadAfterChange();
@@ -244,18 +284,66 @@ const ClassInvoicesPanel = ({
     if (invoice.quickbooksDocNumber) metaParts.push(`QuickBooks #${invoice.quickbooksDocNumber}`);
     if (synced) metaParts.push(`updated ${synced}`);
 
+    const awaitingDecision = invoice.kind === 'tuition' && invoice.status === 'void' && Boolean(invoice.needsAttention);
+    const held = Boolean(invoice.amountMismatch || invoice.feeWaived);
+    const heldMessages = [];
+    if (invoice.amountMismatch) {
+      heldMessages.push('QuickBooks shows a different total than ours. It was not emailed — check the invoice in QuickBooks before sending.');
+    }
+    if (invoice.feeWaived) {
+      heldMessages.push('The registration fee was waived after this invoice reached QuickBooks, so it is on hold and not emailed. Void it in QuickBooks, or send it anyway.');
+    }
+
     const primaryAction = (() => {
-      if (invoice.status === 'failed') {
+      if (awaitingDecision) {
         return (
-          <Button size={btnSize} variant="secondary" disabled={Boolean(busyLabel)} onClick={() => handleRetry(invoice)}>
-            {busyLabel || 'Retry'}
+          <>
+            <Button
+              size={btnSize}
+              variant="secondary"
+              disabled={Boolean(busyLabel)}
+              aria-label={`${busyLabel === 'Releasing…' ? busyLabel : 'Bill again'}: ${invoice.familyEmail}`}
+              onClick={() => handleRebill(invoice)}
+            >
+              {busyLabel === 'Releasing…' ? busyLabel : 'Bill again'}
+            </Button>
+            <Button
+              size={btnSize}
+              variant="secondary"
+              disabled={Boolean(busyLabel)}
+              aria-label={`${busyLabel === 'Saving…' ? busyLabel : 'Leave void'}: ${invoice.familyEmail}`}
+              onClick={() => handleLeaveVoid(invoice)}
+            >
+              {busyLabel === 'Saving…' ? busyLabel : 'Leave void'}
+            </Button>
+          </>
+        );
+      }
+      if (invoice.status === 'failed') {
+        const text = busyLabel || 'Retry';
+        return (
+          <Button
+            size={btnSize}
+            variant="secondary"
+            disabled={Boolean(busyLabel)}
+            aria-label={`${text}: ${invoice.familyEmail}`}
+            onClick={() => handleRetry(invoice)}
+          >
+            {text}
           </Button>
         );
       }
       if (invoice.status === 'created' || invoice.status === 'sent') {
+        const text = busyLabel || 'Resend';
         return (
-          <Button size={btnSize} variant="secondary" disabled={Boolean(busyLabel)} onClick={() => handleResend(invoice)}>
-            {busyLabel || 'Resend'}
+          <Button
+            size={btnSize}
+            variant="secondary"
+            disabled={Boolean(busyLabel)}
+            aria-label={`${text}: ${invoice.familyEmail}`}
+            onClick={() => handleResend(invoice)}
+          >
+            {text}
           </Button>
         );
       }
@@ -313,7 +401,10 @@ const ClassInvoicesPanel = ({
         {metaParts.length > 0 && (
           <div style={{ fontSize: '12px', color: '#6b7280' }}>{metaParts.join(' · ')}</div>
         )}
-        {invoice.kind === 'tuition' && invoice.status === 'void' && invoice.rebillable && (
+        {awaitingDecision && (
+          <div style={{ fontSize: '13px', color: '#6b7280' }}>Voided — not billed again yet.</div>
+        )}
+        {!awaitingDecision && invoice.kind === 'tuition' && invoice.status === 'void' && invoice.rebillable && (
           <div style={{ fontSize: '13px', color: '#6b7280' }}>
             Void — this period won&apos;t be billed again unless you choose Bill again.
           </div>
@@ -321,22 +412,18 @@ const ClassInvoicesPanel = ({
         {invoice.kind === 'tuition' && invoice.status === 'void' && !invoice.rebillable && invoice.rebilledAt && (
           <div style={{ fontSize: '13px', color: '#6b7280' }}>Released for billing again.</div>
         )}
-        {invoice.lastError && (
-          <div style={{ fontSize: '13px', color: '#991b1b', overflowWrap: 'anywhere' }}>{invoice.lastError}</div>
+        {held && (
+          <Notice tone="warning">{heldMessages.join(' ')}</Notice>
         )}
-        {invoice.amountMismatch && (
+        {invoice.lastError && !(held && invoice.status !== 'failed') && (
           <div
-            role="status"
             style={{
               fontSize: '13px',
-              color: '#92400e',
-              backgroundColor: '#fffbeb',
-              border: '1px solid #fde68a',
-              borderRadius: '8px',
-              padding: '6px 10px'
+              color: invoice.status === 'failed' ? '#991b1b' : '#6b7280',
+              overflowWrap: 'anywhere'
             }}
           >
-            QuickBooks total differs from ours — check the invoice in QuickBooks.
+            {invoice.lastError}
           </div>
         )}
 
@@ -347,7 +434,7 @@ const ClassInvoicesPanel = ({
               href={invoice.quickbooksUrl}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Open invoice for ${invoice.familyEmail} in QuickBooks (opens in a new tab)`}
+              aria-label={`Open in QuickBooks, invoice for ${invoice.familyEmail} (opens in a new tab)`}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -365,7 +452,7 @@ const ClassInvoicesPanel = ({
             size={btnSize}
             ariaLabel={`More actions for ${invoice.familyEmail}`}
             items={[
-              invoice.rebillable
+              invoice.rebillable && !awaitingDecision
                 ? { label: 'Bill again', disabled: Boolean(busyLabel), onClick: () => handleRebill(invoice) }
                 : null,
               invoice.payUrl ? { label: 'Copy pay link', onClick: () => handleCopyLink(invoice) } : null,
@@ -421,6 +508,7 @@ const ClassInvoicesPanel = ({
             config={config}
             onOpenSettings={onOpenSettings}
             onPreview={() => openDryRun(false)}
+            previewing={previewing}
             previewDone={previewDone}
           />
         </>
@@ -437,7 +525,7 @@ const ClassInvoicesPanel = ({
             marginBottom: '12px'
           }}
         >
-          <h3 style={cardHeaderTitleStyle}>Invoices</h3>
+          <h2 style={cardHeaderTitleStyle}>Invoices</h2>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <Button variant="secondary" size={btnSize} onClick={handleRefresh} disabled={headerBusy}>
               {refreshing ? 'Refreshing…' : 'Refresh payment status'}
@@ -506,6 +594,7 @@ const ClassInvoicesPanel = ({
         result={dryRun.result}
         onConfirmRun={dryRun.canRun ? confirmAndRun : undefined}
         busy={running}
+        error={runError}
       />
 
       <AuditHistoryDrawer

@@ -38,7 +38,7 @@ const badgeStyle = (selected) => ({
 // requests waiting for a decision) and Invoices — so the whole domain is one
 // nav entry. Panes stay mounted (display toggled) so filters and search
 // survive a tab switch.
-const AdminClassesTab = ({ user, allStudents, allAccounts, onOpenSettings, onAttentionChange, onError, onSuccess }) => {
+const AdminClassesTab = ({ user, allStudents, allAccounts, initialCounts, onOpenSettings, onAttentionChange, onError, onSuccess }) => {
   const { isMobile, btnSize } = useAdminLayout();
   const [activeTab, setActiveTab] = useState('classes');
   const [config, setConfig] = useState(null);
@@ -48,7 +48,9 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, onOpenSettings, onAtt
   const [requests, setRequests] = useState([]);
   const [loadingRequests, setLoadingRequests] = useState(true);
   const [requestsError, setRequestsError] = useState('');
-  const [counts, setCounts] = useState({ registrations: 0, invoices: 0 });
+  const [configLoading, setConfigLoading] = useState(true);
+  const [counts, setCounts] = useState(initialCounts || { registrations: 0, invoices: 0 });
+  const [refreshToken, setRefreshToken] = useState(0);
   const [rosterClassId, setRosterClassId] = useState(null);
   const tabRefs = useRef({});
 
@@ -63,11 +65,14 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, onOpenSettings, onAtt
   const rosterClass = classes.find((cls) => cls.id === rosterClassId) || null;
 
   const reloadConfig = useCallback(async () => {
+    setConfigLoading(true);
     try {
       setConfig(await getClassBillingConfig(user));
     } catch (error) {
       console.error('Failed to load class billing config:', error);
       onError(getCallableErrorInfo(error).message);
+    } finally {
+      setConfigLoading(false);
     }
   }, [user, onError]);
 
@@ -120,16 +125,28 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, onOpenSettings, onAtt
   useEffect(() => {
     if (activeTab === 'invoices') {
       reloadConfig();
+      // Re-list invoices too: decisions made elsewhere change what's shown.
+      setRefreshToken((token) => token + 1);
     }
   }, [activeTab, reloadConfig]);
 
   const handleRequestResolved = useCallback(async () => {
+    setRefreshToken((token) => token + 1);
     await Promise.all([reloadRequests(), reloadClasses(), reloadCounts()]);
+    // The resolved request's row (and the focus it held) is gone.
+    if (tabRefs.current.registrations) tabRefs.current.registrations.focus();
   }, [reloadRequests, reloadClasses, reloadCounts]);
 
   const handleRosterChanged = useCallback(async () => {
+    setRefreshToken((token) => token + 1);
     await Promise.all([reloadClasses(), reloadCounts()]);
   }, [reloadClasses, reloadCounts]);
+
+  // Settings reads this hash on mount to scroll to and focus the card.
+  const handleOpenSettings = () => {
+    window.location.hash = 'classes-invoicing';
+    if (onOpenSettings) onOpenSettings();
+  };
 
   const tabBadge = (key) => {
     if (key === 'registrations' && counts.registrations > 0) return String(counts.registrations);
@@ -198,6 +215,7 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, onOpenSettings, onAtt
           loading={loadingClasses}
           loadError={classesError}
           config={config}
+          configLoading={configLoading}
           tutors={tutors}
           isMobile={isMobile}
           btnSize={btnSize}
@@ -238,10 +256,11 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, onOpenSettings, onAtt
         <ClassInvoicesPanel
           user={user}
           config={config}
+          refreshToken={refreshToken}
           isMobile={isMobile}
           btnSize={btnSize}
           onConfigChanged={reloadConfig}
-          onOpenSettings={onOpenSettings}
+          onOpenSettings={handleOpenSettings}
           onCountsChanged={reloadCounts}
           onError={onError}
           onSuccess={onSuccess}

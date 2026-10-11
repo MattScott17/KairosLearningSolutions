@@ -20,7 +20,9 @@ import {
   waiveRegistrationFee,
   activateEnrollmentOverride,
   setEnrollmentBilling,
-  reinstateEnrollment
+  reinstateEnrollment,
+  reissueRegistrationFee,
+  enrollStudent
 } from '../../services/enrollmentService';
 
 const SECTIONS = [
@@ -47,6 +49,8 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [historyFor, setHistoryFor] = useState(null);
   const requestRef = useRef(0);
+  // One action at a time across every row; a second is ignored while one runs.
+  const inFlight = useRef(false);
 
   // Always reads from the server; the latest request wins.
   const refresh = useCallback(async () => {
@@ -74,6 +78,8 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
   };
 
   const run = async (enrollment, busyLabel, work, successMessage) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy({ id: enrollment.id, label: busyLabel });
     setFeedback(null);
     try {
@@ -90,6 +96,27 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
       if (onError) onError(message);
       await refresh();
     } finally {
+      inFlight.current = false;
+      setBusy(null);
+    }
+  };
+
+  // Read-only server check shown before a confirm. Returns null (after showing
+  // the error in the modal) when the check itself fails or another action runs.
+  const check = async (enrollment, label, work) => {
+    if (inFlight.current) return null;
+    inFlight.current = true;
+    setBusy({ id: enrollment.id, label });
+    setFeedback(null);
+    try {
+      return await work();
+    } catch (err) {
+      const message = getCallableErrorInfo(err).message;
+      setFeedback({ tone: 'error', message });
+      if (onError) onError(message);
+      return null;
+    } finally {
+      inFlight.current = false;
       setBusy(null);
     }
   };
@@ -121,11 +148,36 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
       return;
     }
 
+    if (key === 'reissue') {
+      const ok = await confirm({
+        title: 'Re-issue the fee invoice?',
+        message: `Send a new registration fee invoice to ${enrollment.familyEmail}?`,
+        confirmLabel: 'Re-issue fee invoice'
+      });
+      if (!ok) return;
+      await run(
+        enrollment,
+        'Re-issuing…',
+        () => reissueRegistrationFee(enrollment.id, user),
+        `A new registration fee invoice was queued for ${enrollment.familyEmail}.`
+      );
+      return;
+    }
+
     if (key === 'promote') {
+      const preview = await check(enrollment, 'Checking…', () => promoteWaitlistedEnrollment(enrollment.id, user, { dryRun: true }));
+      if (!preview) return;
+      const lines = (preview.consequence && preview.consequence.lines) || [];
+      if (!preview.hasSeat) {
+        setFeedback({ tone: 'warning', message: lines.join(' ') || 'This class is full — free a seat before promoting.' });
+        return;
+      }
       const ok = await confirm({
         title: `Promote ${name}?`,
-        message: `${name} will take a seat in ${className} and be invoiced according to the class's billing settings.`,
-        confirmLabel: 'Promote'
+        message: lines.length > 0
+          ? lines.join(' ')
+          : `${name} will take a seat in ${className} and be invoiced according to the class's billing settings.`,
+        confirmLabel: (preview.consequence && preview.consequence.primaryLabel) || 'Promote'
       });
       if (!ok) return;
       await run(enrollment, 'Promoting…', () => promoteWaitlistedEnrollment(enrollment.id, user), `${name} was promoted from the waitlist.`);
@@ -133,9 +185,19 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     }
 
     if (key === 'reinstate') {
+      const preview = await check(enrollment, 'Checking…', () => enrollStudent({
+        classId,
+        studentId: enrollment.studentId,
+        familyEmail: enrollment.familyEmail,
+        dryRun: true
+      }, user));
+      if (!preview) return;
+      const lines = (preview.consequence && preview.consequence.lines) || [];
       const ok = await confirm({
         title: `Re-enroll ${name}?`,
-        message: `${name} will be added back to ${className} and billing will resume according to the class's billing settings.`,
+        message: lines.length > 0
+          ? lines.join(' ')
+          : `${name} will be added back to ${className} and billing will resume according to the class's billing settings.`,
         confirmLabel: 'Re-enroll'
       });
       if (!ok) return;
@@ -146,9 +208,9 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     if (key === 'waive') {
       const reason = await prompt({
         title: 'Waive registration fee',
-        message: `The registration fee for ${name} will be marked as waived and no invoice will be sent for it. Your reason is recorded in the history.`,
+        message: `The registration fee is waived for ${name} for the whole school year, so it applies to all of their classes. An invoice that was already emailed stays open in QuickBooks — void it there so the family isn't asked to pay. This is different from "Activate without payment", which only enrolls this one class. Your reason is recorded in the history.`,
         label: 'Reason',
-        confirmLabel: 'Waive fee',
+        confirmLabel: 'Waive registration fee',
         validate: requireReason
       });
       if (reason === null) return;
@@ -159,7 +221,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     if (key === 'activate') {
       const reason = await prompt({
         title: 'Activate without payment',
-        message: `${name} will be enrolled without waiting for the registration fee to be paid. Your reason is recorded in the history.`,
+        message: `This activates ${name}'s enrollment in this class without waiting for the registration fee to be paid; the fee is still recorded as waived. An invoice that was already emailed stays open in QuickBooks — void it there so the family isn't asked to pay. To waive the fee for the whole school year instead, use "Waive registration fee". Your reason is recorded in the history.`,
         label: 'Reason',
         confirmLabel: 'Activate',
         validate: requireReason
@@ -174,7 +236,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
       const ok = await confirm({
         title: turningOn ? `Turn billing on for ${name}?` : `Turn billing off for ${name}?`,
         message: turningOn
-          ? `Sessions already held that haven't been invoiced yet will be included on the next invoice. Invoices already sent are not changed.`
+          ? `Only sessions from today onward will be invoiced for ${name}. Invoices already sent are not changed.`
           : `No new invoices will be created for ${name} while billing is off. Invoices already sent are not changed.`,
         confirmLabel: turningOn ? 'Turn billing on' : 'Turn billing off',
         tone: turningOn ? undefined : 'danger'
@@ -267,7 +329,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         </div>
 
         {loading && (
-          <div aria-busy="true" aria-label="Loading roster" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div role="status" aria-busy="true" aria-label="Loading roster" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {[0, 1, 2].map((row) => (
               <div key={row} style={{ height: '64px', borderRadius: '8px', backgroundColor: '#f3f4f6' }} />
             ))}
@@ -291,7 +353,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
           return (
             <section key={section.status} aria-labelledby={headingId} style={{ marginBottom: '20px' }}>
               {isDropped ? (
-                <h3 id={headingId} style={{ margin: '0 0 8px', fontSize: '15px' }}>
+                <h4 id={headingId} style={{ margin: '0 0 8px', fontSize: '15px' }}>
                   <button
                     type="button"
                     aria-expanded={showDropped}
@@ -311,11 +373,11 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
                   >
                     <span aria-hidden="true">{showDropped ? '▾' : '▸'}</span> {section.title} ({list.length})
                   </button>
-                </h3>
+                </h4>
               ) : (
-                <h3 id={headingId} style={{ margin: '0 0 8px', fontSize: '15px', fontWeight: 600, color: '#374151' }}>
+                <h4 id={headingId} style={{ margin: '0 0 8px', fontSize: '15px', fontWeight: 600, color: '#374151' }}>
                   {section.title} ({list.length})
-                </h3>
+                </h4>
               )}
               {isDropped ? (showDropped && <div id="roster-dropped-list">{renderRows(list)}</div>) : renderRows(list)}
             </section>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import useConfirm from '../../hooks/useConfirm';
@@ -35,8 +35,9 @@ const nextLevelId = (rows) => {
   return `level-${n}`;
 };
 
-const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange }) => {
+const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOnMount = false }) => {
   const confirm = useConfirm();
+  const headingRef = useRef(null);
   const { touch, btnSize } = useAdminLayout();
   const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -72,6 +73,18 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange }) => {
   }, [user, applyConfig]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Arriving from "Open Settings" on the Invoices checklist: bring this card
+  // into view and put focus on its heading.
+  useEffect(() => {
+    if (!focusOnMount) return;
+    const node = headingRef.current;
+    if (!node) return;
+    const reduce = typeof window !== 'undefined' && window.matchMedia
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    node.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    node.focus({ preventScroll: true });
+  }, [focusOnMount]);
 
   const isDirty = useMemo(() => {
     if (!config) return false;
@@ -152,8 +165,10 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange }) => {
       })
       : await confirm({
         title: 'Turn off invoicing?',
-        message: 'No new invoices will be created or sent until you turn it back on. Invoices already created are not removed.',
-        confirmLabel: 'Turn off invoicing'
+        message: isDirty
+          ? 'You have unsaved fee-level changes. Turn invoicing off and discard them?'
+          : 'No new invoices will be created or sent until you turn it back on. Invoices already created are not removed.',
+        confirmLabel: isDirty ? 'Turn off and discard changes' : 'Turn off invoicing'
       });
     if (!ok) return;
     setSwitching(true);
@@ -172,6 +187,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange }) => {
   const invoicingOn = Boolean(config?.classBillingEnabled);
   const qbConnected = Boolean(config?.quickbooksConnected);
   const tiersConfigured = Boolean(config?.tiersConfigured);
+  const schoolYearLocked = Boolean(config?.schoolYearLocked);
   let invoicingBlockedReason = '';
   if (!qbConnected) invoicingBlockedReason = 'Connect QuickBooks above before turning on invoicing.';
   else if (isDirty) invoicingBlockedReason = 'Save your changes first.';
@@ -179,9 +195,9 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange }) => {
   const rowTarget = touch ? '44px' : '36px';
 
   return (
-    <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
+    <div id="classes-invoicing-settings" style={{ ...cardStyle, padding: 0, overflow: 'hidden', scrollMarginTop: '16px' }}>
       <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
-        <h2 style={cardHeaderTitleStyle}>Classes &amp; invoicing</h2>
+        <h2 ref={headingRef} tabIndex={-1} style={{ ...cardHeaderTitleStyle, outline: 'none' }}>Classes &amp; invoicing</h2>
       </div>
 
       <div style={{ padding: '20px' }}>
@@ -287,6 +303,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange }) => {
                   id="class-school-year-month"
                   value={startMonth}
                   onChange={(e) => { setStartMonth(e.target.value); setMonthError(''); }}
+                  disabled={schoolYearLocked}
                   aria-describedby={monthError ? 'class-school-year-help class-school-year-error' : 'class-school-year-help'}
                   aria-invalid={monthError ? 'true' : undefined}
                   style={inputStyle}
@@ -297,6 +314,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange }) => {
                 </select>
                 <p id="class-school-year-help" style={helpTextStyle}>
                   {schoolYearLine(startMonth)} The registration fee is charged once per school year.
+                  {schoolYearLocked && ' The school year start month can’t change once registration fees exist.'}
                 </p>
                 {monthError && (
                   <p id="class-school-year-error" role="alert" style={{ margin: '4px 0 0', fontSize: '13px', color: '#b91c1c' }}>

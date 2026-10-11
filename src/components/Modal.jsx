@@ -36,6 +36,8 @@ const Modal = ({ isOpen, onClose, title, children, footer, size = 'md', zIndex =
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
         if (openModalStack[openModalStack.length - 1] !== instanceId) return;
+        // An open MoreMenu handles its own Escape (closes just the menu).
+        if (event.target && event.target.closest && event.target.closest('[role="menu"]')) return;
         event.stopPropagation();
         onCloseRef.current();
         return;

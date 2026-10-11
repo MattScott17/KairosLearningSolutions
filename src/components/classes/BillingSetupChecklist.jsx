@@ -48,7 +48,7 @@ const Step = ({ number, done, title, detail, action }) => (
 
 // Onboarding card shown while invoicing is off. State comes straight from
 // the billing config; the actual switch lives in Settings.
-const BillingSetupChecklist = ({ config, onOpenSettings, onPreview, previewDone }) => {
+const BillingSetupChecklist = ({ config, onOpenSettings, onPreview, previewDone, previewing = false }) => {
   const { btnSize } = useAdminLayout();
   const tiers = config?.tiers || [];
   const tiersText = tiers.map((tier) => `${tier.label} ${tier.amount?.display || ''}`.trim()).join(' · ');
@@ -56,7 +56,7 @@ const BillingSetupChecklist = ({ config, onOpenSettings, onPreview, previewDone 
 
   return (
     <div style={cardStyle}>
-      <h3 style={{ ...cardHeaderTitleStyle, marginBottom: '12px' }}>Set up invoicing</h3>
+      <h2 style={{ ...cardHeaderTitleStyle, marginBottom: '12px' }}>Set up invoicing</h2>
       <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <Step
           number={1}
@@ -83,8 +83,8 @@ const BillingSetupChecklist = ({ config, onOpenSettings, onPreview, previewDone 
           title="Preview a billing run"
           detail="See which invoices would be created. Nothing is sent."
           action={(
-            <Button variant="secondary" size={btnSize} onClick={onPreview}>
-              {previewDone ? 'Preview again' : 'Preview a billing run'}
+            <Button variant="secondary" size={btnSize} onClick={onPreview} disabled={previewing}>
+              {previewing ? 'Checking…' : (previewDone ? 'Preview again' : 'Preview now')}
             </Button>
           )}
         />

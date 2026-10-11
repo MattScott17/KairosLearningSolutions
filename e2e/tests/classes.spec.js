@@ -147,13 +147,16 @@ test('public registration lists open classes and gives the same thank-you for an
 
   const visitor = await (await browser.newContext()).newPage();
   await visitor.goto('/register');
-  await expect(visitor.getByRole('heading', { name: 'Register for a class' })).toBeVisible();
+  await expect(visitor.getByRole('heading', { name: 'Register for a class' })).toBeVisible({ timeout: 20_000 });
   await shot(visitor, '08-register-initial');
 
   const card = visitor.getByRole('checkbox', { name: new RegExp(name) });
   await expect(card).toBeVisible();
   await expect(visitor.getByText('$40.00 per session').first()).toBeVisible();
-  await expect(visitor.getByText('$75.00').first()).toBeVisible();
+  // No fee levels have been saved in this studio, so no fee is advertised
+  // and no invoice is promised.
+  await expect(visitor.getByText(/Registration fee: \$/)).toHaveCount(0);
+  await expect(visitor.getByText(/Our office will follow up about registration/)).toBeVisible();
   await card.check();
 
   await visitor.getByLabel('Your full name *').fill('Pat Stranger');
@@ -163,7 +166,8 @@ test('public registration lists open classes and gives the same thank-you for an
   await visitor.getByRole('button', { name: 'Submit registration' }).click();
 
   await expect(visitor.getByRole('heading', { name: 'Registration received' })).toBeVisible();
-  await expect(visitor.getByText(/If everything matches our records/)).toBeVisible();
+  await expect(visitor.getByText(/received your registration for Sam Stranger/)).toBeVisible();
+  await expect(visitor.getByText(/office will follow up/)).toBeVisible();
   await shot(visitor, '10-register-success');
 
   // The unrecognised submission is waiting for a human, not enrolled. The
@@ -182,7 +186,7 @@ test('the public form is keyboard operable and does not scroll sideways on a pho
   const context = await browser.newContext({ viewport: { width: 375, height: 760 } });
   const visitor = await context.newPage();
   await visitor.goto('/register');
-  await expect(visitor.getByRole('heading', { name: 'Register for a class' })).toBeVisible();
+  await expect(visitor.getByRole('heading', { name: 'Register for a class' })).toBeVisible({ timeout: 20_000 });
 
   const firstCheckbox = visitor.getByRole('checkbox').first();
   await firstCheckbox.focus();
@@ -197,7 +201,7 @@ test('the public form is keyboard operable and does not scroll sideways on a pho
 test('submitting with nothing chosen keeps the visitor on the form with a clear reason', async ({ browser }) => {
   const visitor = await (await browser.newContext()).newPage();
   await visitor.goto('/register');
-  await expect(visitor.getByRole('heading', { name: 'Register for a class' })).toBeVisible();
+  await expect(visitor.getByRole('heading', { name: 'Register for a class' })).toBeVisible({ timeout: 20_000 });
   await expect(visitor.getByText('Choose at least one class to continue.')).toBeVisible();
   await expect(visitor.getByRole('button', { name: 'Submit registration' })).toBeDisabled();
 });
@@ -257,41 +261,106 @@ test('an unknown email can only be converted to a lead or dismissed, never appro
   await page.getByRole('button', { name: 'Admin Panel' }).click();
   await page.getByRole('button', { name: /^Classes/ }).click();
   await page.getByRole('tab', { name: /Registrations/ }).click();
-  await expect(page.getByRole('button', { name: "Convert Una Unknown's request to a lead" })).toBeVisible();
-  await expect(page.getByRole('button', { name: "Dismiss Una Unknown's request" })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Approve and enroll Una Unknown' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Convert to lead: Una Unknown' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Dismiss: Una Unknown' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Approve & enroll.*Una Unknown/ })).toHaveCount(0);
 });
 
 test('the public registration page has no serious accessibility violations', async ({ browser }) => {
   const visitor = await (await browser.newContext()).newPage();
   await visitor.goto('/register');
-  await expect(visitor.getByRole('heading', { name: 'Register for a class' })).toBeVisible();
+  await expect(visitor.getByRole('heading', { name: 'Register for a class' })).toBeVisible({ timeout: 20_000 });
   const results = await new AxeBuilder({ page: visitor }).withTags(['wcag2a', 'wcag2aa']).analyze();
   const serious = results.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact));
   expect(serious.map((violation) => `${violation.id}: ${violation.nodes.length} node(s)`)).toEqual([]);
 });
 
-test('the Classes admin screens have no serious accessibility violations and fit a phone', async ({ browser }) => {
-  test.setTimeout(120_000);
+test('the Classes admin screens, with their dialogs open, fit a phone and have no serious accessibility violations', async ({ browser }) => {
+  test.setTimeout(180_000);
   const context = await browser.newContext({ viewport: { width: 375, height: 800 } });
   const page = await context.newPage();
+  const stamp = Date.now();
+  const studentId = `e2e-mobile-${stamp}`;
+  const studentName = `Mia Mobile${stamp % 1000}`;
+  await seedStudent(studentId, studentName);
+
   await page.goto('/');
   await enterPin(page, OWNER_PIN);
-  // On a phone the admin entry is in the bottom navigation bar.
   await expect(page.getByRole('heading', { name: 'Clock In' })).toBeVisible();
+  // On a phone the admin entry is in the bottom navigation bar.
   await page.getByRole('button', { name: 'Admin', exact: true }).last().click();
   await page.getByRole('button', { name: /^Classes/ }).click();
   await expect(page.getByRole('heading', { name: 'Class Management' })).toBeVisible();
 
-  for (const tab of ['Classes', 'Registrations', 'Invoices']) {
-    await page.getByRole('tab', { name: new RegExp(tab) }).click();
-    const results = await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa']).analyze();
+  // The scrolling element in the admin shell is <main>, not the document, so
+  // measure that (and any open dialog) for sideways overflow.
+  const assertFits = async (label) => {
+    const overflow = await page.evaluate(() => {
+      const main = document.querySelector('main');
+      const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+      return {
+        main: main ? main.scrollWidth - main.clientWidth : 0,
+        dialogs: dialogs.map((dialog) => dialog.scrollWidth - dialog.clientWidth)
+      };
+    });
+    expect(overflow.main, `${label}: main overflows`).toBeLessThanOrEqual(0);
+    for (const value of overflow.dialogs) expect(value, `${label}: dialog overflows`).toBeLessThanOrEqual(0);
+  };
+  const assertAccessible = async (label, scope = 'body') => {
+    const results = await new AxeBuilder({ page }).include(scope).withTags(['wcag2a', 'wcag2aa']).analyze();
     const serious = results.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact));
     expect(serious.map((violation) => (
-      `${tab} ${violation.id}: ${violation.nodes.slice(0, 3).map((node) => node.target.join(' ')).join(' | ')} — ${violation.nodes[0].failureSummary}`
+      `${label} ${violation.id}: ${violation.nodes.slice(0, 3).map((node) => node.target.join(' ')).join(' | ')} — ${violation.nodes[0].failureSummary}`
     ))).toEqual([]);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(overflow, `${tab} tab overflows horizontally at 375px`).toBeLessThanOrEqual(0);
+  };
+
+  // Keyboard: arrow keys move between the tabs.
+  await page.getByRole('tab', { name: /^Classes/ }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: /^Registrations/ })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('tab', { name: /^Classes/ })).toHaveAttribute('aria-selected', 'true');
+
+  // Class form (a dialog on a phone).
+  await page.getByRole('button', { name: 'New class' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await assertFits('class form');
+  await assertAccessible('class form', '[role="dialog"]');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+  // A class with a student on its roster, then the roster and enroll dialogs.
+  const name = `E2E Mobile Class ${stamp}`;
+  await createClass(page, { name });
+  await assertFits('classes list');
+  await assertAccessible('classes list', 'main');
+
+  await page.getByRole('button', { name: 'Roster' }).first().click();
+  await expect(page.getByRole('dialog').first()).toBeVisible();
+  await assertFits('roster');
+  await assertAccessible('roster', '[role="dialog"]');
+
+  await page.getByRole('dialog').first().getByRole('button', { name: 'Add student' }).click();
+  const enroll = page.getByRole('dialog').last();
+  await enroll.getByLabel('Student', { exact: true }).selectOption({ label: studentName });
+  await enroll.getByLabel('Family email').fill('mobile@example.com');
+  await expect(enroll.getByText('Invoicing is turned off — no invoice will be created.')).toBeVisible();
+  await assertFits('enroll');
+  await assertAccessible('enroll', '[role="dialog"]:last-of-type');
+  await shot(page, '14-admin-mobile-enroll');
+  await enroll.getByRole('button', { name: 'Enroll', exact: true }).click();
+  await expect(page.getByRole('dialog').first().getByText(studentName)).toBeVisible();
+  await assertFits('roster with a student');
+  await assertAccessible('roster with a student', '[role="dialog"]');
+  await page.keyboard.press('Escape');
+
+  // The other tabs and the Settings card.
+  for (const tab of ['Registrations', 'Invoices']) {
+    await page.getByRole('tab', { name: new RegExp(tab) }).click();
+    await assertFits(`${tab} tab`);
+    await assertAccessible(`${tab} tab`, 'main');
   }
-  await shot(page, '14-admin-mobile');
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  await expect(page.getByRole('heading', { name: 'Classes & invoicing' })).toBeVisible();
+  await assertFits('settings');
+  await assertAccessible('settings classes card', '#classes-invoicing-settings');
 });

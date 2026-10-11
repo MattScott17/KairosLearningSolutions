@@ -9,11 +9,17 @@ import { functions } from '../firebase/config';
 const listOpenClassesCallable = httpsCallable(functions, 'listOpenClasses');
 const submitRegistrationCallable = httpsCallable(functions, 'submitRegistration');
 
-// Resolves [{ id, name, description, grades, schedule, dates, price,
-// registrationFee, isFull }] — all strings, already formatted.
+// Resolves { classes, invoicing }. `classes` is [{ id, name, description,
+// grades, schedule, dates, price, registrationFee, isFull }] — all strings,
+// already formatted; registrationFee is null when fee levels aren't saved.
+// `invoicing` is true only when invoicing is on and fee levels are saved.
 export const listOpenClasses = async () => {
   const response = await listOpenClassesCallable({});
-  return response.data.classes || [];
+  const data = response.data || {};
+  return {
+    classes: Array.isArray(data.classes) ? data.classes : [],
+    invoicing: Boolean(data.invoicing)
+  };
 };
 
 // `website` is the honeypot field; real visitors never fill it.

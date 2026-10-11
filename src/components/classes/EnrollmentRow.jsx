@@ -3,6 +3,10 @@ import Button from '../ui/Button';
 import MoreMenu from '../admin/MoreMenu';
 import { ENROLLMENT_STATUS } from './statusLabels';
 
+// Explanation codes that mean something is actually wrong (worth amber).
+// Everything else — e.g. being on the waitlist — is just information.
+const PROBLEM_CODES = ['fee_void', 'quickbooks_disconnected'];
+
 // One student's row on the class roster. Actions are status-specific and the
 // roster implements them (see ClassRosterModal's handleAction); this component
 // only decides which to offer.
@@ -23,11 +27,29 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
     </Button>
   );
 
+  const feeVoided = Boolean(explanation && explanation.code === 'fee_void');
+  // The buttons below show the busy label themselves; otherwise it gets its own status.
+  let buttonShowsBusy = false;
+
   let actions = null;
   if (enrollment.status === 'pending_payment') {
+    buttonShowsBusy = feeVoided
+      ? busyLabel === 'Re-issuing…'
+      : Boolean(enrollment.feeInvoiceId) && busyLabel === 'Resending…';
     actions = (
       <>
-        {enrollment.feeInvoiceId && (
+        {feeVoided && (
+          <Button
+            variant="secondary"
+            size={btnSize}
+            disabled={busy}
+            aria-label={`Re-issue fee invoice for ${name}`}
+            onClick={fire('reissue')}
+          >
+            {busy && busyLabel === 'Re-issuing…' ? busyLabel : 'Re-issue fee invoice'}
+          </Button>
+        )}
+        {!feeVoided && enrollment.feeInvoiceId && (
           <Button
             variant="secondary"
             size={btnSize}
@@ -35,11 +57,11 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
             aria-label={`Resend invoice to ${name}`}
             onClick={fire('resend')}
           >
-            {busy && busyLabel ? busyLabel : 'Resend invoice'}
+            {busy && busyLabel === 'Resending…' ? busyLabel : 'Resend invoice'}
           </Button>
         )}
         {menu([
-          { label: 'Waive fee…', disabled: busy, onClick: fire('waive') },
+          { label: 'Waive registration fee…', disabled: busy, onClick: fire('waive') },
           { label: 'Activate without payment…', disabled: busy, onClick: fire('activate') },
           dropItem,
           historyItem
@@ -54,6 +76,7 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
           size={btnSize}
           disabled={busy || Boolean(promoteBlockedReason)}
           aria-label={`Promote ${name} from the waitlist`}
+          aria-describedby={promoteBlockedReason ? `promote-reason-${enrollment.id}` : undefined}
           onClick={fire('promote')}
         >
           Promote
@@ -113,18 +136,28 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
         <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '2px', overflowWrap: 'anywhere' }}>
           {enrollment.familyEmail}
         </div>
-        {explanation && explanation.message && (
-          <div style={{ fontSize: '13px', color: explanation.blocked ? '#92400e' : '#6b7280', marginTop: '4px' }}>
-            {explanation.message}
+        {blockedReason ? (
+          // The one helper for a waitlisted row that cannot be promoted yet.
+          <div id={`promote-reason-${enrollment.id}`} style={{ fontSize: '13px', color: '#4b5563', marginTop: '4px' }}>
+            {blockedReason}
           </div>
-        )}
-        {blockedReason && (
-          <div style={{ fontSize: '13px', color: '#92400e', marginTop: '4px' }}>{blockedReason}</div>
+        ) : (
+          explanation && explanation.message && (
+            <div
+              style={{
+                fontSize: '13px',
+                color: explanation.blocked && PROBLEM_CODES.includes(explanation.code) ? '#92400e' : '#6b7280',
+                marginTop: '4px'
+              }}
+            >
+              {explanation.message}
+            </div>
+          )
         )}
       </div>
       {actions && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', flexShrink: 0 }}>
-          {busy && busyLabel && !(enrollment.status === 'pending_payment' && enrollment.feeInvoiceId && busyLabel === 'Resending…') && (
+          {busy && busyLabel && !buttonShowsBusy && (
             <span role="status" style={{ fontSize: '13px', color: '#4b5563' }}>{busyLabel}</span>
           )}
           {actions}

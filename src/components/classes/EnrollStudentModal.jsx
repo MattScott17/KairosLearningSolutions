@@ -21,7 +21,7 @@ const Field = ({ id, label, error, hint, children }) => {
       <label style={labelStyle} htmlFor={id}>{label}</label>
       {children({ describedBy, invalid: Boolean(error) })}
       {hint && <p id={`${id}-hint`} style={{ fontSize: '13px', color: '#4b5563', margin: '6px 0 0' }}>{hint}</p>}
-      {error && <p id={`${id}-error`} style={{ fontSize: '13px', color: '#991b1b', fontWeight: 600, margin: '6px 0 0' }}>{error}</p>}
+      {error && <p id={`${id}-error`} role="alert" style={{ fontSize: '13px', color: '#991b1b', fontWeight: 600, margin: '6px 0 0' }}>{error}</p>}
     </div>
   );
 };
@@ -47,6 +47,7 @@ const EnrollForm = ({
   const [emailTouched, setEmailTouched] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const previewRef = useRef(null);
+  const nameInputRef = useRef(null);
   const emailRef = useRef(email);
   emailRef.current = email;
 
@@ -112,20 +113,19 @@ const EnrollForm = ({
   const result = current && current.result ? current.result : null;
   const checking = Boolean(previewKey) && !current;
   const needsName = Boolean(result && result.familyNeedsContactName);
-  const alreadyDropped = Boolean(result && result.outcome === 'previously_dropped');
   const alreadyIn = Boolean(result && result.outcome === 'existing');
-  const canSubmit = Boolean(result) && !alreadyDropped && !alreadyIn && !submitting;
+  const canSubmit = Boolean(result) && !alreadyIn && !submitting;
   const primaryLabel = (result && result.consequence && result.consequence.primaryLabel) || 'Enroll';
   const emailError = emailTouched && trimmedEmail && !emailLooksValid ? 'Enter a valid email address.' : '';
   const previewShown = Boolean(
-    (current && current.error) || alreadyDropped || alreadyIn || (result && result.consequence)
+    (current && current.error) || alreadyIn || (result && result.consequence)
   );
   const previewSignature = result && result.consequence ? result.consequence.lines.join('|') : (current && current.error) || '';
 
   // Bring the consequences into view when they first appear or change.
   useEffect(() => {
     if (previewShown && previewRef.current) previewRef.current.scrollIntoView({ block: 'nearest' });
-  }, [previewShown, previewSignature, alreadyDropped, alreadyIn]);
+  }, [previewShown, previewSignature, alreadyIn]);
 
   let disabledReason = '';
   if (!canSubmit && !submitting) {
@@ -154,6 +154,7 @@ const EnrollForm = ({
     if (!canSubmit) return;
     if (needsName && !contactName.trim()) {
       setNameError('Enter the parent or guardian’s name so the invoice can be addressed.');
+      if (nameInputRef.current) nameInputRef.current.focus();
       return;
     }
     setSubmitting(true);
@@ -293,6 +294,7 @@ const EnrollForm = ({
             {({ describedBy, invalid }) => (
               <input
                 id="enroll-contact-name"
+                ref={nameInputRef}
                 type="text"
                 value={contactName}
                 autoComplete="name"
@@ -320,20 +322,15 @@ const EnrollForm = ({
           </Notice>
         )}
 
-        {alreadyDropped && (
-          <Notice tone="info" style={{ marginBottom: '16px' }}>
-            This student was dropped from this class before. Use Re-enroll on the roster instead.
-          </Notice>
-        )}
-
         {alreadyIn && (
           <Notice tone="info" style={{ marginBottom: '16px' }}>
             This student is already in this class.
           </Notice>
         )}
 
-        {result && !alreadyDropped && !alreadyIn && result.consequence && (
+        {result && !alreadyIn && result.consequence && (
           <div
+            role="group"
             aria-label={chosen ? `What will happen for ${chosen.name}` : 'What will happen'}
             style={{
               border: '1px solid #e5e7eb',

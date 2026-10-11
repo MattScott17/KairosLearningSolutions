@@ -285,6 +285,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
               user={user}
               allStudents={allStudents}
               allAccounts={allAccounts}
+              initialCounts={classAttention}
               onOpenSettings={() => requestTabChange('settings')}
               onAttentionChange={setClassAttention}
               onError={setError}

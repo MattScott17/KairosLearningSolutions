@@ -46,7 +46,7 @@ const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
 // so leaving the tab discards them — AdminPanel's requestTabChange confirms
 // first). `dirtyRef` is how AdminPanel's tab guard learns whether there is
 // anything to discard.
-const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onError, onSuccess }) => {
+const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onError, onSuccess, focusClassBilling = false }) => {
   const confirm = useConfirm();
   const { touch, btnSize } = useAdminLayout();
   const [ownerEmail, setOwnerEmail] = useState(settings?.ownerEmail || '');
@@ -62,6 +62,11 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
   const [backfillingPaymentRequests, setBackfillingPaymentRequests] = useState(false);
   const [saving, setSaving] = useState(false);
   const [classBillingDirty, setClassBillingDirty] = useState(false);
+  // "Open Settings" from the Invoices checklist sets #classes-invoicing (or the
+  // parent passes focusClassBilling): land on the Classes & invoicing card.
+  const [focusBilling] = useState(
+    () => focusClassBilling || (typeof window !== 'undefined' && window.location.hash === '#classes-invoicing')
+  );
   const [payPeriodStartDate, setPayPeriodStartDate] = useState(settings?.payPeriodStartDate || '2025-01-26');
   const [payPeriodLengthDays, setPayPeriodLengthDays] = useState(settings?.payPeriodLengthDays || 14);
 
@@ -78,6 +83,11 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
     dirtyRef.current = isDirty || classBillingDirty;
     return () => { dirtyRef.current = false; };
   }, [isDirty, classBillingDirty, dirtyRef]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.location.hash !== '#classes-invoicing') return;
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  }, []);
 
   const addSubject = () => {
     const trimmed = newSubject.trim();
@@ -446,7 +456,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
         </div>
       </form>
     </div>
-    <ClassBillingSettings user={user} onError={onError} onSuccess={onSuccess} onDirtyChange={setClassBillingDirty} />
+    <ClassBillingSettings user={user} onError={onError} onSuccess={onSuccess} onDirtyChange={setClassBillingDirty} focusOnMount={focusBilling} />
     </div>
   );
 };

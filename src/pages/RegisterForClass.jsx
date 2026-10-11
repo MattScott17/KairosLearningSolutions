@@ -61,10 +61,13 @@ const classCardStyle = (selected, disabled) => ({
 });
 
 // Honor the visitor's reduced-motion preference for programmatic scrolling.
+const prefersReducedMotion = () => (
+  typeof window !== 'undefined' && Boolean(window.matchMedia)
+  && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+);
+
 const scrollBehavior = () => (
-  typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? 'auto'
-    : 'smooth'
+  prefersReducedMotion() ? 'auto' : 'smooth'
 );
 
 // The only server messages that are written for the visitor.
@@ -80,6 +83,7 @@ const RegisterForClass = () => {
   const small = width < SMALL_SCREEN;
 
   const [classes, setClasses] = useState([]);
+  const [invoicing, setInvoicing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadStatus, setLoadStatus] = useState(null); // null | 'load_failed' | 'rate_limited'
 
@@ -99,13 +103,15 @@ const RegisterForClass = () => {
   const successHeadingRef = useRef(null);
   const barRef = useRef(null);
   const focusFirstClassRef = useRef(false);
+  const bannerScrollRef = useRef(false);
 
   const loadClasses = useCallback(async () => {
     setLoading(true);
     setLoadStatus(null);
     try {
-      const list = await listOpenClasses();
-      setClasses(Array.isArray(list) ? list : []);
+      const result = await listOpenClasses();
+      setClasses(Array.isArray(result?.classes) ? result.classes : []);
+      setInvoicing(Boolean(result?.invoicing));
     } catch (err) {
       console.error('Failed to load open classes:', err);
       setLoadStatus(getCallableErrorInfo(err).code === 'resource-exhausted' ? 'rate_limited' : 'load_failed');
@@ -133,10 +139,13 @@ const RegisterForClass = () => {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirty]);
 
+  // Scroll the banner into view only when no field is being focused (the
+  // two scrolls fight on phones). `bannerScrollRef` is set by a failed submit.
   useEffect(() => {
-    if (error && errorRef.current) {
+    if (error && bannerScrollRef.current && errorRef.current) {
       errorRef.current.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
     }
+    bannerScrollRef.current = false;
   }, [error]);
 
   // After the success card appears focus its heading; after "Register another
@@ -187,6 +196,7 @@ const RegisterForClass = () => {
       el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
       el.focus({ preventScroll: true });
     }
+    return Boolean(el);
   };
 
   const toggleClass = (id) => {
@@ -210,8 +220,8 @@ const RegisterForClass = () => {
     if (Object.keys(errs).length) {
       setFieldErrors(errs);
       setErrorShowsContact(false);
+      bannerScrollRef.current = !focusFirstInvalid(errs);
       setError('Please check the highlighted fields and try again.');
-      focusFirstInvalid(errs);
       return;
     }
 
@@ -240,13 +250,15 @@ const RegisterForClass = () => {
       if (Object.keys(serverFields).length) {
         setFieldErrors(serverFields);
         setErrorShowsContact(false);
+        bannerScrollRef.current = !focusFirstInvalid(serverFields);
         setError(VISITOR_SAFE_CODES.includes(info.code) ? info.message : 'Please check the highlighted fields and try again.');
-        focusFirstInvalid(serverFields);
       } else if (VISITOR_SAFE_CODES.includes(info.code)) {
         setErrorShowsContact(false);
+        bannerScrollRef.current = true;
         setError(info.message);
       } else {
         setErrorShowsContact(true);
+        bannerScrollRef.current = true;
         setError(GENERIC_SUBMIT_ERROR);
       }
     } finally {
@@ -267,22 +279,30 @@ const RegisterForClass = () => {
   };
 
   if (loading) {
+    // Reduced motion: a static ring and visible text instead of a spinner.
+    const reduceMotion = prefersReducedMotion();
     return (
       <PublicShell>
-        <div role="status" style={{ display: 'flex', justifyContent: 'center', padding: '24px 0' }}>
-          <div
-            aria-hidden="true"
-            style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '50%',
-              border: '4px solid #d9e4cc',
-              borderTopColor: BRAND,
-              animation: 'kiosk-spin 0.8s linear infinite'
-            }}
-          />
-          <span style={visuallyHidden}>Loading</span>
-          <style>{'@keyframes kiosk-spin { to { transform: rotate(360deg); } }'}</style>
+        <div role="status" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', padding: '24px 0' }}>
+          {reduceMotion ? (
+            <span style={{ ...mutedStyle, fontWeight: 600 }}>Loading classes…</span>
+          ) : (
+            <>
+              <div
+                aria-hidden="true"
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
+                  border: '4px solid #d9e4cc',
+                  borderTopColor: BRAND,
+                  animation: 'kiosk-spin 0.8s linear infinite'
+                }}
+              />
+              <span style={visuallyHidden}>Loading</span>
+              <style>{'@keyframes kiosk-spin { to { transform: rotate(360deg); } }'}</style>
+            </>
+          )}
         </div>
       </PublicShell>
     );
@@ -295,9 +315,12 @@ const RegisterForClass = () => {
           <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#f0f5ec', color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
           <h1 ref={successHeadingRef} tabIndex={-1} style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND, outline: 'none' }}>Registration received</h1>
           <p style={{ fontSize: '15px', color: '#374151', lineHeight: 1.6, margin: '0 0 20px' }}>
-            Thanks, {submitted.parentFirst} — we&rsquo;ve received your registration for {submitted.student}. If everything
-            matches our records you&rsquo;ll get an email from Kairos shortly with the registration-fee invoice; otherwise
-            our office will follow up within 1–2 business days.
+            {invoicing
+              ? <>Thanks, {submitted.parentFirst} — we&rsquo;ve received your registration for {submitted.student}. If everything
+                matches our records you&rsquo;ll get an email from Kairos shortly with the registration-fee invoice; otherwise
+                our office will follow up within 1–2 business days.</>
+              : <>Thanks, {submitted.parentFirst} — we&rsquo;ve received your registration for {submitted.student}. Our office
+                will follow up within 1–2 business days about registration and any fees.</>}
           </p>
           <Button variant="secondary" size="lg" onClick={registerAnother}>Register another student</Button>
         </div>
@@ -356,6 +379,9 @@ const RegisterForClass = () => {
       >
         {submitLabel}
       </Button>
+      <p style={{ ...mutedStyle, fontSize: '13px', margin: '8px 0 0', textAlign: small ? 'left' : 'center' }}>
+        We&rsquo;ll ask you to fix anything missing before sending.
+      </p>
     </>
   );
 
@@ -365,7 +391,9 @@ const RegisterForClass = () => {
         <PublicCard>
           <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 6px', textAlign: 'center' }}>Register for a class</h1>
           <p style={{ ...mutedStyle, textAlign: 'center' }}>
-            Takes about two minutes. We&rsquo;ll email an invoice for the registration fee — you don&rsquo;t pay on this page.
+            {invoicing
+              ? <>Takes about two minutes. We&rsquo;ll email an invoice for the registration fee — you don&rsquo;t pay on this page.</>
+              : 'Takes about two minutes. Our office will follow up about registration and any fees.'}
           </p>
         </PublicCard>
 
@@ -454,7 +482,7 @@ const RegisterForClass = () => {
           <Field
             id="reg-email"
             label="Email *"
-            hint="We'll send the registration-fee invoice here."
+            hint={invoicing ? 'We’ll send the registration-fee invoice here.' : 'We’ll use this to contact you about registration.'}
             error={fieldErrors.email}
             inputProps={{
               type: 'email',
@@ -499,7 +527,7 @@ const RegisterForClass = () => {
         <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', top: 'auto', width: '1px', height: '1px', overflow: 'hidden' }}>
           <input
             type="text"
-            name="x-fax-line"
+            name="contact_pref_ref"
             tabIndex={-1}
             autoComplete="off"
             value={website}

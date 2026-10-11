@@ -5,6 +5,7 @@ import EmptyState from '../ui/EmptyState';
 import { listClassAuditEvents } from '../../services/enrollmentService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import { formatInstant } from './formatInstant';
+import { ENROLLMENT_STATUS } from './statusLabels';
 
 const EVENT_LABELS = {
   enrolled: 'Enrolled',
@@ -29,7 +30,36 @@ const EVENT_LABELS = {
   class_updated: 'Class updated',
   session_cancelled: 'Session cancelled/restored',
   fee_tier_missing: 'Fee level missing',
-  request_resolved: 'Registration request handled'
+  request_resolved: 'Registration request handled',
+  invoice_rebilled: 'Released for billing again',
+  invoice_acknowledged: 'Left void',
+  fee_reissued: 'Registration fee re-issued',
+  quickbooks_customer_reset: 'QuickBooks customer record refreshed'
+};
+
+// Events that are internal bookkeeping and mean nothing to staff.
+const HIDDEN_EVENTS = ['registration_honeypot'];
+
+// A reason that is really an internal code (snake_case, no spaces) is never shown.
+const looksLikeCode = (value) => /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/.test(String(value || '').trim());
+
+const statusLabel = (value) => (ENROLLMENT_STATUS[value] ? ENROLLMENT_STATUS[value].label : null);
+
+const eventTitle = (event) => {
+  const detail = event.detail || {};
+  if (event.type === 'status_changed') {
+    const from = statusLabel(detail.from);
+    const to = statusLabel(detail.to);
+    if (from && to) return `Status changed from ${from} to ${to}`;
+    if (to) return `Status changed to ${to}`;
+  }
+  if (event.type === 'billing_toggled') {
+    const turnedOn = detail.event === 'BILLING_ENABLED' || detail.to === true || detail.to === 'on';
+    const turnedOff = detail.event === 'BILLING_DISABLED' || detail.to === false || detail.to === 'off';
+    if (turnedOn) return 'Billing turned on';
+    if (turnedOff) return 'Billing turned off';
+  }
+  return eventLabel(event.type);
 };
 
 const eventLabel = (type) => EVENT_LABELS[type] || String(type || 'Event').replace(/_/g, ' ');
@@ -55,7 +85,7 @@ const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }
     if (!isOpen || !filter) return undefined;
     let cancelled = false;
     listClassAuditEvents(filter, user)
-      .then((events) => { if (!cancelled) setResult({ key: requestKey, events }); })
+      .then((events) => { if (!cancelled) setResult({ key: requestKey, events: events.filter((event) => !HIDDEN_EVENTS.includes(event.type)) }); })
       .catch((err) => {
         if (!cancelled) setResult({ key: requestKey, error: getCallableErrorInfo(err).message });
       });
@@ -69,7 +99,7 @@ const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title} size="lg" zIndex={60}>
       {!current && (
-        <div aria-busy="true" aria-label="Loading history" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div role="status" aria-busy="true" aria-label="Loading history" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {SKELETON_ROWS.map((row) => (
             <div key={row} style={{ height: '56px', borderRadius: '8px', backgroundColor: '#f3f4f6' }} />
           ))}
@@ -97,11 +127,11 @@ const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }
                   borderRadius: '8px'
                 }}
               >
-                <div style={{ fontWeight: 600, color: '#111827' }}>{eventLabel(event.type)}</div>
+                <div style={{ fontWeight: 600, color: '#111827' }}>{eventTitle(event)}</div>
                 <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '2px' }}>
                   {[actor, when].filter(Boolean).join(' · ')}
                 </div>
-                {event.reason && (
+                {event.reason && !looksLikeCode(event.reason) && (
                   <div style={{ fontSize: '14px', color: '#374151', marginTop: '4px', overflowWrap: 'anywhere' }}>
                     Reason: {event.reason}
                   </div>
