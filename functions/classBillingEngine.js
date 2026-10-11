@@ -367,8 +367,9 @@ const createBillingEngine = ({
     }
     // Created in a different QuickBooks company than the one connected now:
     // its id means something else here, so never act on it.
-    if (invoice.quickbooksRealmId && (await getRealmId()) && invoice.quickbooksRealmId !== (await getRealmId())) {
-      return { invoice, held: true };
+    if (invoice.quickbooksRealmId) {
+      const connectedRealm = await getRealmId();
+      if (connectedRealm && invoice.quickbooksRealmId !== connectedRealm) return { invoice, held: true };
     }
     let event;
     let patch;
@@ -673,7 +674,7 @@ const createBillingEngine = ({
       if (outcome && outcome.action !== 'skipped') summary.reconciled += 1;
     }
 
-    // Oldest first, so an invoice that keeps failing cannot starve the rest.
+    // Oldest first: the longest-waiting invoice is looked at before newer ones.
     const byAge = (a, b) => (a.createdAt < b.createdAt ? -1 : 1);
     const pending = (await store.listInvoicesByStatus(['pending', 'syncing'])).sort(byAge);
     for (const invoice of pending.slice(0, QUEUE_SYNC_LIMIT)) {

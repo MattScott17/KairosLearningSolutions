@@ -533,6 +533,8 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
           status: 'waived',
           invoiceId: feeSnap.exists ? feeSnap.data().invoiceId : null,
           waivedReason: reason.trim(),
+          // A staff decision, never replaced by a later fee level.
+          automatic: false,
           createdAt: feeSnap.exists ? feeSnap.data().createdAt : now,
           paidAt: null
         }, { merge: true });
@@ -620,7 +622,13 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       if (snap.exists && snap.data().status === 'paid') {
         throw new StoreError('conflict', 'This registration fee has already been paid.');
       }
-      if (snap.exists && snap.data().status === 'waived') return;
+      if (snap.exists && snap.data().status === 'waived') {
+        // Staff confirming a waiver the system made turns it into theirs.
+        if (!automatic && snap.data().automatic === true) {
+          tx.update(feeRef, { automatic: false, waivedReason: reason.trim() });
+        }
+        return;
+      }
       tx.set(feeRef, {
         studentId,
         familyEmail,

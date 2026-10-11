@@ -6452,11 +6452,21 @@ exports.promoteWaitlistedEnrollment = classCallable(async (request) => {
 exports.activateEnrollmentOverride = classCallable((request) => applyOwnerEnrollmentEvent(request, ENROLLMENT_EVENT.OVERRIDE_ACTIVATE, {
   reason: String(((request.data || {}).reason) || '').trim()
 }));
-exports.setEnrollmentBilling = classCallable((request) => applyOwnerEnrollmentEvent(
-  request,
-  (request.data || {}).enabled === true ? ENROLLMENT_EVENT.BILLING_ENABLED : ENROLLMENT_EVENT.BILLING_DISABLED,
-  { needsToday: true, reconcile: (request.data || {}).enabled === true }
-));
+exports.setEnrollmentBilling = classCallable(async (request) => {
+  const enabling = (request.data || {}).enabled === true;
+  if (enabling) {
+    await requireClassOwner(request);
+    const { billing } = await loadClassSettings();
+    if (!billing.classBillingEnabled) {
+      throw new HttpsError('failed-precondition', 'Turn invoicing on in Settings first, then switch billing on for this student.');
+    }
+  }
+  return applyOwnerEnrollmentEvent(
+    request,
+    enabling ? ENROLLMENT_EVENT.BILLING_ENABLED : ENROLLMENT_EVENT.BILLING_DISABLED,
+    { needsToday: true, reconcile: enabling }
+  );
+});
 
 // A voided registration fee can be re-issued: the void fee record is dropped
 // and the next reconcile invoices the fee again.

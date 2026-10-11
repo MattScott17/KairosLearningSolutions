@@ -247,7 +247,7 @@ const publicClassView = (cls, settings) => {
     price: summary.pricing,
     billing: summary.billing,
     // Never advertise a fee from suggested defaults the owner has not saved.
-    registrationFee: tier && settings.tiersConfigured ? money.formatUsd(tier.amountCents) : null,
+    registrationFee: tier && settings.tiersConfigured && tier.amountCents > 0 ? money.formatUsd(tier.amountCents) : null,
     isFull: cls.capacity !== null && cls.capacity !== undefined && (cls.seatsTaken || 0) >= cls.capacity
   };
 };
