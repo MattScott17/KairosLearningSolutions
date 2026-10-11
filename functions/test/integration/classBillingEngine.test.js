@@ -19,9 +19,21 @@ if (!EMULATOR) {
     const store = createClassStore({ db, clock: clockHelper.clock });
     const qb = makeFakeQuickbooks();
     const state = {
-      settings: { classBillingEnabled: true, timezone: 'America/New_York', ...settings },
+      settings: {
+        classBillingEnabled: true,
+        timezone: 'America/New_York',
+        registrationFeeTiers: [
+          { id: 'standard', label: 'Standard', amountCents: 7500 },
+          { id: 'extended', label: 'Extended', amountCents: 15000 },
+          { id: 'free', label: 'Free', amountCents: 0 }
+        ],
+        defaultRegistrationFeeTier: 'standard',
+        ...settings
+      },
       today: '2026-10-12',
-      connected
+      connected,
+      itemIds: { tuition: '11', registration: '12' },
+      invalidated: 0
     };
     const engine = createBillingEngine({
       store,
@@ -29,7 +41,8 @@ if (!EMULATOR) {
       getSettings: async () => state.settings,
       isQuickbooksConnected: async () => state.connected,
       ensureCustomer: async () => '58',
-      getItemIds: async () => ({ tuition: '11', registration: '12' }),
+      getItemIds: async () => state.itemIds,
+      invalidateItemIds: async () => { state.invalidated += 1; state.itemIds = { tuition: '21', registration: '22' }; },
       getToday: () => state.today,
       clock: clockHelper.clock,
       log: () => {}
@@ -376,5 +389,208 @@ if (!EMULATOR) {
     assert.equal(run.created, 1);
     const invoices = await invoicesFor(familyEmail);
     assert.deepEqual(invoices.map((invoice) => invoice.kind), ['tuition']);
+  });
+
+  test('a free fee level needs no invoice: the student is activated and tuition can bill', async () => {
+    const { store, qb, engine } = await setup();
+    const cls = await store.createClass({
+      value: makeClassValue({ registrationFeeTier: 'free' }), actor: 'owner:test'
+    });
+    const enrolled = await enroll(store, cls.id, uid('stu'));
+    const outcome = await engine.reconcileEnrollmentBilling(enrolled.enrollment.id);
+    assert.equal(outcome.action, 'fee_not_required');
+    assert.equal((await store.getEnrollment(enrolled.enrollment.id)).status, 'active');
+    assert.equal(qb.counters.created, 0);
+    const run = await engine.runBilling();
+    assert.equal(run.created, 1);
+  });
+
+  test('the fee level does not depend on which class reconciles first', async () => {
+    for (const order of [['a', 'b'], ['b', 'a']]) {
+      const { store, qb, engine } = await setup();
+      const standard = await store.createClass({ value: makeClassValue({ name: 'Standard class' }), actor: 'owner:test' });
+      const extended = await store.createClass({
+        value: makeClassValue({ name: 'Extended class', registrationFeeTier: 'extended' }), actor: 'owner:test'
+      });
+      const studentId = uid('stu');
+      const familyEmail = `${uid('fam')}@example.com`;
+      const first = await enroll(store, standard.id, studentId, { familyEmail });
+      const second = await enroll(store, extended.id, studentId, { familyEmail });
+      const byKey = { a: first.enrollment.id, b: second.enrollment.id };
+      for (const key of order) await engine.reconcileEnrollmentBilling(byKey[key]);
+
+      const fee = await store.getFee(`${studentId}__2026-27`);
+      const invoice = await store.getInvoice(fee.invoiceId);
+      assert.equal(invoice.lines[0].amountCents, 15000, `order ${order.join(',')}`);
+      assert.equal(fee.tierId, 'extended');
+      assert.equal(qb.counters.created, 0);
+    }
+  });
+
+  test('fees are never invoiced from suggested defaults the owner has not saved', async () => {
+    const { store, qb, engine } = await setup({ settings: { registrationFeeTiers: undefined } });
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    const enrolled = await enroll(store, cls.id, uid('stu'));
+    const outcome = await engine.reconcileEnrollmentBilling(enrolled.enrollment.id);
+    assert.equal(outcome.reason, 'fee_levels_not_configured');
+    assert.equal(qb.counters.created, 0);
+  });
+
+  test('one broken invoice in QuickBooks does not stop the payments behind it', async () => {
+    const { store, qb, engine } = await setup();
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    const makeSent = async () => {
+      const studentId = uid('stu');
+      const enrolled = await enroll(store, cls.id, studentId);
+      await engine.reconcileEnrollmentBilling(enrolled.enrollment.id);
+      const fee = await store.getFee(`${studentId}__2026-27`);
+      await engine.syncInvoice(fee.invoiceId);
+      return { studentId, enrollmentId: enrolled.enrollment.id, invoice: await store.getInvoice(fee.invoiceId) };
+    };
+
+    const broken = await makeSent();
+    const healthy = await makeSent();
+    qb.remove(broken.invoice.quickbooksInvoiceId);
+    qb.breakStatusFor(broken.invoice.quickbooksInvoiceId);
+    qb.pay(healthy.invoice.quickbooksInvoiceId);
+
+    const summary = await engine.syncPayments();
+    assert.equal(summary.failed, 1);
+    assert.equal(summary.paid, 1);
+    assert.equal((await store.getEnrollment(healthy.enrollmentId)).status, 'active');
+
+    // The queue survives it too.
+    const queue = await engine.processQueue();
+    assert.equal(queue.payments.failed, 1);
+  });
+
+  test('a staff retry after the attempt budget was spent still gets a real attempt', async () => {
+    const { store, qb, engine } = await setup();
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    await db.collection('invoices').doc(created.invoice.id).update({ status: 'failed', attempts: 9, lastError: 'old' });
+    qb.failNext('createInvoice', transient('blip'));
+    const first = await engine.retryInvoice(created.invoice.id, { actor: 'owner:test' });
+    assert.equal(first.invoice.status, 'pending', 'one transient failure is not terminal after a retry');
+    const second = await engine.syncInvoice(created.invoice.id);
+    assert.equal(second.invoice.status, 'sent');
+  });
+
+  test('retrying an invoice that already exists in QuickBooks re-sends it instead of creating another', async () => {
+    const { store, qb, engine } = await setup();
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    for (let i = 0; i < 5; i += 1) qb.failNext('sendInvoice', transient('mail down'));
+    await engine.syncInvoice(created.invoice.id);
+    for (let i = 0; i < 4; i += 1) await engine.resendInvoice(created.invoice.id, { actor: 'owner:test' });
+    assert.equal((await store.getInvoice(created.invoice.id)).status, 'failed');
+
+    const retried = await engine.retryInvoice(created.invoice.id, { actor: 'owner:test' });
+    assert.equal(retried.invoice.status, 'sent');
+    assert.equal(qb.counters.created, 1);
+  });
+
+  test('stale cached QuickBooks item ids are dropped and re-resolved once', async () => {
+    const { store, qb, engine, state } = await setup();
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    qb.failNext('createInvoice', new (require('../../quickbooksClient').QuickbooksError)(
+      'validation', 'Invalid Reference Id', { code: '2500' }
+    ));
+    const result = await engine.syncInvoice(created.invoice.id);
+    assert.equal(result.invoice.status, 'sent');
+    assert.equal(state.invalidated, 1);
+    assert.equal(qb.counters.created, 1);
+    const sentBody = qb.invoices.get(result.invoice.quickbooksInvoiceId).body;
+    assert.equal(sentBody.Line[0].SalesItemLineDetail.ItemRef.value, '22', 'uses the re-resolved item id');
+  });
+
+  test('an invoice QuickBooks totals differently is held, never auto-emailed, until staff resend it', async () => {
+    const { store, qb, engine, clockHelper } = await setup();
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    qb.skewNextTotal(500);
+    const result = await engine.syncInvoice(created.invoice.id);
+    assert.equal(result.invoice.status, 'created');
+    assert.equal(qb.counters.sent, 0);
+    assert.equal(result.invoice.amountMismatch, true);
+    assert.match(result.invoice.lastError, /differs from ours/);
+
+    clockHelper.advanceMinutes(30);
+    await engine.processQueue();
+    assert.equal(qb.counters.sent, 0, 'the queue must not email a mismatched invoice');
+
+    const resent = await engine.resendInvoice(created.invoice.id, { actor: 'owner:test' });
+    assert.equal(resent.invoice.status, 'sent');
+    assert.equal(qb.counters.sent, 1);
+  });
+
+  test('a dry run still works while invoicing is off, and says so', async () => {
+    const { store, engine } = await setup({ settings: { classBillingEnabled: false } });
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    await enroll(store, cls.id, uid('stu'), { billingEnabled: false });
+
+    const dry = await engine.runBilling({ dryRun: true });
+    assert.deepEqual(dry.notices, ['billing_disabled']);
+    assert.equal(dry.skipped, null);
+    assert.equal(dry.invoices.length, 0);
+    assert.equal(dry.billingOffEnrollments, 1);
+
+    const real = await engine.runBilling();
+    assert.equal(real.skipped, 'billing_disabled');
+  });
+
+  test('a dropped student who never paid is settled and no longer considered', async () => {
+    const { store, engine } = await setup();
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    const enrolled = await enroll(store, cls.id, uid('stu'));
+    await engine.reconcileEnrollmentBilling(enrolled.enrollment.id);
+    await store.applyEnrollmentEvent({
+      enrollmentId: enrolled.enrollment.id, event: E.DROP, actor: 'owner:test', todayStr: '2026-10-14'
+    });
+    const run = await engine.runBilling();
+    assert.equal(run.created, 0);
+    assert.notEqual((await store.getEnrollment(enrolled.enrollment.id)).billingSettledAt, null);
+  });
+
+  test('student ids containing "__" still resolve their registration fee year', async () => {
+    const { store, qb, engine } = await setup();
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    const studentId = 'ava__lee';
+    const enrolled = await enroll(store, cls.id, studentId);
+    await engine.reconcileEnrollmentBilling(enrolled.enrollment.id);
+    const fee = await store.getFee('ava__lee__2026-27');
+    assert.equal(fee.schoolYear, '2026-27');
+    assert.equal(fee.studentId, 'ava__lee');
+    await engine.syncInvoice(fee.invoiceId);
+    qb.pay((await store.getInvoice(fee.invoiceId)).quickbooksInvoiceId);
+    const payments = await engine.syncPayments();
+    assert.equal(payments.activated, 1);
+    assert.equal((await store.getEnrollment(enrolled.enrollment.id)).status, 'active');
+  });
+
+  test('one malformed class does not stop everyone else being billed', async () => {
+    const { store, engine } = await setup();
+    const good = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    const bad = await store.createClass({ value: makeClassValue({ name: 'Broken' }), actor: 'owner:test' });
+    await db.collection('classes').doc(bad.id).update({ pricing: null });
+    for (const cls of [good, bad]) {
+      const studentId = uid('stu');
+      await store.waiveRegistrationFee({
+        studentId, familyEmail: `${studentId}@example.com`, schoolYear: '2026-27', reason: 't', actor: 'owner:test'
+      });
+      await enroll(store, cls.id, studentId, { familyEmail: `${studentId}@example.com` });
+    }
+    const run = await engine.runBilling();
+    assert.equal(run.created, 1);
+    assert.ok(run.blocked.some((item) => item.code === 'plan_failed'));
   });
 }

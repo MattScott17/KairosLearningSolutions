@@ -37,7 +37,7 @@ const classView = (cls) => ({
   summary: billing.summarizeClass(cls)
 });
 
-const enrollmentView = (enrollment, explanation) => ({
+const enrollmentView = (enrollment, explanation, fee = null) => ({
   id: enrollment.id,
   classId: enrollment.classId,
   className: enrollment.className,
@@ -51,6 +51,10 @@ const enrollmentView = (enrollment, explanation) => ({
   source: enrollment.source,
   activatedReason: enrollment.activatedReason || null,
   createdAt: enrollment.createdAt,
+  // The registration-fee invoice this enrollment is waiting on, so staff can
+  // resend it from the roster.
+  feeStatus: fee ? fee.status : 'none',
+  feeInvoiceId: fee ? fee.invoiceId || null : null,
   explanation: explanation
     ? { code: explanation.code, message: explanation.message, blocked: explanation.blocked }
     : null
@@ -64,7 +68,7 @@ const lineView = (line) => ({
   amount: money.moneyView(line.amountCents)
 });
 
-const invoiceView = (invoice) => ({
+const invoiceView = (invoice, { quickbooksAppBaseUrl = null } = {}) => ({
   id: invoice.id,
   kind: invoice.kind,
   familyEmail: invoice.familyEmail,
@@ -73,6 +77,13 @@ const invoiceView = (invoice) => ({
   total: money.moneyView(money.sumCents(invoice.lines.map((line) => line.amountCents))),
   quickbooksInvoiceId: invoice.quickbooksInvoiceId || null,
   quickbooksDocNumber: invoice.quickbooksDocNumber || null,
+  quickbooksUrl: invoice.quickbooksInvoiceId && quickbooksAppBaseUrl
+    ? `${quickbooksAppBaseUrl}/app/invoice?txnId=${encodeURIComponent(invoice.quickbooksInvoiceId)}`
+    : null,
+  // A void tuition invoice keeps its periods marked billed; staff can
+  // release them with "Bill again".
+  rebillable: invoice.kind === 'tuition' && invoice.status === 'void' && !invoice.rebilledAt,
+  rebilledAt: invoice.rebilledAt || null,
   payUrl: invoice.payUrl || null,
   lastError: invoice.lastError || null,
   sendAttempts: invoice.sendAttempts || 0,
@@ -87,6 +98,12 @@ const dryRunView = (run) => ({
   dryRun: Boolean(run.dryRun),
   skipped: run.skipped || null,
   todayStr: run.todayStr,
+  // Why the preview may not match a real run: 'billing_disabled' (invoicing
+  // is switched off) / 'quickbooks_disconnected'.
+  notices: run.notices || [],
+  // Students enrolled while invoicing was off are not billed unless staff
+  // turn billing on for them individually.
+  billingOffEnrollments: run.billingOffEnrollments || 0,
   created: run.created || 0,
   remaining: run.remaining || 0,
   // The grand total of the invoices in this run, so the confirmation can
@@ -179,7 +196,7 @@ const consequenceView = ({ studentName, cls, result, billingEnabled, schoolYear,
   } else if (result.feeState === 'invoiced') {
     lines.push(`A ${schoolYear} registration fee invoice is already waiting to be paid.`);
   } else if (result.feeState === 'void') {
-    lines.push(`The earlier ${schoolYear} registration fee invoice was voided — it will need to be waived or re-invoiced.`);
+    lines.push(`The earlier ${schoolYear} registration fee invoice was voided — waive the fee or activate this enrollment manually.`);
   } else if (tier) {
     invoicesFee = true;
     lines.push(`A ${money.formatUsd(tier.amountCents)} registration fee for ${schoolYear} will be invoiced to ${familyEmail}.`);

@@ -187,3 +187,34 @@ test('the client requires its dependencies', () => {
   assert.throws(() => createQuickbooksInvoiceClient({ baseUrl: 'x' }), /getAccessToken/);
   assert.throws(() => createQuickbooksInvoiceClient({ getAccessToken: async () => ({}) }), /baseUrl/);
 });
+
+test('QuickBooks "Object Not Found" (fault 610) is not_found even on a 400', async () => {
+  const { client } = makeClient([
+    jsonResponse(400, { Fault: { Error: [{ Message: 'Object Not Found', code: '610' }] } }),
+    jsonResponse(400, { Fault: { Error: [{ Message: 'Object Not Found', code: '610' }] } })
+  ]);
+  assert.equal(await client.getInvoiceStatus('77'), null);
+  await assert.rejects(
+    () => client.sendInvoice('77', 'a@b.co'),
+    (error) => error.kind === 'not_found' && error.code === '610'
+  );
+});
+
+test('the timeout also covers a stalled response body', async () => {
+  const stalled = (url, options) => Promise.resolve({
+    ok: true,
+    status: 200,
+    json: () => new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => {
+        const abort = new Error('aborted');
+        abort.name = 'AbortError';
+        reject(abort);
+      });
+    })
+  });
+  const { client } = makeClient([stalled], { timeoutMs: 20 });
+  await assert.rejects(
+    () => client.createInvoice({ body: {}, requestId: 'r' }),
+    (error) => error.kind === 'transient' && /in time/.test(error.message)
+  );
+});

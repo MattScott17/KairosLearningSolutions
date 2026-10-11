@@ -25,6 +25,14 @@ const V = states.INVOICE_EVENTS;
 
 const errorMessage = (error) => (error && error.message ? String(error.message).slice(0, 500) : 'Unknown error');
 
+// QuickBooks says an item reference is bad (deleted/renamed item, or a
+// different company than the cached ids came from).
+const isInvalidItemReference = (error) => (
+  error instanceof QuickbooksError
+  && error.kind === 'validation'
+  && (error.code === '2500' || /invalid reference|itemref/i.test(error.message))
+);
+
 const createBillingEngine = ({
   store,
   quickbooks,
@@ -32,6 +40,7 @@ const createBillingEngine = ({
   isQuickbooksConnected,
   ensureCustomer,
   getItemIds,
+  invalidateItemIds = async () => {},
   getToday,
   clock = () => new Date().toISOString(),
   log = () => {}
@@ -39,6 +48,31 @@ const createBillingEngine = ({
   const loadSettings = async () => billing.normalizeBillingSettings(await getSettings());
 
   // ----------------------------------------------------------------- fees ---
+
+  // The fee level for a student's school year. Several classes can carry
+  // different levels for the same student/year; the fee is one amount, so the
+  // rule must not depend on which class happens to reconcile first: the
+  // highest configured level among the student's awaiting enrollments wins
+  // (ties broken by level id).
+  const chooseFeeTier = async (enrollment, settings) => {
+    const siblings = await store.listEnrollmentsByFeeKey(enrollment.registrationFeeKey, 'pending_payment');
+    const candidates = siblings.some((item) => item.id === enrollment.id) ? siblings : [...siblings, enrollment];
+    let chosen = null;
+    let missing = false;
+    for (const item of candidates) {
+      const cls = await store.getClass(item.classId);
+      const tier = cls ? billing.resolveFeeTier(cls, settings) : null;
+      if (!tier) {
+        missing = true;
+        continue;
+      }
+      if (!chosen || tier.amountCents > chosen.amountCents
+        || (tier.amountCents === chosen.amountCents && tier.id < chosen.id)) {
+        chosen = tier;
+      }
+    }
+    return { tier: chosen, missing };
+  };
 
   // Idempotently makes sure a pending-payment enrollment's registration fee
   // is invoiced (or applies an already-settled fee). Safe to call from any
@@ -66,20 +100,36 @@ const createBillingEngine = ({
       return { action: 'skipped', reason: `fee_${fee.status}` };
     }
 
+    if (!settings.tiersConfigured) return { action: 'skipped', reason: 'fee_levels_not_configured' };
     if (!(await isQuickbooksConnected())) return { action: 'skipped', reason: 'quickbooks_disconnected' };
 
-    const cls = await store.getClass(enrollment.classId);
-    if (!cls) return { action: 'skipped', reason: 'class_missing' };
-    const tier = billing.resolveFeeTier(cls, settings);
+    const { tier, missing } = await chooseFeeTier(enrollment, settings);
     if (!tier) {
-      await store.appendAuditEvent({
-        actor, type: 'fee_tier_missing', classId: cls.id, enrollmentId,
-        studentId: enrollment.studentId, detail: { wanted: cls.registrationFeeTier || settings.defaultRegistrationFeeTier }
-      });
+      if (!enrollment.feeTierMissingAt) {
+        await store.markFeeTierMissing(enrollment.id);
+        await store.appendAuditEvent({
+          actor, type: 'fee_tier_missing', classId: enrollment.classId, enrollmentId,
+          studentId: enrollment.studentId, detail: { missing }
+        });
+      }
       return { action: 'skipped', reason: 'fee_tier_missing' };
     }
 
-    const schoolYear = enrollment.registrationFeeKey.split('__')[1];
+    const parsed = billing.parseRegistrationFeeKey(enrollment.registrationFeeKey);
+    const schoolYear = enrollment.schoolYear || (parsed && parsed.schoolYear);
+
+    // A free level means there is nothing to invoice or wait for.
+    if (tier.amountCents === 0) {
+      const waived = await store.waiveRegistrationFee({
+        studentId: enrollment.studentId,
+        familyEmail: enrollment.familyEmail,
+        schoolYear,
+        reason: 'No registration fee at this fee level.',
+        actor
+      });
+      return { action: 'fee_not_required', reason: null, activated: waived.activated };
+    }
+
     const created = await store.createRegistrationFeeInvoice({
       studentId: enrollment.studentId,
       studentName: enrollment.studentName,
@@ -89,27 +139,42 @@ const createBillingEngine = ({
       amountCents: tier.amountCents,
       actor
     });
-    return { action: created.created ? 'fee_invoiced' : 'skipped', reason: created.created ? null : 'fee_exists', invoiceId: created.created ? created.invoice.id : created.fee.invoiceId };
+    return {
+      action: created.created ? 'fee_invoiced' : 'skipped',
+      reason: created.created ? null : 'fee_exists',
+      invoiceId: created.created ? created.invoice.id : created.fee.invoiceId
+    };
   };
 
   // ---------------------------------------------------------- tuition run ---
 
   // Plans (and, unless dryRun, executes) a billing run. The dry run goes
   // through exactly the same selection, pricing, grouping and payload
-  // building as a real run and stops only at the persistence boundary.
+  // building as a real run and stops only at the persistence boundary. It
+  // also runs while invoicing is switched off — reporting that fact in
+  // `notices` — so the owner can see what turning it on would do.
   const runBilling = async ({ dryRun = false, limit = DEFAULT_RUN_LIMIT, actor = 'job:billing' } = {}) => {
     const settings = await loadSettings();
-    const result = { dryRun, todayStr: null, invoices: [], blocked: [], created: 0, remaining: 0, skipped: null };
-    if (!settings.classBillingEnabled) return { ...result, skipped: 'billing_disabled' };
-    if (!(await isQuickbooksConnected())) return { ...result, skipped: 'quickbooks_disconnected' };
+    const connected = await isQuickbooksConnected();
+    const result = {
+      dryRun, todayStr: null, invoices: [], blocked: [], created: 0, remaining: 0, skipped: null, notices: []
+    };
+    if (!settings.classBillingEnabled) result.notices.push('billing_disabled');
+    if (!connected) result.notices.push('quickbooks_disconnected');
+    if (!dryRun) {
+      if (!settings.classBillingEnabled) return { ...result, skipped: 'billing_disabled' };
+      if (!connected) return { ...result, skipped: 'quickbooks_disconnected' };
+    }
 
     const todayStr = getToday(settings.timezone);
     result.todayStr = todayStr;
 
-    const [active, dropped] = await Promise.all([
+    const [active, dropped, billingOff] = await Promise.all([
       store.listEnrollmentsByStatus('active', { billingEnabled: true }),
-      store.listEnrollmentsByStatus('dropped', { billingEnabled: true })
+      store.listEnrollmentsByStatus('dropped', { billingEnabled: true }),
+      dryRun ? store.listEnrollmentsByStatus('active', { billingEnabled: false }) : []
     ]);
+    result.billingOffEnrollments = billingOff.length;
     const candidates = [...active, ...dropped.filter((enrollment) => !enrollment.billingSettledAt)];
 
     const classCache = new Map();
@@ -123,71 +188,103 @@ const createBillingEngine = ({
       return feeCache.get(feeKey);
     };
 
+    // family -> { lines, enrollmentIds }. Planning only: the lines are
+    // recomputed from fresh data inside the write transaction.
     const byFamily = new Map();
     for (const enrollment of candidates) {
-      const cls = await getClassCached(enrollment.classId);
-      if (!cls) continue;
+      try {
+        const cls = await getClassCached(enrollment.classId);
+        if (!cls) continue;
 
-      const fee = enrollment.registrationFeeKey ? await getFeeCached(enrollment.registrationFeeKey) : null;
-      const feeSettled = fee && (fee.status === 'paid' || fee.status === 'waived');
-      if (!feeSettled) {
+        const fee = enrollment.registrationFeeKey ? await getFeeCached(enrollment.registrationFeeKey) : null;
+        const feeSettled = fee && (fee.status === 'paid' || fee.status === 'waived');
+        if (!feeSettled) {
+          // A dropped student whose fee was never settled will never be
+          // billed: stop considering the enrollment.
+          if (enrollment.status === 'dropped' && !dryRun) await store.markBillingSettled(enrollment.id);
+          result.blocked.push({
+            enrollmentId: enrollment.id,
+            studentName: enrollment.studentName,
+            className: cls.name,
+            code: 'fee_not_settled',
+            message: 'Registration fee not paid yet.'
+          });
+          continue;
+        }
+
+        const billedPeriodKeys = await store.getBilledPeriodKeys(enrollment.id);
+        const lines = billing.getDueLines({
+          cls, enrollment, todayStr, billedPeriodKeys, leadDays: settings.invoiceLeadDays
+        });
+
+        if (enrollment.status === 'dropped' && !dryRun
+          && !billing.hasRemainingBillable({ cls, enrollment, billedPeriodKeys, leadDays: settings.invoiceLeadDays })) {
+          await store.markBillingSettled(enrollment.id);
+        }
+        if (lines.length === 0) continue;
+
+        const email = enrollment.familyEmail;
+        if (!byFamily.has(email)) byFamily.set(email, { lines: [], enrollmentIds: new Set() });
+        const family = byFamily.get(email);
+        family.lines.push(...lines);
+        family.enrollmentIds.add(enrollment.id);
+      } catch (error) {
+        // One malformed class/enrollment must not stop everyone else's run.
+        log('billing plan failed for enrollment', enrollment.id, errorMessage(error));
         result.blocked.push({
           enrollmentId: enrollment.id,
           studentName: enrollment.studentName,
-          className: cls.name,
-          code: 'fee_not_settled',
-          message: 'Registration fee not paid yet.'
+          className: enrollment.className,
+          code: 'plan_failed',
+          message: 'Could not work out what this student owes — check the class settings.'
         });
-        continue;
       }
-
-      const billedPeriodKeys = await store.getBilledPeriodKeys(enrollment.id);
-      const lines = billing.getDueLines({
-        cls,
-        enrollment,
-        todayStr,
-        billedPeriodKeys,
-        leadDays: settings.invoiceLeadDays
-      });
-
-      if (enrollment.status === 'dropped' && !dryRun
-        && !billing.hasRemainingBillable({ cls, enrollment, billedPeriodKeys, leadDays: settings.invoiceLeadDays })) {
-        await store.markBillingSettled(enrollment.id);
-      }
-      if (lines.length === 0) continue;
-
-      const email = enrollment.familyEmail;
-      if (!byFamily.has(email)) byFamily.set(email, []);
-      byFamily.get(email).push(...lines);
     }
 
     const itemIds = dryRun ? { tuition: 'ITEM_TUITION', registration: 'ITEM_REGISTRATION' } : null;
     const families = Array.from(byFamily.entries()).sort(([a], [b]) => (a < b ? -1 : 1));
     result.remaining = Math.max(0, families.length - limit);
 
-    for (const [familyEmail, lines] of families.slice(0, limit)) {
-      const totalCents = money.sumCents(lines.map((line) => line.amountCents));
-      if (dryRun) {
-        const previewInvoice = { id: 'NEW', familyEmail, lines };
-        const payload = billing.buildQuickbooksInvoicePayload({
-          invoice: previewInvoice,
-          customerId: 'CUSTOMER',
-          itemIds,
-          requestId: billing.buildRequestId('NEW', 0)
-        });
-        result.invoices.push({ familyEmail, lines, totalCents, payload: payload.body, requestId: payload.requestId });
-        continue;
-      }
-
-      const created = await store.createTuitionInvoice({ familyEmail, lines, runKey: todayStr, actor });
-      if (!created.created) continue;
-      result.created += 1;
-      result.invoices.push({ familyEmail, lines, totalCents, invoiceId: created.invoice.id });
+    for (const [familyEmail, family] of families.slice(0, limit)) {
       try {
-        await syncInvoice(created.invoice.id, { actor });
+        const totalCents = money.sumCents(family.lines.map((line) => line.amountCents));
+        if (dryRun) {
+          // The same line shape the real invoice record stores (no billOn).
+          const storedShape = family.lines.map(({ billOn, ...line }) => line); // eslint-disable-line no-unused-vars
+          const payload = billing.buildQuickbooksInvoicePayload({
+            invoice: { id: 'NEW', familyEmail, lines: storedShape },
+            customerId: 'CUSTOMER',
+            itemIds,
+            requestId: billing.buildRequestId('NEW', 0)
+          });
+          result.invoices.push({
+            familyEmail, lines: storedShape, totalCents, payload: payload.body, requestId: payload.requestId
+          });
+          continue;
+        }
+
+        const created = await store.createTuitionInvoice({
+          familyEmail,
+          enrollmentIds: Array.from(family.enrollmentIds),
+          todayStr,
+          leadDays: settings.invoiceLeadDays,
+          runKey: todayStr,
+          actor
+        });
+        if (!created.created) continue;
+        result.created += 1;
+        const recordedTotal = money.sumCents(created.invoice.lines.map((line) => line.amountCents));
+        result.invoices.push({
+          familyEmail, lines: created.invoice.lines, totalCents: recordedTotal, invoiceId: created.invoice.id
+        });
+        try {
+          await syncInvoice(created.invoice.id, { actor });
+        } catch (error) {
+          // The invoice record exists; the queue job will pick it up again.
+          log('sync after run failed', created.invoice.id, errorMessage(error));
+        }
       } catch (error) {
-        // The invoice record exists; the queue job will pick it up again.
-        log('sync after run failed', created.invoice.id, errorMessage(error));
+        log('billing run failed for family', familyEmail, errorMessage(error));
       }
     }
     return result;
@@ -198,8 +295,12 @@ const createBillingEngine = ({
   // Emails an invoice that exists in QuickBooks. The QuickBooks calls are
   // wrapped; the resulting state change is applied (and any store error
   // surfaces) outside that wrapper, so a persistence failure is never
-  // mistaken for a failed send.
-  const sendStep = async (invoice, { actor }) => {
+  // mistaken for a failed send. An invoice whose QuickBooks total differs
+  // from ours is held — never auto-sent — until staff explicitly resend it.
+  const sendStep = async (invoice, { actor, force = false }) => {
+    if (invoice.amountMismatch && !force) {
+      return { invoice, held: true };
+    }
     let event;
     let patch;
     try {
@@ -227,6 +328,27 @@ const createBillingEngine = ({
     return store.applyInvoiceEvent({ invoiceId: invoice.id, event, patch, actor });
   };
 
+  const createInQuickbooks = async (claimed, requestId) => {
+    const customerId = await ensureCustomer(claimed.familyEmail);
+    const attemptCreate = async () => {
+      const itemIds = await getItemIds();
+      const payload = billing.buildQuickbooksInvoicePayload({
+        invoice: claimed, customerId, itemIds, requestId
+      });
+      const created = await quickbooks.createInvoice({ body: payload.body, requestId });
+      return { created, payload };
+    };
+    try {
+      return { customerId, ...(await attemptCreate()) };
+    } catch (error) {
+      if (!isInvalidItemReference(error)) throw error;
+      // The cached item ids are stale (different company, or the item was
+      // deleted/renamed): drop them, re-resolve by name and try once more.
+      await invalidateItemIds();
+      return { customerId, ...(await attemptCreate()) };
+    }
+  };
+
   // Claims a pending invoice, creates it in QuickBooks (idempotently), then
   // emails it. Every failure lands in a defined state with lastError set.
   const syncInvoice = async (invoiceId, { actor = 'job:billing' } = {}) => {
@@ -234,16 +356,9 @@ const createBillingEngine = ({
     if (!claimed) return { skipped: true };
 
     const requestId = billing.buildRequestId(claimed.id, claimed.syncGeneration || 0);
-    let created;
-    let customerId;
-    let payload;
+    let outcome;
     try {
-      customerId = await ensureCustomer(claimed.familyEmail);
-      const itemIds = await getItemIds();
-      payload = billing.buildQuickbooksInvoicePayload({
-        invoice: claimed, customerId, itemIds, requestId
-      });
-      created = await quickbooks.createInvoice({ body: payload.body, requestId });
+      outcome = await createInQuickbooks(claimed, requestId);
     } catch (error) {
       const message = errorMessage(error);
       const giveUp = (claimed.attempts || 0) >= MAX_SYNC_ATTEMPTS;
@@ -260,6 +375,7 @@ const createBillingEngine = ({
       return { skipped: false, invoice: failed.invoice, failed: true };
     }
 
+    const { created, payload, customerId } = outcome;
     if (created.totalCents !== payload.totalCents) {
       await store.appendAuditEvent({
         actor, type: 'amount_mismatch', invoiceId: claimed.id,
@@ -278,94 +394,112 @@ const createBillingEngine = ({
         quickbooksCustomerId: String(customerId),
         quickbooksInvoiceId: created.id,
         quickbooksDocNumber: created.docNumber,
-        lastError: null
+        lastError: created.totalCents !== payload.totalCents
+          ? 'QuickBooks total differs from ours — review the invoice before it is emailed.'
+          : null
       },
       actor,
       quickbooksRequestId: requestId
     });
-    const sent = await sendStep(after.invoice, { actor });
+    const flagged = created.totalCents !== payload.totalCents
+      ? { ...after.invoice, amountMismatch: true }
+      : after.invoice;
+    const sent = await sendStep(flagged, { actor });
     return { skipped: false, invoice: sent.invoice };
   };
 
-  // Staff "Retry" on a failed invoice.
+  // Staff "Retry" on a failed invoice. A failure after QuickBooks already
+  // created the invoice only needs re-sending.
   const retryInvoice = async (invoiceId, { actor }) => {
-    await store.applyInvoiceEvent({ invoiceId, event: V.STAFF_RETRY, actor });
+    const retried = await store.applyInvoiceEvent({ invoiceId, event: V.STAFF_RETRY, actor });
+    if (retried.invoice.status === 'created') {
+      return sendStep(retried.invoice, { actor, force: true });
+    }
     return syncInvoice(invoiceId, { actor });
   };
 
   // Staff "Resend" for an invoice that exists in QuickBooks but may not have
-  // been emailed.
+  // been emailed (or should be emailed again).
   const resendInvoice = async (invoiceId, { actor }) => {
     const invoice = await store.getInvoice(invoiceId);
     if (!invoice || !invoice.quickbooksInvoiceId) {
       return { skipped: true, reason: 'not_in_quickbooks' };
     }
-    if (invoice.status !== 'created') {
-      if (invoice.status === 'sent') {
-        await quickbooks.sendInvoice(invoice.quickbooksInvoiceId, invoice.familyEmail);
-        await store.appendAuditEvent({
-          actor, type: 'invoice_resent', invoiceId, quickbooksInvoiceId: invoice.quickbooksInvoiceId
-        });
-        return { skipped: false, invoice };
-      }
-      return { skipped: true, reason: `status_${invoice.status}` };
+    if (invoice.status === 'created') {
+      return sendStep(invoice, { actor, force: true });
     }
-    return sendStep(invoice, { actor });
+    if (invoice.status === 'sent') {
+      await quickbooks.sendInvoice(invoice.quickbooksInvoiceId, invoice.familyEmail);
+      await store.appendAuditEvent({
+        actor, type: 'invoice_resent', invoiceId, quickbooksInvoiceId: invoice.quickbooksInvoiceId
+      });
+      return { skipped: false, invoice };
+    }
+    return { skipped: true, reason: `status_${invoice.status}` };
   };
 
   // ------------------------------------------------------ payment status ---
 
+  const syncOnePayment = async (invoice, status, summary, actor) => {
+    const ourTotal = money.sumCents(invoice.lines.map((line) => line.amountCents));
+    if (status.totalCents !== ourTotal && status.totalCents !== 0 && !invoice.amountMismatch) {
+      summary.mismatched += 1;
+      await store.appendAuditEvent({
+        actor, type: 'amount_mismatch', invoiceId: invoice.id,
+        quickbooksInvoiceId: invoice.quickbooksInvoiceId,
+        detail: { ours: ourTotal, quickbooks: status.totalCents }
+      });
+      await store.flagAmountMismatch(invoice.id);
+    }
+
+    if (status.totalCents === 0 && ourTotal > 0) {
+      await store.applyInvoiceEvent({
+        invoiceId: invoice.id, event: V.VOIDED, patch: { lastError: 'voided_in_quickbooks' }, actor
+      });
+      summary.voided += 1;
+    } else if (status.balanceCents === 0 && status.totalCents > 0) {
+      const paid = await store.applyInvoiceEvent({
+        invoiceId: invoice.id, event: V.BALANCE_ZERO, patch: {}, actor
+      });
+      summary.paid += 1;
+      if (paid.feeStatus === 'paid' && paid.feeKey) {
+        summary.activated += await store.activateEnrollmentsForFee({
+          feeKey: paid.feeKey, event: E.FEE_PAID, actor
+        });
+      }
+    }
+  };
+
   const syncPayments = async ({ actor = 'job:billing' } = {}) => {
     const open = (await store.listInvoicesByStatus(['created', 'sent']))
       .filter((invoice) => invoice.quickbooksInvoiceId);
-    const summary = { checked: open.length, paid: 0, voided: 0, activated: 0, mismatched: 0 };
+    const summary = { checked: open.length, paid: 0, voided: 0, activated: 0, mismatched: 0, failed: 0 };
     if (open.length === 0) return summary;
 
     const statuses = await quickbooks.getInvoiceStatuses(open.map((invoice) => invoice.quickbooksInvoiceId));
 
+    // Each invoice is isolated: one deleted/odd invoice must never stop the
+    // payments of everyone behind it.
     for (const invoice of open) {
-      let status = statuses.get(String(invoice.quickbooksInvoiceId)) || null;
-      if (!status) {
-        // Absent from the batch query: confirm with a direct read before
-        // concluding it was deleted in QuickBooks.
-        status = await quickbooks.getInvoiceStatus(invoice.quickbooksInvoiceId);
+      try {
+        let status = statuses.get(String(invoice.quickbooksInvoiceId)) || null;
         if (!status) {
-          const missing = await store.applyInvoiceEvent({
-            invoiceId: invoice.id, event: V.MISSING_IN_QUICKBOOKS,
-            patch: { lastError: 'missing_in_quickbooks' }, actor
-          });
-          summary.voided += 1;
-          log('invoice missing in quickbooks', missing.invoice.id);
-          continue;
+          // Absent from the batch query: confirm with a direct read before
+          // concluding it was deleted in QuickBooks.
+          status = await quickbooks.getInvoiceStatus(invoice.quickbooksInvoiceId);
+          if (!status) {
+            await store.applyInvoiceEvent({
+              invoiceId: invoice.id, event: V.MISSING_IN_QUICKBOOKS,
+              patch: { lastError: 'missing_in_quickbooks' }, actor
+            });
+            summary.voided += 1;
+            continue;
+          }
         }
-      }
-
-      const ourTotal = money.sumCents(invoice.lines.map((line) => line.amountCents));
-      if (status.totalCents !== ourTotal && status.totalCents !== 0 && !invoice.amountMismatch) {
-        summary.mismatched += 1;
-        await store.appendAuditEvent({
-          actor, type: 'amount_mismatch', invoiceId: invoice.id,
-          quickbooksInvoiceId: invoice.quickbooksInvoiceId,
-          detail: { ours: ourTotal, quickbooks: status.totalCents }
-        });
-        await store.flagAmountMismatch(invoice.id);
-      }
-
-      if (status.totalCents === 0 && ourTotal > 0) {
-        await store.applyInvoiceEvent({
-          invoiceId: invoice.id, event: V.VOIDED, patch: { lastError: 'voided_in_quickbooks' }, actor
-        });
-        summary.voided += 1;
-      } else if (status.balanceCents === 0 && status.totalCents > 0) {
-        const paid = await store.applyInvoiceEvent({
-          invoiceId: invoice.id, event: V.BALANCE_ZERO, patch: {}, actor
-        });
-        summary.paid += 1;
-        if (paid.feeStatus === 'paid' && paid.feeKey) {
-          summary.activated += await store.activateEnrollmentsForFee({
-            feeKey: paid.feeKey, event: E.FEE_PAID, actor
-          });
-        }
+        await syncOnePayment(invoice, status, summary, actor);
+      } catch (error) {
+        summary.failed += 1;
+        log('payment sync failed for invoice', invoice.id, errorMessage(error));
       }
     }
     return summary;
@@ -404,12 +538,12 @@ const createBillingEngine = ({
     const created = await store.listInvoicesByStatus(['created']);
     const cutoff = Date.parse(clock()) - CREATED_RESEND_AFTER_MS;
     for (const invoice of created.slice(0, QUEUE_SYNC_LIMIT)) {
-      if (Date.parse(invoice.updatedAt) > cutoff) continue;
+      if (Date.parse(invoice.updatedAt) > cutoff || invoice.amountMismatch) continue;
       const outcome = await attempt('resend', invoice.id, () => sendStep(invoice, { actor }));
       if (outcome) summary.resent += 1;
     }
 
-    summary.payments = await syncPayments({ actor });
+    summary.payments = await attempt('payments', 'all', () => syncPayments({ actor }));
     return summary;
   };
 
@@ -424,4 +558,4 @@ const createBillingEngine = ({
   };
 };
 
-module.exports = { createBillingEngine, MAX_SYNC_ATTEMPTS };
+module.exports = { createBillingEngine };

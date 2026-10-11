@@ -9,11 +9,14 @@ const listClassInvoicesCallable = httpsCallable(functions, 'listClassInvoices');
 const retryClassInvoiceCallable = httpsCallable(functions, 'retryClassInvoice');
 const resendClassInvoiceCallable = httpsCallable(functions, 'resendClassInvoice');
 const refreshClassInvoiceStatusesCallable = httpsCallable(functions, 'refreshClassInvoiceStatuses');
+const rebillClassInvoiceCallable = httpsCallable(functions, 'rebillClassInvoice');
 
 // { dryRun: true } computes exactly what a real run would invoice and
-// writes nothing. Resolves { dryRun, skipped, todayStr, created, remaining,
-// invoices: [{ familyEmail, total, lines, ... }], blocked: [{ studentName,
-// className, code, message }] }.
+// writes nothing — and works while invoicing is switched off, reporting that in
+// `notices` ('billing_disabled' | 'quickbooks_disconnected'). Resolves
+// { dryRun, skipped, notices, billingOffEnrollments, todayStr, created,
+// remaining, total, invoices: [{ familyEmail, total, lines, ... }],
+// blocked: [{ studentName, className, code, message }] }.
 export const runClassBillingNow = async ({ dryRun }, currentUser) => {
   const response = await runClassBillingNowCallable({ dryRun, ...ownerAuthArgs(currentUser) });
   return response.data;
@@ -32,6 +35,13 @@ export const retryClassInvoice = async (invoiceId, currentUser) => {
 export const resendClassInvoice = async (invoiceId, currentUser) => {
   const response = await resendClassInvoiceCallable({ invoiceId, ...ownerAuthArgs(currentUser) });
   return response.data.invoice;
+};
+
+// A voided tuition invoice keeps its periods marked billed. This releases
+// them so the next billing run invoices those periods again.
+export const rebillClassInvoice = async (invoiceId, currentUser) => {
+  const response = await rebillClassInvoiceCallable({ invoiceId, ...ownerAuthArgs(currentUser) });
+  return response.data;
 };
 
 export const refreshClassInvoiceStatuses = async (currentUser) => {

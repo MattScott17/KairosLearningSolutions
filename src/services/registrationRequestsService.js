@@ -16,6 +16,10 @@ export const listRegistrationRequests = async (currentUser) => {
 
 // action: 'approve' (optionally with studentId from knownStudents) |
 // 'convert' (make an intake lead) | 'dismiss'.
+// `approve` with { dryRun: true } writes nothing and resolves
+// { dryRun, newStudent, studentName, outcomes: [{ classId, className,
+// outcome, consequence: { lines, primaryLabel } }] } — what approving would
+// do, class by class — so staff see the consequences before confirming.
 export const resolveRegistrationRequest = async (requestId, action, fields, currentUser) => {
   const response = await resolveRegistrationRequestCallable({
     requestId, action, ...(fields || {}), ...ownerAuthArgs(currentUser)

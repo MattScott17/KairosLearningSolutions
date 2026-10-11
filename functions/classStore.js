@@ -23,6 +23,9 @@ const COLLECTIONS = {
 };
 
 const LIST_LIMIT = 500;
+const PAGE_SIZE = 400;
+const MAX_SCAN = 10000;
+const MAX_LINES_PER_INVOICE = 200;
 
 class StoreError extends Error {
   // code: 'not_found' | 'precondition' | 'conflict' | 'invalid'
@@ -39,7 +42,17 @@ const withId = (snap) => (snap.exists ? { id: snap.id, ...snap.data() } : null);
 
 const LOCKED_CLASS_FIELDS = ['schedule', 'startDate', 'endDate', 'pricing', 'billing'];
 
-const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Key-order-independent deep equality. Firestore returns map keys sorted,
+// so comparing JSON strings would call an unchanged class "changed".
+const deepEqual = (a, b) => {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((key) => Object.prototype.hasOwnProperty.call(b, key) && deepEqual(a[key], b[key]));
+};
 
 const INVOICE_EVENT_AUDIT = {
   [states.INVOICE_EVENTS.QB_CREATED]: 'invoice_created',
@@ -114,7 +127,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       const existing = snap.data();
 
       if (existing.billingLockedAt) {
-        const changed = LOCKED_CLASS_FIELDS.filter((field) => !sameJson(existing[field], value[field]));
+        const changed = LOCKED_CLASS_FIELDS.filter((field) => !deepEqual(existing[field], value[field]));
         if (changed.length > 0) {
           throw new StoreError('precondition', 'Prices, invoicing and the schedule are locked because invoices have already been created for this class.');
         }
@@ -130,6 +143,24 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     });
   };
 
+  // Open / close / archive only. Deliberately does not re-validate the rest
+  // of the class: closing a class must keep working after its instructor
+  // was deactivated or a subject/room/fee level was removed.
+  const setClassStatus = async ({ classId, status, actor }) => {
+    if (!billing.CLASS_STATUSES.includes(status)) {
+      throw new StoreError('invalid', 'Choose a valid status.');
+    }
+    const ref = col('classes').doc(classId);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new StoreError('not_found', 'Class not found.');
+      const existing = snap.data();
+      tx.update(ref, { status, updatedAt: clock() });
+      writeAudit(tx, { actor, type: 'class_updated', classId, detail: { status, from: existing.status } });
+      return { id: classId, ...existing, status };
+    });
+  };
+
   // Adds or removes a cancelled session date. Refused for a date that falls
   // inside a period any enrollment has already been invoiced for, since the
   // billed amount cannot be changed after the fact.
@@ -142,8 +173,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       if (!billing.isDateString(date)) throw new StoreError('invalid', 'Choose a valid date.');
 
       const weekdays = cls.schedule.weekdays;
-      const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
-      if (date < cls.startDate || date > cls.endDate || !weekdays.includes(dayOfWeek)) {
+      if (date < cls.startDate || date > cls.endDate || !weekdays.includes(billing.isoWeekday(date))) {
         throw new StoreError('invalid', 'That date is not one of this class’s meeting days.');
       }
       const alreadyCancelled = (cls.cancelledDates || []).includes(date);
@@ -180,12 +210,33 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     return snap.docs.map(withId);
   };
 
+  // Reads every document a query matches, a page at a time, so a growing
+  // studio is never silently truncated at a fixed limit.
+  const readAll = async (query) => {
+    const results = [];
+    let last = null;
+    for (;;) {
+      let page = query.orderBy('__name__').limit(PAGE_SIZE);
+      if (last) page = page.startAfter(last);
+      const snap = await page.get();
+      results.push(...snap.docs.map(withId));
+      if (snap.size < PAGE_SIZE) return results;
+      last = snap.docs[snap.docs.length - 1];
+      if (results.length >= MAX_SCAN) {
+        throw new StoreError('precondition', 'Too many records to process in one pass.');
+      }
+    }
+  };
+
   const listEnrollmentsByStatus = async (status, { billingEnabled } = {}) => {
     let query = col('enrollments').where('status', '==', status);
     if (billingEnabled !== undefined) query = query.where('billingEnabled', '==', billingEnabled);
-    const snap = await query.limit(LIST_LIMIT).get();
-    return snap.docs.map(withId);
+    return readAll(query);
   };
+
+  const listEnrollmentsByFeeKey = async (feeKey, status) => readAll(
+    col('enrollments').where('registrationFeeKey', '==', feeKey).where('status', '==', status)
+  );
 
   const getBilledPeriodKeys = async (enrollmentId) => {
     const snap = await col('enrollments').doc(enrollmentId).collection('billedPeriods').get();
@@ -240,15 +291,25 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       });
 
       const now = clock();
+
+      // Reinstating keeps the original start date: sessions attended before
+      // the drop stay billable. Only the stretch between the drop and the
+      // new start date becomes a gap that is never billed.
+      let gaps = existing ? [...(existing.gaps || [])] : [];
+      if (existing && existing.droppedOn && startDate > billing.addDays(existing.droppedOn, 1)) {
+        gaps = [...gaps, { from: billing.addDays(existing.droppedOn, 1), to: billing.addDays(startDate, -1) }];
+      }
       const fields = {
         familyEmail,
         contactName,
         status: next.status,
-        startDate,
+        startDate: existing ? existing.startDate : startDate,
+        gaps,
         droppedOn: null,
         billingEnabled: Boolean(billingEnabled),
         billingSettledAt: null,
         registrationFeeKey: feeKey,
+        schoolYear: schoolYear || null,
         statusChangedAt: now
       };
       const doc = existing
@@ -355,7 +416,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         tx.set(feeRef, {
           studentId: enrollment.studentId,
           familyEmail: enrollment.familyEmail,
-          schoolYear: enrollment.registrationFeeKey.split('__')[1] || null,
+          schoolYear: enrollment.schoolYear || (billing.parseRegistrationFeeKey(enrollment.registrationFeeKey) || {}).schoolYear || null,
           tierId: feeSnap.exists ? feeSnap.data().tierId : null,
           status: 'waived',
           invoiceId: feeSnap.exists ? feeSnap.data().invoiceId : null,
@@ -540,25 +601,52 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     });
   };
 
-  // Creates one tuition invoice for a family from lines that are not yet
-  // billed. Each line's billed-period marker is written in the same
-  // transaction as the invoice, so a retry/double-fire bills nothing twice.
-  const createTuitionInvoice = async ({ familyEmail, lines, runKey, actor }) => {
-    if (!lines || lines.length === 0) return { created: false, reason: 'no_lines' };
-
-    const markerRefs = lines.map((line) => (
-      col('enrollments').doc(line.enrollmentId).collection('billedPeriods').doc(line.periodKey)
-    ));
-    const classIds = Array.from(new Set(lines.map((line) => line.classId)));
+  // Creates one tuition invoice for a family. The lines are RECOMPUTED inside
+  // the transaction from freshly-read enrollments, classes, fees and billed
+  // markers — never trusted from an earlier read — so a drop, a cancelled
+  // session, a price/billing change or a concurrent run between "plan" and
+  // "write" cannot bill stale amounts. Each billed-period marker is written
+  // in the same transaction as the invoice, so a retry or double-fire bills
+  // nothing twice.
+  const createTuitionInvoice = async ({ familyEmail, enrollmentIds, todayStr, leadDays, runKey, actor }) => {
+    if (!enrollmentIds || enrollmentIds.length === 0) return { created: false, reason: 'no_enrollments' };
 
     return db.runTransaction(async (tx) => {
-      const markers = [];
-      for (const ref of markerRefs) markers.push(await tx.get(ref));
-      const classSnaps = [];
-      for (const classId of classIds) classSnaps.push(await tx.get(col('classes').doc(classId)));
+      const enrollments = [];
+      for (const id of enrollmentIds) {
+        const snap = await tx.get(col('enrollments').doc(id));
+        if (snap.exists) enrollments.push({ id, ...snap.data() });
+      }
+      const classIds = Array.from(new Set(enrollments.map((e) => e.classId)));
+      const classes = new Map();
+      for (const classId of classIds) {
+        const snap = await tx.get(col('classes').doc(classId));
+        if (snap.exists) classes.set(classId, { id: classId, ...snap.data() });
+      }
+      const fees = new Map();
+      for (const key of new Set(enrollments.map((e) => e.registrationFeeKey).filter(Boolean))) {
+        const snap = await tx.get(col('fees').doc(key));
+        fees.set(key, snap.exists ? snap.data() : null);
+      }
 
-      const fresh = lines.filter((line, index) => !markers[index].exists);
-      if (fresh.length === 0) return { created: false, reason: 'already_billed' };
+      const lines = [];
+      for (const enrollment of enrollments) {
+        const cls = classes.get(enrollment.classId);
+        const fee = fees.get(enrollment.registrationFeeKey);
+        if (!cls || !enrollment.billingEnabled) continue;
+        if (!fee || (fee.status !== 'paid' && fee.status !== 'waived')) continue;
+        const markers = await tx.get(col('enrollments').doc(enrollment.id).collection('billedPeriods'));
+        lines.push(...billing.getDueLines({
+          cls,
+          enrollment,
+          todayStr,
+          billedPeriodKeys: markers.docs.map((doc) => doc.id),
+          leadDays
+        }));
+      }
+
+      const fresh = lines.slice(0, MAX_LINES_PER_INVOICE);
+      if (fresh.length === 0) return { created: false, reason: 'nothing_due' };
 
       const invoiceRef = col('invoices').doc();
       const invoice = newInvoiceDoc({
@@ -568,25 +656,56 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
       const now = clock();
       for (const line of fresh) {
-        const ref = col('enrollments').doc(line.enrollmentId).collection('billedPeriods').doc(line.periodKey);
-        tx.set(ref, {
+        tx.set(col('enrollments').doc(line.enrollmentId).collection('billedPeriods').doc(line.periodKey), {
           invoiceId: invoiceRef.id,
           lineId: line.lineId,
-          classId: line.classId,
-          periodKey: line.periodKey,
           billedAt: now
         });
       }
-      for (const snap of classSnaps) {
-        if (snap.exists && !snap.data().billingLockedAt) {
-          tx.update(snap.ref, { billingLockedAt: now });
+      for (const cls of classes.values()) {
+        if (!cls.billingLockedAt && fresh.some((line) => line.classId === cls.id)) {
+          tx.update(col('classes').doc(cls.id), { billingLockedAt: now });
         }
       }
       writeAudit(tx, {
         actor, type: 'invoice_queued', invoiceId: invoiceRef.id,
-        detail: { lineCount: fresh.length, runKey, familyEmail }
+        detail: { lineCount: fresh.length, runKey, familyEmail, truncated: lines.length > fresh.length }
       });
-      return { created: true, invoice: { id: invoiceRef.id, ...invoice } };
+      return { created: true, invoice: { id: invoiceRef.id, ...invoice }, more: lines.length > fresh.length };
+    });
+  };
+
+  // A voided tuition invoice keeps its billed-period markers (so a void is
+  // never silently re-billed). This is the explicit staff action that
+  // releases them so the periods are invoiced again on the next run.
+  const rebillVoidedInvoice = async ({ invoiceId, actor }) => {
+    const ref = col('invoices').doc(invoiceId);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new StoreError('not_found', 'Invoice not found.');
+      const invoice = snap.data();
+      if (invoice.kind !== 'tuition' || invoice.status !== 'void') {
+        throw new StoreError('precondition', 'Only a voided tuition invoice can be billed again.');
+      }
+      if (invoice.rebilledAt) {
+        throw new StoreError('conflict', 'This invoice was already released for billing again.');
+      }
+      const markerRefs = invoice.lines.map((line) => (
+        col('enrollments').doc(line.enrollmentId).collection('billedPeriods').doc(line.periodKey)
+      ));
+      const markers = [];
+      for (const markerRef of markerRefs) markers.push(await tx.get(markerRef));
+      let released = 0;
+      markers.forEach((marker, index) => {
+        // Only release markers that still belong to THIS invoice.
+        if (marker.exists && marker.data().invoiceId === invoiceId) {
+          tx.delete(markerRefs[index]);
+          released += 1;
+        }
+      });
+      tx.update(ref, { rebilledAt: clock(), updatedAt: clock() });
+      writeAudit(tx, { actor, type: 'invoice_rebilled', invoiceId, detail: { released } });
+      return { released };
     });
   };
 
@@ -600,10 +719,24 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
   const listInvoicesByStatus = async (statuses) => {
     const results = [];
     for (const status of statuses) {
-      const snap = await col('invoices').where('status', '==', status).limit(LIST_LIMIT).get();
-      results.push(...snap.docs.map(withId));
+      results.push(...await readAll(col('invoices').where('status', '==', status)));
     }
     return results;
+  };
+
+  // Cheap counts for the admin nav (no documents are read).
+  const countInvoicesByStatus = async (statuses) => {
+    let total = 0;
+    for (const status of statuses) {
+      const snap = await col('invoices').where('status', '==', status).count().get();
+      total += snap.data().count;
+    }
+    return total;
+  };
+
+  const countRegistrationRequests = async (status = 'new') => {
+    const snap = await col('requests').where('status', '==', status).count().get();
+    return snap.data().count;
   };
 
   // Moves a pending invoice (or one whose sync claim expired) to `syncing`
@@ -679,7 +812,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       if (next.status !== 'syncing') update.claimedAt = null;
       if (next.status === 'paid') update.paidAt = now;
       if (next.status === 'sent' && !invoice.sentAt) update.sentAt = now;
-      if (next.status === 'pending' && event === V.STAFF_RETRY) update.lastError = null;
+      if (event === V.STAFF_RETRY) {
+        update.attempts = 0;
+        update.lastError = null;
+      }
       tx.update(ref, update);
 
       let feeStatus = null;
@@ -714,6 +850,12 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         feeStatus
       };
     });
+  };
+
+  // Remembers (once) that an enrollment is waiting on a fee level that no
+  // longer exists, so the audit trail records it once, not every 15 minutes.
+  const markFeeTierMissing = async (enrollmentId) => {
+    await col('enrollments').doc(enrollmentId).update({ feeTierMissingAt: clock() });
   };
 
   // Marks an invoice whose QuickBooks total differs from the sum of our
@@ -800,13 +942,11 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     else if (invoiceId) query = query.where('invoiceId', '==', invoiceId);
     else if (classId) query = query.where('classId', '==', classId);
     else throw new StoreError('invalid', 'An enrollment, invoice or class id is required.');
-    const snap = await query.limit(500).get();
-    return snap.docs.map(withId).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, limit);
+    const snap = await query.orderBy('at', 'desc').limit(limit).get();
+    return snap.docs.map(withId);
   };
 
   return {
-    COLLECTIONS,
-    enrollmentIdFor,
     appendAuditEvent,
     getClass,
     listClasses,
@@ -820,6 +960,12 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     enrollStudent,
     applyEnrollmentEvent,
     markBillingSettled,
+    setClassStatus,
+    listEnrollmentsByFeeKey,
+    countInvoicesByStatus,
+    countRegistrationRequests,
+    rebillVoidedInvoice,
+    markFeeTierMissing,
     activateEnrollmentsForFee,
     waiveRegistrationFee,
     recountSeats,
@@ -842,4 +988,4 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
   };
 };
 
-module.exports = { createClassStore, StoreError, COLLECTIONS, enrollmentIdFor };
+module.exports = { createClassStore, StoreError };

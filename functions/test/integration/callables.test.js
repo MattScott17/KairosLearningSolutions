@@ -37,6 +37,11 @@ if (!EMULATOR) {
       timezone: 'America/New_York',
       hasQuickbooksConnection: quickbooksConnected,
       classBillingEnabled,
+      registrationFeeTiers: [
+        { id: 'standard', label: 'Standard', amountCents: 7500 },
+        { id: 'extended', label: 'Extended', amountCents: 15000 }
+      ],
+      defaultRegistrationFeeTier: 'standard',
       ownerEmail: 'owner@example.com'
     });
     await db.collection('students').doc('ava-lee').set({ name: 'Ava Lee', firstName: 'Ava', lastName: 'Lee', isActive: true });
@@ -248,7 +253,7 @@ if (!EMULATOR) {
     await seed();
     const cls = await createClass();
     const form = { contactName: 'Pat', email: 'same@example.com', studentName: 'Sam', classIds: [cls.id] };
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 6; i += 1) {
       await call('submitRegistration', { ...form, studentName: `Sam${i}` }, { owner: false });
     }
     await expectCode(call('submitRegistration', form, { owner: false }), 'resource-exhausted');
@@ -337,5 +342,120 @@ if (!EMULATOR) {
     const counts = await call('recountClassSeats', { classId: cls.id });
     assert.deepEqual(counts, { seatsTaken: 1, waitlistCount: 0 });
     assert.ok(uid('x'));
+  });
+
+  test('closing a class works even when its instructor is gone, and an invalid status is refused', async () => {
+    await seed();
+    const cls = await createClass();
+    await db.collection('users').doc('tutor1').update({ isActive: false });
+    await expectCode(call('updateClass', { classId: cls.id, class: classInput({ status: 'closed' }) }), 'invalid-argument');
+    const closed = await call('setClassStatus', { classId: cls.id, status: 'closed' });
+    assert.equal(closed.class.status, 'closed');
+    await expectCode(call('setClassStatus', { classId: cls.id, status: 'nonsense' }), 'invalid-argument');
+  });
+
+  test('settings guards: tiers must be saved before invoicing, in-use tiers stay, the school year month locks', async () => {
+    await seed();
+    await db.collection('settings').doc('appSettings').set({ registrationFeeTiers: null }, { merge: true });
+    await db.collection('settings').doc('appSettings').update({ registrationFeeTiers: require('firebase-admin/firestore').FieldValue.delete() });
+
+    await expectCode(call('updateSettings', { settings: { classBillingEnabled: true } }), 'failed-precondition');
+
+    await call('updateSettings', {
+      settings: {
+        registrationFeeTiers: [
+          { id: 'standard', label: 'Standard', amount: '75' },
+          { id: 'extended', label: 'Extended', amount: '150' }
+        ],
+        defaultRegistrationFeeTier: 'standard'
+      }
+    });
+    await call('updateSettings', { settings: { classBillingEnabled: true } });
+
+    // A class points at "extended": that level cannot be removed.
+    await createClass({ name: 'Uses extended', registrationFeeTier: 'extended' });
+    await expectCode(call('updateSettings', {
+      settings: { registrationFeeTiers: [{ id: 'standard', label: 'Standard', amount: '75' }] }
+    }), 'failed-precondition');
+
+    // Once any fee record exists the school-year month cannot change.
+    await call('updateSettings', { settings: { schoolYearStartMonth: 9 } });
+    await db.collection('registrationFees').doc('x__2026-27').set({ status: 'invoiced' });
+    await expectCode(call('updateSettings', { settings: { schoolYearStartMonth: 8 } }), 'failed-precondition');
+    await call('updateSettings', { settings: { schoolYearStartMonth: 9 } });
+  });
+
+  test('approve previews the consequences first (no writes), then enrolls on confirm', async () => {
+    await seed();
+    const cls = await createClass({ capacity: 5 });
+    await call('submitRegistration', {
+      email: 'fam@example.com', contactName: 'Pat Lee', classIds: [cls.id], studentName: 'Kai Lee'
+    }, { owner: false });
+    const { requests } = await call('listRegistrationRequests', {});
+    const requestId = requests[0].id;
+
+    const students = (await db.collection('students').get()).size;
+    const dry = await call('resolveRegistrationRequest', { requestId, action: 'approve', dryRun: true });
+    assert.equal(dry.dryRun, true);
+    assert.equal(dry.newStudent, true);
+    assert.equal(dry.outcomes[0].className, 'Writing Lab');
+    assert.ok(dry.outcomes[0].consequence.lines.length >= 1);
+    assert.equal((await db.collection('students').get()).size, students, 'a preview creates no student');
+    assert.equal((await db.collection('enrollments').get()).size, 0);
+    assert.equal((await db.collection('registrationRequests').doc(requestId).get()).data().status, 'new');
+
+    const real = await call('resolveRegistrationRequest', { requestId, action: 'approve' });
+    assert.equal(real.status, 'approved');
+    assert.equal((await db.collection('enrollments').get()).size, 1);
+  });
+
+  test('converting a public request to a lead never subscribes the unverified email', async () => {
+    await seed();
+    const cls = await createClass();
+    await call('submitRegistration', {
+      email: 'unverified@example.com', contactName: 'Pat', classIds: [cls.id], studentName: 'Zed Lee'
+    }, { owner: false });
+    const { requests } = await call('listRegistrationRequests', {});
+    const converted = await call('resolveRegistrationRequest', { requestId: requests[0].id, action: 'convert' });
+    const lead = (await db.collection('leads').doc(converted.leadId).get()).data();
+    assert.equal(lead.mailingListStatus, 'not_synced');
+  });
+
+  test('malformed class ids from the public form are rejected, not crashed on', async () => {
+    await seed();
+    for (const bad of ['..', '__x__', 'a/b', 'x'.repeat(41)]) {
+      await expectCode(call('submitRegistration', {
+        email: 'p@example.com', contactName: 'Pat', classIds: [bad], studentName: 'Sam'
+      }, { owner: false }), 'invalid-argument');
+    }
+  });
+
+  test('a voided tuition invoice can be released for billing again, once', async () => {
+    await seed({ classBillingEnabled: true });
+    const cls = await createClass();
+    await db.collection('families').doc('p@example.com').set({ contactName: 'Pat Lee' });
+    const enrolled = await call('enrollStudent', { classId: cls.id, studentId: 'ava-lee', familyEmail: 'p@example.com' });
+    await call('waiveRegistrationFee', { enrollmentId: enrolled.enrollment.id, reason: 'Staff child' });
+
+    // Put a void tuition invoice with one billed period in place directly.
+    const invoiceRef = await db.collection('invoices').add({
+      kind: 'tuition', familyEmail: 'p@example.com', status: 'void', quickbooksInvoiceId: '77',
+      createdAt: new Date().toISOString(),
+      lines: [{
+        lineId: 'l1', enrollmentId: enrolled.enrollment.id, classId: cls.id,
+        periodKey: 'weekly:2099-10-12:2099-10-18', description: 'd', qty: 1, unitCents: 100, amountCents: 100
+      }]
+    });
+    await db.collection('enrollments').doc(enrolled.enrollment.id).collection('billedPeriods')
+      .doc('weekly:2099-10-12:2099-10-18').set({ invoiceId: invoiceRef.id, lineId: 'l1' });
+
+    const listed = await call('listClassInvoices', {});
+    const view = listed.invoices.find((invoice) => invoice.id === invoiceRef.id);
+    assert.equal(view.rebillable, true);
+    assert.equal(view.quickbooksUrl, 'https://app.qbo.intuit.com/app/invoice?txnId=77');
+
+    const result = await call('rebillClassInvoice', { invoiceId: invoiceRef.id });
+    assert.equal(result.released, 1);
+    await expectCode(call('rebillClassInvoice', { invoiceId: invoiceRef.id }), 'failed-precondition');
   });
 }

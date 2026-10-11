@@ -486,3 +486,59 @@ test('previewClassBilling reports sessions and the first invoice for a day-one s
   }));
   assert.equal(flat.firstInvoice.billOnLabel, 'when the student enrolls');
 });
+
+test('a reinstated student keeps earned sessions and skips only the gap', () => {
+  const cls = makeClass({
+    pricing: { model: 'monthly', amountCents: 15000 },
+    billing: { frequency: 'monthly', timing: 'arrears' }
+  });
+  const [october] = billing.getBillablePeriods(cls);
+  // October: Oct 13, 15, 20, 22, 27, 29. Dropped on the 15th, reinstated on
+  // the 27th — the 20th and 22nd fall in the gap and are never billed.
+  const enrollment = makeEnrollment({
+    startDate: '2026-10-13',
+    gaps: [{ from: '2026-10-16', to: '2026-10-26' }]
+  });
+  const priced = billing.priceEnrollmentPeriod({ cls, enrollment, period: october });
+  // 13, 15, 27, 29 = 4 of 6 sessions → 10000
+  assert.equal(priced.amountCents, 10000);
+  assert.equal(priced.label, 'October 2026, 4 of 6 sessions');
+
+  const perSession = makeClass({ billing: { frequency: 'per_session', timing: 'arrears' } });
+  const dueLines = billing.getDueLines({
+    cls: perSession, enrollment, todayStr: '2026-12-01', billedPeriodKeys: []
+  });
+  const billedDates = dueLines.map((line) => line.periodKey.split(':')[1]);
+  assert.deepEqual(billedDates, ['2026-10-13', '2026-10-15', '2026-10-27', '2026-10-29',
+    '2026-11-03', '2026-11-05', '2026-11-10', '2026-11-12']);
+});
+
+test('parseRegistrationFeeKey splits on the last separator so ids may contain "__"', () => {
+  assert.deepEqual(billing.parseRegistrationFeeKey('ava-lee__2026-27'), { studentId: 'ava-lee', schoolYear: '2026-27' });
+  assert.deepEqual(billing.parseRegistrationFeeKey('ava__lee__2026-27'), { studentId: 'ava__lee', schoolYear: '2026-27' });
+  assert.equal(billing.parseRegistrationFeeKey('nope'), null);
+  assert.equal(billing.parseRegistrationFeeKey(billing.getRegistrationFeeKey('x__y', '2026-27')).studentId, 'x__y');
+});
+
+test('isOpenForRegistration needs an open class that has not finished', () => {
+  const cls = makeClass({ status: 'open' });
+  assert.equal(billing.isOpenForRegistration(cls, '2026-11-12'), true);
+  assert.equal(billing.isOpenForRegistration(cls, '2026-11-13'), false);
+  assert.equal(billing.isOpenForRegistration({ ...cls, status: 'closed' }, '2026-10-01'), false);
+  assert.equal(billing.isOpenForRegistration({ ...cls, status: 'draft' }, '2026-10-01'), false);
+});
+
+test('fee levels are only "configured" once real tiers are saved', () => {
+  assert.equal(billing.normalizeBillingSettings({}).tiersConfigured, false);
+  assert.equal(billing.normalizeBillingSettings({
+    registrationFeeTiers: [{ id: 'a', label: 'A', amountCents: 5000 }]
+  }).tiersConfigured, true);
+  assert.equal(billing.normalizeBillingSettings({
+    registrationFeeTiers: [{ id: 'a', label: 'A', amountCents: -1 }]
+  }).tiersConfigured, false);
+});
+
+test('summarizeClass gives cancelled sessions a display label', () => {
+  const summary = billing.summarizeClass(makeClass({ cancelledDates: ['2026-10-20'] }));
+  assert.deepEqual(summary.cancelledSessions, [{ date: '2026-10-20', label: 'Tue, Oct 20' }]);
+});

@@ -12,6 +12,7 @@ const listClassesCallable = httpsCallable(functions, 'listClasses');
 const createClassCallable = httpsCallable(functions, 'createClass');
 const updateClassCallable = httpsCallable(functions, 'updateClass');
 const cancelClassSessionCallable = httpsCallable(functions, 'cancelClassSession');
+const setClassStatusCallable = httpsCallable(functions, 'setClassStatus');
 const previewClassBillingCallable = httpsCallable(functions, 'previewClassBilling');
 const getClassesAttentionCountsCallable = httpsCallable(functions, 'getClassesAttentionCounts');
 
@@ -33,6 +34,13 @@ export const createClass = async (classInput, currentUser) => {
 
 export const updateClass = async (classId, classInput, currentUser) => {
   const response = await updateClassCallable({ classId, class: classInput, ...ownerAuthArgs(currentUser) });
+  return response.data.class;
+};
+
+// Open / close / archive. Does not re-validate the rest of the class, so a
+// class can always be closed even if its instructor or room has since gone.
+export const setClassStatus = async (classId, status, currentUser) => {
+  const response = await setClassStatusCallable({ classId, status, ...ownerAuthArgs(currentUser) });
   return response.data.class;
 };
 

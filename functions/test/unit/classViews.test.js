@@ -156,3 +156,27 @@ test('requestView names the reason in plain English and lists the family student
   assert.deepEqual(view.knownStudents, [{ id: 'sofie-lee', name: 'Sofie Lee' }]);
   assert.deepEqual(view.classes, [{ id: 'c1', name: 'Writing Lab' }]);
 });
+
+test('enrollmentView exposes the fee invoice so staff can resend it; invoiceView links to QuickBooks', () => {
+  const enrollment = {
+    id: 'e1', classId: 'c1', className: 'W', studentId: 's', studentName: 'Ava', familyEmail: 'a@b.co',
+    status: 'pending_payment', billingEnabled: true, source: 'public', createdAt: 'x'
+  };
+  const view = views.enrollmentView(enrollment, { code: 'awaiting_fee', message: 'm', blocked: true }, {
+    status: 'invoiced', invoiceId: 'inv9'
+  });
+  assert.equal(view.feeInvoiceId, 'inv9');
+  assert.equal(view.feeStatus, 'invoiced');
+  assert.equal(views.enrollmentView(enrollment, null).feeInvoiceId, null);
+
+  const invoice = {
+    id: 'i1', kind: 'tuition', familyEmail: 'a@b.co', status: 'void', quickbooksInvoiceId: '501',
+    lines: [{ lineId: 'l', description: 'd', qty: 1, unitCents: 100, amountCents: 100 }]
+  };
+  const withLink = views.invoiceView(invoice, { quickbooksAppBaseUrl: 'https://app.qbo.intuit.com' });
+  assert.equal(withLink.quickbooksUrl, 'https://app.qbo.intuit.com/app/invoice?txnId=501');
+  assert.equal(withLink.rebillable, true);
+  assert.equal(views.invoiceView({ ...invoice, rebilledAt: 'x' }).rebillable, false);
+  assert.equal(views.invoiceView({ ...invoice, kind: 'registration' }).rebillable, false);
+  assert.equal(views.invoiceView(invoice).quickbooksUrl, null);
+});

@@ -17,7 +17,7 @@ const classViews = require('./classViews');
 const money = require('./money');
 const { createClassStore, StoreError } = require('./classStore');
 const { createBillingEngine } = require('./classBillingEngine');
-const { createQuickbooksInvoiceClient } = require('./quickbooksClient');
+const { createQuickbooksInvoiceClient, QuickbooksError } = require('./quickbooksClient');
 
 admin.initializeApp();
 const db = getFirestore();
@@ -2655,6 +2655,28 @@ exports.updateSettings = onCall(async (request) => {
     if (update.classBillingEnabled === true && existing.hasQuickbooksConnection !== true) {
       throw new HttpsError('failed-precondition', 'Connect QuickBooks before turning on invoicing.');
     }
+    if (update.classBillingEnabled === true && !merged.tiersConfigured) {
+      throw new HttpsError('failed-precondition', 'Save your registration fee levels before turning on invoicing.');
+    }
+    if ('registrationFeeTiers' in update) {
+      // A fee level that a live class still points at cannot be removed:
+      // its students would be stuck waiting for a fee that can't be priced.
+      const keptIds = new Set(update.registrationFeeTiers.map((tier) => tier.id));
+      const inUse = (await classStore.listClasses()).find((cls) => (
+        cls.status !== 'archived' && cls.registrationFeeTier && !keptIds.has(cls.registrationFeeTier)
+      ));
+      if (inUse) {
+        throw new HttpsError('failed-precondition', `The fee level used by "${inUse.name}" can't be removed. Change that class first.`);
+      }
+    }
+  }
+  if ('schoolYearStartMonth' in update) {
+    const existingSnap = await getSettingsRef().get();
+    const current = existingSnap.exists ? existingSnap.data().schoolYearStartMonth : undefined;
+    const anyFee = await db.collection('registrationFees').limit(1).get();
+    if (!anyFee.empty && current !== undefined && current !== update.schoolYearStartMonth) {
+      throw new HttpsError('failed-precondition', 'The school year start month can\'t change once registration fees exist, or families could be charged twice.');
+    }
   }
 
   await getSettingsRef().set(update, { merge: true });
@@ -4599,7 +4621,7 @@ const syncLeadToMailchimp = async (leadId, lead) => {
 const createLeadRecord = async ({
   trimmedContactName, trimmedContactEmail, trimmedStudentName, trimmedSubject,
   contactPhone, studentDob, studentGrade, reason, availability, notes,
-  tentativeTutor, tentativeAt, ownerId, extraFields = {}
+  tentativeTutor, tentativeAt, ownerId, extraFields = {}, skipMailchimp = false
 }) => {
   const trimmedStudentDob = String(studentDob || '').trim();
 
@@ -4675,7 +4697,11 @@ const createLeadRecord = async ({
     throw error;
   }
 
-  await syncLeadToMailchimp(docRef.id, lead);
+  // Never subscribe an address nobody verified: leads converted from an
+  // online registration carry an email a stranger typed into a public form.
+  if (!skipMailchimp) {
+    await syncLeadToMailchimp(docRef.id, lead);
+  }
 
   return { id: docRef.id, ...lead };
 };
@@ -5838,7 +5864,7 @@ const classStore = createClassStore({ db });
 const CLASS_RATE_LIMITS = {
   listOpenClasses: { windowMs: 10 * 60 * 1000, max: 60, lockoutMs: 5 * 60 * 1000 },
   registrationByIp: { windowMs: 10 * 60 * 1000, max: 5, lockoutMs: 10 * 60 * 1000 },
-  registrationByEmail: { windowMs: 60 * 60 * 1000, max: 3, lockoutMs: 60 * 60 * 1000 }
+  registrationByEmail: { windowMs: 60 * 60 * 1000, max: 6, lockoutMs: 60 * 60 * 1000 }
 };
 
 // A plain "total calls in a window" limiter, counting successes too. The
@@ -5874,6 +5900,11 @@ const classToHttpsError = (error) => {
     return new HttpsError(codes[error.code] || 'internal', error.message);
   }
   if (error instanceof money.MoneyError) return new HttpsError('invalid-argument', error.message);
+  if (error instanceof QuickbooksError) {
+    if (error.kind === 'transient') return new HttpsError('unavailable', 'QuickBooks is not responding right now. Please try again in a few minutes.');
+    if (error.kind === 'auth') return new HttpsError('failed-precondition', 'QuickBooks needs to be reconnected in Settings.');
+    return new HttpsError('failed-precondition', error.message);
+  }
   if (error instanceof classStates.InvalidTransition) return new HttpsError('failed-precondition', error.message);
   return error;
 };
@@ -5908,7 +5939,7 @@ const loadClassSettings = async () => {
   const subjects = Array.isArray(raw.tutorSubjects) && raw.tutorSubjects.length > 0 ? raw.tutorSubjects : DEFAULT_TUTOR_SUBJECTS;
   return {
     raw,
-    billing: classBilling.normalizeBillingSettings(raw),
+    billing: { ...classBilling.normalizeBillingSettings(raw), timezone: resolveAppTimezone(raw) },
     tutorSubjects: subjects,
     quickbooksConnected: raw.hasQuickbooksConnection === true
   };
@@ -5937,16 +5968,24 @@ const buildClassBillingEngine = () => {
 
   // Item ids are cached in secureSettings; QuickBooks remains the source of
   // truth (ensureItem re-resolves by name when missing).
+  // Cached per QuickBooks company: ids from a previously connected company
+  // are ignored, and a stale cache can be dropped (invalidateItemIds).
   const getItemIds = async () => {
+    const { realmId } = await getValidQuickbooksAccessToken();
     const secureSnap = await getSecureSettingsRef().get();
     const cached = (secureSnap.exists && secureSnap.data().quickbooksItemIds) || {};
-    if (cached.tuition && cached.registration) return cached;
+    if (cached.realmId === realmId && cached.tuition && cached.registration) {
+      return { tuition: cached.tuition, registration: cached.registration };
+    }
     const itemIds = {
-      tuition: cached.tuition || await quickbooks.ensureItem('Class Tuition'),
-      registration: cached.registration || await quickbooks.ensureItem('Registration Fee')
+      tuition: await quickbooks.ensureItem('Class Tuition'),
+      registration: await quickbooks.ensureItem('Registration Fee')
     };
-    await getSecureSettingsRef().set({ quickbooksItemIds: itemIds }, { merge: true });
+    await getSecureSettingsRef().set({ quickbooksItemIds: { realmId, ...itemIds } }, { merge: true });
     return itemIds;
+  };
+  const invalidateItemIds = async () => {
+    await getSecureSettingsRef().set({ quickbooksItemIds: FieldValue.delete() }, { merge: true });
   };
 
   return createBillingEngine({
@@ -5956,6 +5995,7 @@ const buildClassBillingEngine = () => {
     isQuickbooksConnected: async () => (await loadClassSettings()).quickbooksConnected,
     ensureCustomer: ensureClassFamilyCustomer,
     getItemIds,
+    invalidateItemIds,
     getToday: getTodayStr,
     log: (...args) => console.warn('[class-billing]', ...args)
   });
@@ -6006,6 +6046,7 @@ exports.getClassBillingConfig = classCallable(async (request) => {
     classBillingEnabled: billing.classBillingEnabled,
     quickbooksConnected,
     tiers: classViews.feeTiersView(billing.registrationFeeTiers),
+    tiersConfigured: billing.tiersConfigured,
     defaultRegistrationFeeTier: billing.defaultRegistrationFeeTier,
     schoolYearStartMonth: billing.schoolYearStartMonth,
     invoiceLeadDays: billing.invoiceLeadDays,
@@ -6034,6 +6075,20 @@ exports.updateClass = classCallable(async (request) => {
   const classId = requiredText((request.data || {}).classId, 'classId');
   const value = await prepareClassValue((request.data || {}).class);
   const updated = await classStore.updateClass({ classId, value, actor });
+  return { class: classViews.classView(updated) };
+});
+
+// Open / close / archive without re-validating the rest of the class, so a
+// class can always be closed even if its instructor/subject/room/fee level
+// has since become invalid.
+exports.setClassStatus = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const data = request.data || {};
+  const updated = await classStore.setClassStatus({
+    classId: requiredText(data.classId, 'classId'),
+    status: String(data.status || ''),
+    actor
+  });
   return { class: classViews.classView(updated) };
 });
 
@@ -6082,12 +6137,11 @@ exports.previewClassBilling = classCallable(async (request) => {
 
 exports.getClassesAttentionCounts = classCallable(async (request) => {
   await requireClassOwner(request);
-  const [requests, failed, created] = await Promise.all([
-    classStore.listRegistrationRequests({ status: 'new' }),
-    classStore.listInvoicesByStatus(['failed']),
-    classStore.listInvoicesByStatus(['created'])
+  const [registrations, invoices] = await Promise.all([
+    classStore.countRegistrationRequests('new'),
+    classStore.countInvoicesByStatus(['failed', 'created'])
   ]);
-  return { registrations: requests.length, invoices: failed.length + created.length };
+  return { registrations, invoices };
 });
 
 // --- Enrollment ----------------------------------------------------------------
@@ -6160,16 +6214,16 @@ exports.listEnrollments = classCallable(async (request) => {
   enrollments.sort((a, b) => (order[a.status] - order[b.status]) || a.studentName.localeCompare(b.studentName));
   return {
     class: classViews.classView(cls),
-    enrollments: enrollments.map((enrollment) => classViews.enrollmentView(
-      enrollment,
-      classStates.explainEnrollmentBilling({
-        cls,
+    enrollments: enrollments.map((enrollment) => {
+      const fee = fees.get(enrollment.registrationFeeKey) || null;
+      return classViews.enrollmentView(
         enrollment,
-        fee: fees.get(enrollment.registrationFeeKey) || null,
-        settings: billing,
-        quickbooksConnected
-      })
-    ))
+        classStates.explainEnrollmentBilling({
+          cls, enrollment, fee, settings: billing, quickbooksConnected
+        }),
+        fee
+      );
+    })
   };
 });
 
@@ -6217,7 +6271,8 @@ const enrollStudentForOwner = async ({ classId, student, familyEmail, contactNam
     dryRun
   });
 
-  const tier = classBilling.resolveFeeTier(cls, billing);
+  // Fee levels are only usable once the owner has actually saved some.
+  const tier = billing.tiersConfigured ? classBilling.resolveFeeTier(cls, billing) : null;
   const consequence = classViews.consequenceView({
     studentName: student.name,
     cls,
@@ -6321,7 +6376,8 @@ exports.waiveRegistrationFee = classCallable(async (request) => {
   if (!enrollment || !enrollment.registrationFeeKey) {
     throw new HttpsError('not-found', 'Enrollment not found.');
   }
-  const schoolYear = enrollment.registrationFeeKey.split('__')[1];
+  const schoolYear = enrollment.schoolYear
+    || (classBilling.parseRegistrationFeeKey(enrollment.registrationFeeKey) || {}).schoolYear;
   const result = await classStore.waiveRegistrationFee({
     studentId: enrollment.studentId,
     familyEmail: enrollment.familyEmail,
@@ -6341,24 +6397,39 @@ exports.runClassBillingNow = classCallable(async (request) => {
   return classViews.dryRunView(run);
 }, { timeoutSeconds: 300 });
 
+// The QuickBooks Online web app address invoice deep links point at.
+const getQuickbooksAppBaseUrl = () => (
+  isQuickbooksSandbox() ? 'https://app.sandbox.qbo.intuit.com' : 'https://app.qbo.intuit.com'
+);
+
 exports.listClassInvoices = classCallable(async (request) => {
   await requireClassOwner(request);
   const invoices = await classStore.listInvoices({ limit: 300 });
-  return { invoices: invoices.map(classViews.invoiceView) };
+  const options = { quickbooksAppBaseUrl: getQuickbooksAppBaseUrl() };
+  return { invoices: invoices.map((invoice) => classViews.invoiceView(invoice, options)) };
+});
+
+// Releases a voided tuition invoice's periods so the next run bills them
+// again. A void is never re-billed unless staff explicitly choose this.
+exports.rebillClassInvoice = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const invoiceId = requiredText((request.data || {}).invoiceId, 'invoiceId');
+  const result = await classStore.rebillVoidedInvoice({ invoiceId, actor });
+  return { released: result.released };
 });
 
 exports.retryClassInvoice = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
   const invoiceId = requiredText((request.data || {}).invoiceId, 'invoiceId');
   await buildClassBillingEngine().retryInvoice(invoiceId, { actor });
-  return { invoice: classViews.invoiceView(await classStore.getInvoice(invoiceId)) };
+  return { invoice: classViews.invoiceView(await classStore.getInvoice(invoiceId), { quickbooksAppBaseUrl: getQuickbooksAppBaseUrl() }) };
 }, { timeoutSeconds: 120 });
 
 exports.resendClassInvoice = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
   const invoiceId = requiredText((request.data || {}).invoiceId, 'invoiceId');
   await buildClassBillingEngine().resendInvoice(invoiceId, { actor });
-  return { invoice: classViews.invoiceView(await classStore.getInvoice(invoiceId)) };
+  return { invoice: classViews.invoiceView(await classStore.getInvoice(invoiceId), { quickbooksAppBaseUrl: getQuickbooksAppBaseUrl() }) };
 }, { timeoutSeconds: 120 });
 
 exports.refreshClassInvoiceStatuses = classCallable(async (request) => {
@@ -6450,13 +6521,16 @@ exports.listOpenClasses = onCall(async (request) => {
   const { billing } = await loadClassSettings();
   const today = getTodayStr(billing.timezone);
   const classes = (await classStore.listClasses())
-    .filter((cls) => cls.status === 'open' && cls.endDate >= today)
+    .filter((cls) => classBilling.isOpenForRegistration(cls, today))
     .sort((a, b) => (a.startDate === b.startDate ? a.name.localeCompare(b.name) : (a.startDate < b.startDate ? -1 : 1)));
   return { classes: classes.map((cls) => classViews.publicClassView(cls, billing)) };
 });
 
+// A salted, one-way fingerprint for the abuse log (never the raw IP). The key
+// is derived from the app secret with a distinct label, so it is never the
+// same key the QuickBooks token encryption uses.
 const hashForAbuseLog = (value) => crypto
-  .createHmac('sha256', QUICKBOOKS_TOKEN_ENCRYPTION_KEY.value())
+  .createHmac('sha256', crypto.createHash('sha256').update(`abuse-log:${QUICKBOOKS_TOKEN_ENCRYPTION_KEY.value()}`).digest())
   .update(String(value || ''))
   .digest('hex')
   .slice(0, 24);
@@ -6476,7 +6550,7 @@ const parsePublicRegistration = (data) => {
   if (contactPhone.length > 40) fields.contactPhone = 'That phone number is too long.';
   if (!studentName || studentName.length > 100 || studentName.includes('/')) fields.studentName = 'Enter the student’s name.';
   if (classIds.length < 1) fields.classIds = 'Choose at least one class.';
-  else if (classIds.length > 5 || classIds.some((id) => id.length > 60 || id.includes('/'))) fields.classIds = 'Choose up to five classes.';
+  else if (classIds.length > 5 || classIds.some((id) => !/^[A-Za-z0-9]{1,40}$/.test(id))) fields.classIds = 'Choose up to five classes.';
 
   if (Object.keys(fields).length > 0) {
     throw new HttpsError('invalid-argument', 'Please check the form and try again.', { fields });
@@ -6485,10 +6559,12 @@ const parsePublicRegistration = (data) => {
 };
 
 // PUBLIC. Every well-formed submission gets the same response, whatever
-// happens behind it, and nothing here calls QuickBooks, Resend or Mailchimp
-// — so neither the message nor the response time says whether an email was a
-// customer. Recognised returning students are enrolled; anything else is
-// staged for a human in registrationRequests.
+// happens behind it, and nothing here calls QuickBooks, Resend or Mailchimp.
+// The message never says whether an email was a customer; the only remaining
+// difference is a few extra Firestore reads for a known family (a small,
+// accepted timing signal — the external calls that would dominate it are
+// deliberately out of this path). Recognised returning students are
+// enrolled; anything else is staged for a human in registrationRequests.
 exports.submitRegistration = onCall(async (request) => {
   const data = request.data || {};
   const ipKey = getRateLimitKeyFromRequest(request);
@@ -6523,7 +6599,7 @@ exports.submitRegistration = onCall(async (request) => {
   }
 
   const classDocs = await Promise.all(input.classIds.map((id) => classStore.getClass(id)));
-  const openClasses = classDocs.filter((cls) => cls && cls.status === 'open' && cls.endDate >= todayStr);
+  const openClasses = classDocs.filter((cls) => cls && classBilling.isOpenForRegistration(cls, todayStr));
   const allOpen = openClasses.length === input.classIds.length;
 
   const stage = async (reason, classIds) => {
@@ -6634,10 +6710,39 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
       tentativeTutor: null,
       tentativeAt: null,
       ownerId: owner.id,
-      extraFields: { source: 'website_registration', requestedClasses: item.classIds || [] }
+      extraFields: { source: 'website_registration', requestedClasses: item.classIds || [] },
+      skipMailchimp: true
     });
     await classStore.resolveRegistrationRequest({ requestId, status: 'converted', actor, resultRef: `lead:${lead.id}` });
     return { status: 'converted', leadId: lead.id };
+  }
+
+  if (action === 'approve' && data.dryRun === true) {
+    // Same enrollment code path, nothing written: what approving would do,
+    // class by class, so the owner sees the consequences before committing.
+    const student = data.studentId
+      ? await getActiveStudent(data.studentId)
+      : { id: 'new-student', name: item.studentName };
+    const outcomes = [];
+    for (const classId of item.classIds || []) {
+      const cls = await classStore.getClass(classId);
+      const result = await enrollStudentForOwner({
+        classId,
+        student,
+        familyEmail: item.email,
+        contactName: item.contactName,
+        contactPhone: item.contactPhone,
+        dryRun: true,
+        actor
+      });
+      outcomes.push({
+        classId,
+        className: cls ? cls.name : 'Class',
+        outcome: result.outcome,
+        consequence: result.consequence
+      });
+    }
+    return { dryRun: true, newStudent: !data.studentId, studentName: student.name, outcomes };
   }
 
   if (action === 'approve') {

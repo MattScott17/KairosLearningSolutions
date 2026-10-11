@@ -67,6 +67,8 @@ const makeFakeQuickbooks = () => {
   const invoices = new Map();
   const byRequest = new Map();
   const failures = { createInvoice: [], sendInvoice: [] };
+  const skew = [];
+  const brokenStatusIds = new Set();
   const counters = { created: 0, sent: 0, nextId: 100 };
 
   const fake = {
@@ -89,6 +91,14 @@ const makeFakeQuickbooks = () => {
     tamperTotal(id, totalCents) {
       invoices.get(String(id)).totalCents = totalCents;
     },
+    // The next invoice QuickBooks creates has a different total than asked.
+    skewNextTotal(extraCents) {
+      skew.push(extraCents);
+    },
+    // Reading this invoice's status always fails (e.g. a deleted invoice).
+    breakStatusFor(id) {
+      brokenStatusIds.add(String(id));
+    },
     async ensureItem(name) {
       return `item-${name}`;
     },
@@ -98,7 +108,7 @@ const makeFakeQuickbooks = () => {
       const totalCents = body.Line.reduce(
         (sum, line) => sum + money.dollarsNumberToCents(line.Amount),
         0
-      );
+      ) + (skew.length > 0 ? skew.shift() : 0);
       counters.nextId += 1;
       const created = {
         id: String(counters.nextId),
@@ -138,6 +148,7 @@ const makeFakeQuickbooks = () => {
       return map;
     },
     async getInvoiceStatus(id) {
+      if (brokenStatusIds.has(String(id))) throw new QuickbooksError('validation', 'Object Not Found');
       const invoice = invoices.get(String(id));
       return invoice
         ? { id: String(id), totalCents: invoice.totalCents, balanceCents: invoice.balanceCents, emailStatus: invoice.emailStatus }

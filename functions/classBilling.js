@@ -62,6 +62,20 @@ const getSchoolYearKey = (classStartDate, startMonth = DEFAULT_SCHOOL_YEAR_START
 
 const getRegistrationFeeKey = (studentId, schoolYear) => `${studentId}__${schoolYear}`;
 
+// The inverse of getRegistrationFeeKey. Student ids are slugs of a typed
+// name and may themselves contain "__", so split on the LAST separator.
+const parseRegistrationFeeKey = (feeKey) => {
+  const index = String(feeKey).lastIndexOf('__');
+  if (index <= 0) return null;
+  return { studentId: feeKey.slice(0, index), schoolYear: feeKey.slice(index + 2) };
+};
+
+// 1 (Monday) … 7 (Sunday) for a yyyy-MM-dd date.
+const isoWeekday = (dateStr) => toDate(dateStr).weekday;
+
+// A class a visitor may register for today: open, and not already over.
+const isOpenForRegistration = (cls, todayStr) => cls.status === 'open' && cls.endDate >= todayStr;
+
 // ------------------------------------------------------------- sessions ---
 
 // Every scheduled, non-cancelled class date inside the class range (and
@@ -217,8 +231,14 @@ const priceEnrollmentPeriod = ({ cls, enrollment, period }) => {
     };
   }
 
+  // Sessions this enrollment is billed for: from the original start date,
+  // up to the drop date if currently dropped, and never within a gap — a
+  // stretch between a drop and a later reinstatement.
+  const gaps = enrollment.gaps || [];
   const eligible = period.sessionDates.filter((dateStr) => (
-    dateStr >= enrollment.startDate && (!enrollment.droppedOn || dateStr <= enrollment.droppedOn)
+    dateStr >= enrollment.startDate
+    && (!enrollment.droppedOn || dateStr <= enrollment.droppedOn)
+    && !gaps.some((gap) => dateStr >= gap.from && dateStr <= gap.to)
   ));
   if (eligible.length === 0) return null;
 
@@ -329,6 +349,9 @@ const normalizeBillingSettings = (raw = {}) => {
     : DEFAULT_LEAD_DAYS;
   return {
     classBillingEnabled: raw.classBillingEnabled === true,
+    // False when the fee levels shown are only the suggested defaults, i.e.
+    // the owner has not saved any. Fees are never invoiced from defaults.
+    tiersConfigured: tiers.length > 0,
     registrationFeeTiers,
     defaultRegistrationFeeTier: defaultTier,
     schoolYearStartMonth: startMonth,
@@ -638,7 +661,13 @@ const summarizeClass = (cls) => ({
   grades: describeGrades(cls.gradeMin, cls.gradeMax),
   pricing: describePricing(cls.pricing),
   billing: describeBilling(cls.pricing, cls.billing),
-  seats: describeSeats(cls.seatsTaken || 0, cls.capacity)
+  seats: describeSeats(cls.seatsTaken || 0, cls.capacity),
+  // Cancelled class dates with a display label, so the client never has to
+  // turn a yyyy-MM-dd string into a Date.
+  cancelledSessions: (cls.cancelledDates || []).map((date) => ({
+    date,
+    label: formatDate(date, 'ccc, LLL d')
+  }))
 });
 
 // Read-only preview shown in the class form: how many sessions, first/last
@@ -683,13 +712,15 @@ module.exports = {
   addDays,
   getSchoolYearKey,
   getRegistrationFeeKey,
+  parseRegistrationFeeKey,
+  isoWeekday,
+  isOpenForRegistration,
   getScheduledSessions,
   getBillablePeriods,
   getPeriodKeyForDate,
   priceEnrollmentPeriod,
   getDueLines,
   hasRemainingBillable,
-  makeLineId,
   buildRegistrationFeeLine,
   buildRequestId,
   buildQuickbooksInvoicePayload,
@@ -702,6 +733,5 @@ module.exports = {
   summarizeClass,
   previewClassBilling,
   formatDate,
-  describeSeats,
   describeBilling
 };

@@ -18,6 +18,7 @@ const DEFAULT_TIMEOUT_MS = 20000;
 const MINOR_VERSION = 65;
 const STATUS_QUERY_CHUNK = 30;
 const DUPLICATE_NAME_CODE = '6240';
+const OBJECT_NOT_FOUND_CODE = '610';
 
 class QuickbooksError extends Error {
   // kind: 'transient' (retry later) | 'validation' (will not succeed as-is)
@@ -63,9 +64,12 @@ const createQuickbooksInvoiceClient = ({
     const params = new URLSearchParams({ minorversion: String(MINOR_VERSION), ...query });
     const url = `${baseUrl}/v3/company/${realmId}/${path}?${params.toString()}`;
 
+    // One timeout covers the whole exchange — connecting AND reading the
+    // body — so a stalled response can never hang a billing run.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response;
+    let data = null;
     try {
       response = await fetchImpl(url, {
         method,
@@ -78,6 +82,12 @@ const createQuickbooksInvoiceClient = ({
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal
       });
+      try {
+        data = await response.json();
+      } catch (parseError) {
+        if (parseError && parseError.name === 'AbortError') throw parseError;
+        data = null;
+      }
     } catch (error) {
       const timedOut = error && error.name === 'AbortError';
       throw new QuickbooksError('transient', timedOut ? 'QuickBooks did not respond in time.' : `QuickBooks could not be reached: ${error && error.message}`);
@@ -85,24 +95,21 @@ const createQuickbooksInvoiceClient = ({
       clearTimeout(timer);
     }
 
-    let data = null;
-    try {
-      data = await response.json();
-    } catch {
-      data = null;
-    }
-
     if (!response.ok) {
       const fault = readFault(data);
+      // QuickBooks Online reports a missing entity as a validation fault
+      // with code 610 ("Object Not Found"), not always as HTTP 404.
+      const kind = fault.code === OBJECT_NOT_FOUND_CODE ? 'not_found' : classifyStatus(response.status);
       throw new QuickbooksError(
-        classifyStatus(response.status),
+        kind,
         fault.message || `QuickBooks returned ${response.status}.`,
         { status: response.status, code: fault.code }
       );
     }
     if (data && data.Fault) {
       const fault = readFault(data);
-      throw new QuickbooksError('validation', fault.message || 'QuickBooks rejected the request.', { code: fault.code });
+      const kind = fault.code === OBJECT_NOT_FOUND_CODE ? 'not_found' : 'validation';
+      throw new QuickbooksError(kind, fault.message || 'QuickBooks rejected the request.', { code: fault.code });
     }
     return data || {};
   };

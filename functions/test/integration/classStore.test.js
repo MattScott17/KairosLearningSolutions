@@ -235,53 +235,47 @@ if (!EMULATOR) {
     assert.equal(off.status, 'active');
   });
 
-  const dueLine = (enrollmentId, classId, periodKey, amountCents = 8000) => ({
-    lineId: `${enrollmentId}:${periodKey}`,
-    enrollmentId,
-    classId,
-    periodKey,
-    description: 'Writing Lab (Oct 12–18)',
-    qty: 2,
-    unitCents: amountCents / 2,
-    amountCents
-  });
+  // A student whose registration fee is settled, so tuition can be billed.
+  const enrollSettled = async (store, classId, studentId, familyEmail) => {
+    await store.waiveRegistrationFee({
+      studentId, familyEmail, schoolYear: '2026-27', reason: 'test', actor: 'owner:test'
+    });
+    return enroll(store, classId, studentId, { familyEmail, billingEnabled: true });
+  };
 
   test('tuition invoices: concurrent creation bills each period once and locks the class', async () => {
     const store = makeStore();
     const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
     const studentId = uid('stu');
-    const enrolled = await enroll(store, cls.id, studentId);
-    const lines = [dueLine(enrolled.enrollment.id, cls.id, 'weekly:2026-10-12:2026-10-18')];
+    const enrolled = await enrollSettled(store, cls.id, studentId, 'fam@example.com');
+    const args = {
+      familyEmail: 'fam@example.com', enrollmentIds: [enrolled.enrollment.id],
+      todayStr: '2026-10-12', leadDays: 3, runKey: '2026-10-12', actor: 'job:test'
+    };
 
-    const results = await Promise.all(Array.from({ length: 4 }, () => store.createTuitionInvoice({
-      familyEmail: 'fam@example.com', lines, runKey: '2026-10-12', actor: 'job:test'
-    })));
+    const results = await Promise.all(Array.from({ length: 4 }, () => store.createTuitionInvoice(args)));
     assert.equal(results.filter((r) => r.created).length, 1);
     assert.deepEqual((await store.getBilledPeriodKeys(enrolled.enrollment.id)), ['weekly:2026-10-12:2026-10-18']);
 
     const invoices = await db.collection('invoices').where('familyEmail', '==', 'fam@example.com').get();
     assert.equal(invoices.size, 1);
     assert.equal('totalCents' in invoices.docs[0].data(), false, 'no stored total');
+    assert.equal(invoices.docs[0].data().lines[0].amountCents, 8000);
     assert.equal((await store.getClass(cls.id)).billingLockedAt !== null, true);
 
     // Locked: schedule/price edits are refused; seats, room etc. still change.
-    const current = await store.getClass(cls.id);
     const value = { ...makeClassValue(), pricing: { model: 'per_session', amountCents: 5000 } };
     await assert.rejects(() => store.updateClass({ classId: cls.id, value, actor: 'owner:test' }),
       (error) => error.code === 'precondition');
     const roomChange = { ...makeClassValue(), capacity: 12, roomId: 'room1' };
     const updated = await store.updateClass({ classId: cls.id, value: roomChange, actor: 'owner:test' });
     assert.equal(updated.capacity, 12);
-    assert.equal(current.pricing.amountCents, 4000);
 
-    // A second call with a fresh line for a new period works; the old is skipped.
-    const second = await store.createTuitionInvoice({
-      familyEmail: 'fam@example.com',
-      lines: [...lines, dueLine(enrolled.enrollment.id, cls.id, 'weekly:2026-10-19:2026-10-25')],
-      runKey: '2026-10-19', actor: 'job:test'
-    });
+    // A week later the next period bills; the first is not repeated.
+    const second = await store.createTuitionInvoice({ ...args, todayStr: '2026-10-19', runKey: '2026-10-19' });
     assert.equal(second.created, true);
     assert.equal(second.invoice.lines.length, 1);
+    assert.equal(second.invoice.lines[0].periodKey, 'weekly:2026-10-19:2026-10-25');
   });
 
   test('seats cannot be set below the number already taken', async () => {
@@ -298,7 +292,7 @@ if (!EMULATOR) {
   test('cancelling a session: allowed before billing, refused inside an invoiced period', async () => {
     const store = makeStore();
     const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
-    const enrolled = await enroll(store, cls.id, uid('stu'));
+    const enrolled = await enrollSettled(store, cls.id, uid('stu'), 'f@example.com');
 
     const cancelled = await store.setSessionCancelled({ classId: cls.id, date: '2026-10-20', cancelled: true, actor: 'owner:test' });
     assert.deepEqual(cancelled.cancelledDates, ['2026-10-20']);
@@ -307,16 +301,19 @@ if (!EMULATOR) {
       (error) => error.code === 'invalid'
     );
 
-    await store.createTuitionInvoice({
-      familyEmail: 'f@example.com',
-      lines: [dueLine(enrolled.enrollment.id, cls.id, 'weekly:2026-10-26:2026-11-01')],
-      runKey: '2026-10-26', actor: 'job:test'
+    // Bills the weeks of Oct 12, 19 and 26 (all due by Oct 26).
+    const invoice = await store.createTuitionInvoice({
+      familyEmail: 'f@example.com', enrollmentIds: [enrolled.enrollment.id],
+      todayStr: '2026-10-26', leadDays: 3, runKey: '2026-10-26', actor: 'job:test'
     });
+    assert.equal(invoice.created, true);
+    assert.equal(invoice.invoice.lines.length, 3);
+
     await assert.rejects(
       () => store.setSessionCancelled({ classId: cls.id, date: '2026-10-27', cancelled: true, actor: 'owner:test' }),
       (error) => error.code === 'conflict'
     );
-    // A different, unbilled week is still fine.
+    // A later, unbilled week is still fine.
     await store.setSessionCancelled({ classId: cls.id, date: '2026-11-05', cancelled: true, actor: 'owner:test' });
   });
 
@@ -390,5 +387,210 @@ if (!EMULATOR) {
       () => store.resolveRegistrationRequest({ requestId: first.id, status: 'approved', actor: 'owner:test' }),
       (error) => error.code === 'conflict'
     );
+  });
+}
+
+if (EMULATOR) {
+  const { createClassStore: makeStoreFactory } = require('../../classStore');
+  const { ENROLLMENT_EVENTS: EV, INVOICE_EVENTS: IV } = require('../../classStates');
+  const billingPure = require('../../classBilling');
+  const { db: emulatorDb, uid: makeUid, makeClock: makeTestClock, makeClassValue: makeValue } = require('./helpers');
+
+  const newStore = () => makeStoreFactory({ db: emulatorDb, clock: makeTestClock().clock });
+  const enrollIn = (store, classId, studentId, overrides = {}) => store.enrollStudent({
+    classId, studentId, studentName: `Student ${studentId}`, familyEmail: `${studentId}@example.com`,
+    source: 'admin', actor: 'owner:test', startDate: '2026-10-13', billingEnabled: true, schoolYear: '2026-27',
+    ...overrides
+  });
+  // A fee already settled so tuition can be billed.
+  const settle = async (store, studentId) => {
+    await store.waiveRegistrationFee({
+      studentId, familyEmail: `${studentId}@example.com`, schoolYear: '2026-27', reason: 'test', actor: 'owner:test'
+    });
+  };
+
+  test('reinstating keeps the original start date and bills sessions attended before the drop', async () => {
+    const store = newStore();
+    const cls = await store.createClass({
+      value: makeValue({
+        pricing: { model: 'monthly', amountCents: 10000 },
+        billing: { frequency: 'monthly', timing: 'arrears' },
+        startDate: '2026-10-06', endDate: '2026-10-27',
+        schedule: { weekdays: [2], startTime: '15:00', endTime: '16:00' }
+      }),
+      actor: 'owner:test'
+    });
+    const studentId = makeUid('stu');
+    await settle(store, studentId);
+    const enrolled = await enrollIn(store, cls.id, studentId, { startDate: '2026-10-06' });
+    assert.equal(enrolled.enrollment.status, 'active');
+
+    // Sessions: Oct 6, 13, 20, 27. Drop on the 20th, reinstate on the 22nd.
+    await store.applyEnrollmentEvent({ enrollmentId: enrolled.enrollment.id, event: EV.DROP, actor: 'owner:test', todayStr: '2026-10-20' });
+    const back = await enrollIn(store, cls.id, studentId, { startDate: '2026-10-22' });
+    assert.equal(back.outcome, 'reinstated');
+    assert.equal(back.enrollment.startDate, '2026-10-06', 'the original start date is preserved');
+    assert.deepEqual(back.enrollment.gaps, [{ from: '2026-10-21', to: '2026-10-21' }]);
+
+    const lines = billingPure.getDueLines({
+      cls: await store.getClass(cls.id),
+      enrollment: back.enrollment,
+      todayStr: '2026-11-01',
+      billedPeriodKeys: []
+    });
+    // All four sessions attended/scheduled are billable: 4 of 4 = $100.
+    assert.equal(lines[0].amountCents, 10000);
+  });
+
+  test('a billed class can be re-saved unchanged even when map keys come back reordered', async () => {
+    const store = newStore();
+    const cls = await store.createClass({ value: makeValue(), actor: 'owner:test' });
+    const studentId = makeUid('stu');
+    await settle(store, studentId);
+    const enrolled = await enrollIn(store, cls.id, studentId);
+    await store.createTuitionInvoice({
+      familyEmail: 'f@example.com', enrollmentIds: [enrolled.enrollment.id],
+      todayStr: '2026-12-31', leadDays: 3, runKey: 'x', actor: 'job:test'
+    });
+    assert.notEqual((await store.getClass(cls.id)).billingLockedAt, null);
+
+    const stored = await store.getClass(cls.id);
+    const reordered = {
+      ...stored,
+      pricing: { amountCents: stored.pricing.amountCents, model: stored.pricing.model },
+      billing: { timing: stored.billing.timing, frequency: stored.billing.frequency },
+      schedule: { endTime: stored.schedule.endTime, startTime: stored.schedule.startTime, weekdays: stored.schedule.weekdays }
+    };
+    const { id, ...value } = reordered;
+    assert.ok(id);
+    await assert.doesNotReject(() => store.updateClass({ classId: cls.id, value, actor: 'owner:test' }));
+  });
+
+  test('closing or archiving does not re-validate the rest of the class', async () => {
+    const store = newStore();
+    const cls = await store.createClass({
+      value: makeValue({ instructorId: 'long-gone-tutor', roomId: 'room1' }), actor: 'owner:test'
+    });
+    const closed = await store.setClassStatus({ classId: cls.id, status: 'closed', actor: 'owner:test' });
+    assert.equal(closed.status, 'closed');
+    await assert.rejects(
+      () => store.setClassStatus({ classId: cls.id, status: 'bogus', actor: 'owner:test' }),
+      (error) => error.code === 'invalid'
+    );
+  });
+
+  test('tuition lines are recomputed inside the write: a drop between plan and write is not billed stale', async () => {
+    const store = newStore();
+    const cls = await store.createClass({
+      value: makeValue({
+        pricing: { model: 'monthly', amountCents: 10000 },
+        billing: { frequency: 'monthly', timing: 'advance' }
+      }),
+      actor: 'owner:test'
+    });
+    const studentId = makeUid('stu');
+    await settle(store, studentId);
+    const enrolled = await enrollIn(store, cls.id, studentId);
+
+    // The plan would bill all of October; the student is dropped on the 15th
+    // before the invoice is written.
+    await store.applyEnrollmentEvent({ enrollmentId: enrolled.enrollment.id, event: EV.DROP, actor: 'owner:test', todayStr: '2026-10-15' });
+    const created = await store.createTuitionInvoice({
+      familyEmail: 'f@example.com', enrollmentIds: [enrolled.enrollment.id],
+      todayStr: '2026-10-20', leadDays: 3, runKey: 'x', actor: 'job:test'
+    });
+    assert.equal(created.created, true);
+    // Oct 13 and 15 only: 2 of 6 sessions = 3333.
+    assert.equal(created.invoice.lines[0].amountCents, 3333);
+  });
+
+  test('a fee that is not settled or billing that is off produces no tuition invoice', async () => {
+    const store = newStore();
+    const cls = await store.createClass({ value: makeValue(), actor: 'owner:test' });
+    const unpaid = await enrollIn(store, cls.id, makeUid('stu'));
+    const off = makeUid('stu');
+    await settle(store, off);
+    const billingOff = await enrollIn(store, cls.id, off, { billingEnabled: false });
+    for (const enrollment of [unpaid.enrollment, billingOff.enrollment]) {
+      const result = await store.createTuitionInvoice({
+        familyEmail: 'f@example.com', enrollmentIds: [enrollment.id],
+        todayStr: '2026-12-31', leadDays: 3, runKey: 'x', actor: 'job:test'
+      });
+      assert.equal(result.created, false);
+    }
+  });
+
+  test('voiding keeps periods billed until staff choose Bill again, which releases exactly once', async () => {
+    const store = newStore();
+    const cls = await store.createClass({ value: makeValue(), actor: 'owner:test' });
+    const studentId = makeUid('stu');
+    await settle(store, studentId);
+    const enrolled = await enrollIn(store, cls.id, studentId);
+    const args = {
+      familyEmail: 'f@example.com', enrollmentIds: [enrolled.enrollment.id],
+      todayStr: '2026-10-12', leadDays: 3, runKey: 'x', actor: 'job:test'
+    };
+    const first = await store.createTuitionInvoice(args);
+    assert.equal(first.created, true);
+    const invoiceId = first.invoice.id;
+
+    await assert.rejects(() => store.rebillVoidedInvoice({ invoiceId, actor: 'owner:test' }),
+      (error) => error.code === 'precondition');
+
+    await store.claimInvoiceForSync({ invoiceId });
+    await store.applyInvoiceEvent({ invoiceId, event: IV.QB_CREATED, patch: { quickbooksInvoiceId: '9' }, actor: 'job:test' });
+    await store.applyInvoiceEvent({ invoiceId, event: IV.VOIDED, patch: {}, actor: 'job:test' });
+
+    // Still marked billed: a re-run creates nothing.
+    assert.equal((await store.createTuitionInvoice(args)).created, false);
+
+    const released = await store.rebillVoidedInvoice({ invoiceId, actor: 'owner:test' });
+    assert.equal(released.released, 1);
+    await assert.rejects(() => store.rebillVoidedInvoice({ invoiceId, actor: 'owner:test' }),
+      (error) => error.code === 'conflict');
+    assert.equal((await store.createTuitionInvoice(args)).created, true);
+  });
+
+  test('listing enrollments is not truncated at a fixed limit', async () => {
+    const store = newStore();
+    const cls = await store.createClass({ value: makeValue({ capacity: null }), actor: 'owner:test' });
+    const batchSize = 400;
+    for (let round = 0; round < 2; round += 1) {
+      const batch = emulatorDb.batch();
+      for (let i = 0; i < batchSize; i += 1) {
+        const id = `bulk${round}x${i}`;
+        batch.set(emulatorDb.collection('enrollments').doc(`${cls.id}__${id}`), {
+          classId: cls.id, studentId: id, status: 'pending_payment', billingEnabled: true, studentName: id,
+          familyEmail: `${id}@example.com`
+        });
+      }
+      await batch.commit();
+    }
+    const all = await store.listEnrollmentsByStatus('pending_payment', { billingEnabled: true });
+    assert.ok(all.filter((e) => e.classId === cls.id).length === 800);
+  });
+
+  test('staff retry resets the attempt budget', async () => {
+    const store = newStore();
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: makeUid('stu'), studentName: 'X', familyEmail: 'x@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    const invoiceId = created.invoice.id;
+    await emulatorDb.collection('invoices').doc(invoiceId).update({ status: 'failed', attempts: 9, lastError: 'x' });
+    const retried = await store.applyInvoiceEvent({ invoiceId, event: IV.STAFF_RETRY, actor: 'owner:test' });
+    assert.equal(retried.invoice.attempts, 0);
+    assert.equal(retried.invoice.status, 'pending');
+  });
+
+  test('attention counts come from count queries', async () => {
+    const store = newStore();
+    const before = await store.countInvoicesByStatus(['failed']);
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: makeUid('stu'), studentName: 'X', familyEmail: 'x@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    await emulatorDb.collection('invoices').doc(created.invoice.id).update({ status: 'failed' });
+    assert.equal(await store.countInvoicesByStatus(['failed']), before + 1);
   });
 }

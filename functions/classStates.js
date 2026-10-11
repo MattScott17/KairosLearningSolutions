@@ -229,7 +229,7 @@ const explainEnrollmentBilling = ({ cls, enrollment, fee, settings, quickbooksCo
   }
   if (enrollment.status === 'pending_payment') {
     if (feeState === 'void') {
-      return { code: 'fee_void', blocked: true, message: 'The registration fee invoice was voided — waive the fee or ask for a new invoice.' };
+      return { code: 'fee_void', blocked: true, message: 'The registration fee invoice was voided — waive the fee or activate this enrollment manually.' };
     }
     if (feeState === 'invoiced') {
       return { code: 'awaiting_fee', blocked: true, message: 'Waiting on the registration fee — the invoice has been sent.' };
