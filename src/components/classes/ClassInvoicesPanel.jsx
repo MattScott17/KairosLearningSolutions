@@ -515,7 +515,12 @@ const ClassInvoicesPanel = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {!invoicingOn && (
+      {Boolean(config.classBillingEnabled) && !config.quickbooksConnected && (
+        <Notice tone="warning">
+          Invoicing is on, but QuickBooks isn&apos;t connected, so nothing is being sent. Reconnect QuickBooks in Settings.
+        </Notice>
+      )}
+      {!config.classBillingEnabled && (
         <>
           <Notice tone="warning">
             Invoicing is OFF. Enrolling students and online registration still work; nothing is sent to QuickBooks.

@@ -6665,7 +6665,7 @@ exports.processClassBillingQueue = onSchedule(
 
 exports.listOpenClasses = onCall(async (request) => {
   await consumeTotalCallsAllowance(getRateLimitKeyFromRequest(request), 'list_open_classes', CLASS_RATE_LIMITS.listOpenClasses);
-  const { billing } = await loadClassSettings();
+  const { billing, quickbooksConnected } = await loadClassSettings();
   const today = getTodayStr(billing.timezone);
   const classes = (await classStore.listOpenClassDocs())
     .filter((cls) => classBilling.isOpenForRegistration(cls, today))
@@ -6674,7 +6674,7 @@ exports.listOpenClasses = onCall(async (request) => {
     classes: classes.map((cls) => classViews.publicClassView(cls, billing)),
     // Whether a registration-fee invoice will actually be emailed — the page
     // only promises one when that is true.
-    invoicing: billing.classBillingEnabled && billing.tiersConfigured
+    invoicing: billing.classBillingEnabled && billing.tiersConfigured && quickbooksConnected
   };
 });
 

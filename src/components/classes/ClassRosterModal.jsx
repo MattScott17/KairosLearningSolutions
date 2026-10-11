@@ -77,6 +77,13 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     refresh();
   };
 
+  // The acted-on row may have moved or vanished, taking focus with it: park
+  // focus on the status area at the top of the dialog.
+  const topRef = useRef(null);
+  const keepFocus = () => {
+    if (topRef.current && !document.activeElement?.closest('[role="dialog"]')) topRef.current.focus();
+  };
+
   const run = async (enrollment, busyLabel, work, successMessage) => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -85,6 +92,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     try {
       await work();
       await refresh();
+      keepFocus();
       if (onChanged) onChanged();
       if (successMessage) {
         setFeedback({ tone: 'success', message: successMessage });
@@ -95,6 +103,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
       setFeedback({ tone: 'error', message });
       if (onError) onError(message);
       await refresh();
+      keepFocus();
     } finally {
       inFlight.current = false;
       setBusy(null);
@@ -147,7 +156,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     if (key === 'drop') {
       const ok = await confirm({
         title: `Drop ${name}?`,
-        message: `Dropping ${name} stops billing for sessions after today. Invoices already sent are not changed — issue a credit in QuickBooks if needed.`,
+        message: `Dropping ${name} stops billing for sessions after today. Sessions already held but not yet invoiced are still billed, and a registration-fee invoice not yet sent is withdrawn. Invoices already sent are not changed — issue a credit in QuickBooks if needed.`,
         confirmLabel: `Drop ${name}`,
         tone: 'danger'
       });
@@ -293,15 +302,17 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     <>
       <Modal isOpen onClose={onClose} title={view.name} size="xl">
         <div style={{ minHeight: '360px', paddingBottom: '24px' }}>
-        {feedback && (
-          <Notice
-            tone={feedback.tone}
-            onDismiss={() => setFeedback(null)}
-            style={{ marginBottom: '16px' }}
-          >
-            {feedback.message}
-          </Notice>
-        )}
+        <div ref={topRef} tabIndex={-1} style={{ outline: 'none' }}>
+          {feedback && (
+            <Notice
+              tone={feedback.tone}
+              onDismiss={() => setFeedback(null)}
+              style={{ marginBottom: '16px' }}
+            >
+              {feedback.message}
+            </Notice>
+          )}
+        </div>
         <div
           style={{
             display: 'flex',

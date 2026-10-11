@@ -356,6 +356,11 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
               <p style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: 600, color: invoicingOn ? '#166534' : '#374151' }}>
                 {invoicingOn ? 'Invoicing is ON' : 'Invoicing is OFF'}
               </p>
+              {invoicingOn && !qbConnected && (
+                <Notice tone="warning" style={{ marginBottom: '12px' }}>
+                  QuickBooks isn&apos;t connected, so nothing is being sent. Reconnect QuickBooks above.
+                </Notice>
+              )}
               {invoicingOn ? (
                 <Button variant="dangerSoft" size={btnSize} onClick={() => setInvoicing(false)} disabled={switching}>
                   {switching ? 'Working…' : 'Turn off invoicing'}
