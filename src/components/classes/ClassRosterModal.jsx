@@ -131,6 +131,11 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
   };
 
   const handleAction = async (key, enrollment) => {
+    // Never let a confirmed action vanish: say so before asking anything.
+    if (inFlight.current && key !== 'history') {
+      setFeedback({ tone: 'warning', message: 'Another action is still running — try again in a moment.' });
+      return;
+    }
     const name = enrollment.studentName;
     const className = (data && data.class && data.class.name) || classSummary.name;
 
@@ -149,7 +154,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         });
         if (!ok) return;
       }
-      await run(enrollment, 'Resending…', () => resendClassInvoice(enrollment.feeInvoiceId, user), 'Invoice re-sent.');
+      await run(enrollment, 'Resending…', () => resendClassInvoice(enrollment.feeInvoiceId, user), enrollment.feeInvoiceStatus === 'created' ? 'Invoice emailed.' : 'Invoice re-sent.');
       return;
     }
 

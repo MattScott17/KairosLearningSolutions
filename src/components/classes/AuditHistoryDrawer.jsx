@@ -16,6 +16,7 @@ const EVENT_LABELS = {
   billing_toggled: 'Billing turned on/off',
   fee_invoiced: 'Registration fee invoiced',
   fee_waived: 'Registration fee waived',
+  fee_raised: 'Registration fee raised (higher fee level)',
   invoice_queued: 'Invoice queued',
   invoice_created: 'Created in QuickBooks',
   invoice_sent: 'Emailed to the family',

@@ -122,8 +122,13 @@ const ClassInvoicesPanel = ({
   const runRowAction = async (invoice, busyLabel, action, successMessage) => {
     setRowBusy((prev) => ({ ...prev, [invoice.id]: busyLabel }));
     try {
-      await action(invoice.id, user);
-      onSuccess(successMessage);
+      const result = await action(invoice.id, user);
+      // A retry that failed again is not a success.
+      if (result && result.status === 'failed') {
+        onError(result.lastError ? `Still failing: ${result.lastError}` : 'The invoice still could not be created.');
+      } else {
+        onSuccess(successMessage);
+      }
     } catch (err) {
       console.error('Invoice action failed:', err);
       onError(getCallableErrorInfo(err).message);
@@ -147,6 +152,9 @@ const ClassInvoicesPanel = ({
     if (invoice.feeWaived) {
       warnings.push('The registration fee for this invoice was waived. Send it anyway?');
     }
+    if (warnings.length === 0 && invoice.status === 'sent') {
+      warnings.push(`This emails the invoice to ${invoice.familyEmail} again.`);
+    }
     if (warnings.length > 0) {
       const ok = await confirm({
         title: 'Send this invoice?',
@@ -155,7 +163,12 @@ const ClassInvoicesPanel = ({
       });
       if (!ok) return;
     }
-    await runRowAction(invoice, 'Resending…', resendClassInvoice, 'Invoice email resent.');
+    await runRowAction(
+      invoice,
+      'Resending…',
+      resendClassInvoice,
+      invoice.status === 'created' ? 'Invoice emailed.' : 'Invoice email resent.'
+    );
   };
 
   const handleLeaveVoid = async (invoice) => {

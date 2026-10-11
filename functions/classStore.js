@@ -641,6 +641,13 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       settleSupersededFeeInvoice(tx, invoiceRef, invoiceSnap);
       writeAudit(tx, { actor, type: 'fee_waived', studentId, reason: reason.trim(), detail: { feeKey, schoolYear } });
     });
+    // The waiver is a money decision for the whole school year: record it,
+    // with its reason, on every enrollment it covers so each History shows it.
+    const covered = await col('enrollments').where('registrationFeeKey', '==', feeKey).get();
+    await Promise.all(covered.docs.map((doc) => appendAuditEvent({
+      actor, type: 'fee_waived', enrollmentId: doc.id, classId: doc.data().classId,
+      studentId, reason: reason.trim(), detail: { feeKey, schoolYear }
+    })));
     const activated = await activateEnrollmentsForFee({
       feeKey, event: states.ENROLLMENT_EVENTS.FEE_WAIVED, actor
     });
