@@ -609,7 +609,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
   // Moves a pending invoice (or one whose sync claim expired) to `syncing`
   // for this caller. Returns null when someone else holds a live claim or
   // the invoice is not in a claimable state.
-  const claimInvoiceForSync = async ({ invoiceId, ttlSeconds = 120, actor }) => {
+  const claimInvoiceForSync = async ({ invoiceId, ttlSeconds = 120 }) => {
     const ref = col('invoices').doc(invoiceId);
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);

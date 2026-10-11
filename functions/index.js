@@ -2605,7 +2605,7 @@ const parseRegistrationFeeTiers = (value) => {
     let amountCents;
     try {
       amountCents = money.parseDollarsToCents(tier.amount, { label: 'Registration fee' });
-    } catch (error) {
+    } catch {
       return null;
     }
     seen.add(tier.id);

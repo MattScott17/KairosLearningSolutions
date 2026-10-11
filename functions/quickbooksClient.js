@@ -88,7 +88,7 @@ const createQuickbooksInvoiceClient = ({
     let data = null;
     try {
       data = await response.json();
-    } catch (error) {
+    } catch {
       data = null;
     }
 
