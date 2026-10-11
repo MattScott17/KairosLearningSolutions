@@ -216,11 +216,11 @@ const explainEnrollmentBilling = ({ cls, enrollment, fee, settings, quickbooksCo
       ? { code: 'dropped_settled', blocked: false, message: 'Dropped — nothing left to bill.' }
       : { code: 'dropped', blocked: false, message: 'Dropped — sessions up to the drop date are still invoiced when due.' };
   }
-  if (!enrollment.billingEnabled) {
-    return { code: 'billing_off_student', blocked: true, message: 'Billing is off for this student.' };
-  }
   if (!settings || !settings.classBillingEnabled) {
     return { code: 'billing_off_studio', blocked: true, message: 'Invoicing is turned off, so nothing is being billed.' };
+  }
+  if (!enrollment.billingEnabled) {
+    return { code: 'billing_off_student', blocked: true, message: 'Billing is off for this student.' };
   }
   if (!quickbooksConnected) {
     return { code: 'quickbooks_disconnected', blocked: true, message: 'QuickBooks is not connected, so nothing can be invoiced.' };

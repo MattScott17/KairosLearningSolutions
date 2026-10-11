@@ -14,7 +14,10 @@ const EMULATOR = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 
 let db = null;
 if (EMULATOR) {
-  if (getApps().length === 0) initializeApp({ projectId: 'demo-kairos' });
+  // Same no-options initialization index.js uses, so the callable tests can
+  // load index.js in the same process without a config conflict.
+  process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-kairos';
+  if (getApps().length === 0) initializeApp();
   db = getFirestore();
 }
 
