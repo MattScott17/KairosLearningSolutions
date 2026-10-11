@@ -231,9 +231,11 @@ const createBillingEngine = ({
         const fee = enrollment.registrationFeeKey ? await getFeeCached(enrollment.registrationFeeKey) : null;
         const feeSettled = fee && (fee.status === 'paid' || fee.status === 'waived');
         if (!feeSettled) {
-          // A dropped student whose fee was never settled will never be
-          // billed: stop considering the enrollment.
-          if (enrollment.status === 'dropped' && !dryRun) await store.markBillingSettled(enrollment.id);
+          // A dropped student whose fee is not settled is not billed (yet).
+          // They stay candidates — settling the fee later, by any route,
+          // makes what they attended billable — but they are not something
+          // staff can act on from this list.
+          if (enrollment.status === 'dropped') continue;
           result.blocked.push({
             enrollmentId: enrollment.id,
             studentName: enrollment.studentName,
@@ -277,11 +279,11 @@ const createBillingEngine = ({
     const families = Array.from(byFamily.entries()).sort(([a], [b]) => (a < b ? -1 : 1));
     result.remaining = Math.max(0, families.length - limit);
 
-    for (const [familyEmail, family] of families.slice(0, limit)) {
+    for (const [index, [familyEmail, family]] of families.slice(0, limit).entries()) {
       // Stop cleanly before the function's own timeout; whatever is left is
       // reported as `remaining` and picked up by the next run.
       if (deadlineMs !== null && Date.now() > deadlineMs) {
-        result.remaining = Math.max(result.remaining, families.length - result.created - result.invoices.length);
+        result.remaining = families.length - index;
         break;
       }
       try {
@@ -507,6 +509,16 @@ const createBillingEngine = ({
       return sendStep(invoice, { actor, force: true });
     }
     if (invoice.status === 'sent') {
+      // Never re-email an invoice from another company, or one that has been
+      // paid or removed since our last payment check.
+      const realmId = await getRealmId();
+      if (invoice.quickbooksRealmId && realmId && invoice.quickbooksRealmId !== realmId) {
+        return { skipped: true, reason: 'other_company' };
+      }
+      const live = await quickbooks.getInvoiceStatus(invoice.quickbooksInvoiceId);
+      if (!live || live.balanceCents === 0) {
+        return { skipped: true, reason: 'not_payable' };
+      }
       await quickbooks.sendInvoice(invoice.quickbooksInvoiceId, invoice.familyEmail);
       await store.appendAuditEvent({
         actor, type: 'invoice_resent', invoiceId, quickbooksInvoiceId: invoice.quickbooksInvoiceId
@@ -548,7 +560,7 @@ const createBillingEngine = ({
     }
   };
 
-  const syncPayments = async ({ actor = 'job:billing' } = {}) => {
+  const syncPayments = async ({ actor = 'job:billing', deadlineMs = null } = {}) => {
     const open = (await store.listInvoicesByStatus(['created', 'sent']))
       .filter((invoice) => invoice.quickbooksInvoiceId);
     const summary = {
@@ -576,6 +588,8 @@ const createBillingEngine = ({
     // Each invoice is isolated: one deleted/odd invoice must never stop the
     // payments of everyone behind it.
     for (const invoice of current) {
+      // The rest is picked up by the next scheduled sync.
+      if (deadlineMs !== null && Date.now() > deadlineMs) break;
       try {
         let status = statuses.get(String(invoice.quickbooksInvoiceId)) || null;
         if (!status) {
@@ -635,14 +649,17 @@ const createBillingEngine = ({
 
     const created = await store.listInvoicesByStatus(['created']);
     const cutoff = Date.parse(clock()) - CREATED_RESEND_AFTER_MS;
-    for (const invoice of created.slice(0, QUEUE_SYNC_LIMIT)) {
+    // Filter first: held or too-recent invoices must not use up the slots.
+    const resendable = created.filter((invoice) => (
+      Date.parse(invoice.updatedAt) <= cutoff && !invoice.amountMismatch && !invoice.feeWaived
+    ));
+    for (const invoice of resendable.slice(0, QUEUE_SYNC_LIMIT)) {
       if (outOfTime()) break;
-      if (Date.parse(invoice.updatedAt) > cutoff || invoice.amountMismatch || invoice.feeWaived) continue;
       const outcome = await attempt('resend', invoice.id, () => sendStep(invoice, { actor }));
       if (outcome) summary.resent += 1;
     }
 
-    summary.payments = await attempt('payments', 'all', () => syncPayments({ actor }));
+    summary.payments = await attempt('payments', 'all', () => syncPayments({ actor, deadlineMs }));
     return summary;
   };
 

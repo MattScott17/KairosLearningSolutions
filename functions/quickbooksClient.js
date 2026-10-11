@@ -63,7 +63,22 @@ const createQuickbooksInvoiceClient = ({
   if (!baseUrl) throw new Error('baseUrl is required.');
 
   const request = async (method, path, { query = {}, body, headers = {} } = {}) => {
-    const { accessToken, realmId } = await getAccessToken();
+    // A failed token read/refresh is a connection problem, not this
+    // request's fault: report it as one so callers never count it against an
+    // invoice.
+    let credentials;
+    try {
+      credentials = await getAccessToken();
+    } catch (error) {
+      const refused = error && (error.code === 'failed-precondition' || error.code === 'unauthenticated');
+      throw new QuickbooksError(
+        refused ? 'auth' : 'transient',
+        refused
+          ? 'QuickBooks needs to be reconnected.'
+          : `QuickBooks could not be reached: ${error && error.message}`
+      );
+    }
+    const { accessToken, realmId } = credentials;
     const params = new URLSearchParams({ minorversion: String(MINOR_VERSION), ...query });
     const url = `${baseUrl}/v3/company/${realmId}/${path}?${params.toString()}`;
 

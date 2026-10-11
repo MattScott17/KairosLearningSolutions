@@ -425,7 +425,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       const feeInvoiceRef = feeSnap && feeSnap.exists && feeSnap.data().invoiceId
         ? col('invoices').doc(feeSnap.data().invoiceId)
         : null;
-      const turningOffWhileAwaiting = event === E.BILLING_DISABLED && enrollment.status === 'pending_payment';
+      // Leaving the fee queue: billing switched off, or the student dropped while
+      // the fee was still being waited on.
+      const turningOffWhileAwaiting = (event === E.BILLING_DISABLED || event === E.DROP)
+        && enrollment.status === 'pending_payment';
       const feeInvoiceSnap = feeInvoiceRef && (event === E.OVERRIDE_ACTIVATE || turningOffWhileAwaiting)
         ? await tx.get(feeInvoiceRef)
         : null;
@@ -872,6 +875,17 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     return total;
   };
 
+  // Waived-fee invoices still open in QuickBooks (held, not emailed) outside
+  // the failed/created counts above. Equality-only queries: no composite index.
+  const countHeldFeeInvoices = async () => {
+    let total = 0;
+    for (const status of ['pending', 'syncing', 'sent']) {
+      const snap = await col('invoices').where('status', '==', status).where('feeWaived', '==', true).count().get();
+      total += snap.data().count;
+    }
+    return total;
+  };
+
   const countRegistrationRequests = async (status = 'new') => {
     const snap = await col('requests').where('status', '==', status).count().get();
     return snap.data().count;
@@ -1172,6 +1186,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     setClassStatus,
     listEnrollmentsByFeeKey,
     countInvoicesByStatus,
+    countHeldFeeInvoices,
     countRegistrationRequests,
     rebillVoidedInvoice,
     markFeeTierMissing,

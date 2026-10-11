@@ -549,17 +549,23 @@ if (!EMULATOR) {
     assert.equal(real.skipped, 'billing_disabled');
   });
 
-  test('a dropped student who never paid is settled and no longer considered', async () => {
-    const { store, engine } = await setup();
+  test('dropping a student who owes the fee withdraws that invoice and bills nothing', async () => {
+    const { store, qb, engine } = await setup();
     const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
     const enrolled = await enroll(store, cls.id, uid('stu'));
     await engine.reconcileEnrollmentBilling(enrolled.enrollment.id);
+    const feeKey = enrolled.enrollment.registrationFeeKey;
+    const queued = await store.getFee(feeKey);
     await store.applyEnrollmentEvent({
       enrollmentId: enrolled.enrollment.id, event: E.DROP, actor: 'owner:test', todayStr: '2026-10-14'
     });
+    assert.notEqual((await store.getInvoice(queued.invoiceId)).status, 'pending', 'the queued fee invoice is withdrawn');
     const run = await engine.runBilling();
     assert.equal(run.created, 0);
-    assert.notEqual((await store.getEnrollment(enrolled.enrollment.id)).billingSettledAt, null);
+    assert.equal(run.blocked.length, 0, 'a dropped student is not an action item');
+    assert.equal((await store.getEnrollment(enrolled.enrollment.id)).billingSettledAt, null);
+    await engine.processQueue();
+    assert.equal(qb.counters.created, 0, 'nothing reached QuickBooks');
   });
 
   test('student ids containing "__" still resolve their registration fee year', async () => {

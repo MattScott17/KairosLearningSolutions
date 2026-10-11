@@ -226,3 +226,16 @@ test('the timeout also covers a stalled response body', async () => {
     (error) => error.kind === 'transient' && /in time/.test(error.message)
   );
 });
+
+test('a failed token read is an auth/transient connection error, never a validation failure', async () => {
+  const refused = Object.assign(new Error('not connected'), { code: 'failed-precondition' });
+  const client = createQuickbooksInvoiceClient({
+    getAccessToken: async () => { throw refused; }, fetchImpl: async () => { throw new Error('unused'); }, baseUrl: 'https://qb.test'
+  });
+  await assert.rejects(() => client.createInvoice({ body: {}, requestId: 'r' }), (e) => e instanceof QuickbooksError && e.kind === 'auth');
+
+  const down = createQuickbooksInvoiceClient({
+    getAccessToken: async () => { throw new TypeError('fetch failed'); }, fetchImpl: async () => null, baseUrl: 'https://qb.test'
+  });
+  await assert.rejects(() => down.getInvoiceStatus('1'), (e) => e instanceof QuickbooksError && e.kind === 'transient');
+});

@@ -664,3 +664,10 @@ The implementation follows the plan; these are the places it was refined by revi
 - **School-year lock** also trips when any enrollment carries a school year; staff-enrolled students are linked to the family (`families/{email}.knownStudentIds`) so later public registrations recognise them.
 - **UI:** roster *Resend* only for invoices that exist in QuickBooks (held → confirm); Archive/Close copy states enrolled students are still invoiced; Invoices tab shows loading/error rather than a false "invoicing is off"; a failed run disables re-running the stale preview; error notices scroll into view.
 
+### Round 4 — independent reviews (applied)
+- **Dropped students:** dropping a student who still owes the fee withdraws that fee invoice (same path as turning billing off); a dropped student with an unsettled fee is no longer permanently "settled" — they stay candidates and become billable if the fee is settled by any route, and are not listed as action items.
+- **Re-enrolment preview** describes the enrollment's own billing flag and billing contact, not the studio default.
+- **QuickBooks failures:** token/refresh failures and customer-creation failures are classified (auth/transient/validation) so outages never burn an invoice's attempts and rejections stop immediately; customer creation has a timeout.
+- **Safety:** resending a `sent` invoice checks company and live balance first; emails containing "/" are rejected; staging distinguishes a class that closed mid-submit (`class_unavailable`).
+- **Run limits:** deadlines on payment sync and manual runs; resend queue filters before slicing; correct `remaining`; held fee-waived invoices counted in the Invoices badge.
+

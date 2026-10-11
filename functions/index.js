@@ -407,7 +407,8 @@ const sanitizeRateLimitKey = (key) => String(key || 'unknown').replace(/[^a-zA-Z
 // email-accepting callables — six copies of the same validator with no
 // signal if one was ever tweaked (e.g. to allow a "+" alias) while the
 // other five silently diverged.
-const isValidEmailFormat = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+// "/" is excluded: addresses become Firestore document ids.
+const isValidEmailFormat = (email) => /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email);
 
 // Same duplication, for the 4-digit PIN format check.
 const isValidPinFormat = (pin) => /^\d{4}$/.test(pin);
@@ -3045,7 +3046,8 @@ const createQuickbooksCustomer = async (accessToken, realmId, displayName, conta
       DisplayName: displayName,
       PrimaryEmailAddr: contactEmail ? { Address: contactEmail } : undefined,
       PrimaryPhone: contactPhone ? { FreeFormNumber: contactPhone } : undefined
-    })
+    }),
+    signal: AbortSignal.timeout(20000)
   });
 
   if (!response.ok) {
@@ -3053,6 +3055,7 @@ const createQuickbooksCustomer = async (accessToken, realmId, displayName, conta
     const isDuplicateName = errorBody.includes('Duplicate Name Exists');
     const error = new Error(`QuickBooks customer creation failed: ${errorBody}`);
     error.isDuplicateName = isDuplicateName;
+    error.status = response.status;
     throw error;
   }
 
@@ -5976,7 +5979,22 @@ const ensureClassFamilyCustomer = async (email) => {
     // for staff instead of being retried.
     throw new classBilling.BillingDataError('This family has no contact name on file, so QuickBooks cannot create a customer.');
   }
-  return ensureQuickbooksCustomerForFamily(normalizeFamilyEmail(email), family.contactName || '', family.contactPhone || '');
+  try {
+    return await ensureQuickbooksCustomerForFamily(normalizeFamilyEmail(email), family.contactName || '', family.contactPhone || '');
+  } catch (error) {
+    if (error instanceof QuickbooksError) throw error;
+    // Say what kind of failure this was, so the billing engine can retry an
+    // outage but stop on a rejection that retrying cannot fix.
+    const status = Number(error && error.status);
+    if (status === 401 || status === 403) throw new QuickbooksError('auth', 'QuickBooks needs to be reconnected.', { status });
+    if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+      throw new QuickbooksError('validation', 'QuickBooks would not create a customer for this family — check their name and email.', { status });
+    }
+    const refused = error && (error.code === 'failed-precondition' || error.code === 'unauthenticated');
+    throw new QuickbooksError(refused ? 'auth' : 'transient', refused
+      ? 'QuickBooks needs to be reconnected.'
+      : `QuickBooks could not be reached: ${error && error.message}`);
+  }
 };
 
 const buildClassBillingEngine = () => {
@@ -6171,12 +6189,13 @@ exports.previewClassBilling = classCallable(async (request) => {
 
 exports.getClassesAttentionCounts = classCallable(async (request) => {
   await requireClassOwner(request);
-  const [registrations, failedOrUnsent, voidedAwaitingDecision] = await Promise.all([
+  const [registrations, failedOrUnsent, voidedAwaitingDecision, heldFees] = await Promise.all([
     classStore.countRegistrationRequests('new'),
     classStore.countInvoicesByStatus(['failed', 'created']),
-    classStore.countVoidedAwaitingDecision()
+    classStore.countVoidedAwaitingDecision(),
+    classStore.countHeldFeeInvoices()
   ]);
-  return { registrations, invoices: failedOrUnsent + voidedAwaitingDecision };
+  return { registrations, invoices: failedOrUnsent + voidedAwaitingDecision + heldFees };
 });
 
 // --- Enrollment ----------------------------------------------------------------
@@ -6325,20 +6344,24 @@ const enrollStudentForOwner = async ({ classId, student, familyEmail, contactNam
 
   // Fee levels are only usable once the owner has actually saved some.
   const tier = billing.tiersConfigured ? classBilling.resolveFeeTier(cls, billing) : null;
+  // A re-enrolled student keeps their own billing flag and billing contact,
+  // so describe what will really happen, not what the studio default implies.
+  const effective = result.enrollment || {};
+  const effectiveEmail = effective.familyEmail || email;
   const consequence = classViews.consequenceView({
     studentName: student.name,
     cls,
     result,
-    billingEnabled: billing.classBillingEnabled,
+    billingEnabled: typeof effective.billingEnabled === 'boolean' ? effective.billingEnabled : billing.classBillingEnabled,
     schoolYear,
     tier,
-    familyEmail: email
+    familyEmail: effectiveEmail
   });
 
   if (!dryRun && result.outcome !== 'existing') {
     // Remember the child for this family, so a later public registration
     // recognises them.
-    await getFamilyRef(email).set(
+    await getFamilyRef(effectiveEmail).set(
       { knownStudentIds: FieldValue.arrayUnion(student.id) },
       { merge: true }
     ).catch((error) => console.error('Could not link student to family:', error.message));
@@ -6499,7 +6522,7 @@ exports.waiveRegistrationFee = classCallable(async (request) => {
 exports.runClassBillingNow = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
   const dryRun = (request.data || {}).dryRun === true;
-  const run = await buildClassBillingEngine().runBilling({ dryRun, limit: 40, actor });
+  const run = await buildClassBillingEngine().runBilling({ dryRun, limit: 40, actor, deadlineMs: Date.now() + 100 * 1000 });
   return classViews.dryRunView(run);
 }, { timeoutSeconds: 300 });
 
@@ -6764,6 +6787,7 @@ exports.submitRegistration = onCall(async (request) => {
 
   const family = familySnap.data();
   const staged = [];
+  const unavailable = [];
   for (const cls of openClasses) {
     const schoolYear = classBilling.getSchoolYearKey(cls.startDate, billing.schoolYearStartMonth);
     try {
@@ -6782,11 +6806,16 @@ exports.submitRegistration = onCall(async (request) => {
       });
       if (result.outcome === 'previously_dropped') staged.push(cls.id);
     } catch (error) {
-      if (error instanceof StoreError) staged.push(cls.id);
-      else throw error;
+      if (error instanceof StoreError) {
+        // Closed or archived between listing and submitting.
+        (error.code === 'precondition' ? unavailable : staged).push(cls.id);
+      } else {
+        throw error;
+      }
     }
   }
   if (staged.length > 0) await stage('previously_dropped', staged);
+  if (unavailable.length > 0) await stage('class_unavailable', unavailable);
   return { ok: true };
 });
 
