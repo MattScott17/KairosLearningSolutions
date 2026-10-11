@@ -262,8 +262,7 @@ const ClassesPanel = ({
     body = (
       <EmptyState
         title="No classes yet"
-        description="Create your first class to start taking registrations."
-        action={<Button variant="primary" size={btnSize} onClick={openCreate}>New class</Button>}
+        description="Use “New class” above to create your first class and start taking registrations."
       />
     );
   } else if (visible.length === 0) {

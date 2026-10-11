@@ -217,10 +217,12 @@ const explainEnrollmentBilling = ({ cls, enrollment, fee, settings, quickbooksCo
       : { code: 'dropped', blocked: false, message: 'Dropped — sessions up to the drop date are still invoiced when due.' };
   }
   if (!settings || !settings.classBillingEnabled) {
-    return { code: 'billing_off_studio', blocked: true, message: 'Invoicing is turned off, so nothing is being billed.' };
+    // Informational, not a problem: invoicing is off by design until the
+    // owner turns it on, so this must not read as something to fix.
+    return { code: 'billing_off_studio', blocked: false, message: 'Invoicing is turned off, so nothing is being billed.' };
   }
   if (!enrollment.billingEnabled) {
-    return { code: 'billing_off_student', blocked: true, message: 'Billing is off for this student.' };
+    return { code: 'billing_off_student', blocked: false, message: 'Billing is off for this student.' };
   }
   if (!quickbooksConnected) {
     return { code: 'quickbooks_disconnected', blocked: true, message: 'QuickBooks is not connected, so nothing can be invoiced.' };

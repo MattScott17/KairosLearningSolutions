@@ -7,7 +7,7 @@ const { getStorage } = require('firebase-admin/storage');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
-const { defineSecret, defineString } = require('firebase-functions/params');
+const { defineSecret } = require('firebase-functions/params');
 const { DateTime } = require('luxon');
 const { RRule } = require('rrule');
 const crypto = require('crypto');
@@ -92,12 +92,14 @@ const QUICKBOOKS_AUTH_BASE_URL = 'https://appcenter.intuit.com/connect/oauth2';
 const QUICKBOOKS_TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
 const QUICKBOOKS_API_BASE_URL = 'https://quickbooks.api.intuit.com';
 const QUICKBOOKS_SANDBOX_API_BASE_URL = 'https://sandbox-quickbooks.api.intuit.com';
-// 'production' (the default, and what every existing deployment uses) or
-// 'sandbox' for a separate dev project exercising the invoice path against
-// Intuit's sandbox company. Read at call time via getQuickbooks*BaseUrl().
-const QUICKBOOKS_ENVIRONMENT = defineString('QUICKBOOKS_ENVIRONMENT', { default: 'production' });
+// Unset (every existing deployment) means production. A separate dev
+// project can set QUICKBOOKS_ENVIRONMENT=sandbox in functions/.env to
+// exercise the invoice path against Intuit's sandbox company. A plain
+// environment variable, deliberately NOT defineString(): a declared param
+// makes `firebase deploy` and the emulator prompt for a value.
+const isQuickbooksSandbox = () => process.env.QUICKBOOKS_ENVIRONMENT === 'sandbox';
 const getQuickbooksApiBaseUrl = () => (
-  QUICKBOOKS_ENVIRONMENT.value() === 'sandbox' ? QUICKBOOKS_SANDBOX_API_BASE_URL : QUICKBOOKS_API_BASE_URL
+  isQuickbooksSandbox() ? QUICKBOOKS_SANDBOX_API_BASE_URL : QUICKBOOKS_API_BASE_URL
 );
 const QUICKBOOKS_TOKEN_REFRESH_BUFFER_SECONDS = 120;
 const QUICKBOOKS_CUSTOMER_CLAIM_TTL_SECONDS = 30;
@@ -3150,7 +3152,7 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
 const QUICKBOOKS_PAYMENTS_API_BASE_URL = 'https://api.intuit.com';
 const QUICKBOOKS_SANDBOX_PAYMENTS_API_BASE_URL = 'https://sandbox.api.intuit.com';
 const getQuickbooksPaymentsApiBaseUrl = () => (
-  QUICKBOOKS_ENVIRONMENT.value() === 'sandbox' ? QUICKBOOKS_SANDBOX_PAYMENTS_API_BASE_URL : QUICKBOOKS_PAYMENTS_API_BASE_URL
+  isQuickbooksSandbox() ? QUICKBOOKS_SANDBOX_PAYMENTS_API_BASE_URL : QUICKBOOKS_PAYMENTS_API_BASE_URL
 );
 
 // Attaches an already-tokenized card or bank account (from Intuit's Web
@@ -6232,7 +6234,9 @@ const enrollStudentForOwner = async ({ classId, student, familyEmail, contactNam
   return {
     outcome: result.outcome,
     dryRun,
-    familyNeedsContactName: !familyHasName && !trimmedName,
+    // Only asked for when invoicing is on: that is when an invoice has to be
+    // addressed to someone.
+    familyNeedsContactName: billing.classBillingEnabled && !familyHasName && !trimmedName,
     consequence,
     enrollment: classViews.enrollmentView(result.enrollment, null)
   };

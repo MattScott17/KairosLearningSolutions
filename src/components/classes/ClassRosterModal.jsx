@@ -252,8 +252,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         {data && enrollments.length === 0 && (
           <EmptyState
             title="No students yet"
-            description="Add the first student to this class."
-            action={<Button size={btnSize} onClick={() => setEnrollOpen(true)}>Add student</Button>}
+            description="Use “Add student” above to enroll the first student."
           />
         )}
 
