@@ -392,7 +392,7 @@ const RegisterForClass = () => {
           <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 6px', textAlign: 'center' }}>Register for a class</h1>
           <p style={{ ...mutedStyle, textAlign: 'center' }}>
             {invoicing
-              ? <>Takes about two minutes. We&rsquo;ll email an invoice for the registration fee — you don&rsquo;t pay on this page.</>
+              ? <>Takes about two minutes. If we recognise your family, we&rsquo;ll email an invoice for the registration fee — you don&rsquo;t pay on this page.</>
               : 'Takes about two minutes. Our office will follow up about registration and any fees.'}
           </p>
         </PublicCard>

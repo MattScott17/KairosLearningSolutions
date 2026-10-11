@@ -160,7 +160,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
     const ok = enabled
       ? await confirm({
         title: 'Turn on invoicing?',
-        message: 'Real invoices will be created in QuickBooks and emailed to families. Nothing is charged by this app — families pay through QuickBooks. You can turn this off at any time; invoices already created are not removed.',
+        message: 'Real invoices will be created in QuickBooks and emailed to families. Nothing is charged by this app — families pay through QuickBooks. Students enrolled while invoicing was off are not billed automatically: switch billing on for each from the class roster (the Invoices tab preview lists how many). You can turn this off at any time; invoices already created are not removed.',
         confirmLabel: 'Turn on invoicing'
       })
       : await confirm({

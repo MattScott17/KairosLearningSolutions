@@ -21,7 +21,6 @@ const Notice = ({ tone = 'error', onRetry, onDismiss, style, children }) => {
       ref.current.scrollIntoView({ block: 'nearest' });
     }
     // Once per appearance, not on every re-render of the same message.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tone]);
 
   return (

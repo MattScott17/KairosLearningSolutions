@@ -59,7 +59,7 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
             aria-label={`Resend invoice to ${name}`}
             onClick={fire('resend')}
           >
-            {busy && busyLabel === 'Resending…' ? busyLabel : 'Resend invoice'}
+            {busy && busyLabel === 'Resending…' ? busyLabel : (enrollment.feeInvoiceStatus === 'created' ? 'Send invoice' : 'Resend invoice')}
           </Button>
         )}
         {menu([
