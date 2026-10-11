@@ -61,7 +61,7 @@ A public `/register` page (same public-route pattern as `/sign-waiver`) lists op
 - **Standalone layers via a billing snapshot flag.** Each enrollment stores `billingEnabled` (snapshot of settings `classBillingEnabled` at creation). Enabling billing later never retroactively invoices old enrollments; staff can flip a single enrollment on from the roster. Layer 2 never calls Layer 3 except through one best-effort `reconcileEnrollmentBilling()` after its own commit, which can never throw into the caller.
 - **`classBillingEnabled` defaults to `false`** and cannot be turned on unless QuickBooks is connected (checked inside `updateSettings`); enabling/disabling writes an audit event.
 - **QuickBooks environment.** Today both Intuit base URLs are hardcoded to production (`functions/index.js:86`, `:3082`). A new `QUICKBOOKS_ENVIRONMENT` string param (`defineString`, default `production`) selects sandbox base URLs when set to `sandbox`, so a separate dev Firebase project can exercise the real invoice path without touching live books. Deployed behaviour is unchanged by default.
-- **Money is integer cents everywhere**; converted to dollars only inside `quickbooksClient.js` (and UI formatting). Clients never send amounts for invoices — the server derives every line from class and enrollment documents.
+- **Money is integer cents everywhere, owned by one module (`functions/money.js`).** Cents become a dollar number in exactly one place — `money.centsToDollarsNumber`, called from `buildQuickbooksInvoicePayload` — and display strings come from `money.formatUsd` on the server. Clients never send amounts for invoices and do no money arithmetic; the server derives every line from class and enrollment documents.
 - **Idempotency by construction (claim-then-act), mirroring `ensureQuickbooksCustomerForFamily`** (`functions/index.js:3000`):
   - Registration fee: deterministic doc id `registrationFees/{studentId}__{schoolYear}` created in the same transaction as the invoice doc.
   - Tuition: `enrollments/{id}/billedPeriods/{periodKey}` where `periodKey = {frequency}:{periodStart}:{periodEnd}` (plus `:flat` for flat) — written in the same transaction that creates the `invoices/{id}` doc, so a double-fired scheduler or retry sees the period already billed.
@@ -91,7 +91,7 @@ A public `/register` page (same public-route pattern as `/sign-waiver`) lists op
 - **Public abuse controls.** The existing `assertPinAttemptsAllowed`/`recordPinAttemptResult` pair only throttles *failed* attempts (a success refunds its reservation, `functions/index.js:462-485`). `submitRegistration` therefore uses a **new generic total-calls sliding-window limiter** modelled on `assertCreateAccountRateLimitAllowed`/`recordCreateAccountAttempt` (`:487-531`; left untouched) — scope `submit_registration`, 5 calls / 10 min per IP plus 3 / hour per normalized email — and a hidden **honeypot** field. It stores the raw input, the normalized fields and a salted IP hash for abuse investigation, and returns one uniform response.
 - **Out-of-band billing for public registrations.** The public callable only reads/writes Firestore. A 15-minute scheduled **billing queue** job creates/sends registration-fee invoices, retries unsent/failed invoices, polls payment status and sends staff notification emails. Admin-initiated enrollments additionally attempt reconciliation inline (the owner is waiting; no oracle concern).
 - **Customer identity comes from our records, not the request.** `ensureQuickbooksCustomerForFamily` is always called with `families/{email}.contactName`/`contactPhone`; for admin enrollment a typed contact name is written to the family doc by the owner-gated path first.
-- **QuickBooks boundary.** `quickbooksClient.js` exposes `ensureItem`, `createInvoice`, `sendInvoice`, `getInvoiceLink`, `getInvoiceStatuses` (balance + `EmailStatus`). It converts cents→dollars, always sends `requestid`, applies a 20-second `AbortController` timeout, normalizes every failure to `{kind: 'transient'|'validation'|'auth'|'not_found', message}`, and never retries internally — retry policy belongs to the queue job.
+- **QuickBooks boundary.** `quickbooksClient.js` exposes `ensureItem`, `createInvoice`, `sendInvoice`, `getInvoiceLink`, `getInvoiceStatuses` (balance + `EmailStatus`). It receives the already-built payload from `buildQuickbooksInvoicePayload` (no money conversion of its own), always sends `requestid`, applies a 20-second `AbortController` timeout, normalizes every failure to `{kind: 'transient'|'validation'|'auth'|'not_found', message}`, and never retries internally — retry policy belongs to the queue job.
 - **QuickBooks sends the invoice email**, so the "link to pay" is QuickBooks' own; we store `payUrl` (from `?include=invoiceLink`) only so staff can copy it. No parallel payment page is built.
 - **Polling, not webhooks**, for payment status: the 15-minute queue job plus a manual "Refresh" button. Webhooks would need an Intuit verifier token and a public endpoint for little benefit at this scale.
 - **Class schedule is class-owned (`weekdays` + `startTime`/`endTime`), not projected into `calendarEventSeries`.** `calendarEventSeries` supports only integer `startHour` and hardcodes `type: 'freeform'`; calendar sync and room holds are a separate follow-up. The schedule shape is RRULE-compatible so that needs no migration.
@@ -130,11 +130,11 @@ registrationFeeKey|null            // registrationFees doc id
 activatedReason|null               // override note when activated manually
 createdAt, createdBy, statusChangedAt
 ```
-subcollection `enrollments/{id}/billedPeriods/{periodKey}`: `{ invoiceId, qty, unitCents, amountCents, billedAt }`
+subcollection `enrollments/{id}/billedPeriods/{periodKey}`: `{ invoiceId, lineId, billedAt }` — an idempotency marker only; the amount lives in the invoice line, never here
 
 `registrationFees/{studentId}__{schoolYear}`
 ```
-studentId, familyEmail, schoolYear, tier, amountCents,
+studentId, familyEmail, schoolYear, tierId,   // NO amount here: it is frozen once, in the invoice line
 status: 'invoiced'|'paid'|'waived'|'void'
 invoiceId, waivedReason|null, createdAt, paidAt|null
 ```
@@ -142,8 +142,10 @@ invoiceId, waivedReason|null, createdAt, paidAt|null
 `invoices/{invoiceId}` (auto id)
 ```
 kind: 'registration'|'tuition', familyEmail, quickbooksCustomerId|null,
-lines: [{ enrollmentId, classId, description, qty, unitCents, amountCents, periodKey }],
-totalCents,
+lines: [{ lineId, enrollmentId, classId, description, qty, unitCents, amountCents, periodKey }],
+                              // the ONLY place a billed amount is frozen (at invoice creation)
+// no stored total: derived by money.sumCents(lines) at read, and compared with
+// QuickBooks TotalAmt on every payment sync (mismatch → audit event + flag)
 status: 'pending'|'syncing'|'created'|'sent'|'paid'|'void'|'failed',
 claimedAt|null, attempts, sendAttempts, syncGeneration, lastError|null,
 quickbooksInvoiceId|null, payUrl|null,
@@ -183,7 +185,7 @@ New Cloud Functions (v2 `onCall` unless noted). Owner-gated = `getAuthorizedOwne
 
 | Function | Auth | Purpose |
 |---|---|---|
-| `createClass`, `updateClass` (includes status changes), `listClasses`, `cancelClassSession` | owner | Layer 1 |
+| `createClass`, `updateClass` (includes status changes), `listClasses`, `cancelClassSession`, `getClassBillingConfig` (fee tiers etc. as money views) | owner | Layer 1 |
 | `listEnrollments`, `getEnrollmentFamilySuggestions`, `enrollStudent`, `dropEnrollment`, `reinstateEnrollment`, `promoteWaitlistedEnrollment`, `activateEnrollmentOverride`, `setEnrollmentBilling`, `recountClassSeats` | owner | Layer 2 |
 | `runClassBillingNow({dryRun})`, `listClassInvoices`, `retryClassInvoice`, `resendClassInvoice`, `refreshClassInvoiceStatuses`, `waiveRegistrationFee` (reason required), `listClassAuditEvents` | owner | Layer 3 |
 | `runClassBillingDaily` (`onSchedule`, timeout 540s), `processClassBillingQueue` (`onSchedule`, every 15 min, timeout 300s) | system | Layer 3 |
@@ -191,6 +193,8 @@ New Cloud Functions (v2 `onCall` unless noted). Owner-gated = `getAuthorizedOwne
 | `listRegistrationRequests`, `resolveRegistrationRequest` | owner | Layer 4 |
 
 Modified: `updateSettings` allowlist (`SETTINGS_EDITABLE_VALIDATORS`, `functions/index.js:2562`) gains the five new keys; enabling `classBillingEnabled` additionally requires a QuickBooks connection. `createLead` is refactored so its body is a shared internal `createLeadRecord(...)` with **identical observable behaviour** (only the owner-gated `resolveRegistrationRequest → convert` path reuses it; no public path calls it).
+
+Money in API: callables accept money as plain **strings** (`"75.00"`) and return every amount as a **money view** `{ cents, display: "$75.00", input: "75.00" }` produced by the single server-side `money.js`. Client code does no money arithmetic, rounding or parsing.
 
 Public response contract: `submitRegistration` returns `{ ok: true }` for every valid-shaped submission (recognised, unrecognised, waitlisted, duplicate) and `HttpsError('invalid-argument')` only for malformed input / `resource-exhausted` for rate limiting. It never reveals whether the email matched, and performs no external I/O. It sets `timeoutSeconds` explicitly only where a handler makes QuickBooks calls (`runClassBillingNow` 300, scheduled jobs 540/300); public callables use the default.
 
@@ -202,6 +206,36 @@ Public response contract: `submitRegistration` returns `{ ok: true }` for every 
 - **Settings tab**: new "Classes & Billing" section — registration fee tiers, default tier, school-year start month, lead days, and the `classBillingEnabled` switch with an explicit warning that invoices will be created in the live QuickBooks company.
 - **Public `/register`** (`src/pages/RegisterForClass.jsx`, lazy-loaded, `PublicShell`): class cards, one form, loading/empty/error/success states, mobile-first, same visual language as `SignWaiver.jsx`.
 - All new UI reuses `Modal`, `ConfirmDialog`/`useConfirm`, `Badge`, `Button`, `Notice`, `EmptyState`, `adminStyles`. Mobile layouts verified at phone width (admin tabs already pass `isMobile`).
+
+### Single Source of Truth Map (money)
+
+Audit of everything money-related that already exists in the repo, and how the new work relates to it. **Rule: every fact has exactly one authoritative home; everything else is a reference, a derived value computed on read, or an explicitly labelled cache.**
+
+| Fact | The one source of truth | Everything else |
+|---|---|---|
+| Class price (flat / per session / monthly) | `classes/{id}.pricing` | Enrollments never copy it; summaries are built server-side |
+| Registration-fee tier amounts | `settings.registrationFeeTiers` | Class stores only a tier **id**; fee doc stores only `tierId` |
+| What a family was actually billed for a period | `invoices/{id}.lines[]` (frozen at creation) | `billedPeriods` holds only `{invoiceId, lineId}`; no total is stored (derived by `sumCents`) |
+| Whether a period/fee was already billed | `billedPeriods/{periodKey}` and `registrationFees/{studentId}__{schoolYear}` doc existence | Idempotency keys only |
+| Invoice amount owed / paid | **QuickBooks** (`TotalAmt`, `Balance`) | `invoices.status` is a labelled cache refreshed every 15 min; mismatch with `sumCents(lines)` raises an audit event |
+| Payer identity | `families/{email}.quickbooksCustomerId` (existing) | Enrollment stores only a `familyEmail` reference; names come from the family doc |
+| Money rounding, parsing, formatting, cents↔dollars | `functions/money.js` | Client does no money math; QuickBooks conversion happens only in `quickbooksClient.js` |
+| Who/what changed a money-affecting state | `classAuditEvents` | — |
+
+What already exists, and the decision for each (nothing below is re-implemented):
+
+| Existing | Where | Decision |
+|---|---|---|
+| Customer billing report (hours × `customerRates`), weekly PDF/CSV/email | `src/services/billingService.js`, `customerEmailService.js`, `CustomerBilling.jsx` | **Untouched and independent.** Class invoices never read `timeEntries`/`customerRates`. A notice on the Billing tab points to Class Invoices. |
+| `customerRates/{studentId}` (dollar float rate, `parentEmail`) | `functions/index.js:2700-2722` | Not reused: it is an hourly tutoring rate, not a class price. `parentEmail` is **not** treated as the class-billing contact (it is optional free text). |
+| `parseBoundedRate` + `MAX_SANE_HOURLY_RATE` | `functions/index.js:150`, `:2650` | **Pattern reused, function not:** it is hourly-specific (message and ceiling). `money.parseDollarsToCents` follows the same throw-don't-clamp rule with a class-price ceiling. |
+| `roundToTwoDecimals` (hours) | `functions/index.js:170`, `src/services/timeEntriesService.js:114` | Not for money; hours-only. |
+| Cents-rounding in the billing report (`Math.round(x*100)/100`, summed as integer cents) | `src/services/billingService.js:122-147` | Same rounding rule adopted in `money.js` (round each line, sum integer cents) so the two streams round identically; no code shared (separate package, different stream). |
+| Currency display | ≥ 10 inline `$${x.toFixed(2)}` call sites in `CustomerBilling.jsx`, `PayPeriodOverview.jsx`, `customerEmailService.js` | There is **no shared formatter to reuse**; new money display comes from the server (`formatUsd`) only. Existing sites are not refactored in this PR (out of scope, noted as follow-up). |
+| QuickBooks customer + payment method on file | `ensureQuickbooksCustomerForFamily`, `families/{email}` | **Reused as-is**; invoices attach to the same customer. Card-on-file is not used to auto-charge. |
+| QuickBooks token handling | `getValidQuickbooksAccessToken` | **Reused as-is** (injected into the new client). |
+| Branded email builder, Resend send, `escapeHtml` | `functions/index.js:1197`, `:1309`, `:3757` | **Reused** for staff/failure notifications; invoice emails are sent by QuickBooks. |
+| Student ↔ family link | No single source today: `leads.linkedStudentId`+`contactEmail`, `customerRates.parentEmail`, none on `students` | **Not consolidated here.** Class enrollment records its own billing `familyEmail` (it must know whom to invoice). Unifying the three is deliberately a separate follow-up; the plan does not write into `leads` or `customerRates`. |
 
 ### Out of Scope
 
@@ -303,7 +337,8 @@ Existing code that CAN be extended:
 > Layers are ordered so each step set ships and works alone: after Step 6 an admin has classes; after Step 8 rosters; after Step 11 invoicing; after Step 13 public registration.
 
 ### Step 1: Pure modules + unit tests
-- **Files:** Create `functions/classBilling.js`, `functions/classStates.js`, `functions/test/unit/classBilling.test.js`, `functions/test/unit/classStates.test.js`; modify `functions/package.json` (`"scripts": { "test": "node --test test/unit/*.test.js", "test:integration": "firebase emulators:exec --only firestore --project demo-kairos \"node --test test/integration/*.test.js\"" }`).
+- **Files:** Create `functions/money.js`, `functions/classBilling.js`, `functions/classStates.js`, `functions/test/unit/money.test.js`, `functions/test/unit/classBilling.test.js`, `functions/test/unit/classStates.test.js`; modify `functions/package.json` (`"scripts": { "test": "node --test test/unit/*.test.js", "test:integration": "firebase emulators:exec --only firestore --project demo-kairos \"node --test test/integration/*.test.js\"" }`).
+- **`money.js` (the single money module for all new code):** `parseDollarsToCents(input, {label, maxCents})` (accepts `"75"`, `"75.5"`, `"75.00"`; rejects `NaN`, negatives, more than 2 decimals, > max — throws, never clamps, same philosophy as `parseBoundedRate` at `functions/index.js:2650`), `centsToDollarsNumber(cents)` (QuickBooks boundary only), `formatUsd(cents)`, `sumCents(list)`, `multiplyCents(unitCents, qty)`, `prorateCents(cents, num, den)` (single rounding rule: `Math.round`, half away from zero), `moneyView(cents)` → `{cents, display, input}`. Every other new module imports from here; none re-implements rounding or formatting.
 - **`classBilling.js`:** `getSchoolYearKey(classStartDate, startMonth)`; `getScheduledSessions({schedule, startDate, endDate, cancelledDates}, range)` (weekdays within range minus cancelled, hard cap 400); `getBillablePeriods(cls)` (flat → one period; per_session → one per session; weekly → ISO weeks; biweekly → 14-day windows anchored on the class's first week; monthly → calendar months) each `{periodKey, periodStart, periodEnd, billOn, sessionDates}` with `periodKey = {frequency}:{periodStart}:{periodEnd}`; `calculateProration(...)`; `getDueLines({cls, enrollment, todayStr, billedPeriodKeys, leadDays})` (handles `active` **and** `dropped`: a dropped enrollment bills only sessions ≤ `droppedOn`, and a `flat`/arrears period is not billed when dropped); `buildInvoiceLines(...)`; `buildQuickbooksInvoicePayload({invoice, itemIds, requestId})` (pure: dollars conversion, ≤ 50-char `requestId`, `BillEmail`, online-payment flags); `validateClassInput(input, {allowedSubjects, roomIds, gradeLevels})` → `{value}`|`{errors}`; `getRegistrationFeeKey`; `normalizeStudentName`; `recognizeStudentForFamily(typedName, knownNames)` (normalized exact match, no fuzzy matching).
 - **`classStates.js`:** `transitionEnrollmentStatus(current, event, ctx)`, `transitionInvoiceStatus(current, event, ctx)` implementing exactly the tables in Architecture Decisions, throwing `InvalidTransition` for anything else, plus `explainEnrollmentBilling({cls, enrollment, fee, settings, quickbooksConnected})` → `{state, blockedReason|null}`.
 - **Reuse:** `luxon`; `GRADE_LEVELS` index logic (`src/utils/tutorMatching.js:9-11`); the whole-cent rounding approach of `billingService.js` (round each line, sum integer cents).
@@ -316,7 +351,7 @@ Existing code that CAN be extended:
 
 ### Step 3: Settings keys (backend + admin UI)
 - **Files:** Modify `functions/index.js` (`SETTINGS_EDITABLE_VALIDATORS` ~`:2562`, `updateSettings` ~`:2573`), `src/services/settingsService.js` (`DEFAULT_SETTINGS`), `src/components/admin/SettingsTab.jsx`.
-- **Modify details:** Validators: `registrationFeeTiers` (array ≤ 6 of `{id: /^[a-z0-9_-]{1,30}$/, label ≤ 60, amountCents int 0..1_000_000}`, ids unique), `defaultRegistrationFeeTier` (must exist in tiers — cross-key check done in the handler after merging with stored values), `schoolYearStartMonth` (1–12), `invoiceLeadDays` (0–14), `classBillingEnabled` (boolean; `true` requires `hasQuickbooksConnection`/secure tokens present, else `failed-precondition`). Settings tab section "Classes & Billing" with the existing dirty-ref/Save pattern; fee inputs in dollars converted to cents at the edge.
+- **Modify details:** Validators: `registrationFeeTiers` (array ≤ 6 of `{id: /^[a-z0-9_-]{1,30}$/, label ≤ 60, amount: dollar string}`; `updateSettings` converts each amount with `money.parseDollarsToCents` (0–10,000.00) and stores `amountCents`; ids unique), `defaultRegistrationFeeTier` (must exist in tiers — cross-key check done in the handler after merging with stored values), `schoolYearStartMonth` (1–12), `invoiceLeadDays` (0–14), `classBillingEnabled` (boolean; `true` requires `hasQuickbooksConnection`/secure tokens present, else `failed-precondition`). Settings tab section "Classes & Billing" with the existing dirty-ref/Save pattern; fee inputs are plain dollar strings populated from `getClassBillingConfig`'s money views — no money arithmetic in `src/`.
 - **Reuse:** The existing validator map and error shape; `Notice` for the warning; `classStore.appendAuditEvent` so `updateSettings` records `billing_enabled`/`billing_disabled` with the acting owner.
 - **Watch out:** `settings/appSettings` is publicly readable (`firestore.rules:98`) — only non-secret values here. `getSettings` merges over `DEFAULT_SETTINGS`, so existing deployments get defaults without a migration.
 
@@ -330,7 +365,7 @@ Existing code that CAN be extended:
 - **Files:** Create `src/services/classesService.js`, `src/components/classes/AdminClassesTab.jsx`, `src/components/classes/ClassFormModal.jsx`; modify `src/components/admin/adminSections.js`, `src/pages/AdminPanel.jsx`.
 - **Modify details:** Append `{ id: 'classes', label: 'Classes', title: 'Class Management' }` before `settings`; add the `activeTab === 'classes'` branch after `rooms` (`AdminPanel.jsx:258`) passing the same style props as `AdminRoomsTab`.
 - **Reuse:** `leadsService.js` wrapper shape + `ownerAuthArgs`; `Modal`, `useConfirm`, `Badge`, `EmptyState`, `Notice`; unsaved-changes guard pattern from `ClientIntake` (typed form must not be silently discarded on Escape/backdrop).
-- **Watch out:** Nav labels are asserted in `e2e/tests/admin-panel.spec.js:14` only for existing tabs, so adding is safe, but re-run it. The pricing model constrains the timing controls (hide/lock frequency for `monthly` and `flat`). Dollar inputs convert to integer cents once, in the form.
+- **Watch out:** Nav labels are asserted in `e2e/tests/admin-panel.spec.js:14` only for existing tabs, so adding is safe, but re-run it. The pricing model constrains the timing controls (hide/lock frequency for `monthly` and `flat`). Price inputs are plain strings sent as typed; the server parses/validates with `money.js` and returns money views — the form does no money arithmetic.
 
 ### Step 6: Layer-1 e2e
 - **Files:** Create `e2e/tests/classes.spec.js`.
@@ -380,7 +415,7 @@ Existing code that CAN be extended:
 
 ### Step 11: Invoicing frontend (Layer 3)
 - **Files:** Create `src/services/classInvoicingService.js`, `src/components/invoices/AdminClassInvoicesTab.jsx`; modify `adminSections.js` (`{ id: 'class-invoices', label: 'Class Invoices', title: 'Class Invoices' }` after `classes`), `AdminPanel.jsx`.
-- **Reuse:** `FilterChips`, `Badge`, `Notice`, `useConfirm` ("Run billing now" confirmation shows the dry-run totals first).
+- **Reuse:** `FilterChips`, `Badge`, `Notice`, `useConfirm` ("Run billing now" confirmation shows the dry-run totals first). Also adds one `Notice` to the existing weekly `CustomerBilling.jsx` ("Class tuition and registration fees are invoiced separately in Class Invoices") so staff never expect the hours × rate report to include them — the existing report's logic is not touched.
 - **Watch out:** Show a persistent banner when `classBillingEnabled` is false or QuickBooks is disconnected, with a link to Settings, so an empty list is explained. The dry-run result renders the exact lines, customer (existing/would-create), request id and every `blockedReason`; each invoice row has an *History* drawer (audit events with actor, QuickBooks request/invoice ids, retry count, last error).
 
 ### Step 12: Billing verification (required before billing is turned on)
@@ -434,7 +469,7 @@ Existing code that CAN be extended:
 
 - [ ] No new helper, utility, or component duplicates functionality that already exists — every item in the Reuse Inventory "Must Reuse" list is imported/called, not recreated (grep for new `fetch(` against Intuit outside the helper wrapper; no second token-refresh; no second email normalizer).
 - [ ] Every new Firestore collection (`classes`, `enrollments` + `billedPeriods`, `registrationFees`, `invoices`, `registrationRequests`) has an explicit `allow read, write: if false` block in `firestore.rules`, and no client code reads/writes them directly (`grep -n "collection(db, '(classes|enrollments|invoices|registrationFees)'" src` returns nothing).
-- [ ] Every money value in new code is an integer number of cents; dollars appear only at the QuickBooks request boundary and in UI formatting; no `parseFloat` result is stored.
+- [ ] Every stored money value in new code is an integer number of cents; dollar numbers appear only via `money.centsToDollarsNumber` in `buildQuickbooksInvoicePayload`, and display strings only via `money.formatUsd`; no `parseFloat` result is stored.
 - [ ] Zero-price classes: all amount checks use `!= null` / `=== 0` semantics (a free class creates no invoice lines and is not treated as "unpriced"); a `0` tier amount is valid.
 - [ ] Idempotency is test-proven: unit tests show `getDueLines` with already-billed keys returns nothing and `buildQuickbooksInvoicePayload` always emits a `requestId` ≤ 50 chars; the emulator integration test runs the billing job twice and asserts exactly one invoice, one fee doc and one `billedPeriods` doc per period; `registrationFees` doc id is `{studentId}__{schoolYear}` and `periodKey` is `{frequency}:{periodStart}:{periodEnd}`.
 - [ ] No status is mutated outside the state machines: grep shows every write of `enrollment.status`/`invoice.status` goes through `classStore` using the result of `transitionEnrollmentStatus`/`transitionInvoiceStatus`; both transition tables have exhaustive allowed/forbidden unit tests.
@@ -461,6 +496,12 @@ Existing code that CAN be extended:
 - [ ] Lifecycle completeness: no status value exists that no code path sets (`grep -rn "'completed'"` finds nothing); `dropped` is exited only via the reinstatement branch of `enrollStudentInternal`; a `paid`/`waived` fee activates a new enrollment without waiting for a payment event.
 - [ ] Every scheduled/long-running function sets an explicit `timeoutSeconds` and a per-run cap, and a run killed mid-way leaves only `pending`/`syncing`-with-TTL invoices that the next run reclaims.
 - [ ] `npm run lint` and `npm run build` pass; the new admin tabs and `/register` page render without horizontal scroll at 375px width (Playwright screenshot or viewport assertion).
+- [ ] One money module: all rounding, parsing, summing, proration, cents↔dollars and USD formatting in new code lives in `functions/money.js` (grep for `Math.round(`, `toFixed(`, `* 100`, `/ 100`, `parseFloat` across the new `functions/*.js` modules and the `index.js` additions outside `money.js` finds nothing except the QuickBooks boundary call into `centsToDollarsNumber`).
+- [ ] No money arithmetic or formatting in new `src/` code (grep new files for `toFixed|Intl.NumberFormat|\* 100|/ 100|parseFloat|Math.round` finds nothing); the UI renders server `display` strings and edits server `input` strings.
+- [ ] No amount is stored in more than one place: `registrationFees` has no amount field, `billedPeriods` has no amount fields, `invoices` has no stored total; tier amounts exist only in `settings.registrationFeeTiers`; class price only in `classes.pricing` (review the data model and every writer).
+- [ ] The payment sync compares `sumCents(lines)` to QuickBooks `TotalAmt`, and a mismatch writes an audit event (unit-tested with the fake client).
+- [ ] The existing weekly Billing logic (`billingService.js`, `customerEmailService.js`, `updateCustomerRate`, `parseBoundedRate`) is unchanged — `git diff` shows only the added `Notice` in `CustomerBilling.jsx`; no new code reads `customerRates` or `timeEntries`.
+- [ ] The Single Source of Truth Map in the spec matches the code: every "reused as-is" item is imported/called (not copied), verified by grep for each named function.
 
 ---
 
