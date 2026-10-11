@@ -130,7 +130,7 @@ const RegistrationRequestsPanel = ({
     return (
       <EmptyState
         title="No registrations waiting"
-        description="Online registrations from recognised families are enrolled automatically."
+        description="Online registrations appear here for your approval. Nothing is enrolled or invoiced until you approve it."
       />
     );
   }

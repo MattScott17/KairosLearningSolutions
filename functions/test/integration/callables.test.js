@@ -188,7 +188,7 @@ if (!EMULATOR) {
     assert.equal(family.contactName, 'Pat Lee');
   });
 
-  test('public registration: recognised returning students are enrolled, everything else is staged, and the response never differs', async () => {
+  test('public registration: nothing is ever enrolled without staff approval, and the response never differs', async () => {
     await seed();
     const cls = await createClass({ capacity: 5 });
 
@@ -214,13 +214,15 @@ if (!EMULATOR) {
     assert.deepEqual(unknownEmail, recognised);
     assert.deepEqual(typo, recognised);
 
-    const enrollments = await db.collection('enrollments').get();
-    assert.equal(enrollments.size, 1);
-    assert.equal(enrollments.docs[0].data().source, 'public');
-    assert.equal(enrollments.docs[0].data().studentId, 'ava-lee');
+    // Every submission waits for an admin; nothing is enrolled or invoiced.
+    assert.equal((await db.collection('enrollments').get()).size, 0);
+    assert.equal((await db.collection('invoices').get()).size, 0);
 
     const requests = await db.collection('registrationRequests').get();
-    assert.deepEqual(requests.docs.map((d) => d.data().reason).sort(), ['unknown_email', 'unknown_student']);
+    assert.deepEqual(
+      requests.docs.map((d) => d.data().reason).sort(),
+      ['awaiting_approval', 'unknown_email', 'unknown_student']
+    );
 
     // Nothing was created from the unrecognised input.
     assert.equal((await db.collection('students').get()).size, 1);

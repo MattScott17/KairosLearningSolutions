@@ -307,7 +307,7 @@ const getDueLines = ({ cls, enrollment, todayStr, billedPeriodKeys = [], leadDay
       enrollmentId: enrollment.id,
       classId: enrollment.classId,
       periodKey: period.periodKey,
-      description: `${cls.name} — ${enrollment.studentName} (${priced.label})`,
+      description: `${safeLabel(cls.name, 100)} — ${safeLabel(enrollment.studentName)} (${priced.label})`,
       qty: priced.qty,
       unitCents: priced.unitCents,
       amountCents: priced.amountCents,
@@ -327,12 +327,21 @@ const hasRemainingBillable = ({ cls, enrollment, billedPeriodKeys = [], leadDays
   ));
 };
 
+// Text that ends up on an emailed invoice: one line, no control characters,
+// bounded — whatever the stored name/class title holds.
+const safeLabel = (text, max = 80) => String(text || '')
+  // eslint-disable-next-line no-control-regex
+  .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .slice(0, max);
+
 const buildRegistrationFeeLine = ({ feeKey, schoolYear, studentName, amountCents }) => ({
   lineId: `fee:${feeKey}`,
   enrollmentId: null,
   classId: null,
   periodKey: REGISTRATION_PERIOD_KEY,
-  description: `Registration fee ${schoolYear} — ${studentName}`,
+  description: `Registration fee ${schoolYear} — ${safeLabel(studentName)}`,
   qty: 1,
   unitCents: money.assertCents(amountCents, 'Registration fee'),
   amountCents
@@ -742,6 +751,7 @@ module.exports = {
   MAX_CLASS_SPAN_DAYS,
   BillingDataError,
   effectiveFeeState,
+  safeLabel,
   isDateString,
   addDays,
   getSchoolYearKey,

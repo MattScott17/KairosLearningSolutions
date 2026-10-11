@@ -684,3 +684,12 @@ The implementation follows the plan; these are the places it was refined by revi
 - Roster: a second action while one is running is refused with a message (never silently discarded); a fee waiver's reason is recorded on every covered enrollment's History; Send/Resend copy and retry feedback are truthful.
 - **Accepted (documented, staff-recoverable):** a still-unsent fee invoice is raised when a higher-level class is added but is not lowered if that class is later dropped — staff void/re-issue or waive.
 
+### Decision after security testing — every online registration needs admin approval
+Public registrations are **never** auto-enrolled. A recognised family submits → a request with reason `awaiting_approval` appears in the Registrations inbox → an admin approves (student choice, consequence preview) → enrollment, fee invoice and tuition follow the normal paths. This supersedes the earlier "recognised returning students are auto-enrolled" behaviour throughout this document. Approve is claimed once per request (`processing`), so a double-click cannot enroll or invoice twice.
+
+### Stress, property and security testing (applied)
+- Send is claimed once (`sendClaimedAt`), re-reading held/paid state at claim time; queue work rotates least-recently-attempted first; settle-for-dropped is conditional on the class version; an invoice withdrawn after a create attempt is flagged `qbMayExist` for staff to check in QuickBooks.
+- A fee upgraded from an automatic free-level waiver moves already-active students for that year back to "awaiting fee"; reinstatement keeps the original fee key and school year; a class's start date is locked once anyone is enrolled; flat-priced classes can cancel sessions after invoicing; held fee invoices are released when the student re-enrolls.
+- Test suites added: `functions/test/stress` (seats/billing/toggles/load), `functions/test/property` (pure properties + full-year simulation), `functions/test/security` (callables, rules, public endpoints, money safety).
+- **Open (documented):** student names are client-writable by existing rules (invoice text is sanitised/capped); email lock-out of a victim is possible by anyone who knows the address; a duplicate QuickBooks invoice is possible if a create response is lost and the retry comes days later or after a customer merge.
+

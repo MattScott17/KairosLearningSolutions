@@ -248,6 +248,8 @@ const createBillingEngine = ({
     // recomputed from fresh data inside the write transaction.
     const byFamily = new Map();
     for (const enrollment of candidates) {
+      // Planning reads per enrollment; leave time to actually create invoices.
+      if (deadlineMs !== null && Date.now() > deadlineMs - 90000) break;
       try {
         const cls = await getClassCached(enrollment.classId);
         if (!cls) continue;
@@ -277,7 +279,7 @@ const createBillingEngine = ({
 
         if (enrollment.status === 'dropped' && !dryRun
           && !billing.hasRemainingBillable({ cls, enrollment, billedPeriodKeys, leadDays: settings.invoiceLeadDays })) {
-          await store.markBillingSettled(enrollment.id);
+          await store.markBillingSettled(enrollment.id, { classId: cls.id, classUpdatedAt: cls.updatedAt || null });
         }
         if (lines.length === 0) continue;
 
@@ -361,10 +363,22 @@ const createBillingEngine = ({
   // surfaces) outside that wrapper, so a persistence failure is never
   // mistaken for a failed send. An invoice whose QuickBooks total differs
   // from ours is held — never auto-sent — until staff explicitly resend it.
-  const sendStep = async (invoice, { actor, force = false }) => {
-    if ((invoice.amountMismatch || invoice.feeWaived) && !force) {
-      return { invoice, held: true };
+  const sendStep = async (invoiceIn, { actor, force = false }) => {
+    // Claim first: a stale list, a second worker, or staff clicking while the
+    // queue runs must never email the same invoice twice or send a held one.
+    const claim = await store.claimInvoiceForSend({ invoiceId: invoiceIn.id, force });
+    if (!claim.ok) {
+      return { invoice: claim.invoice || invoiceIn, held: true, reason: claim.reason };
     }
+    let applied = false;
+    try {
+      return await sendClaimed(claim.invoice, { actor }, () => { applied = true; });
+    } finally {
+      if (!applied) await store.releaseInvoiceSend(invoiceIn.id);
+    }
+  };
+
+  const sendClaimed = async (invoice, { actor }, markApplied) => {
     // Created in a different QuickBooks company than the one connected now:
     // its id means something else here, so never act on it.
     if (invoice.quickbooksRealmId) {
@@ -395,14 +409,16 @@ const createBillingEngine = ({
         await quickbooks.sendInvoice(invoice.quickbooksInvoiceId, invoice.familyEmail);
       }
       event = alreadySent ? V.EMAIL_ALREADY_SENT : V.QB_SENT;
-      patch = { payUrl: payUrl || null, lastError: null };
+      patch = { payUrl: payUrl || null, lastError: null, sendClaimedAt: null };
     } catch (error) {
       // An outage or lapsed token is not this invoice's fault and must not
       // use up its send attempts.
       event = isInfrastructureError(error) ? V.SEND_DEFERRED : V.SEND_FAILED;
-      patch = { lastError: errorMessage(error) };
+      patch = { lastError: errorMessage(error), sendClaimedAt: null };
     }
-    return store.applyInvoiceEvent({ invoiceId: invoice.id, event, patch, actor });
+    const result = await store.applyInvoiceEvent({ invoiceId: invoice.id, event, patch, actor });
+    markApplied();
+    return result;
   };
 
   // The request id is tied to the references the body carries: a retry with
@@ -674,8 +690,10 @@ const createBillingEngine = ({
       if (outcome && outcome.action !== 'skipped') summary.reconciled += 1;
     }
 
-    // Oldest first: the longest-waiting invoice is looked at before newer ones.
-    const byAge = (a, b) => (a.createdAt < b.createdAt ? -1 : 1);
+    // Least recently attempted first, so invoices that keep failing rotate
+    // to the back instead of starving the rest.
+    const stamp = (invoice) => invoice.updatedAt || invoice.createdAt || '';
+    const byAge = (a, b) => (stamp(a) < stamp(b) ? -1 : 1);
     const pending = (await store.listInvoicesByStatus(['pending', 'syncing'])).sort(byAge);
     for (const invoice of pending.slice(0, QUEUE_SYNC_LIMIT)) {
       if (outOfTime()) break;

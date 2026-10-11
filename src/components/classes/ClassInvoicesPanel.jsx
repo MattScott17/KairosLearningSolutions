@@ -309,7 +309,23 @@ const ClassInvoicesPanel = ({
       heldMessages.push('The registration fee was waived after this invoice reached QuickBooks, so it is on hold and not emailed. Void it in QuickBooks, or send it anyway.');
     }
 
+    const checkQuickbooks = invoice.kind !== 'tuition' && invoice.status === 'void'
+      && invoice.qbMayExist === true && Boolean(invoice.needsAttention);
+
     const primaryAction = (() => {
+      if (checkQuickbooks) {
+        return (
+          <Button
+            size={btnSize}
+            variant="secondary"
+            disabled={Boolean(busyLabel)}
+            aria-label={`I've checked QuickBooks: ${invoice.familyEmail}`}
+            onClick={() => runRowAction(invoice, 'Saving…', acknowledgeVoidedInvoice, 'Marked as checked.')}
+          >
+            {busyLabel === 'Saving…' ? busyLabel : "I've checked QuickBooks"}
+          </Button>
+        );
+      }
       if (awaitingDecision) {
         return (
           <>

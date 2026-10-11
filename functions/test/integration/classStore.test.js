@@ -410,6 +410,23 @@ if (!EMULATOR) {
     assert.ok(events.some((e) => e.type === 'invoice_retried'));
   });
 
+  test('a registration request can be claimed by only one approver at a time', async () => {
+    const store = makeStore();
+    const email = `${uid('p')}@example.com`;
+    const created = await store.createRegistrationRequest({
+      email, normalizedEmail: email, contactName: 'Pat', contactPhone: '',
+      studentName: 'Sam', normalizedStudentName: 'sam', classIds: ['c1'],
+      reason: 'known_email', raw: {}, ipHash: 'h', honeypotTripped: false
+    });
+    const results = await Promise.allSettled(
+      Array.from({ length: 4 }, () => store.claimRegistrationRequest({ requestId: created.id, actor: 'owner:test' }))
+    );
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    await store.releaseRegistrationRequest({ requestId: created.id });
+    await store.claimRegistrationRequest({ requestId: created.id, actor: 'owner:test' });
+    await store.resolveRegistrationRequest({ requestId: created.id, status: 'approved', actor: 'owner:test' });
+  });
+
   test('registration requests de-duplicate by email and student, and resolve once', async () => {
     const store = makeStore();
     const email = `${uid('p')}@example.com`;

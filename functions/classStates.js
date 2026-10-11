@@ -226,9 +226,10 @@ const explainEnrollmentBilling = ({ cls, enrollment, fee, feeInvoice = null, set
     return { code: 'waitlisted', blocked: true, message: 'On the waitlist — not billed until a seat opens.' };
   }
   if (enrollment.status === 'dropped') {
-    return enrollment.billingSettledAt
-      ? { code: 'dropped_settled', blocked: false, message: 'Dropped — nothing left to bill.' }
-      : { code: 'dropped', blocked: false, message: 'Dropped — sessions up to the drop date are still invoiced when due.' };
+    if (enrollment.billingSettledAt || !enrollment.billingEnabled) {
+      return { code: 'dropped_settled', blocked: false, message: 'Dropped — nothing left to bill.' };
+    }
+    return { code: 'dropped', blocked: false, message: 'Dropped — sessions up to the drop date are still invoiced when due.' };
   }
   if (!settings || !settings.classBillingEnabled) {
     // Informational, not a problem: invoicing is off by design until the
@@ -260,6 +261,14 @@ const explainEnrollmentBilling = ({ cls, enrollment, fee, feeInvoice = null, set
       return { code: 'awaiting_fee', blocked: true, message: 'Waiting on the registration fee — the invoice has been sent.' };
     }
     return { code: 'fee_queued', blocked: true, message: 'The registration fee invoice is queued to be sent.' };
+  }
+  if (feeState !== 'paid' && feeState !== 'waived') {
+    // Enrolled, but tuition is not billed until the year's fee is settled.
+    return {
+      code: 'fee_not_settled',
+      blocked: true,
+      message: 'Tuition is not billed until the registration fee is paid or waived.'
+    };
   }
   const feeText = feeState === 'waived' ? 'Registration fee waived' : 'Registration fee paid';
   const sentence = describeBilling(cls.pricing, cls.billing);
