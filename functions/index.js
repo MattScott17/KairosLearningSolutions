@@ -408,7 +408,9 @@ const sanitizeRateLimitKey = (key) => String(key || 'unknown').replace(/[^a-zA-Z
 // signal if one was ever tweaked (e.g. to allow a "+" alias) while the
 // other five silently diverged.
 // "/" is excluded: addresses become Firestore document ids.
-const isValidEmailFormat = (email) => /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email);
+const isValidEmailFormat = (email) => /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email)
+  // Addresses become Firestore document ids, which cannot look like "__x__".
+  && !/^__.*__@/.test(email);
 
 // Same duplication, for the 4-digit PIN format check.
 const isValidPinFormat = (pin) => /^\d{4}$/.test(pin);
@@ -6074,7 +6076,11 @@ const prepareClassValue = async (input) => {
 
   let instructorName = null;
   if (result.value.instructorId) {
-    const snap = await db.collection(USERS_COLLECTION).doc(result.value.instructorId).get();
+    const instructorRef = /^[^/]{1,200}$/.test(result.value.instructorId) && !/^__.*__$/.test(result.value.instructorId)
+      && result.value.instructorId !== '.' && result.value.instructorId !== '..'
+      ? db.collection(USERS_COLLECTION).doc(result.value.instructorId)
+      : null;
+    const snap = instructorRef ? await instructorRef.get() : { exists: false };
     const user = snap.exists ? snap.data() : null;
     if (!user || !user.isActive || !user.isTutor) {
       throw new HttpsError('invalid-argument', 'Choose an instructor from the list.', {
@@ -6450,7 +6456,7 @@ exports.promoteWaitlistedEnrollment = classCallable(async (request) => {
   return { dryRun: true, hasSeat, consequence };
 });
 exports.activateEnrollmentOverride = classCallable((request) => applyOwnerEnrollmentEvent(request, ENROLLMENT_EVENT.OVERRIDE_ACTIVATE, {
-  reason: String(((request.data || {}).reason) || '').trim()
+  reason: String(((request.data || {}).reason) || '').trim().slice(0, 500)
 }));
 exports.setEnrollmentBilling = classCallable(async (request) => {
   const enabling = (request.data || {}).enabled === true;
@@ -6522,7 +6528,7 @@ exports.waiveRegistrationFee = classCallable(async (request) => {
     studentId: enrollment.studentId,
     familyEmail: enrollment.familyEmail,
     schoolYear,
-    reason: String(data.reason || '').trim(),
+    reason: String(data.reason || '').trim().slice(0, 500),
     actor
   });
   return { activated: result.activated };
@@ -6604,9 +6610,9 @@ exports.listClassAuditEvents = classCallable(async (request) => {
   await requireClassOwner(request);
   const data = request.data || {};
   const events = await classStore.listAuditEvents({
-    enrollmentId: data.enrollmentId ? String(data.enrollmentId) : null,
-    invoiceId: data.invoiceId ? String(data.invoiceId) : null,
-    classId: data.classId ? String(data.classId) : null,
+    enrollmentId: data.enrollmentId ? requiredId(data.enrollmentId, 'enrollmentId') : null,
+    invoiceId: data.invoiceId ? requiredId(data.invoiceId, 'invoiceId') : null,
+    classId: data.classId ? requiredId(data.classId, 'classId') : null,
     limit: 100
   });
   return { events: events.map(classViews.auditView) };
@@ -6939,39 +6945,46 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   }
 
   if (action === 'approve') {
-    let student;
-    if (data.studentId) {
-      student = await getActiveStudent(data.studentId);
-    } else {
-      if (data.createNew !== true && (await sameNameStudents()).length > 0) {
-        throw new HttpsError('failed-precondition', `A student named ${item.studentName} is already on file. Choose that student, or confirm creating a separate record.`);
+    await classStore.claimRegistrationRequest({ requestId, actor });
+    try {
+      let student;
+      if (data.studentId) {
+        student = await getActiveStudent(data.studentId);
+      } else {
+        if (data.createNew !== true && (await sameNameStudents()).length > 0) {
+          throw new HttpsError('failed-precondition', `A student named ${item.studentName} is already on file. Choose that student, or confirm creating a separate record.`);
+        }
+        const created = await findOrCreateStudentForLead({
+          studentName: item.studentName, ownerId: owner.id, neverMerge: true
+        });
+        student = await getActiveStudent(created.studentId);
       }
-      const created = await findOrCreateStudentForLead({
-        studentName: item.studentName, ownerId: owner.id, neverMerge: true
-      });
-      student = await getActiveStudent(created.studentId);
+      const outcomes = [];
+      for (const classId of item.classIds || []) {
+        const result = await enrollStudentForOwner({
+          classId,
+          student,
+          familyEmail: item.email,
+          contactName: item.contactName,
+          contactPhone: item.contactPhone,
+          dryRun: false,
+          actor,
+          // Enroll in every class first, then invoice once, so the fee level
+          // reflects all of them.
+          reconcile: false
+        });
+        outcomes.push({ classId, outcome: result.outcome, enrollmentId: result.enrollment && result.enrollment.id });
+      }
+      for (const entry of outcomes) {
+        if (entry.enrollmentId && entry.outcome !== 'existing') await reconcileBestEffort(entry.enrollmentId, actor);
+      }
+      await classStore.resolveRegistrationRequest({ requestId, status: 'approved', actor, resultRef: `student:${student.id}` });
+      return { status: 'approved', outcomes };
+    } catch (error) {
+      // Nothing was approved: put the request back so staff can try again.
+      await classStore.releaseRegistrationRequest({ requestId }).catch(() => {});
+      throw error;
     }
-    const outcomes = [];
-    for (const classId of item.classIds || []) {
-      const result = await enrollStudentForOwner({
-        classId,
-        student,
-        familyEmail: item.email,
-        contactName: item.contactName,
-        contactPhone: item.contactPhone,
-        dryRun: false,
-        actor,
-        // Enroll in every class first, then invoice once, so the fee level
-        // reflects all of them.
-        reconcile: false
-      });
-      outcomes.push({ classId, outcome: result.outcome, enrollmentId: result.enrollment && result.enrollment.id });
-    }
-    for (const entry of outcomes) {
-      if (entry.enrollmentId && entry.outcome !== 'existing') await reconcileBestEffort(entry.enrollmentId, actor);
-    }
-    await classStore.resolveRegistrationRequest({ requestId, status: 'approved', actor, resultRef: `student:${student.id}` });
-    return { status: 'approved', outcomes };
   }
 
   throw new HttpsError('invalid-argument', 'Choose approve, convert or dismiss.');

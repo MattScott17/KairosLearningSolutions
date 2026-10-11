@@ -1207,12 +1207,35 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
   const getRegistrationRequest = async (requestId) => withId(await col('requests').doc(requestId).get());
 
+  // Approving has side effects (student, enrollments, invoices), so the
+  // request is claimed first: a double-click or second tab gets a conflict
+  // instead of running the whole thing twice.
+  const claimRegistrationRequest = async ({ requestId, actor }) => {
+    const ref = col('requests').doc(requestId);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new StoreError('not_found', 'Registration request not found.');
+      if (snap.data().status !== 'new') {
+        throw new StoreError('conflict', 'This registration request was already handled.');
+      }
+      tx.update(ref, { status: 'processing', claimedAt: clock(), claimedBy: actor });
+    });
+  };
+
+  const releaseRegistrationRequest = async ({ requestId }) => {
+    const ref = col('requests').doc(requestId);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (snap.exists && snap.data().status === 'processing') tx.update(ref, { status: 'new', claimedAt: null });
+    });
+  };
+
   const resolveRegistrationRequest = async ({ requestId, status, actor, resultRef = null }) => {
     const ref = col('requests').doc(requestId);
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new StoreError('not_found', 'Registration request not found.');
-      if (snap.data().status !== 'new') {
+      if (snap.data().status !== 'new' && snap.data().status !== 'processing') {
         throw new StoreError('conflict', 'This registration request was already handled.');
       }
       tx.update(ref, { status, resolvedAt: clock(), resolvedBy: actor, resultRef });
@@ -1296,6 +1319,8 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     createRegistrationRequest,
     listRegistrationRequests,
     getRegistrationRequest,
+    claimRegistrationRequest,
+    releaseRegistrationRequest,
     resolveRegistrationRequest,
     listUnnotified,
     markNotified,
