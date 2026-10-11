@@ -677,3 +677,10 @@ The implementation follows the plan; these are the places it was refined by revi
 - **Resend** tells staff when nothing was emailed (held, deferred or rejected) instead of reporting success.
 - Quickbooks-disconnected state is shown as its own state (not ON/OFF); roster actions keep keyboard focus; dropping/un-cancelling re-open settled dropped enrollments correctly; claim-time supersede honours a live claim; removed fee levels are checked against archived classes too.
 
+### Round 6 — independent reviews (applied)
+- One shared `effectiveFeeState` (classBilling.js) is used by enroll, promote, billing toggles and the promote preview: a fee the system auto-waived for a free class never settles a class that charges one.
+- A family with no name on file is known to QuickBooks by their email, instead of leaving the invoice permanently stuck.
+- Registration inbox is ordered newest-first (index `registrationRequests(status, createdAt)`); queue work is oldest-first; payment refresh has a deadline.
+- Roster: a second action while one is running is refused with a message (never silently discarded); a fee waiver's reason is recorded on every covered enrollment's History; Send/Resend copy and retry feedback are truthful.
+- **Accepted (documented, staff-recoverable):** a still-unsent fee invoice is raised when a higher-level class is added but is not lowered if that class is later dropped — staff void/re-issue or waive.
+

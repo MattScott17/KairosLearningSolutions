@@ -673,14 +673,16 @@ const createBillingEngine = ({
       if (outcome && outcome.action !== 'skipped') summary.reconciled += 1;
     }
 
-    const pending = await store.listInvoicesByStatus(['pending', 'syncing']);
+    // Oldest first, so an invoice that keeps failing cannot starve the rest.
+    const byAge = (a, b) => (a.createdAt < b.createdAt ? -1 : 1);
+    const pending = (await store.listInvoicesByStatus(['pending', 'syncing'])).sort(byAge);
     for (const invoice of pending.slice(0, QUEUE_SYNC_LIMIT)) {
       if (outOfTime()) break;
       const outcome = await attempt('sync', invoice.id, () => syncInvoice(invoice.id, { actor }));
       if (outcome && !outcome.skipped) summary.synced += 1;
     }
 
-    const created = await store.listInvoicesByStatus(['created']);
+    const created = (await store.listInvoicesByStatus(['created'])).sort(byAge);
     const cutoff = Date.parse(clock()) - CREATED_RESEND_AFTER_MS;
     // Filter first: held or too-recent invoices must not use up the slots.
     const resendable = created.filter((invoice) => (

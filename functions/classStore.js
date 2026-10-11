@@ -327,9 +327,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
       // A fee the system waived only because the class's level was free is
       // not a settled fee for a class that charges one.
-      const feeState = feeSnap && feeSnap.exists
-        && !(feeSnap.data().status === 'waived' && feeSnap.data().automatic === true)
-        ? feeSnap.data().status : 'none';
+      const feeState = billing.effectiveFeeState(feeSnap && feeSnap.exists ? feeSnap.data() : null);
       const seatsTaken = cls.seatsTaken || 0;
       const waitlistCount = cls.waitlistCount || 0;
       const seatAvailable = cls.capacity === null || cls.capacity === undefined || seatsTaken < cls.capacity;
@@ -437,7 +435,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       const cls = classSnap.data();
       const feeRef = enrollment.registrationFeeKey ? col('fees').doc(enrollment.registrationFeeKey) : null;
       const feeSnap = feeRef ? await tx.get(feeRef) : null;
-      const feeState = feeSnap && feeSnap.exists ? feeSnap.data().status : 'none';
+      const feeState = billing.effectiveFeeState(feeSnap && feeSnap.exists ? feeSnap.data() : null);
       const feeInvoiceRef = feeSnap && feeSnap.exists && feeSnap.data().invoiceId
         ? col('invoices').doc(feeSnap.data().invoiceId)
         : null;
@@ -1194,7 +1192,8 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
   };
 
   const listRegistrationRequests = async ({ status = 'new' } = {}) => {
-    const snap = await col('requests').where('status', '==', status).limit(LIST_LIMIT).get();
+    // Newest first, so a flood of old requests never hides recent ones.
+    const snap = await col('requests').where('status', '==', status).orderBy('createdAt', 'desc').limit(LIST_LIMIT).get();
     return snap.docs.map(withId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   };
 

@@ -393,6 +393,14 @@ const resolveFeeTier = (cls, settings) => {
 
 // ----------------------------------------------------- QuickBooks payload ---
 
+// What a fee record means for a NEW enrollment: a fee the system waived only
+// because a class's level was free does not settle a class that charges one.
+const effectiveFeeState = (fee) => {
+  if (!fee) return 'none';
+  if (fee.status === 'waived' && fee.automatic === true) return 'none';
+  return fee.status;
+};
+
 const REQUEST_ID_MAX = 50;
 
 const buildRequestId = (invoiceId, generation = 0) => {
@@ -733,6 +741,7 @@ module.exports = {
   REGISTRATION_PERIOD_KEY,
   MAX_CLASS_SPAN_DAYS,
   BillingDataError,
+  effectiveFeeState,
   isDateString,
   addDays,
   getSchoolYearKey,

@@ -5974,13 +5974,12 @@ const getTodayStr = (timezone) => DateTime.now().setZone(timezone).toISODate();
 const ensureClassFamilyCustomer = async (email) => {
   const snap = await getFamilyRef(email).get();
   const family = snap.exists ? snap.data() : {};
-  if (!family.contactName && !family.quickbooksCustomerId) {
-    // A data problem on this one family, not an outage: the invoice is held
-    // for staff instead of being retried.
-    throw new classBilling.BillingDataError('This family has no contact name on file, so QuickBooks cannot create a customer.');
-  }
   try {
-    return await ensureQuickbooksCustomerForFamily(normalizeFamilyEmail(email), family.contactName || '', family.contactPhone || '');
+    // A family with no name on file (enrolled while invoicing was off) is
+    // known to QuickBooks by their email address rather than left stuck.
+    return await ensureQuickbooksCustomerForFamily(
+      normalizeFamilyEmail(email), family.contactName || normalizeFamilyEmail(email), family.contactPhone || ''
+    );
   } catch (error) {
     if (error instanceof QuickbooksError) throw error;
     // Say what kind of failure this was, so the billing engine can retry an
@@ -6429,7 +6428,7 @@ exports.promoteWaitlistedEnrollment = classCallable(async (request) => {
   if (!cls) throw new HttpsError('not-found', 'Class not found.');
   const { billing } = await loadClassSettings();
   const fee = enrollment.registrationFeeKey ? await classStore.getFee(enrollment.registrationFeeKey) : null;
-  const feeState = fee ? fee.status : 'none';
+  const feeState = classBilling.effectiveFeeState(fee);
   const hasSeat = cls.capacity === null || cls.capacity === undefined || (cls.seatsTaken || 0) < cls.capacity;
   const consequence = hasSeat
     ? classViews.consequenceView({
@@ -6587,7 +6586,7 @@ exports.resendClassInvoice = classCallable(async (request) => {
 
 exports.refreshClassInvoiceStatuses = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
-  const summary = await buildClassBillingEngine().syncPayments({ actor });
+  const summary = await buildClassBillingEngine().syncPayments({ actor, deadlineMs: Date.now() + 90 * 1000 });
   return { summary };
 }, { timeoutSeconds: 120 });
 

@@ -442,6 +442,27 @@ if (!EMULATOR) {
     assert.equal((await store.getInvoice(fee.invoiceId)).lines[0].amountCents, 7500);
   });
 
+  test('promoting a waitlisted student after a free class waived the fee still invoices the fee', async () => {
+    const { store, engine } = await setup();
+    const free = await store.createClass({ value: makeClassValue({ name: 'Free', registrationFeeTier: 'free' }), actor: 'owner:test' });
+    const full = await store.createClass({ value: makeClassValue({ name: 'Paid', capacity: 1 }), actor: 'owner:test' });
+    const studentId = uid('stu');
+    const familyEmail = `${uid('fam')}@example.com`;
+    const a = await enroll(store, free.id, studentId, { familyEmail });
+    await engine.reconcileEnrollmentBilling(a.enrollment.id);
+    await enroll(store, full.id, uid('other'));
+    const waitlisted = await enroll(store, full.id, studentId, { familyEmail });
+    assert.equal(waitlisted.enrollment.status, 'waitlisted');
+    const other = (await store.listEnrollmentsForClass(full.id)).find((e) => e.status === 'active' || e.status === 'pending_payment');
+    await store.applyEnrollmentEvent({ enrollmentId: other.id, event: E.DROP, actor: 'o', todayStr: '2026-10-13' });
+    const promoted = await store.applyEnrollmentEvent({
+      enrollmentId: waitlisted.enrollment.id, event: E.PROMOTE, actor: 'o', todayStr: '2026-10-13'
+    });
+    assert.equal(promoted.status, 'pending_payment');
+    const outcome = await engine.reconcileEnrollmentBilling(waitlisted.enrollment.id);
+    assert.equal(outcome.action, 'fee_invoiced');
+  });
+
   test('the fee level does not depend on which class reconciles first', async () => {
     for (const order of [['a', 'b'], ['b', 'a']]) {
       const { store, qb, engine } = await setup();
