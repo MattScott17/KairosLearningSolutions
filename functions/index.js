@@ -410,7 +410,7 @@ const sanitizeRateLimitKey = (key) => String(key || 'unknown').replace(/[^a-zA-Z
 // "/" is excluded: addresses become Firestore document ids.
 const isValidEmailFormat = (email) => /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email)
   // Addresses become Firestore document ids, which cannot look like "__x__".
-  && !/^__.*__@/.test(email);
+  && !/^__.*__@/.test(email) && !/^__.*__$/.test(email);
 
 // Same duplication, for the 4-digit PIN format check.
 const isValidPinFormat = (pin) => /^\d{4}$/.test(pin);
@@ -4507,7 +4507,11 @@ const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId, ne
   // `${firstName} ${lastName}` template would produce.
   const fullName = lastName ? `${firstName} ${lastName}`.trim() : firstName;
   // A "/" would split the document path.
-  const baseSlug = fullName.toLowerCase().replace(/\s+/g, '-').replace(/\//g, '-');
+  let baseSlug = fullName.toLowerCase().replace(/\s+/g, '-').replace(/\//g, '-');
+  // Ids of the form "__x__" (and "." / "..") are reserved by Firestore.
+  if (/^__.*__$/.test(baseSlug) || baseSlug === '.' || baseSlug === '..') {
+    baseSlug = `student-${baseSlug.replace(/^[_.]+|[_.]+$/g, '') || 'x'}`;
+  }
 
   return db.runTransaction(async (transaction) => {
     for (let suffix = 0; suffix < MAX_STUDENT_SLUG_ATTEMPTS; suffix += 1) {
