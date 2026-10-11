@@ -2,6 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { format, addDays } from 'date-fns';
 import { ADMIN_SECTIONS } from './adminSections';
 
+const srOnlyStyle = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap'
+};
+
 const fade = (side) => ({
   position: 'absolute',
   top: 0,
@@ -108,16 +117,19 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
               >
                 {section.label}
                 {badges[section.id] > 0 && (
-                  <span
-                    aria-label={`${badges[section.id]} waiting`}
-                    style={{
-                      fontSize: '12px', fontWeight: 700, padding: '1px 8px', borderRadius: '999px',
-                      backgroundColor: active ? 'rgba(255,255,255,0.25)' : '#e5e7eb',
-                      color: active ? 'white' : '#374151'
-                    }}
-                  >
-                    {badges[section.id]}
-                  </span>
+                  <>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        fontSize: '12px', fontWeight: 700, padding: '1px 8px', borderRadius: '999px',
+                        backgroundColor: active ? 'rgba(255,255,255,0.25)' : '#e5e7eb',
+                        color: active ? 'white' : '#374151'
+                      }}
+                    >
+                      {badges[section.id]}
+                    </span>
+                    <span style={srOnlyStyle}>{` ${badges[section.id]} waiting`}</span>
+                  </>
                 )}
               </button>
             );

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { enterPin } from './helpers.js';
 import { OWNER_PIN } from '../global-setup.js';
 
@@ -30,6 +31,21 @@ const seedStudent = async (id, name) => {
   });
   if (!response.ok && response.status !== 409) {
     throw new Error(`Could not seed student ${id}: ${response.status}`);
+  }
+};
+
+const seedDocument = async (collection, fields, documentId = '') => {
+  const suffix = documentId ? `?documentId=${encodeURIComponent(documentId)}` : '';
+  const toValue = (value) => (typeof value === 'boolean' ? { booleanValue: value } : { stringValue: String(value) });
+  const response = await fetch(`${FIRESTORE_REST}/${collection}${suffix}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+    body: JSON.stringify({
+      fields: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, toValue(value)]))
+    })
+  });
+  if (!response.ok && response.status !== 409) {
+    throw new Error(`Could not seed ${collection}: ${response.status}`);
   }
 };
 
@@ -184,4 +200,98 @@ test('submitting with nothing chosen keeps the visitor on the form with a clear 
   await expect(visitor.getByRole('heading', { name: 'Register for a class' })).toBeVisible();
   await expect(visitor.getByText('Choose at least one class to continue.')).toBeVisible();
   await expect(visitor.getByRole('button', { name: 'Submit registration' })).toBeDisabled();
+});
+
+test('a recognised returning student is enrolled straight away and shows as registered online', async ({ browser, page }) => {
+  test.setTimeout(120_000);
+  const stamp = Date.now();
+  const studentId = `e2e-known-${stamp}`;
+  const studentName = `Kai Known${stamp % 1000}`;
+  const email = `known-${stamp}@example.com`;
+  await seedStudent(studentId, studentName);
+  await seedDocument('families', { contactName: 'Pat Known' }, email);
+  await seedDocument('leads', {
+    contactEmail: email, studentName, linkedStudentId: studentId, contactName: 'Pat Known', status: 'new'
+  });
+
+  await openClasses(page);
+  const name = `E2E Known Class ${stamp}`;
+  await createClass(page, { name });
+
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto('/register');
+  await visitor.getByRole('checkbox', { name: new RegExp(name) }).check();
+  await visitor.getByLabel('Your full name *').fill('Pat Known');
+  await visitor.getByLabel('Email *').fill(email);
+  await visitor.getByLabel("Student's full name *").fill(studentName.toUpperCase());
+  await visitor.getByRole('button', { name: 'Submit registration' }).click();
+  // The visitor sees exactly the same confirmation as anyone else.
+  await expect(visitor.getByRole('heading', { name: 'Registration received' })).toBeVisible();
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Admin Panel' }).click();
+  await page.getByRole('button', { name: /^Classes/ }).click();
+  await page.locator('div', { hasText: name }).getByRole('button', { name: 'Roster' }).first().click();
+  const roster = page.getByRole('dialog').first();
+  await expect(roster.getByText(studentName)).toBeVisible();
+  await expect(roster.getByText('Registered online')).toBeVisible();
+  await shot(page, '13-roster-registered-online');
+});
+
+test('an unknown email can only be converted to a lead or dismissed, never approved', async ({ browser, page }) => {
+  test.setTimeout(120_000);
+  await openClasses(page);
+  const name = `E2E Inbox Class ${Date.now()}`;
+  await createClass(page, { name });
+
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto('/register');
+  await visitor.getByRole('checkbox', { name: new RegExp(name) }).check();
+  await visitor.getByLabel('Your full name *').fill('Pat Unknown');
+  await visitor.getByLabel('Email *').fill(`unknown-${Date.now()}@example.com`);
+  await visitor.getByLabel("Student's full name *").fill('Una Unknown');
+  await visitor.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(visitor.getByRole('heading', { name: 'Registration received' })).toBeVisible();
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Admin Panel' }).click();
+  await page.getByRole('button', { name: /^Classes/ }).click();
+  await page.getByRole('tab', { name: /Registrations/ }).click();
+  await expect(page.getByRole('button', { name: "Convert Una Unknown's request to a lead" })).toBeVisible();
+  await expect(page.getByRole('button', { name: "Dismiss Una Unknown's request" })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve and enroll Una Unknown' })).toHaveCount(0);
+});
+
+test('the public registration page has no serious accessibility violations', async ({ browser }) => {
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto('/register');
+  await expect(visitor.getByRole('heading', { name: 'Register for a class' })).toBeVisible();
+  const results = await new AxeBuilder({ page: visitor }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  const serious = results.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact));
+  expect(serious.map((violation) => `${violation.id}: ${violation.nodes.length} node(s)`)).toEqual([]);
+});
+
+test('the Classes admin screens have no serious accessibility violations and fit a phone', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({ viewport: { width: 375, height: 800 } });
+  const page = await context.newPage();
+  await page.goto('/');
+  await enterPin(page, OWNER_PIN);
+  // On a phone the admin entry is in the bottom navigation bar.
+  await expect(page.getByRole('heading', { name: 'Clock In' })).toBeVisible();
+  await page.getByRole('button', { name: 'Admin', exact: true }).last().click();
+  await page.getByRole('button', { name: /^Classes/ }).click();
+  await expect(page.getByRole('heading', { name: 'Class Management' })).toBeVisible();
+
+  for (const tab of ['Classes', 'Registrations', 'Invoices']) {
+    await page.getByRole('tab', { name: new RegExp(tab) }).click();
+    const results = await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa']).analyze();
+    const serious = results.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact));
+    expect(serious.map((violation) => (
+      `${tab} ${violation.id}: ${violation.nodes.slice(0, 3).map((node) => node.target.join(' ')).join(' | ')} — ${violation.nodes[0].failureSummary}`
+    ))).toEqual([]);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `${tab} tab overflows horizontally at 375px`).toBeLessThanOrEqual(0);
+  }
+  await shot(page, '14-admin-mobile');
 });

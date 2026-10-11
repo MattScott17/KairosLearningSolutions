@@ -23,7 +23,9 @@ const FilterChips = ({ options, value, onChange, label }) => {
               fontWeight: 500,
               cursor: 'pointer',
               backgroundColor: selected ? '#4e6b35' : '#f3f4f6',
-              color: selected ? 'white' : '#6b7280',
+              // #4b5563 on #f3f4f6 is 7.5:1 (the previous #6b7280 was 4.4:1,
+              // just under the WCAG AA 4.5:1 minimum for 13px text).
+              color: selected ? 'white' : '#4b5563',
               textTransform: 'capitalize'
             }}
           >

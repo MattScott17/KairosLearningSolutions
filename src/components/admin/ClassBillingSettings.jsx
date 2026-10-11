@@ -35,7 +35,7 @@ const nextLevelId = (rows) => {
   return `level-${n}`;
 };
 
-const ClassBillingSettings = ({ user, onError, onSuccess }) => {
+const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange }) => {
   const confirm = useConfirm();
   const { touch, btnSize } = useAdminLayout();
   const [config, setConfig] = useState(null);
@@ -47,6 +47,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
   const [leadDays, setLeadDays] = useState('0');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [monthError, setMonthError] = useState('');
   const [switching, setSwitching] = useState(false);
 
   const applyConfig = useCallback((next) => {
@@ -80,6 +81,14 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
       || String(leadDays) !== String(config.invoiceLeadDays ?? 0);
   }, [config, tiers, defaultTier, startMonth, leadDays]);
 
+  useEffect(() => {
+    if (onDirtyChange) onDirtyChange(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => () => {
+    if (onDirtyChange) onDirtyChange(false);
+  }, [onDirtyChange]);
+
   const updateTier = (id, patch) => {
     setTiers((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   };
@@ -97,6 +106,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
   const handleSave = async (e) => {
     e.preventDefault();
     setSaveError('');
+    setMonthError('');
     if (tiers.some((row) => !row.label.trim() || !row.amount.trim())) {
       setSaveError('Give every fee level a name and an amount, or remove the empty ones.');
       return;
@@ -105,6 +115,11 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
       setSaveError('Days before each class must be a whole number from 0 to 14.');
       return;
     }
+    const onlyMonthChanged = config
+      && JSON.stringify(tiers) === JSON.stringify(tiersFromConfig(config))
+      && defaultTier === (config.defaultRegistrationFeeTier || '')
+      && String(leadDays) === String(config.invoiceLeadDays ?? 0)
+      && String(startMonth) !== String(config.schoolYearStartMonth);
     setSaving(true);
     try {
       await updateSettings({
@@ -117,7 +132,12 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
       await load();
     } catch (err) {
       console.error('Failed to save class billing settings:', err);
-      setSaveError(getCallableErrorInfo(err).message);
+      const message = getCallableErrorInfo(err).message;
+      if (onlyMonthChanged) {
+        setMonthError(message);
+      } else {
+        setSaveError(message);
+      }
     } finally {
       setSaving(false);
     }
@@ -127,7 +147,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
     const ok = enabled
       ? await confirm({
         title: 'Turn on invoicing?',
-        message: 'Real invoices will be created in your QuickBooks company and emailed to families. Nothing is charged by this app — families pay through QuickBooks. You can turn this off at any time; invoices already created are not removed.',
+        message: 'Real invoices will be created in QuickBooks and emailed to families. Nothing is charged by this app — families pay through QuickBooks. You can turn this off at any time; invoices already created are not removed.',
         confirmLabel: 'Turn on invoicing'
       })
       : await confirm({
@@ -151,6 +171,11 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
 
   const invoicingOn = Boolean(config?.classBillingEnabled);
   const qbConnected = Boolean(config?.quickbooksConnected);
+  const tiersConfigured = Boolean(config?.tiersConfigured);
+  let invoicingBlockedReason = '';
+  if (!qbConnected) invoicingBlockedReason = 'Connect QuickBooks above before turning on invoicing.';
+  else if (isDirty) invoicingBlockedReason = 'Save your changes first.';
+  else if (!tiersConfigured) invoicingBlockedReason = 'Save your fee levels first — invoicing can’t be turned on until you do.';
   const rowTarget = touch ? '44px' : '36px';
 
   return (
@@ -168,6 +193,11 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
         {config && (
           <>
             <form onSubmit={handleSave} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {!tiersConfigured && (
+                <Notice tone="info">
+                  These are suggested fee levels. Save them to confirm — invoicing can&apos;t be turned on until you do.
+                </Notice>
+              )}
               <fieldset style={{ border: 'none', margin: 0, padding: 0, minWidth: 0 }}>
                 <legend style={{ ...fieldLabelStyle, padding: 0 }}>Registration fee levels</legend>
                 <p style={{ ...helpTextStyle, marginTop: 0, marginBottom: '10px' }}>
@@ -256,8 +286,9 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
                 <select
                   id="class-school-year-month"
                   value={startMonth}
-                  onChange={(e) => setStartMonth(e.target.value)}
-                  aria-describedby="class-school-year-help"
+                  onChange={(e) => { setStartMonth(e.target.value); setMonthError(''); }}
+                  aria-describedby={monthError ? 'class-school-year-help class-school-year-error' : 'class-school-year-help'}
+                  aria-invalid={monthError ? 'true' : undefined}
                   style={inputStyle}
                 >
                   {MONTHS.map((name, index) => (
@@ -267,6 +298,11 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
                 <p id="class-school-year-help" style={helpTextStyle}>
                   {schoolYearLine(startMonth)} The registration fee is charged once per school year.
                 </p>
+                {monthError && (
+                  <p id="class-school-year-error" role="alert" style={{ margin: '4px 0 0', fontSize: '13px', color: '#b91c1c' }}>
+                    {monthError}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -291,8 +327,8 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
               {saveError && <Notice tone="error" onDismiss={() => setSaveError('')}>{saveError}</Notice>}
 
               <div>
-                <Button type="submit" size={btnSize} disabled={saving || !isDirty}>
-                  {saving ? 'Saving…' : 'Save class settings'}
+                <Button type="submit" size={btnSize} disabled={saving || (!isDirty && tiersConfigured)}>
+                  {saving ? 'Saving…' : tiersConfigured ? 'Save class settings' : 'Save fee levels'}
                 </Button>
               </div>
             </form>
@@ -311,14 +347,14 @@ const ClassBillingSettings = ({ user, onError, onSuccess }) => {
                   <Button
                     size={btnSize}
                     onClick={() => setInvoicing(true)}
-                    disabled={switching || !qbConnected}
-                    aria-describedby={!qbConnected ? 'class-invoicing-reason' : undefined}
+                    disabled={switching || Boolean(invoicingBlockedReason)}
+                    aria-describedby={invoicingBlockedReason ? 'class-invoicing-reason' : undefined}
                   >
                     {switching ? 'Working…' : 'Turn on invoicing…'}
                   </Button>
-                  {!qbConnected && (
+                  {invoicingBlockedReason && (
                     <p id="class-invoicing-reason" style={helpTextStyle}>
-                      Connect QuickBooks above before turning on invoicing.
+                      {invoicingBlockedReason}
                     </p>
                   )}
                 </>

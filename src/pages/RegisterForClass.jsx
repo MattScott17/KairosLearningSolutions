@@ -60,6 +60,17 @@ const classCardStyle = (selected, disabled) => ({
   opacity: disabled ? 0.6 : 1
 });
 
+// Honor the visitor's reduced-motion preference for programmatic scrolling.
+const scrollBehavior = () => (
+  typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? 'auto'
+    : 'smooth'
+);
+
+// The only server messages that are written for the visitor.
+const VISITOR_SAFE_CODES = ['invalid-argument', 'resource-exhausted'];
+const GENERIC_SUBMIT_ERROR = 'We couldn’t submit your registration. Please check your connection and try again, or call the office.';
+
 const firstWord = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 
 const emptyFieldErrors = {};
@@ -81,9 +92,13 @@ const RegisterForClass = () => {
 
   const [fieldErrors, setFieldErrors] = useState(emptyFieldErrors);
   const [error, setError] = useState('');
+  const [errorShowsContact, setErrorShowsContact] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(null); // { parentFirst, student }
   const errorRef = useRef(null);
+  const successHeadingRef = useRef(null);
+  const barRef = useRef(null);
+  const focusFirstClassRef = useRef(false);
 
   const loadClasses = useCallback(async () => {
     setLoading(true);
@@ -120,9 +135,41 @@ const RegisterForClass = () => {
 
   useEffect(() => {
     if (error && errorRef.current) {
-      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      errorRef.current.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
     }
   }, [error]);
+
+  // After the success card appears focus its heading; after "Register another
+  // student" return focus to the first class.
+  useEffect(() => {
+    if (submitted) {
+      if (successHeadingRef.current) successHeadingRef.current.focus({ preventScroll: true });
+    } else if (focusFirstClassRef.current) {
+      focusFirstClassRef.current = false;
+      const first = document.getElementById('reg-class-0');
+      if (first) first.focus({ preventScroll: true });
+    }
+  }, [submitted]);
+
+  // Keep focused fields from hiding under the sticky submit bar.
+  const barShown = small && !loading && !submitted && !loadStatus && classes.length > 0;
+  useEffect(() => {
+    if (!barShown) return undefined;
+    const root = document.documentElement;
+    const apply = () => {
+      if (barRef.current) root.style.scrollPaddingBottom = `${barRef.current.offsetHeight}px`;
+    };
+    apply();
+    let observer = null;
+    if (typeof ResizeObserver !== 'undefined' && barRef.current) {
+      observer = new ResizeObserver(apply);
+      observer.observe(barRef.current);
+    }
+    return () => {
+      if (observer) observer.disconnect();
+      root.style.scrollPaddingBottom = '';
+    };
+  }, [barShown]);
 
   const clearFieldError = (key) => setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
 
@@ -137,7 +184,7 @@ const RegisterForClass = () => {
     const hit = order.find(([key]) => errs[key]);
     const el = hit ? document.getElementById(hit[1]) : null;
     if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
       el.focus({ preventScroll: true });
     }
   };
@@ -162,6 +209,7 @@ const RegisterForClass = () => {
     if (!studentName.trim()) errs.studentName = 'Enter the student’s name.';
     if (Object.keys(errs).length) {
       setFieldErrors(errs);
+      setErrorShowsContact(false);
       setError('Please check the highlighted fields and try again.');
       focusFirstInvalid(errs);
       return;
@@ -169,6 +217,7 @@ const RegisterForClass = () => {
 
     setFieldErrors(emptyFieldErrors);
     setError('');
+    setErrorShowsContact(false);
     setSubmitting(true);
     try {
       await submitRegistration({
@@ -190,10 +239,15 @@ const RegisterForClass = () => {
       });
       if (Object.keys(serverFields).length) {
         setFieldErrors(serverFields);
-        setError(info.message);
+        setErrorShowsContact(false);
+        setError(VISITOR_SAFE_CODES.includes(info.code) ? info.message : 'Please check the highlighted fields and try again.');
         focusFirstInvalid(serverFields);
+      } else if (VISITOR_SAFE_CODES.includes(info.code)) {
+        setErrorShowsContact(false);
+        setError(info.message);
       } else {
-        setError(`Your registration was not submitted. ${info.message}`);
+        setErrorShowsContact(true);
+        setError(GENERIC_SUBMIT_ERROR);
       }
     } finally {
       setSubmitting(false);
@@ -206,6 +260,8 @@ const RegisterForClass = () => {
     setWebsite('');
     setFieldErrors(emptyFieldErrors);
     setError('');
+    setErrorShowsContact(false);
+    focusFirstClassRef.current = true;
     setSubmitted(null);
     window.scrollTo({ top: 0 });
   };
@@ -237,13 +293,12 @@ const RegisterForClass = () => {
       <PublicShell>
         <div role="status" style={{ textAlign: 'center' }}>
           <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#f0f5ec', color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
-          <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND }}>Registration received</h1>
-          <p style={{ fontSize: '15px', color: '#374151', lineHeight: 1.6, margin: '0 0 16px' }}>
+          <h1 ref={successHeadingRef} tabIndex={-1} style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND, outline: 'none' }}>Registration received</h1>
+          <p style={{ fontSize: '15px', color: '#374151', lineHeight: 1.6, margin: '0 0 20px' }}>
             Thanks, {submitted.parentFirst} — we&rsquo;ve received your registration for {submitted.student}. If everything
             matches our records you&rsquo;ll get an email from Kairos shortly with the registration-fee invoice; otherwise
             our office will follow up within 1–2 business days.
           </p>
-          <p style={{ ...mutedStyle, marginBottom: '20px' }}>Questions? <OfficeContact /></p>
           <Button variant="secondary" size="lg" onClick={registerAnother}>Register another student</Button>
         </div>
       </PublicShell>
@@ -315,18 +370,24 @@ const RegisterForClass = () => {
         </PublicCard>
 
         <div ref={errorRef} tabIndex={-1} style={{ outline: 'none', scrollMarginTop: '16px' }}>
-          {error && <Notice tone="error">{error}</Notice>}
+          {error && (
+            <Notice tone="error">
+              {error}
+              {errorShowsContact && <>{' '}<OfficeContact /></>}
+            </Notice>
+          )}
         </div>
 
         <PublicCard>
           <p style={stepLabelStyle}>Step 1 of 3</p>
+          <h2 style={sectionTitleStyle}>Choose classes</h2>
           <fieldset
             style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}
             aria-describedby={['reg-classes-help', fieldErrors.classIds ? 'reg-classes-error' : null].filter(Boolean).join(' ')}
           >
-            <legend style={{ ...sectionTitleStyle, padding: 0 }}>Choose classes</legend>
+            <legend style={visuallyHidden}>Choose classes</legend>
             <p id="reg-classes-help" style={{ ...mutedStyle, marginBottom: '12px' }}>
-              Pick up to {MAX_CLASSES}. You can see the cost of each class before you submit.
+              Pick up to {MAX_CLASSES} classes. The cost of each is shown below.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {classes.map((cls, index) => {
@@ -438,7 +499,7 @@ const RegisterForClass = () => {
         <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', top: 'auto', width: '1px', height: '1px', overflow: 'hidden' }}>
           <input
             type="text"
-            name="website"
+            name="x-fax-line"
             tabIndex={-1}
             autoComplete="off"
             value={website}
@@ -448,6 +509,7 @@ const RegisterForClass = () => {
 
         {small ? (
           <div
+            ref={barRef}
             style={{
               position: 'sticky',
               bottom: 0,

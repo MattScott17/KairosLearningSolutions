@@ -52,6 +52,7 @@ const BillingSetupChecklist = ({ config, onOpenSettings, onPreview, previewDone 
   const { btnSize } = useAdminLayout();
   const tiers = config?.tiers || [];
   const tiersText = tiers.map((tier) => `${tier.label} ${tier.amount?.display || ''}`.trim()).join(' · ');
+  const tiersDone = Boolean(config?.tiersConfigured);
 
   return (
     <div style={cardStyle}>
@@ -67,10 +68,12 @@ const BillingSetupChecklist = ({ config, onOpenSettings, onPreview, previewDone 
         />
         <Step
           number={2}
-          done={tiers.length > 0}
+          done={tiersDone}
           title="Registration fee levels set"
-          detail={tiers.length > 0 ? tiersText : 'Add at least one fee level in Settings.'}
-          action={tiers.length === 0 && (
+          detail={tiersDone
+            ? tiersText
+            : `Fee levels not saved yet${tiersText ? ` — suggested: ${tiersText}` : '. Add at least one fee level in Settings.'}`}
+          action={!tiersDone && (
             <Button variant="secondary" size={btnSize} onClick={onOpenSettings}>Open Settings</Button>
           )}
         />

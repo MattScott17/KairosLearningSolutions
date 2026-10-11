@@ -5,7 +5,8 @@ import Notice from '../ui/Notice';
 import EmptyState from '../ui/EmptyState';
 import useConfirm from '../../hooks/useConfirm';
 import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common';
-import { updateClass } from '../../services/classesService';
+import { setClassStatus } from '../../services/classesService';
+import { recountClassSeats } from '../../services/enrollmentService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import useAdminLayout from '../admin/useAdminLayout';
 import FilterChips from '../admin/FilterChips';
@@ -21,32 +22,6 @@ const matchesFilter = (cls, filter) => {
   if (filter === 'active') return cls.status === 'draft' || cls.status === 'open';
   return cls.status === filter;
 };
-
-// The update input for an existing class view, changing only `overrides`.
-// Pricing goes back exactly as the server gave it (pricing.amount.input).
-const classViewToInput = (cls, overrides = {}) => ({
-  name: cls.name,
-  description: cls.description || '',
-  subject: cls.subject || '',
-  gradeMin: cls.gradeMin || '',
-  gradeMax: cls.gradeMax || '',
-  instructorId: cls.instructorId || null,
-  roomId: cls.roomId || null,
-  schedule: {
-    weekdays: cls.schedule?.weekdays || [],
-    startTime: cls.schedule?.startTime || '',
-    endTime: cls.schedule?.endTime || ''
-  },
-  startDate: cls.startDate,
-  endDate: cls.endDate,
-  capacity: cls.capacity === null || cls.capacity === undefined ? null : cls.capacity,
-  status: cls.status,
-  term: cls.term || '',
-  registrationFeeTier: cls.registrationFeeTier || null,
-  pricing: { model: cls.pricing.model, amount: cls.pricing.amount.input },
-  billing: { frequency: cls.billing.frequency, timing: cls.billing.timing },
-  ...overrides
-});
 
 const errorMessage = (err) => {
   const info = getCallableErrorInfo(err);
@@ -81,6 +56,7 @@ const ClassesPanel = ({
   isMobile: isMobileProp,
   btnSize: btnSizeProp,
   onReload,
+  onRetryConfig,
   onOpenRoster,
   onError,
   onSuccess
@@ -119,7 +95,7 @@ const ClassesPanel = ({
     if (busyId) return;
     setBusyId(cls.id);
     try {
-      await updateClass(cls.id, classViewToInput(cls, { status }), user);
+      await setClassStatus(cls.id, status, user);
       onSuccess(successMessage);
       await onReload();
     } catch (err) {
@@ -142,9 +118,32 @@ const ClassesPanel = ({
     await changeStatus(cls, 'archived', `${cls.name} archived.`);
   };
 
+  const handleRecount = async (cls) => {
+    if (!(await confirm({
+      title: 'Recount seats?',
+      message: 'Recount the seats taken and waitlist from the roster? Use this if the numbers look wrong.',
+      confirmLabel: 'Recount'
+    }))) {
+      return;
+    }
+    if (busyId) return;
+    setBusyId(cls.id);
+    try {
+      await recountClassSeats(cls.id, user);
+      await onReload();
+      onSuccess('Seat count refreshed.');
+    } catch (err) {
+      console.error('Failed to recount seats:', err);
+      onError(errorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const menuItems = (cls) => [
     { label: 'Edit', onClick: () => openEdit(cls) },
     { label: 'Cancel a session', onClick: () => setCancelClassId(cls.id) },
+    { label: 'Recount seats', onClick: () => handleRecount(cls) },
     cls.status === 'draft' && {
       label: 'Open registration',
       onClick: () => changeStatus(cls, 'open', `Registration opened for ${cls.name}.`)
@@ -244,7 +243,7 @@ const ClassesPanel = ({
   };
 
   let body;
-  if (loading) {
+  if (loading && allClasses.length === 0) {
     body = (
       <div role="status" aria-busy="true" aria-label="Loading classes" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <SkeletonRow />
@@ -252,7 +251,7 @@ const ClassesPanel = ({
         <SkeletonRow />
       </div>
     );
-  } else if (loadError) {
+  } else if (loadError && allClasses.length === 0) {
     body = (
       <Notice tone="error" onRetry={onReload}>
         {typeof loadError === 'string' ? loadError : 'We couldn’t load your classes.'}
@@ -271,14 +270,28 @@ const ClassesPanel = ({
     body = <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{visible.map(renderRow)}</div>;
   }
 
-  const showControls = !loading && !loadError && allClasses.length > 0;
+  const showControls = allClasses.length > 0;
+  const refreshing = loading && allClasses.length > 0;
+  const staleError = loadError && allClasses.length > 0;
 
   return (
     <div style={{ ...cardStyle }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
         <h2 style={cardHeaderTitleStyle}>Classes</h2>
-        <Button variant="primary" size={btnSize} onClick={openCreate} disabled={!config}>New class</Button>
+        {config && <Button variant="primary" size={btnSize} onClick={openCreate}>New class</Button>}
       </div>
+
+      {!config && (
+        <Notice tone="warning" onRetry={onRetryConfig} style={{ marginBottom: '12px' }}>
+          Class settings (fee levels and billing options) haven’t loaded yet, so new classes can’t be created. Try again.
+        </Notice>
+      )}
+
+      {staleError && (
+        <Notice tone="error" onRetry={onReload} style={{ marginBottom: '12px' }}>
+          {typeof loadError === 'string' ? loadError : 'We couldn’t refresh your classes.'}
+        </Notice>
+      )}
 
       {showControls && (
         <>
@@ -308,6 +321,10 @@ const ClassesPanel = ({
           </div>
         </>
       )}
+
+      <div role="status" style={{ fontSize: '12px', color: '#6b7280', minHeight: refreshing ? undefined : 0, marginBottom: refreshing ? '8px' : 0 }}>
+        {refreshing ? 'Updating…' : ''}
+      </div>
 
       {body}
 

@@ -61,6 +61,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
   const [connectingQuickbooks, setConnectingQuickbooks] = useState(false);
   const [backfillingPaymentRequests, setBackfillingPaymentRequests] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [classBillingDirty, setClassBillingDirty] = useState(false);
   const [payPeriodStartDate, setPayPeriodStartDate] = useState(settings?.payPeriodStartDate || '2025-01-26');
   const [payPeriodLengthDays, setPayPeriodLengthDays] = useState(settings?.payPeriodLengthDays || 14);
 
@@ -74,9 +75,9 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
     || quickbooksClientSecret.trim() !== '';
 
   useEffect(() => {
-    dirtyRef.current = isDirty;
+    dirtyRef.current = isDirty || classBillingDirty;
     return () => { dirtyRef.current = false; };
-  }, [isDirty, dirtyRef]);
+  }, [isDirty, classBillingDirty, dirtyRef]);
 
   const addSubject = () => {
     const trimmed = newSubject.trim();
@@ -445,7 +446,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
         </div>
       </form>
     </div>
-    <ClassBillingSettings user={user} onError={onError} onSuccess={onSuccess} />
+    <ClassBillingSettings user={user} onError={onError} onSuccess={onSuccess} onDirtyChange={setClassBillingDirty} />
     </div>
   );
 };

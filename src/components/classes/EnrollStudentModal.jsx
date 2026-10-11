@@ -44,6 +44,9 @@ const EnrollForm = ({
   const [submitError, setSubmitError] = useState('');
   const [nameError, setNameError] = useState('');
   const [existingNotice, setExistingNotice] = useState('');
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const previewRef = useRef(null);
   const emailRef = useRef(email);
   emailRef.current = email;
 
@@ -103,7 +106,7 @@ const EnrollForm = ({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [previewKey, classView.id, studentId, trimmedEmail, startDate, user]);
+  }, [previewKey, attempt, classView.id, studentId, trimmedEmail, startDate, user]);
 
   const current = preview && previewKey && preview.key === previewKey ? preview : null;
   const result = current && current.result ? current.result : null;
@@ -113,6 +116,24 @@ const EnrollForm = ({
   const alreadyIn = Boolean(result && result.outcome === 'existing');
   const canSubmit = Boolean(result) && !alreadyDropped && !alreadyIn && !submitting;
   const primaryLabel = (result && result.consequence && result.consequence.primaryLabel) || 'Enroll';
+  const emailError = emailTouched && trimmedEmail && !emailLooksValid ? 'Enter a valid email address.' : '';
+  const previewShown = Boolean(
+    (current && current.error) || alreadyDropped || alreadyIn || (result && result.consequence)
+  );
+  const previewSignature = result && result.consequence ? result.consequence.lines.join('|') : (current && current.error) || '';
+
+  // Bring the consequences into view when they first appear or change.
+  useEffect(() => {
+    if (previewShown && previewRef.current) previewRef.current.scrollIntoView({ block: 'nearest' });
+  }, [previewShown, previewSignature, alreadyDropped, alreadyIn]);
+
+  let disabledReason = '';
+  if (!canSubmit && !submitting) {
+    if (!studentId || !trimmedEmail) disabledReason = 'Choose a student and enter a family email.';
+    else if (!emailLooksValid) disabledReason = 'Fix the email address.';
+    else if (checking) disabledReason = 'Checking what will happen…';
+    else if (current && current.error) disabledReason = 'We couldn’t check what will happen. Retry above to continue.';
+  }
 
   const dirty = Boolean(studentId);
   const handleClose = async () => {
@@ -160,11 +181,24 @@ const EnrollForm = ({
   const chips = suggestions.studentId === studentId ? suggestions.items : [];
 
   const footer = (
-    <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-      <Button variant="secondary" size={btnSize} onClick={handleClose} disabled={submitting}>Cancel</Button>
-      <Button type="submit" form="enroll-student-form" size={btnSize} disabled={!canSubmit}>
-        {submitting ? 'Enrolling…' : primaryLabel}
-      </Button>
+    <div>
+      {disabledReason && (
+        <p id="enroll-disabled-reason" style={{ margin: '0 0 10px', fontSize: '13px', color: '#4b5563', textAlign: 'right' }}>
+          {disabledReason}
+        </p>
+      )}
+      <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+        <Button variant="secondary" size={btnSize} onClick={handleClose} disabled={submitting}>Cancel</Button>
+        <Button
+          type="submit"
+          form="enroll-student-form"
+          size={btnSize}
+          disabled={!canSubmit}
+          aria-describedby={disabledReason ? 'enroll-disabled-reason' : undefined}
+        >
+          {submitting ? 'Enrolling…' : primaryLabel}
+        </Button>
+      </div>
     </div>
   );
 
@@ -219,8 +253,9 @@ const EnrollForm = ({
           id="enroll-email"
           label="Family email"
           hint="Invoices are sent to this address."
+          error={emailError}
         >
-          {({ describedBy }) => (
+          {({ describedBy, invalid }) => (
             <input
               id="enroll-email"
               type="email"
@@ -228,8 +263,10 @@ const EnrollForm = ({
               autoComplete="email"
               inputMode="email"
               onChange={(e) => setEmail(e.target.value)}
+              onBlur={() => setEmailTouched(true)}
+              aria-invalid={invalid ? 'true' : undefined}
               aria-describedby={describedBy}
-              style={inputStyle}
+              style={{ ...inputStyle, ...(invalid ? { borderColor: '#b91c1c' } : null) }}
             />
           )}
         </Field>
@@ -268,25 +305,19 @@ const EnrollForm = ({
           </Field>
         )}
 
-        <Field id="enroll-start-date" label="Start date (optional)" hint="Billing starts from this date. Leave blank for today.">
-          {({ describedBy }) => (
-            <input
-              id="enroll-start-date"
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              aria-describedby={describedBy}
-              style={inputStyle}
-            />
-          )}
-        </Field>
-
+        <div ref={previewRef} style={{ scrollMarginBottom: '16px' }}>
         {checking && (
           <p role="status" style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 16px' }}>Checking what will happen…</p>
         )}
 
         {current && current.error && (
-          <Notice tone="error" style={{ marginBottom: '16px' }}>{current.error}</Notice>
+          <Notice
+            tone="error"
+            onRetry={() => { setPreview(null); setAttempt((n) => n + 1); }}
+            style={{ marginBottom: '16px' }}
+          >
+            {current.error}
+          </Notice>
         )}
 
         {alreadyDropped && (
@@ -320,6 +351,20 @@ const EnrollForm = ({
             </ul>
           </div>
         )}
+        </div>
+
+        <Field id="enroll-start-date" label="Start date (optional)" hint="Billing starts from this date. Leave blank for today.">
+          {({ describedBy }) => (
+            <input
+              id="enroll-start-date"
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              aria-describedby={describedBy}
+              style={inputStyle}
+            />
+          )}
+        </Field>
 
         {existingNotice && <Notice tone="info" style={{ marginBottom: '16px' }}>{existingNotice}</Notice>}
         {submitError && <Notice tone="error" style={{ marginBottom: '16px' }}>{submitError}</Notice>}

@@ -12,6 +12,7 @@ import {
   listClassInvoices,
   retryClassInvoice,
   resendClassInvoice,
+  rebillClassInvoice,
   refreshClassInvoiceStatuses,
   runClassBillingNow
 } from '../../services/classInvoicingService';
@@ -20,6 +21,7 @@ import { INVOICE_STATUS, INVOICE_KIND, INVOICE_NEEDS_ATTENTION } from './statusL
 import BillingSetupChecklist from './BillingSetupChecklist';
 import DryRunResultModal from './DryRunResultModal';
 import AuditHistoryDrawer from './AuditHistoryDrawer';
+import { formatInstant } from './formatInstant';
 
 const FILTER_OPTIONS = ['needs attention', 'awaiting payment', 'paid', 'all'];
 const AWAITING_PAYMENT = ['sent', 'pending', 'syncing'];
@@ -31,17 +33,12 @@ const matchesFilter = (invoice, filter) => {
   return true;
 };
 
-const formatInstant = (value) => {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
-};
-
 const summarizeRefresh = (summary) => {
   if (!summary || typeof summary !== 'object') return 'Payment status refreshed.';
   const parts = [];
   if (summary.paid) parts.push(`${summary.paid} paid`);
   if (summary.voided) parts.push(`${summary.voided} void`);
+  if (summary.failed) parts.push(`${summary.failed} couldn't be checked`);
   return parts.length > 0 ? `Payment status refreshed: ${parts.join(', ')}.` : 'Payment status refreshed. No changes.';
 };
 
@@ -135,6 +132,21 @@ const ClassInvoicesPanel = ({
 
   const handleRetry = (invoice) => runRowAction(invoice, 'Retrying…', retryClassInvoice, 'Retrying the invoice in QuickBooks.');
   const handleResend = (invoice) => runRowAction(invoice, 'Resending…', resendClassInvoice, 'Invoice email resent.');
+
+  const handleRebill = async (invoice) => {
+    const ok = await confirm({
+      title: 'Bill this period again?',
+      message: 'Release these periods so the next billing run invoices them again? Only do this if the voided invoice should be replaced.',
+      confirmLabel: 'Bill again'
+    });
+    if (!ok) return;
+    await runRowAction(
+      invoice,
+      'Releasing…',
+      rebillClassInvoice,
+      'Released. The next billing run will invoice these periods again.'
+    );
+  };
 
   const handleCopyLink = async (invoice) => {
     try {
@@ -301,6 +313,14 @@ const ClassInvoicesPanel = ({
         {metaParts.length > 0 && (
           <div style={{ fontSize: '12px', color: '#6b7280' }}>{metaParts.join(' · ')}</div>
         )}
+        {invoice.kind === 'tuition' && invoice.status === 'void' && invoice.rebillable && (
+          <div style={{ fontSize: '13px', color: '#6b7280' }}>
+            Void — this period won&apos;t be billed again unless you choose Bill again.
+          </div>
+        )}
+        {invoice.kind === 'tuition' && invoice.status === 'void' && !invoice.rebillable && invoice.rebilledAt && (
+          <div style={{ fontSize: '13px', color: '#6b7280' }}>Released for billing again.</div>
+        )}
         {invoice.lastError && (
           <div style={{ fontSize: '13px', color: '#991b1b', overflowWrap: 'anywhere' }}>{invoice.lastError}</div>
         )}
@@ -322,10 +342,32 @@ const ClassInvoicesPanel = ({
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
           {primaryAction}
+          {invoice.quickbooksUrl && (
+            <a
+              href={invoice.quickbooksUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open invoice for ${invoice.familyEmail} in QuickBooks (opens in a new tab)`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                minHeight: '44px',
+                padding: '0 4px',
+                fontSize: '14px',
+                fontWeight: 600,
+                color: '#4e6b35'
+              }}
+            >
+              Open in QuickBooks <span aria-hidden="true">&nbsp;↗</span>
+            </a>
+          )}
           <MoreMenu
             size={btnSize}
             ariaLabel={`More actions for ${invoice.familyEmail}`}
             items={[
+              invoice.rebillable
+                ? { label: 'Bill again', disabled: Boolean(busyLabel), onClick: () => handleRebill(invoice) }
+                : null,
               invoice.payUrl ? { label: 'Copy pay link', onClick: () => handleCopyLink(invoice) } : null,
               { label: 'History', onClick: () => setHistoryInvoice(invoice) }
             ]}
@@ -404,7 +446,7 @@ const ClassInvoicesPanel = ({
               variant="secondary"
               size={btnSize}
               onClick={() => openDryRun(false)}
-              disabled={headerBusy || !invoicingOn}
+              disabled={headerBusy}
             >
               {previewing ? 'Checking…' : 'Preview next billing run'}
             </Button>
@@ -420,7 +462,7 @@ const ClassInvoicesPanel = ({
         </div>
         {buttonsDisabledReason && (
           <p style={{ fontSize: '12px', color: '#6b7280', margin: '0 0 12px' }}>
-            Preview and Run are unavailable: {buttonsDisabledReason}
+            Run billing now is unavailable: {buttonsDisabledReason} You can still preview what a run would do.
           </p>
         )}
 

@@ -1,0 +1,127 @@
+import { useEffect, useState } from 'react';
+import Modal from '../Modal';
+import Button from '../ui/Button';
+import Notice from '../ui/Notice';
+import { resolveRegistrationRequest } from '../../services/registrationRequestsService';
+import { getCallableErrorInfo } from '../../services/callableErrors';
+
+// What approving a registration request would do, class by class (a server
+// dry run), shown before staff confirm. Mounted fresh per request.
+const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, btnSize }) => {
+  const [attempt, setAttempt] = useState(0);
+  // Tagged with the attempt it answered so a stale answer is never shown.
+  const [loaded, setLoaded] = useState(null); // { attempt, preview?, error? }
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+
+  const fields = studentId ? { studentId } : {};
+
+  useEffect(() => {
+    let cancelled = false;
+    resolveRegistrationRequest(request.id, 'approve', { ...fields, dryRun: true }, user)
+      .then((preview) => { if (!cancelled) setLoaded({ attempt, preview }); })
+      .catch((err) => {
+        if (!cancelled) setLoaded({ attempt, error: getCallableErrorInfo(err).message });
+      });
+    return () => { cancelled = true; };
+    // `fields` is derived from studentId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request.id, studentId, attempt, user]);
+
+  const current = loaded && loaded.attempt === attempt ? loaded : null;
+  const preview = current && current.preview ? current.preview : null;
+  const outcomes = (preview && preview.outcomes) || [];
+
+  const labels = outcomes.map((o) => o.consequence && o.consequence.primaryLabel).filter(Boolean);
+  const primaryLabel = labels.length > 0 && labels.every((label) => label === labels[0]) ? labels[0] : 'Enroll';
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (!preview || submitting) return;
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      await resolveRegistrationRequest(request.id, 'approve', fields, user);
+      await onApproved();
+    } catch (err) {
+      const message = getCallableErrorInfo(err).message;
+      setSubmitError(message);
+      if (onError) onError(message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const footer = (
+    <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+      <Button variant="secondary" size={btnSize} onClick={onClose} disabled={submitting}>Cancel</Button>
+      <Button type="submit" form="approve-request-form" size={btnSize} disabled={!preview || submitting}>
+        {submitting ? 'Enrolling…' : primaryLabel}
+      </Button>
+    </div>
+  );
+
+  return (
+    <Modal isOpen onClose={submitting ? () => {} : onClose} title="Approve registration" size="md" zIndex={60} footer={footer}>
+      <form id="approve-request-form" onSubmit={handleSubmit} noValidate>
+        <p style={{ margin: '0 0 16px', fontSize: '14px', color: '#6b7280' }}>
+          Request from <strong style={{ color: '#374151' }}>{request.contactName}</strong> for{' '}
+          <strong style={{ color: '#374151' }}>{(preview && preview.studentName) || request.studentName}</strong>
+        </p>
+
+        {!current && (
+          <p role="status" style={{ fontSize: '14px', color: '#6b7280', margin: 0 }}>Checking what will happen…</p>
+        )}
+
+        {current && current.error && (
+          <Notice tone="error" onRetry={() => setAttempt((n) => n + 1)}>{current.error}</Notice>
+        )}
+
+        {preview && (
+          <section aria-labelledby="approve-request-heading">
+            <h3
+              id="approve-request-heading"
+              style={{ margin: '0 0 8px', fontSize: '12px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' }}
+            >
+              What will happen
+            </h3>
+            {preview.newStudent && (
+              <p style={{ margin: '0 0 12px', fontSize: '14px', color: '#374151' }}>
+                A new student record will be created for {preview.studentName}.
+              </p>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {outcomes.map((item) => (
+                <div
+                  key={item.classId}
+                  style={{ border: '1px solid #e5e7eb', borderRadius: '8px', backgroundColor: '#f9fafb', padding: '12px 14px' }}
+                >
+                  <div style={{ fontWeight: 600, color: '#111827', marginBottom: '4px', overflowWrap: 'anywhere' }}>{item.className}</div>
+                  <ul style={{ margin: 0, paddingLeft: '20px', color: '#374151', fontSize: '14px', lineHeight: 1.5 }}>
+                    {((item.consequence && item.consequence.lines) || []).map((line) => <li key={line}>{line}</li>)}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {submitError && <Notice tone="error" style={{ marginTop: '16px' }}>{submitError}</Notice>}
+      </form>
+    </Modal>
+  );
+};
+
+const ApproveRequestModal = ({ isOpen, request, isMobile, btnSize, ...props }) => {
+  if (!isOpen || !request) return null;
+  return (
+    <ApproveBody
+      key={`${request.id}:${props.studentId || ''}`}
+      request={request}
+      btnSize={btnSize || (isMobile ? 'md' : 'sm')}
+      {...props}
+    />
+  );
+};
+
+export default ApproveRequestModal;

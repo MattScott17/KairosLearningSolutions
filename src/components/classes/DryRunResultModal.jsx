@@ -3,9 +3,9 @@ import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import useAdminLayout from '../admin/useAdminLayout';
 
-const SKIPPED_MESSAGES = {
-  billing_disabled: 'Invoicing is turned off.',
-  quickbooks_disconnected: "QuickBooks isn't connected."
+const NOTICE_MESSAGES = {
+  billing_disabled: 'Invoicing is turned off. This preview shows what a run would do for students already set up for invoicing; a real run is unavailable until you turn invoicing on.',
+  quickbooks_disconnected: "QuickBooks isn't connected, so a real run is unavailable."
 };
 
 const sectionTitle = { fontSize: '15px', fontWeight: 700, color: '#111827', margin: '0 0 8px' };
@@ -24,17 +24,19 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
   const invoices = result?.invoices || [];
   const blocked = result?.blocked || [];
   const remaining = result?.remaining || 0;
-  const skippedMessage = result?.skipped
-    ? (SKIPPED_MESSAGES[result.skipped] || 'Nothing can be invoiced right now.')
-    : null;
-  const canRun = Boolean(onConfirmRun) && !skippedMessage && invoices.length > 0;
+  // `skipped` carries the same reason codes as `notices`; fold it in.
+  const notices = [...new Set([...(result?.notices || []), ...(result?.skipped ? [result.skipped] : [])])];
+  const runBlocked = notices.includes('billing_disabled') || notices.includes('quickbooks_disconnected');
+  const billingOff = result?.billingOffEnrollments || 0;
+  const showRun = Boolean(onConfirmRun) && !runBlocked;
+  const canRun = showRun && invoices.length > 0;
 
   const footer = (
     <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
       <Button variant="secondary" size={btnSize} onClick={onClose} disabled={busy}>
-        {onConfirmRun ? 'Cancel' : 'Close'}
+        {showRun ? 'Cancel' : 'Close'}
       </Button>
-      {onConfirmRun && (
+      {showRun && (
         <Button size={btnSize} onClick={onConfirmRun} disabled={busy || !canRun}>
           {busy ? 'Creating invoices…' : 'Create these invoices'}
         </Button>
@@ -50,12 +52,26 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
             This is a preview. Nothing has been created or sent.
           </Notice>
 
-          {skippedMessage && <Notice tone="warning">{skippedMessage}</Notice>}
+          {notices.map((code) => (
+            <Notice key={code} tone="warning">
+              {NOTICE_MESSAGES[code] || 'A real run is unavailable right now.'}
+            </Notice>
+          ))}
+
+          {billingOff > 0 && (
+            <Notice tone="info">
+              {billingOff} enrolled {billingOff === 1 ? 'student has' : 'students have'} billing turned off and will not be invoiced. Turn billing on for a student from the class roster.
+            </Notice>
+          )}
 
           <section aria-labelledby="dry-run-would-bill">
             <h3 id="dry-run-would-bill" style={sectionTitle}>Would be invoiced</h3>
             {invoices.length === 0 ? (
-              <div style={{ fontSize: '14px', color: '#4b5563' }}>Nothing is due to be invoiced right now.</div>
+              <div style={{ fontSize: '14px', color: '#4b5563' }}>
+                {notices.length > 0 || billingOff > 0 || blocked.length > 0
+                  ? 'No invoices would be created.'
+                  : 'Nothing is due to be invoiced right now.'}
+              </div>
             ) : (
               <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {invoices.map((invoice, index) => (
@@ -107,7 +123,9 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
           <section aria-labelledby="dry-run-wont-bill">
             <h3 id="dry-run-wont-bill" style={sectionTitle}>Won&apos;t be billed</h3>
             {blocked.length === 0 ? (
-              <div style={{ fontSize: '14px', color: '#4b5563' }}>Every active student is covered.</div>
+              <div style={{ fontSize: '14px', color: '#4b5563' }}>
+                {notices.length > 0 || billingOff > 0 ? 'No students are being held back by a billing problem.' : 'Every active student is covered.'}
+              </div>
             ) : (
               <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {blocked.map((item, index) => (

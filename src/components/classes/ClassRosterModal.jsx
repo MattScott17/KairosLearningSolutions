@@ -12,6 +12,7 @@ import EnrollStudentModal from './EnrollStudentModal';
 import AuditHistoryDrawer from './AuditHistoryDrawer';
 import { CLASS_STATUS } from './statusLabels';
 import { getCallableErrorInfo } from '../../services/callableErrors';
+import { resendClassInvoice } from '../../services/classInvoicingService';
 import {
   listEnrollments,
   dropEnrollment,
@@ -39,7 +40,9 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
 
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
-  const [busyId, setBusyId] = useState(null);
+  const [busy, setBusy] = useState(null); // { id, label } for the row being acted on
+  // Shown inside the modal: page-level notices sit behind its backdrop.
+  const [feedback, setFeedback] = useState(null); // { tone, message }
   const [showDropped, setShowDropped] = useState(false);
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [historyFor, setHistoryFor] = useState(null);
@@ -70,18 +73,24 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     refresh();
   };
 
-  const run = async (enrollment, work, successMessage) => {
-    setBusyId(enrollment.id);
+  const run = async (enrollment, busyLabel, work, successMessage) => {
+    setBusy({ id: enrollment.id, label: busyLabel });
+    setFeedback(null);
     try {
       await work();
       await refresh();
       if (onChanged) onChanged();
-      if (successMessage && onSuccess) onSuccess(successMessage);
+      if (successMessage) {
+        setFeedback({ tone: 'success', message: successMessage });
+        if (onSuccess) onSuccess(successMessage);
+      }
     } catch (err) {
-      if (onError) onError(getCallableErrorInfo(err).message);
+      const message = getCallableErrorInfo(err).message;
+      setFeedback({ tone: 'error', message });
+      if (onError) onError(message);
       await refresh();
     } finally {
-      setBusyId(null);
+      setBusy(null);
     }
   };
 
@@ -94,6 +103,12 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
       return;
     }
 
+    if (key === 'resend') {
+      if (!enrollment.feeInvoiceId) return;
+      await run(enrollment, 'Resending…', () => resendClassInvoice(enrollment.feeInvoiceId, user), 'Invoice re-sent.');
+      return;
+    }
+
     if (key === 'drop') {
       const ok = await confirm({
         title: `Drop ${name}?`,
@@ -102,7 +117,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         tone: 'danger'
       });
       if (!ok) return;
-      await run(enrollment, () => dropEnrollment(enrollment.id, user), `${name} was dropped from ${className}.`);
+      await run(enrollment, 'Dropping…', () => dropEnrollment(enrollment.id, user), `${name} was dropped from ${className}.`);
       return;
     }
 
@@ -113,7 +128,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         confirmLabel: 'Promote'
       });
       if (!ok) return;
-      await run(enrollment, () => promoteWaitlistedEnrollment(enrollment.id, user), `${name} was promoted from the waitlist.`);
+      await run(enrollment, 'Promoting…', () => promoteWaitlistedEnrollment(enrollment.id, user), `${name} was promoted from the waitlist.`);
       return;
     }
 
@@ -124,7 +139,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         confirmLabel: 'Re-enroll'
       });
       if (!ok) return;
-      await run(enrollment, () => reinstateEnrollment(enrollment.id, user), `${name} was re-enrolled.`);
+      await run(enrollment, 'Re-enrolling…', () => reinstateEnrollment(enrollment.id, user), `${name} was re-enrolled.`);
       return;
     }
 
@@ -137,7 +152,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         validate: requireReason
       });
       if (reason === null) return;
-      await run(enrollment, () => waiveRegistrationFee(enrollment.id, reason.trim(), user), `Registration fee waived for ${name}.`);
+      await run(enrollment, 'Waiving…', () => waiveRegistrationFee(enrollment.id, reason.trim(), user), `Registration fee waived for ${name}.`);
       return;
     }
 
@@ -150,7 +165,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         validate: requireReason
       });
       if (reason === null) return;
-      await run(enrollment, () => activateEnrollmentOverride(enrollment.id, reason.trim(), user), `${name} was activated without payment.`);
+      await run(enrollment, 'Activating…', () => activateEnrollmentOverride(enrollment.id, reason.trim(), user), `${name} was activated without payment.`);
       return;
     }
 
@@ -159,7 +174,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
       const ok = await confirm({
         title: turningOn ? `Turn billing on for ${name}?` : `Turn billing off for ${name}?`,
         message: turningOn
-          ? `New invoices will be created for ${name} again. Invoices already sent are not changed.`
+          ? `Sessions already held that haven't been invoiced yet will be included on the next invoice. Invoices already sent are not changed.`
           : `No new invoices will be created for ${name} while billing is off. Invoices already sent are not changed.`,
         confirmLabel: turningOn ? 'Turn billing on' : 'Turn billing off',
         tone: turningOn ? undefined : 'danger'
@@ -167,6 +182,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
       if (!ok) return;
       await run(
         enrollment,
+        'Saving…',
         () => setEnrollmentBilling(enrollment.id, turningOn, user),
         turningOn ? `Billing turned on for ${name}.` : `Billing turned off for ${name}.`
       );
@@ -192,7 +208,8 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
           key={enrollment.id}
           enrollment={enrollment}
           user={user}
-          busy={busyId !== null}
+          busy={busy !== null && busy.id === enrollment.id}
+          busyLabel={busy !== null && busy.id === enrollment.id ? busy.label : null}
           isMobile={isMobile}
           btnSize={btnSize}
           promoteBlockedReason={promoteBlockedReason}
@@ -205,6 +222,16 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
   return (
     <>
       <Modal isOpen onClose={onClose} title={view.name} size="xl">
+        <div style={{ minHeight: '360px', paddingBottom: '24px' }}>
+        {feedback && (
+          <Notice
+            tone={feedback.tone}
+            onDismiss={() => setFeedback(null)}
+            style={{ marginBottom: '16px' }}
+          >
+            {feedback.message}
+          </Notice>
+        )}
         <div
           style={{
             display: 'flex',
@@ -294,6 +321,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
             </section>
           );
         })}
+        </div>
       </Modal>
 
       {enrollOpen && (
@@ -309,6 +337,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
             setEnrollOpen(false);
             await refresh();
             if (onChanged) onChanged();
+            setFeedback({ tone: 'success', message: 'Student added to the class.' });
             if (onSuccess) onSuccess('Student added to the class.');
           }}
         />

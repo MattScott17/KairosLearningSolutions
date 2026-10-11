@@ -596,6 +596,37 @@ Existing code that CAN be extended:
 
 ---
 
+## As Built — differences from the plan above
+
+The implementation follows the plan; these are the places it was refined by review or by what the code and emulator taught us. Where this section and an earlier section disagree, this section is current.
+
+**Modules.** `functions/money.js`, `classBilling.js`, `classStates.js`, `classStore.js`, `classBillingEngine.js`, `quickbooksClient.js`, `classViews.js`; `index.js` holds thin callables and jobs. Tests: `functions/test/unit/*` (`npm test`), `functions/test/integration/*` (`npm run test:integration`, Firestore emulator on port 8099 so it never collides with the Playwright emulator), and `e2e/tests/classes.spec.js`.
+
+**Data model changes beyond the plan.**
+- `enrollments`: `schoolYear` (stored, never re-parsed), `gaps: [{from, to}]` (the stretch between a drop and a reinstatement, never billed), the original `startDate` is preserved on reinstatement, `feeTierMissingAt`.
+- `enrollments/{id}/billedPeriods/{periodKey}`: `{ invoiceId, lineId, billedAt }` only.
+- `invoices`: `amountMismatch`, `rebilledAt`; a voided tuition invoice keeps its periods marked billed until staff choose **Bill again** (`rebillClassInvoice`).
+- `classes`: status changes go through `setClassStatus`, which never re-validates the rest of the class.
+- `secureSettings.quickbooksItemIds` is `{realmId, tuition, registration}` and ignored when the realm changes or QuickBooks rejects an item reference.
+- Audit queries are `where(<id>).orderBy('at','desc')`, so `firestore.indexes.json` adds composite indexes on `classAuditEvents` for `enrollmentId`, `invoiceId` and `classId`. All other new queries are equality-only and need none.
+
+**Behaviour changes made after independent review.**
+- Reinstating keeps earned sessions: only the drop→reinstate gap is excluded. The tuition lines are **recomputed inside the write transaction** from freshly read enrollments/classes/fees/markers, so a concurrent drop, cancellation or price change is never billed stale.
+- A $0 fee level waives the fee (no invoice, nothing to wait for). With several classes at different fee levels for one student/year the **highest** level wins deterministically. Fees are never invoiced from suggested defaults — fee levels must be saved (`tiersConfigured`), and enabling invoicing requires that. A fee level a live class uses cannot be removed, and the school-year start month locks once any fee exists.
+- Payment sync isolates each invoice (a deleted/odd one cannot block the rest; QuickBooks fault 610 is "not found"); a mismatched QuickBooks total **holds** the invoice (never auto-emailed) until staff resend it; staff retry resets the attempt budget and re-sends instead of re-creating when QuickBooks already has the invoice.
+- Lists are paginated (no silent 500-row truncation); never-paid dropped enrollments are settled; one malformed class cannot abort a run.
+- Public registration: honeypot field is named `x-fax-line` in the DOM (payload key `website`); class ids are shape-validated; per-email limit is 6/hour; converting a request to a lead never subscribes the unverified address to Mailchimp; the dry-run of **Approve** (`resolveRegistrationRequest … dryRun:true`) shows the consequences first, and Approve is hidden for an unknown email.
+- The dry run works while invoicing is off and reports `notices` / `billingOffEnrollments`, so it never claims a false all-clear. `getClassesAttentionCounts` uses count queries.
+- `QUICKBOOKS_ENVIRONMENT` is a plain environment variable (not `defineString`, which would make deploys and the emulator prompt); unset means production.
+- UI: roster feedback appears inside the modal; per-row busy states; Resend invoice from the roster; Open in QuickBooks and Bill again on invoices; class cancelled-session labels come from the server; ARIA tabs keyboard pattern; nav badges exposed as text; compact sidebar under 820px height; shared `FilterChips` unselected text darkened to meet WCAG AA contrast.
+
+**Known, accepted.**
+- A public submission with a *known* email and a *known* student name creates a pending enrollment and a fee-invoice email to that family (rate limited; no tuition until paid). Two families' same-named, date-of-birth-less children share one student record — an existing limitation of `findOrCreateStudentForLead`.
+- Small timing difference for a known family on the public endpoint (a few extra Firestore reads; no external calls).
+- The "needs attention" nav count is fetched when the admin panel opens.
+
+---
+
 ## Challenger Review Log
 
 **Verdict (Phase 5): BROKEN → adapted.** Changed based on challenger findings:

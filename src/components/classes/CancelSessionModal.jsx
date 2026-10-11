@@ -21,7 +21,7 @@ const CancelSessionBody = ({ onClose, user, classView, onChanged }) => {
   const [latest, setLatest] = useState(null);
 
   const current = latest && latest.id === classView.id ? latest : classView;
-  const cancelledDates = [...(current.cancelledDates || [])].sort();
+  const cancelledSessions = [...(current.summary?.cancelledSessions || [])].sort((a, b) => a.date.localeCompare(b.date));
   const busy = busyKey !== null;
 
   const run = async (key, targetDate, cancelled) => {
@@ -30,9 +30,13 @@ const CancelSessionBody = ({ onClose, user, classView, onChanged }) => {
     setError('');
     setNotice('');
     try {
+      const previous = cancelledSessions.find((entry) => entry.date === targetDate);
       const updated = await cancelClassSession(classView.id, targetDate, cancelled, user);
       setLatest(updated);
-      setNotice(cancelled ? `Cancelled the session on ${targetDate}.` : `Restored the session on ${targetDate}.`);
+      const fromServer = (updated?.summary?.cancelledSessions || []).find((entry) => entry.date === targetDate);
+      const label = (fromServer || previous)?.label;
+      const when = label ? `on ${label}` : 'you picked';
+      setNotice(cancelled ? `Cancelled the session ${when}.` : `Restored the session ${when}.`);
       if (cancelled) setDate('');
       if (onChanged) onChanged(updated);
     } catch (err) {
@@ -100,11 +104,11 @@ const CancelSessionBody = ({ onClose, user, classView, onChanged }) => {
       <h4 style={{ fontSize: '14px', fontWeight: 700, margin: '24px 0 8px', color: '#111827' }}>
         Cancelled sessions
       </h4>
-      {cancelledDates.length === 0 ? (
+      {cancelledSessions.length === 0 ? (
         <div style={{ fontSize: '13px', color: '#6b7280' }}>No sessions have been cancelled.</div>
       ) : (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {cancelledDates.map((cancelledDate) => (
+          {cancelledSessions.map(({ date: cancelledDate, label }) => (
             <li
               key={cancelledDate}
               style={{
@@ -118,12 +122,12 @@ const CancelSessionBody = ({ onClose, user, classView, onChanged }) => {
                 borderRadius: '8px'
               }}
             >
-              <span style={{ fontSize: '14px', fontWeight: 600 }}>{cancelledDate}</span>
+              <span style={{ fontSize: '14px', fontWeight: 600 }}>{label}</span>
               <Button
                 variant="secondary"
                 size="md"
                 disabled={busy}
-                aria-label={`Restore the session on ${cancelledDate}`}
+                aria-label={`Restore the session on ${label}`}
                 onClick={() => run(cancelledDate, cancelledDate, false)}
               >
                 {busyKey === cancelledDate ? 'Restoring…' : 'Restore'}

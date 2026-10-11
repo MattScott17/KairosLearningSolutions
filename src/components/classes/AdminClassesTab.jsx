@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button';
 import useAdminLayout from '../admin/useAdminLayout';
 import { getCallableErrorInfo } from '../../services/callableErrors';
@@ -14,6 +14,15 @@ const TABS = [
   { key: 'registrations', label: 'Registrations' },
   { key: 'invoices', label: 'Invoices' }
 ];
+
+const srOnlyStyle = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap'
+};
 
 const badgeStyle = (selected) => ({
   fontSize: '12px',
@@ -41,6 +50,7 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, onOpenSettings, onAtt
   const [requestsError, setRequestsError] = useState('');
   const [counts, setCounts] = useState({ registrations: 0, invoices: 0 });
   const [rosterClassId, setRosterClassId] = useState(null);
+  const tabRefs = useRef({});
 
   const tutors = useMemo(
     () => allAccounts.filter((account) => account.isTutor && account.isActive !== false),
@@ -127,16 +137,34 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, onOpenSettings, onAtt
     return null;
   };
 
+  // ARIA tabs pattern: arrow keys / Home / End move focus and selection.
+  const handleTabKeyDown = (e, index) => {
+    let next = null;
+    if (e.key === 'ArrowRight') next = (index + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = TABS.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    const key = TABS[next].key;
+    setActiveTab(key);
+    const el = tabRefs.current[key];
+    if (el) el.focus();
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div role="tablist" aria-label="Class sections" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-        {TABS.map((tab) => {
+        {TABS.map((tab, index) => {
           const selected = activeTab === tab.key;
           const badge = tabBadge(tab.key);
           return (
             <Button
               key={tab.key}
               id={`classes-tab-${tab.key}`}
+              ref={(el) => { tabRefs.current[tab.key] = el; }}
+              tabIndex={selected ? 0 : -1}
+              onKeyDown={(e) => handleTabKeyDown(e, index)}
               type="button"
               role="tab"
               variant={selected ? 'primary' : 'secondary'}
@@ -147,7 +175,12 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, onOpenSettings, onAtt
               style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
             >
               {tab.label}
-              {badge && <span style={badgeStyle(selected)}>{badge}</span>}
+              {badge && (
+                <>
+                  <span aria-hidden="true" style={badgeStyle(selected)}>{badge}</span>
+                  <span style={srOnlyStyle}>{` ${badge} waiting`}</span>
+                </>
+              )}
             </Button>
           );
         })}
@@ -169,6 +202,7 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, onOpenSettings, onAtt
           isMobile={isMobile}
           btnSize={btnSize}
           onReload={reloadClasses}
+          onRetryConfig={reloadConfig}
           onOpenRoster={(cls) => setRosterClassId(cls.id)}
           onError={onError}
           onSuccess={onSuccess}

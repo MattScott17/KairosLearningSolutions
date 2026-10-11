@@ -143,6 +143,8 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
   const [busy, setBusy] = useState(false);
   const [focusRequest, setFocusRequest] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [checkingKey, setCheckingKey] = useState('');
+  const [weekdaysFocused, setWeekdaysFocused] = useState(false);
   const summaryRef = useRef(null);
 
   const locked = Boolean(existingClass?.billingLocked);
@@ -205,6 +207,10 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
   useEffect(() => {
     if (!previewKey) return undefined;
     let cancelled = false;
+    // Only show "Checking…" if the answer takes a noticeable moment.
+    const checkingTimer = setTimeout(() => {
+      if (!cancelled) setCheckingKey(previewKey);
+    }, 300);
     const timer = setTimeout(async () => {
       let result = null;
       try {
@@ -218,11 +224,16 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      clearTimeout(checkingTimer);
     };
   }, [previewKey, user]);
 
   const previewLoading = Boolean(previewKey) && (!preview || preview.key !== previewKey);
-  const previewResult = previewKey && preview && preview.key === previewKey ? preview.result : null;
+  const previewSettled = Boolean(previewKey) && Boolean(preview) && preview.key === previewKey;
+  const previewResult = previewSettled ? preview.result : null;
+  const previewFailed = previewSettled && !previewResult;
+  const previewChecking = previewLoading && checkingKey === previewKey;
+  const previewHasContent = Boolean(previewResult) || previewFailed || previewChecking;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -427,7 +438,18 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
               aria-invalid={errors.weekdays ? 'true' : undefined}
               aria-describedby={errors.weekdays ? `${fieldId('weekdays')}-error` : undefined}
               tabIndex={-1}
-              style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', outline: 'none' }}
+              onFocus={(e) => { if (e.target === e.currentTarget) setWeekdaysFocused(true); }}
+              onBlur={(e) => { if (e.target === e.currentTarget) setWeekdaysFocused(false); }}
+              style={{
+                display: 'flex',
+                gap: '8px',
+                flexWrap: 'wrap',
+                outline: 'none',
+                padding: '4px',
+                margin: '-4px',
+                borderRadius: '10px',
+                boxShadow: weekdaysFocused ? `0 0 0 2px ${BRAND}` : errors.weekdays ? '0 0 0 1px #b91c1c' : 'none'
+              }}
             >
               {WEEKDAYS.map((day) => {
                 const selected = draft.weekdays.includes(day.value);
@@ -652,31 +674,33 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
             </Field>
           </div>
 
-          {(previewLoading || previewResult) && (
-            <div
-              aria-live="polite"
-              style={{
-                padding: '12px 14px',
-                border: '1px solid #e5e7eb',
-                backgroundColor: '#f9fafb',
-                borderRadius: '8px',
-                fontSize: '14px',
-                color: '#374151',
-                lineHeight: 1.5,
-                minHeight: touchHeight
-              }}
-            >
-              {previewResult ? (
-                <>
-                  {previewResult.sessions && <div style={{ fontWeight: 600 }}>{previewResult.sessions}</div>}
-                  {previewResult.sentence && <div>{previewResult.sentence}</div>}
-                  {previewResult.firstInvoice && <div style={{ color: '#6b7280' }}>{previewResult.firstInvoice}</div>}
-                </>
-              ) : (
-                <span style={{ color: '#6b7280' }}>Checking…</span>
-              )}
-            </div>
-          )}
+          <div
+            role="status"
+            style={previewHasContent ? {
+              padding: '12px 14px',
+              border: '1px solid #e5e7eb',
+              backgroundColor: '#f9fafb',
+              borderRadius: '8px',
+              fontSize: '14px',
+              color: '#374151',
+              lineHeight: 1.5,
+              minHeight: touchHeight
+            } : undefined}
+          >
+            {previewResult && (
+              <>
+                {previewResult.sessions && <div style={{ fontWeight: 600 }}>{previewResult.sessions}</div>}
+                {previewResult.sentence && <div>{previewResult.sentence}</div>}
+                {previewResult.firstInvoice && <div style={{ color: '#6b7280' }}>{previewResult.firstInvoice}</div>}
+              </>
+            )}
+            {previewFailed && (
+              <span style={{ color: '#6b7280' }}>Preview unavailable — check the highlighted fields.</span>
+            )}
+            {!previewResult && !previewFailed && previewChecking && (
+              <span style={{ color: '#6b7280' }}>Checking…</span>
+            )}
+          </div>
         </section>
       </form>
     </Modal>

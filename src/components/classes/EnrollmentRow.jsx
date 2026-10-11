@@ -6,7 +6,7 @@ import { ENROLLMENT_STATUS } from './statusLabels';
 // One student's row on the class roster. Actions are status-specific and the
 // roster implements them (see ClassRosterModal's handleAction); this component
 // only decides which to offer.
-const EnrollmentRow = ({ enrollment, busy, isMobile, btnSize = 'sm', promoteBlockedReason, onAction }) => {
+const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', promoteBlockedReason, onAction }) => {
   const status = ENROLLMENT_STATUS[enrollment.status] || { label: 'Status unknown', tone: 'neutral' };
   const name = enrollment.studentName;
   const explanation = enrollment.explanation;
@@ -27,12 +27,23 @@ const EnrollmentRow = ({ enrollment, busy, isMobile, btnSize = 'sm', promoteBloc
   if (enrollment.status === 'pending_payment') {
     actions = (
       <>
+        {enrollment.feeInvoiceId && (
+          <Button
+            variant="secondary"
+            size={btnSize}
+            disabled={busy}
+            aria-label={`Resend invoice to ${name}`}
+            onClick={fire('resend')}
+          >
+            {busy && busyLabel ? busyLabel : 'Resend invoice'}
+          </Button>
+        )}
         {menu([
           { label: 'Waive fee…', disabled: busy, onClick: fire('waive') },
           { label: 'Activate without payment…', disabled: busy, onClick: fire('activate') },
-          dropItem
+          dropItem,
+          historyItem
         ])}
-        {historyButton}
       </>
     );
   } else if (enrollment.status === 'waitlisted') {
@@ -113,6 +124,9 @@ const EnrollmentRow = ({ enrollment, busy, isMobile, btnSize = 'sm', promoteBloc
       </div>
       {actions && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', flexShrink: 0 }}>
+          {busy && busyLabel && !(enrollment.status === 'pending_payment' && enrollment.feeInvoiceId && busyLabel === 'Resending…') && (
+            <span role="status" style={{ fontSize: '13px', color: '#4b5563' }}>{busyLabel}</span>
+          )}
           {actions}
         </div>
       )}

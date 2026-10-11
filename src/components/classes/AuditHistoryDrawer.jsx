@@ -4,6 +4,7 @@ import Notice from '../ui/Notice';
 import EmptyState from '../ui/EmptyState';
 import { listClassAuditEvents } from '../../services/enrollmentService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
+import { formatInstant } from './formatInstant';
 
 const EVENT_LABELS = {
   enrolled: 'Enrolled',
@@ -39,13 +40,6 @@ const actorLabel = (actor) => {
   if (value.startsWith('job:')) return 'Automatic';
   if (value === 'public') return 'Online registration';
   return value || '';
-};
-
-// A real instant (ISO timestamp), not a yyyy-MM-dd class date, so a Date is fine.
-const formatInstant = (iso) => {
-  if (!iso) return '';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
 };
 
 const SKELETON_ROWS = [0, 1, 2];

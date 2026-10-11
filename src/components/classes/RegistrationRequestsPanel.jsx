@@ -6,6 +6,8 @@ import EmptyState from '../ui/EmptyState';
 import useConfirm from '../../hooks/useConfirm';
 import { resolveRegistrationRequest } from '../../services/registrationRequestsService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
+import ApproveRequestModal from './ApproveRequestModal';
+import { formatInstant } from './formatInstant';
 
 const rowStyle = {
   backgroundColor: '#f9fafb',
@@ -15,12 +17,6 @@ const rowStyle = {
 };
 
 const mutedStyle = { fontSize: '13px', color: '#4b5563', margin: 0, lineHeight: 1.5 };
-
-const formatReceived = (createdAt) => {
-  if (!createdAt) return '';
-  const d = new Date(createdAt);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
-};
 
 const SkeletonRows = () => (
   <div aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -39,10 +35,11 @@ const RegistrationRequestsPanel = ({
   onReload, onResolved, onError, onSuccess
 }) => {
   const confirm = useConfirm();
-  const [busyId, setBusyId] = useState(null);
+  const [busy, setBusy] = useState(null); // { id, action } for the button pressed
+  const [approving, setApproving] = useState(null); // { request, studentId?, studentName? }
 
   const run = async (request, action, fields, successMessage) => {
-    setBusyId(request.id);
+    setBusy({ id: request.id, action });
     try {
       const result = await resolveRegistrationRequest(request.id, action, fields, user);
       onSuccess?.(typeof successMessage === 'function' ? successMessage(result) : successMessage);
@@ -51,23 +48,21 @@ const RegistrationRequestsPanel = ({
       console.error('Failed to resolve registration request:', err);
       onError?.(getCallableErrorInfo(err).message);
     } finally {
-      setBusyId(null);
+      setBusy(null);
     }
   };
 
   const classNames = (request) => (request.classes || []).map((c) => c.name).join(', ');
 
-  const approve = (request, studentId, studentName) => {
+  const approve = (request, studentId, studentName) => setApproving({ request, studentId, studentName });
+
+  const handleApproved = async () => {
+    const { request, studentName } = approving;
     const name = studentName || request.studentName;
-    return run(
-      request,
-      'approve',
-      studentId ? { studentId } : {},
-      () => {
-        const where = classNames(request);
-        return where ? `Enrolled ${name} in ${where}.` : `Enrolled ${name}.`;
-      }
-    );
+    const where = classNames(request);
+    setApproving(null);
+    if (onSuccess) onSuccess(where ? `Enrolled ${name} in ${where}.` : `Enrolled ${name}.`);
+    if (onResolved) onResolved();
   };
 
   const convert = (request) => run(
@@ -110,17 +105,18 @@ const RegistrationRequestsPanel = ({
     return (
       <EmptyState
         title="No registrations waiting"
-        description="No registrations waiting. Online registrations from recognised families are enrolled automatically."
+        description="Online registrations from recognised families are enrolled automatically."
       />
     );
   }
 
   return (
+    <>
     <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
       {list.map((request) => {
-        const busy = busyId === request.id;
-        const anyBusy = busyId !== null;
-        const received = formatReceived(request.createdAt);
+        const rowBusy = busy && busy.id === request.id ? busy.action : null;
+        const anyBusy = busy !== null;
+        const received = formatInstant(request.createdAt);
         const contact = [request.contactName, request.email, request.contactPhone].filter(Boolean).join(' · ');
         const known = request.knownStudents || [];
         const unknownEmail = request.reason === 'unknown_email';
@@ -150,6 +146,7 @@ const RegistrationRequestsPanel = ({
                     variant="secondary"
                     size={btnSize}
                     disabled={anyBusy}
+                    aria-label={`Use ${student.name} for ${request.studentName}'s request and enroll`}
                     onClick={() => approve(request, student.id, student.name)}
                   >
                     Use {student.name}
@@ -159,30 +156,59 @@ const RegistrationRequestsPanel = ({
             )}
 
             <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', flexWrap: 'wrap', gap: '8px' }}>
+              {!unknownEmail && (
+                <Button
+                  variant="primary"
+                  size={btnSize}
+                  fullWidth={isMobile}
+                  disabled={anyBusy}
+                  aria-label={`Approve and enroll ${request.studentName}`}
+                  onClick={() => approve(request)}
+                >
+                  Approve &amp; enroll
+                </Button>
+              )}
               <Button
-                variant="primary"
+                variant="secondary"
                 size={btnSize}
                 fullWidth={isMobile}
                 disabled={anyBusy}
-                aria-describedby={unknownEmail ? hintId : undefined}
-                onClick={() => approve(request)}
+                aria-label={`Convert ${request.studentName}'s request to a lead`}
+                onClick={() => convert(request)}
               >
-                {busy ? 'Working…' : 'Approve & enroll'}
+                {rowBusy === 'convert' ? 'Working…' : 'Convert to lead'}
               </Button>
-              <Button variant="secondary" size={btnSize} fullWidth={isMobile} disabled={anyBusy} onClick={() => convert(request)}>
-                Convert to lead
-              </Button>
-              <Button variant="ghost" size={btnSize} fullWidth={isMobile} disabled={anyBusy} onClick={() => dismiss(request)}>
-                Dismiss
+              <Button
+                variant="ghost"
+                size={btnSize}
+                fullWidth={isMobile}
+                disabled={anyBusy}
+                aria-label={`Dismiss ${request.studentName}'s request`}
+                onClick={() => dismiss(request)}
+              >
+                {rowBusy === 'dismiss' ? 'Working…' : 'Dismiss'}
               </Button>
             </div>
             {unknownEmail && (
-              <p id={hintId} style={{ ...mutedStyle, marginTop: '8px' }}>Creates a new family record from this request.</p>
+              <p id={hintId} style={{ ...mutedStyle, marginTop: '8px' }}>
+                We don&apos;t have this email on file, so there is no family to enroll under.
+              </p>
             )}
           </li>
         );
       })}
     </ul>
+    <ApproveRequestModal
+      isOpen={Boolean(approving)}
+      onClose={() => setApproving(null)}
+      user={user}
+      request={approving ? approving.request : null}
+      studentId={approving ? approving.studentId : undefined}
+      isMobile={isMobile}
+      onApproved={handleApproved}
+      onError={onError}
+    />
+    </>
   );
 };
 
