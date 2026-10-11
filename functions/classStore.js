@@ -173,6 +173,14 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
           throw new StoreError('precondition', 'Prices, invoicing and the schedule are locked because invoices have already been created for this class.');
         }
       }
+      // The school year (and so the registration fee) of every enrollment is
+      // derived from the start date: it cannot move under enrolled students.
+      if (value.startDate !== existing.startDate) {
+        const anyone = await tx.get(col('enrollments').where('classId', '==', classId).limit(1));
+        if (!anyone.empty) {
+          throw new StoreError('precondition', 'The start date can’t change once students are enrolled, because it decides their school year and registration fee.');
+        }
+      }
       if (value.capacity !== null && value.capacity < existing.seatsTaken) {
         throw new StoreError('precondition', `This class already has ${existing.seatsTaken} seats taken — seats can't be set lower than that.`);
       }
@@ -228,7 +236,8 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       const enrollmentsSnap = (cls.billingLockedAt && periodKey) || !cancelled
         ? await tx.get(col('enrollments').where('classId', '==', classId))
         : null;
-      if (cls.billingLockedAt && periodKey) {
+      // A flat price does not depend on how many sessions run.
+      if (cls.billingLockedAt && periodKey && !(cls.pricing && cls.pricing.model === 'flat')) {
         const markers = await Promise.all(enrollmentsSnap.docs.map((doc) => (
           tx.get(doc.ref.collection('billedPeriods').doc(periodKey))
         )));
@@ -305,13 +314,21 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
   }) => {
     const classRef = col('classes').doc(classId);
     const enrollmentRef = col('enrollments').doc(enrollmentIdFor(classId, studentId));
-    const feeKey = schoolYear ? billing.getRegistrationFeeKey(studentId, schoolYear) : null;
-    const feeRef = feeKey ? col('fees').doc(feeKey) : null;
+    const computedFeeKey = schoolYear ? billing.getRegistrationFeeKey(studentId, schoolYear) : null;
 
     return db.runTransaction(async (tx) => {
       const classSnap = await tx.get(classRef);
       const enrollmentSnap = await tx.get(enrollmentRef);
+      // A returning student keeps the fee (and school year) of their
+      // original enrollment, even if the class's dates were edited since.
+      const storedFeeKey = enrollmentSnap.exists ? enrollmentSnap.data().registrationFeeKey || null : null;
+      const feeKey = storedFeeKey || computedFeeKey;
+      const feeRef = feeKey ? col('fees').doc(feeKey) : null;
       const feeSnap = feeRef ? await tx.get(feeRef) : null;
+      const feeInvoiceRef = enrollmentSnap.exists && feeSnap && feeSnap.exists && feeSnap.data().invoiceId
+        ? col('invoices').doc(feeSnap.data().invoiceId)
+        : null;
+      const feeInvoiceSnap = feeInvoiceRef ? await tx.get(feeInvoiceRef) : null;
 
       if (!classSnap.exists) throw new StoreError('not_found', 'Class not found.');
       const cls = classSnap.data();
@@ -366,7 +383,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         billingEnabled: existing ? Boolean(existing.billingEnabled) : Boolean(billingEnabled),
         billingSettledAt: null,
         registrationFeeKey: feeKey,
-        schoolYear: schoolYear || null,
+        schoolYear: (existing && existing.schoolYear) || schoolYear || null,
         // While waitlisted the student holds no seat; billing starts only
         // when a seat is granted (see PROMOTE), so remember since when.
         waitlistedSince: next.status === 'waitlisted' ? startDate : null,
@@ -404,6 +421,12 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         seatsTaken: result.seatsTaken,
         waitlistCount: result.waitlistCount
       });
+      // Back in the fee queue: a fee invoice held back when this student was
+      // dropped is wanted again.
+      if (existing && next.status === 'pending_payment' && feeInvoiceSnap && feeInvoiceSnap.exists
+        && feeInvoiceSnap.data().feeWaived === true && feeSnap.data().status === 'invoiced') {
+        tx.update(feeInvoiceRef, { feeWaived: false, updatedAt: now });
+      }
       writeAudit(tx, {
         actor,
         type: existing ? 'enrollment_reinstated' : 'enrolled',
@@ -689,9 +712,22 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       if (!feeSnap.exists) return { upgraded: false };
       const fee = feeSnap.data();
       const line = billing.buildRegistrationFeeLine({ feeKey, schoolYear, studentName, amountCents });
+      // Enrollments activated under the free level now owe the fee too.
+      const activeSiblings = fee.status === 'waived' && fee.automatic === true
+        ? await tx.get(col('enrollments').where('registrationFeeKey', '==', feeKey).where('status', '==', 'active'))
+        : null;
 
       if (fee.status === 'waived' && fee.automatic === true) {
         const invoiceRef = col('invoices').doc();
+        for (const doc of activeSiblings.docs) {
+          if (!doc.data().billingEnabled) continue;
+          const moved = states.transitionEnrollmentStatus('active', states.ENROLLMENT_EVENTS.BILLING_ENABLED, { feeState: 'invoiced' });
+          tx.update(doc.ref, { status: moved.status, statusChangedAt: clock() });
+          writeAudit(tx, {
+            actor, type: 'enrollment_awaiting_fee', enrollmentId: doc.id, classId: doc.data().classId, studentId,
+            detail: { feeKey }
+          });
+        }
         const invoice = newInvoiceDoc({
           kind: 'registration', familyEmail: fee.familyEmail || familyEmail, lines: [lineForStorage(line)], feeKey
         });
