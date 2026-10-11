@@ -57,6 +57,8 @@ const SkeletonRows = () => (
 const ClassInvoicesPanel = ({
   user,
   config,
+  configLoading = false,
+  configError = '',
   isMobile: isMobileProp,
   btnSize: btnSizeProp,
   onConfigChanged,
@@ -496,6 +498,20 @@ const ClassInvoicesPanel = ({
   };
 
   const buttonsDisabledReason = invoicingOn ? null : offReason;
+
+  // Until the billing settings are known, the page must not claim invoicing
+  // is off (or on): say what is happening instead.
+  if (!config) {
+    if (configError && !configLoading) {
+      return <Notice tone="error" onRetry={onConfigChanged}>{configError}</Notice>;
+    }
+    return (
+      <div role="status">
+        <span style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>Loading invoices</span>
+        <SkeletonRows />
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>

@@ -29,7 +29,9 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
   const runBlocked = notices.includes('billing_disabled') || notices.includes('quickbooks_disconnected');
   const billingOff = result?.billingOffEnrollments || 0;
   const showRun = Boolean(onConfirmRun) && !runBlocked;
-  const canRun = showRun && invoices.length > 0;
+  // After a failed run the preview is stale (some invoices may exist now), so
+  // it cannot be run again from here.
+  const canRun = showRun && invoices.length > 0 && !error;
 
   const footer = (
     <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
@@ -53,9 +55,11 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
               The billing run didn&apos;t complete. {error} Check the Invoices list before trying again — some invoices may already have been created.
             </Notice>
           )}
-          <Notice tone="info">
-            This is a preview. Nothing has been created or sent.
-          </Notice>
+          {!error && (
+            <Notice tone="info">
+              This is a preview. Nothing has been created or sent.
+            </Notice>
+          )}
 
           {notices.map((code) => (
             <Notice key={code} tone="warning">

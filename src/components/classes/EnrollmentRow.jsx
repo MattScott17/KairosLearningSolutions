@@ -28,6 +28,8 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
   );
 
   const feeVoided = Boolean(explanation && explanation.code === 'fee_void');
+  // Only an invoice that really exists in QuickBooks can be re-sent.
+  const canResend = enrollment.feeInvoiceStatus === 'created' || enrollment.feeInvoiceStatus === 'sent';
   // The buttons below show the busy label themselves; otherwise it gets its own status.
   let buttonShowsBusy = false;
 
@@ -35,7 +37,7 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
   if (enrollment.status === 'pending_payment') {
     buttonShowsBusy = feeVoided
       ? busyLabel === 'Re-issuing…'
-      : Boolean(enrollment.feeInvoiceId) && busyLabel === 'Resending…';
+      : canResend && busyLabel === 'Resending…';
     actions = (
       <>
         {feeVoided && (
@@ -49,7 +51,7 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
             {busy && busyLabel === 'Re-issuing…' ? busyLabel : 'Re-issue fee invoice'}
           </Button>
         )}
-        {!feeVoided && enrollment.feeInvoiceId && (
+        {!feeVoided && canResend && (
           <Button
             variant="secondary"
             size={btnSize}

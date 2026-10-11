@@ -111,7 +111,7 @@ const ClassesPanel = ({
   const handleArchive = async (cls) => {
     if (!(await confirm({
       title: 'Archive class?',
-      message: `Archive ${cls.name}? It will leave the Active list and stop accepting registrations. You can find it again under Archived.`,
+      message: `Archive ${cls.name}? It will leave the Active list and stop accepting registrations. Students already enrolled are still invoiced for its sessions. You can find it again under Archived.`,
       confirmLabel: 'Archive',
       tone: 'danger'
     }))) {
@@ -152,7 +152,7 @@ const ClassesPanel = ({
     },
     cls.status === 'open' && {
       label: 'Close registration',
-      onClick: () => changeStatus(cls, 'closed', `Registration closed for ${cls.name}.`)
+      onClick: () => changeStatus(cls, 'closed', `Registration closed for ${cls.name}. Enrolled students are still invoiced.`)
     },
     cls.status === 'closed' && {
       label: 'Reopen registration',

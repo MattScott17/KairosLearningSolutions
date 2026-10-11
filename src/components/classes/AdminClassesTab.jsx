@@ -49,6 +49,7 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, initialCounts, onOpen
   const [loadingRequests, setLoadingRequests] = useState(true);
   const [requestsError, setRequestsError] = useState('');
   const [configLoading, setConfigLoading] = useState(true);
+  const [configError, setConfigError] = useState('');
   const [counts, setCounts] = useState(initialCounts || { registrations: 0, invoices: 0 });
   const [refreshToken, setRefreshToken] = useState(0);
   const [rosterClassId, setRosterClassId] = useState(null);
@@ -66,11 +67,14 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, initialCounts, onOpen
 
   const reloadConfig = useCallback(async () => {
     setConfigLoading(true);
+    setConfigError('');
     try {
       setConfig(await getClassBillingConfig(user));
     } catch (error) {
       console.error('Failed to load class billing config:', error);
-      onError(getCallableErrorInfo(error).message);
+      const message = getCallableErrorInfo(error).message;
+      setConfigError(message);
+      onError(message);
     } finally {
       setConfigLoading(false);
     }
@@ -256,6 +260,8 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, initialCounts, onOpen
         <ClassInvoicesPanel
           user={user}
           config={config}
+          configLoading={configLoading}
+          configError={configError}
           refreshToken={refreshToken}
           isMobile={isMobile}
           btnSize={btnSize}

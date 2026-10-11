@@ -132,6 +132,14 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
 
     if (key === 'resend') {
       if (!enrollment.feeInvoiceId) return;
+      if (enrollment.feeInvoiceHeld) {
+        const ok = await confirm({
+          title: `Send the held invoice to ${name}?`,
+          message: 'This invoice was held because its amount changed or the fee was waived. Sending it emails the family the invoice as it stands in QuickBooks.',
+          confirmLabel: 'Send anyway'
+        });
+        if (!ok) return;
+      }
       await run(enrollment, 'Resending…', () => resendClassInvoice(enrollment.feeInvoiceId, user), 'Invoice re-sent.');
       return;
     }
