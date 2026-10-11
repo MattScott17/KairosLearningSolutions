@@ -176,7 +176,7 @@ if (!EMULATOR) {
     assert.equal(b.outcome, 'waitlisted');
 
     await assert.rejects(
-      () => store.applyEnrollmentEvent({ enrollmentId: b.enrollment.id, event: E.PROMOTE, actor: 'owner:test' }),
+      () => store.applyEnrollmentEvent({ enrollmentId: b.enrollment.id, event: E.PROMOTE, actor: 'owner:test', todayStr: '2026-10-21' }),
       (error) => error.code === 'precondition'
     );
 
@@ -184,7 +184,7 @@ if (!EMULATOR) {
     assert.equal((await store.getEnrollment(a.enrollment.id)).droppedOn, '2026-10-20');
     assert.equal((await store.getClass(cls.id)).seatsTaken, 0);
 
-    await store.applyEnrollmentEvent({ enrollmentId: b.enrollment.id, event: E.PROMOTE, actor: 'owner:test' });
+    await store.applyEnrollmentEvent({ enrollmentId: b.enrollment.id, event: E.PROMOTE, actor: 'owner:test', todayStr: '2026-10-21' });
     const afterPromote = await store.getClass(cls.id);
     assert.equal(afterPromote.seatsTaken, 1);
     assert.equal(afterPromote.waitlistCount, 0);
@@ -225,7 +225,7 @@ if (!EMULATOR) {
     const enrolled = await enroll(store, cls.id, uid('stu'), { billingEnabled: false });
     assert.equal(enrolled.enrollment.status, 'active');
     const toggled = await store.applyEnrollmentEvent({
-      enrollmentId: enrolled.enrollment.id, event: E.BILLING_ENABLED, actor: 'owner:test'
+      enrollmentId: enrolled.enrollment.id, event: E.BILLING_ENABLED, actor: 'owner:test', todayStr: '2026-10-20'
     });
     assert.equal(toggled.status, 'pending_payment');
     assert.equal(toggled.billingEnabled, true);
@@ -449,7 +449,7 @@ if (EMULATOR) {
     await settle(store, studentId);
     const enrolled = await enrollIn(store, cls.id, studentId);
     await store.createTuitionInvoice({
-      familyEmail: 'f@example.com', enrollmentIds: [enrolled.enrollment.id],
+      familyEmail: `${studentId}@example.com`, enrollmentIds: [enrolled.enrollment.id],
       todayStr: '2026-12-31', leadDays: 3, runKey: 'x', actor: 'job:test'
     });
     assert.notEqual((await store.getClass(cls.id)).billingLockedAt, null);
@@ -496,7 +496,7 @@ if (EMULATOR) {
     // before the invoice is written.
     await store.applyEnrollmentEvent({ enrollmentId: enrolled.enrollment.id, event: EV.DROP, actor: 'owner:test', todayStr: '2026-10-15' });
     const created = await store.createTuitionInvoice({
-      familyEmail: 'f@example.com', enrollmentIds: [enrolled.enrollment.id],
+      familyEmail: `${studentId}@example.com`, enrollmentIds: [enrolled.enrollment.id],
       todayStr: '2026-10-20', leadDays: 3, runKey: 'x', actor: 'job:test'
     });
     assert.equal(created.created, true);
@@ -527,7 +527,7 @@ if (EMULATOR) {
     await settle(store, studentId);
     const enrolled = await enrollIn(store, cls.id, studentId);
     const args = {
-      familyEmail: 'f@example.com', enrollmentIds: [enrolled.enrollment.id],
+      familyEmail: `${studentId}@example.com`, enrollmentIds: [enrolled.enrollment.id],
       todayStr: '2026-10-12', leadDays: 3, runKey: 'x', actor: 'job:test'
     };
     const first = await store.createTuitionInvoice(args);
@@ -592,5 +592,196 @@ if (EMULATOR) {
     });
     await emulatorDb.collection('invoices').doc(created.invoice.id).update({ status: 'failed' });
     assert.equal(await store.countInvoicesByStatus(['failed']), before + 1);
+  });
+
+  test('a promoted waitlisted student is billed from the promotion date, not from joining the waitlist', async () => {
+    const store = newStore();
+    const cls = await store.createClass({
+      value: makeValue({
+        capacity: 1,
+        billing: { frequency: 'per_session', timing: 'arrears' }
+      }),
+      actor: 'owner:test'
+    });
+    const first = makeUid('stu');
+    const second = makeUid('stu');
+    await settle(store, first);
+    await settle(store, second);
+    const a = await enrollIn(store, cls.id, first);
+    const b = await enrollIn(store, cls.id, second);
+    assert.equal(a.enrollment.status, 'active');
+    assert.equal(b.enrollment.status, 'waitlisted');
+    assert.equal(b.enrollment.waitlistedSince, '2026-10-13');
+
+    await store.applyEnrollmentEvent({ enrollmentId: a.enrollment.id, event: EV.DROP, actor: 'owner:test', todayStr: '2026-10-14' });
+    await store.applyEnrollmentEvent({ enrollmentId: b.enrollment.id, event: EV.PROMOTE, actor: 'owner:test', todayStr: '2026-11-02' });
+
+    const promoted = await store.getEnrollment(b.enrollment.id);
+    assert.equal(promoted.status, 'active');
+    assert.deepEqual(promoted.gaps, [{ from: '2026-10-13', to: '2026-11-01' }]);
+    assert.equal(promoted.waitlistedSince, null);
+
+    const lines = billingPure.getDueLines({
+      cls: await store.getClass(cls.id), enrollment: promoted, todayStr: '2026-12-01', billedPeriodKeys: []
+    });
+    assert.deepEqual(lines.map((line) => line.periodKey.split(':')[1]), ['2026-11-03', '2026-11-05', '2026-11-10', '2026-11-12']);
+  });
+
+  test('a student dropped while still waitlisted is never billed for the waiting time', async () => {
+    const store = newStore();
+    const cls = await store.createClass({ value: makeValue({ capacity: 1 }), actor: 'owner:test' });
+    await enrollIn(store, cls.id, makeUid('stu'));
+    const waiting = await enrollIn(store, cls.id, makeUid('stu'));
+    assert.equal(waiting.enrollment.status, 'waitlisted');
+    await store.applyEnrollmentEvent({ enrollmentId: waiting.enrollment.id, event: EV.DROP, actor: 'owner:test', todayStr: '2026-10-20' });
+    const dropped = await store.getEnrollment(waiting.enrollment.id);
+    const lines = billingPure.getDueLines({
+      cls: await store.getClass(cls.id), enrollment: { ...dropped, billingEnabled: true, status: 'dropped' },
+      todayStr: '2026-12-01', billedPeriodKeys: []
+    });
+    assert.deepEqual(lines, []);
+  });
+
+  test('turning billing back on bills from that day forward only', async () => {
+    const store = newStore();
+    const cls = await store.createClass({ value: makeValue(), actor: 'owner:test' });
+    const studentId = makeUid('stu');
+    const enrolled = await enrollIn(store, cls.id, studentId, { billingEnabled: false });
+    const on = await store.applyEnrollmentEvent({
+      enrollmentId: enrolled.enrollment.id, event: EV.BILLING_ENABLED, actor: 'owner:test', todayStr: '2026-10-27'
+    });
+    assert.equal(on.billingFrom, '2026-10-27');
+    await assert.rejects(
+      () => store.applyEnrollmentEvent({ enrollmentId: enrolled.enrollment.id, event: EV.BILLING_ENABLED, actor: 'owner:test' }),
+      (error) => error.code === 'invalid'
+    );
+  });
+
+  test('waiving a fee voids its unsent invoice, holds a created one, and a claim never sends a superseded one', async () => {
+    const store = newStore();
+    const pending = await store.createRegistrationFeeInvoice({
+      studentId: makeUid('stu'), studentName: 'A', familyEmail: 'a@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    await store.waiveRegistrationFee({
+      studentId: pending.fee.studentId, familyEmail: 'a@example.com', schoolYear: '2026-27', reason: 'Scholarship', actor: 'owner:test'
+    });
+    const voided = await store.getInvoice(pending.invoice.id);
+    assert.equal(voided.status, 'void');
+    assert.match(voided.lastError, /waived/);
+    assert.equal(await store.claimInvoiceForSync({ invoiceId: pending.invoice.id }), null);
+
+    // Already created in QuickBooks but not emailed: held, not voided.
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: makeUid('stu'), studentName: 'B', familyEmail: 'b@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    await store.claimInvoiceForSync({ invoiceId: created.invoice.id });
+    await store.applyInvoiceEvent({ invoiceId: created.invoice.id, event: IV.QB_CREATED, patch: { quickbooksInvoiceId: '5' }, actor: 'job:test' });
+    await store.waiveRegistrationFee({
+      studentId: created.fee.studentId, familyEmail: 'b@example.com', schoolYear: '2026-27', reason: 'Scholarship', actor: 'owner:test'
+    });
+    const held = await store.getInvoice(created.invoice.id);
+    assert.equal(held.status, 'created');
+    assert.equal(held.feeWaived, true);
+
+    // A claim that raced the waive (fee settled, invoice still pending) is superseded.
+    const raced = await store.createRegistrationFeeInvoice({
+      studentId: makeUid('stu'), studentName: 'C', familyEmail: 'c@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    await emulatorDb.collection('registrationFees').doc(raced.feeKey).update({ status: 'waived' });
+    assert.equal(await store.claimInvoiceForSync({ invoiceId: raced.invoice.id }), null);
+    assert.equal((await store.getInvoice(raced.invoice.id)).status, 'void');
+  });
+
+  test('Bill again reopens a settled dropped enrollment so the period is actually re-invoiced', async () => {
+    const store = newStore();
+    const cls = await store.createClass({
+      value: makeValue({
+        pricing: { model: 'monthly', amountCents: 10000 },
+        billing: { frequency: 'monthly', timing: 'arrears' }
+      }),
+      actor: 'owner:test'
+    });
+    const studentId = makeUid('stu');
+    await settle(store, studentId);
+    const enrolled = await enrollIn(store, cls.id, studentId);
+    await store.applyEnrollmentEvent({ enrollmentId: enrolled.enrollment.id, event: EV.DROP, actor: 'owner:test', todayStr: '2026-10-20' });
+    const args = {
+      familyEmail: `${studentId}@example.com`, enrollmentIds: [enrolled.enrollment.id],
+      todayStr: '2026-11-01', leadDays: 3, runKey: 'x', actor: 'job:test'
+    };
+    const first = await store.createTuitionInvoice(args);
+    assert.equal(first.created, true);
+    await store.markBillingSettled(enrolled.enrollment.id);
+
+    await store.claimInvoiceForSync({ invoiceId: first.invoice.id });
+    await store.applyInvoiceEvent({ invoiceId: first.invoice.id, event: IV.QB_CREATED, patch: { quickbooksInvoiceId: '9' }, actor: 'job:test' });
+    await store.applyInvoiceEvent({ invoiceId: first.invoice.id, event: IV.VOIDED, patch: {}, actor: 'job:test' });
+    assert.equal(await store.countVoidedAwaitingDecision() >= 1, true);
+
+    await store.rebillVoidedInvoice({ invoiceId: first.invoice.id, actor: 'owner:test' });
+    assert.equal((await store.getEnrollment(enrolled.enrollment.id)).billingSettledAt, null);
+    assert.equal((await store.createTuitionInvoice(args)).created, true);
+  });
+
+  test('leave void acknowledges a voided invoice; a void fee can be re-issued', async () => {
+    const store = newStore();
+    const cls = await store.createClass({ value: makeValue(), actor: 'owner:test' });
+    const studentId = makeUid('stu');
+    await settle(store, studentId);
+    const enrolled = await enrollIn(store, cls.id, studentId);
+    const created = await store.createTuitionInvoice({
+      familyEmail: `${studentId}@example.com`, enrollmentIds: [enrolled.enrollment.id],
+      todayStr: '2026-10-12', leadDays: 3, runKey: 'x', actor: 'job:test'
+    });
+    const before = await store.countVoidedAwaitingDecision();
+    await store.claimInvoiceForSync({ invoiceId: created.invoice.id });
+    await store.applyInvoiceEvent({ invoiceId: created.invoice.id, event: IV.QB_CREATED, patch: { quickbooksInvoiceId: '3' }, actor: 'job:test' });
+    await store.applyInvoiceEvent({ invoiceId: created.invoice.id, event: IV.VOIDED, patch: {}, actor: 'job:test' });
+    assert.equal(await store.countVoidedAwaitingDecision(), before + 1);
+    await store.acknowledgeVoidedInvoice({ invoiceId: created.invoice.id, actor: 'owner:test' });
+    assert.equal(await store.countVoidedAwaitingDecision(), before);
+
+    const fee = await store.createRegistrationFeeInvoice({
+      studentId: makeUid('stu'), studentName: 'X', familyEmail: 'x@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    await assert.rejects(() => store.releaseVoidedFee({ feeKey: fee.feeKey, actor: 'owner:test' }), (error) => error.code === 'precondition');
+    await emulatorDb.collection('registrationFees').doc(fee.feeKey).update({ status: 'void' });
+    await store.releaseVoidedFee({ feeKey: fee.feeKey, actor: 'owner:test' });
+    assert.equal(await store.getFee(fee.feeKey), null);
+  });
+
+  test('the invoice list never drops an old unresolved invoice behind newer paid ones', async () => {
+    const store = newStore();
+    const old = await store.createRegistrationFeeInvoice({
+      studentId: makeUid('stu'), studentName: 'Old', familyEmail: 'old@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    await emulatorDb.collection('invoices').doc(old.invoice.id).update({ status: 'failed', createdAt: '2020-01-01T00:00:00.000Z' });
+    for (let i = 0; i < 4; i += 1) {
+      const fresh = await store.createRegistrationFeeInvoice({
+        studentId: makeUid('stu'), studentName: `N${i}`, familyEmail: `n${i}@example.com`,
+        schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+      });
+      await emulatorDb.collection('invoices').doc(fresh.invoice.id).update({ status: 'paid' });
+    }
+    const listed = await store.listInvoices({ limit: 2 });
+    assert.ok(listed.some((invoice) => invoice.id === old.invoice.id), 'the old failed invoice is still listed');
+  });
+
+  test('tuition is only billed to the family the enrollment still belongs to', async () => {
+    const store = newStore();
+    const cls = await store.createClass({ value: makeValue(), actor: 'owner:test' });
+    const studentId = makeUid('stu');
+    await settle(store, studentId);
+    const enrolled = await enrollIn(store, cls.id, studentId, { familyEmail: 'new-family@example.com' });
+    const result = await store.createTuitionInvoice({
+      familyEmail: 'old-family@example.com', enrollmentIds: [enrolled.enrollment.id],
+      todayStr: '2026-12-31', leadDays: 3, runKey: 'x', actor: 'job:test'
+    });
+    assert.equal(result.created, false);
   });
 }

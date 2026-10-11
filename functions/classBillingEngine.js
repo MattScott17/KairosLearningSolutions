@@ -15,7 +15,11 @@ const states = require('./classStates');
 const money = require('./money');
 const { QuickbooksError } = require('./quickbooksClient');
 
+// Only failures that retrying cannot fix count against this budget; an
+// outage or an expired token never exhausts it. A pending invoice that is
+// still unsent after this many days is surfaced as failed instead.
 const MAX_SYNC_ATTEMPTS = 8;
+const MAX_PENDING_DAYS = 7;
 const CREATED_RESEND_AFTER_MS = 15 * 60 * 1000;
 const DEFAULT_RUN_LIMIT = 40;
 const QUEUE_SYNC_LIMIT = 25;
@@ -25,13 +29,16 @@ const V = states.INVOICE_EVENTS;
 
 const errorMessage = (error) => (error && error.message ? String(error.message).slice(0, 500) : 'Unknown error');
 
-// QuickBooks says an item reference is bad (deleted/renamed item, or a
-// different company than the cached ids came from).
-const isInvalidItemReference = (error) => (
+// QuickBooks says a reference on the invoice is bad. Which one decides what
+// to refresh: a customer id (customer deleted/merged, or a different
+// QuickBooks company) or an item id (deleted/renamed item, or ids cached from
+// a previous company).
+const isInvalidReference = (error) => (
   error instanceof QuickbooksError
   && error.kind === 'validation'
-  && (error.code === '2500' || /invalid reference|itemref/i.test(error.message))
+  && (error.code === '2500' || /invalid reference|itemref|customerref/i.test(error.message))
 );
+const isCustomerReference = (error) => /customer/i.test(error.message);
 
 const createBillingEngine = ({
   store,
@@ -41,11 +48,20 @@ const createBillingEngine = ({
   ensureCustomer,
   getItemIds,
   invalidateItemIds = async () => {},
+  invalidateCustomer = async () => {},
   getToday,
   clock = () => new Date().toISOString(),
   log = () => {}
 }) => {
   const loadSettings = async () => billing.normalizeBillingSettings(await getSettings());
+
+  // Item ids are re-read from the cache at most once per engine (one run);
+  // dropping them forces a fresh lookup.
+  let memoItemIds = null;
+  const resolveItemIds = async () => {
+    if (!memoItemIds) memoItemIds = await getItemIds();
+    return memoItemIds;
+  };
 
   // ----------------------------------------------------------------- fees ---
 
@@ -153,7 +169,9 @@ const createBillingEngine = ({
   // building as a real run and stops only at the persistence boundary. It
   // also runs while invoicing is switched off — reporting that fact in
   // `notices` — so the owner can see what turning it on would do.
-  const runBilling = async ({ dryRun = false, limit = DEFAULT_RUN_LIMIT, actor = 'job:billing' } = {}) => {
+  const runBilling = async ({
+    dryRun = false, limit = DEFAULT_RUN_LIMIT, actor = 'job:billing', deadlineMs = null
+  } = {}) => {
     const settings = await loadSettings();
     const connected = await isQuickbooksConnected();
     const result = {
@@ -167,6 +185,10 @@ const createBillingEngine = ({
     }
 
     const todayStr = getToday(settings.timezone);
+    // An unusable "today" would make every future period look due.
+    if (!billing.isDateString(todayStr)) {
+      throw new Error('Could not work out today’s date for the studio timezone.');
+    }
     result.todayStr = todayStr;
 
     const [active, dropped, billingOff] = await Promise.all([
@@ -246,6 +268,12 @@ const createBillingEngine = ({
     result.remaining = Math.max(0, families.length - limit);
 
     for (const [familyEmail, family] of families.slice(0, limit)) {
+      // Stop cleanly before the function's own timeout; whatever is left is
+      // reported as `remaining` and picked up by the next run.
+      if (deadlineMs !== null && Date.now() > deadlineMs) {
+        result.remaining = Math.max(result.remaining, families.length - result.created - result.invoices.length);
+        break;
+      }
       try {
         const totalCents = money.sumCents(family.lines.map((line) => line.amountCents));
         if (dryRun) {
@@ -298,7 +326,7 @@ const createBillingEngine = ({
   // mistaken for a failed send. An invoice whose QuickBooks total differs
   // from ours is held — never auto-sent — until staff explicitly resend it.
   const sendStep = async (invoice, { actor, force = false }) => {
-    if (invoice.amountMismatch && !force) {
+    if ((invoice.amountMismatch || invoice.feeWaived) && !force) {
       return { invoice, held: true };
     }
     let event;
@@ -306,6 +334,11 @@ const createBillingEngine = ({
     try {
       const statuses = await quickbooks.getInvoiceStatuses([invoice.quickbooksInvoiceId]);
       const known = statuses.get(String(invoice.quickbooksInvoiceId));
+      // Voided or already paid in QuickBooks: never email it. The payment
+      // sync settles its status.
+      if (known && (known.totalCents === 0 || known.balanceCents === 0)) {
+        return { invoice, held: true };
+      }
       const alreadySent = Boolean(known && known.emailStatus === 'EmailSent');
 
       let payUrl = invoice.payUrl;
@@ -329,23 +362,27 @@ const createBillingEngine = ({
   };
 
   const createInQuickbooks = async (claimed, requestId) => {
-    const customerId = await ensureCustomer(claimed.familyEmail);
     const attemptCreate = async () => {
-      const itemIds = await getItemIds();
+      const customerId = await ensureCustomer(claimed.familyEmail);
+      const itemIds = await resolveItemIds();
       const payload = billing.buildQuickbooksInvoicePayload({
         invoice: claimed, customerId, itemIds, requestId
       });
       const created = await quickbooks.createInvoice({ body: payload.body, requestId });
-      return { created, payload };
+      return { created, payload, customerId };
     };
     try {
-      return { customerId, ...(await attemptCreate()) };
+      return await attemptCreate();
     } catch (error) {
-      if (!isInvalidItemReference(error)) throw error;
-      // The cached item ids are stale (different company, or the item was
-      // deleted/renamed): drop them, re-resolve by name and try once more.
-      await invalidateItemIds();
-      return { customerId, ...(await attemptCreate()) };
+      if (!isInvalidReference(error)) throw error;
+      // A stale reference: refresh whichever it was and try once more.
+      if (isCustomerReference(error)) {
+        await invalidateCustomer(claimed.familyEmail);
+      } else {
+        memoItemIds = null;
+        await invalidateItemIds();
+      }
+      return attemptCreate();
     }
   };
 
@@ -361,14 +398,24 @@ const createBillingEngine = ({
       outcome = await createInQuickbooks(claimed, requestId);
     } catch (error) {
       const message = errorMessage(error);
-      const giveUp = (claimed.attempts || 0) >= MAX_SYNC_ATTEMPTS;
-      const permanent = giveUp
+      // Our own inconsistent data, or a request QuickBooks will always
+      // reject, cannot be fixed by retrying. Everything else (outage, rate
+      // limit, expired token, unknown) is transient and is NOT charged
+      // against the attempt budget.
+      const permanent = error instanceof billing.BillingDataError
         || (error instanceof QuickbooksError && (error.kind === 'validation' || error.kind === 'not_found'));
+      const ageDays = (Date.parse(clock()) - Date.parse(claimed.createdAt)) / 86400000;
+      const giveUp = permanent
+        || (claimed.attempts || 0) >= MAX_SYNC_ATTEMPTS
+        || ageDays > MAX_PENDING_DAYS;
       log('invoice sync failed', claimed.id, message);
       const failed = await store.applyInvoiceEvent({
         invoiceId: claimed.id,
-        event: permanent ? V.VALIDATION_ERROR : V.TRANSIENT_ERROR,
-        patch: { lastError: message },
+        event: giveUp ? V.VALIDATION_ERROR : V.TRANSIENT_ERROR,
+        patch: {
+          lastError: message,
+          ...(permanent ? {} : { attempts: Math.max(0, (claimed.attempts || 1) - 1) })
+        },
         actor,
         quickbooksRequestId: requestId
       });
@@ -454,7 +501,7 @@ const createBillingEngine = ({
 
     if (status.totalCents === 0 && ourTotal > 0) {
       await store.applyInvoiceEvent({
-        invoiceId: invoice.id, event: V.VOIDED, patch: { lastError: 'voided_in_quickbooks' }, actor
+        invoiceId: invoice.id, event: V.VOIDED, patch: { lastError: 'Voided in QuickBooks.' }, actor
       });
       summary.voided += 1;
     } else if (status.balanceCents === 0 && status.totalCents > 0) {
@@ -490,7 +537,7 @@ const createBillingEngine = ({
           if (!status) {
             await store.applyInvoiceEvent({
               invoiceId: invoice.id, event: V.MISSING_IN_QUICKBOOKS,
-              patch: { lastError: 'missing_in_quickbooks' }, actor
+              patch: { lastError: 'No longer found in QuickBooks.' }, actor
             });
             summary.voided += 1;
             continue;

@@ -202,7 +202,13 @@ const createQuickbooksInvoiceClient = ({
       const list = chunk.map((id) => `'${escapeQueryLiteral(id)}'`).join(',');
       const found = await runQuery(`select * from Invoice where Id in (${list})`);
       for (const invoice of found.Invoice || []) {
-        statuses.set(String(invoice.Id), readInvoiceStatus(invoice));
+        // One invoice QuickBooks returns in an odd shape must not hide the
+        // others: it is simply left out (the caller then reads it singly).
+        try {
+          statuses.set(String(invoice.Id), readInvoiceStatus(invoice));
+        } catch {
+          continue;
+        }
       }
     }
     return statuses;

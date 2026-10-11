@@ -43,6 +43,7 @@ if (!EMULATOR) {
       ensureCustomer: async () => '58',
       getItemIds: async () => state.itemIds,
       invalidateItemIds: async () => { state.invalidated += 1; state.itemIds = { tuition: '21', registration: '22' }; },
+      invalidateCustomer: async () => { state.customerResets = (state.customerResets || 0) + 1; },
       getToday: () => state.today,
       clock: clockHelper.clock,
       log: () => {}
@@ -592,5 +593,126 @@ if (!EMULATOR) {
     const run = await engine.runBilling();
     assert.equal(run.created, 1);
     assert.ok(run.blocked.some((item) => item.code === 'plan_failed'));
+  });
+
+  test('an outage never spends the attempt budget, and a long pending invoice is finally surfaced', async () => {
+    const { store, qb, engine, clockHelper } = await setup();
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    for (let i = 0; i < 12; i += 1) {
+      qb.failNext('createInvoice', transient('QuickBooks is down'));
+      const result = await engine.syncInvoice(created.invoice.id);
+      assert.equal(result.invoice.status, 'pending', `run ${i + 1} must stay pending`);
+    }
+    assert.ok((await store.getInvoice(created.invoice.id)).attempts <= 1);
+
+    // Once QuickBooks is back it simply goes through.
+    const ok = await engine.syncInvoice(created.invoice.id);
+    assert.equal(ok.invoice.status, 'sent');
+
+    // But an invoice stuck for over a week is surfaced as failed.
+    const stuck = await store.createRegistrationFeeInvoice({
+      studentId: uid('stu'), studentName: 'Ben', familyEmail: 'b@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    clockHelper.advanceMinutes(60 * 24 * 8);
+    qb.failNext('createInvoice', transient('still down'));
+    const failed = await engine.syncInvoice(stuck.invoice.id);
+    assert.equal(failed.invoice.status, 'failed');
+  });
+
+  test('missing item ids are our data problem: failed at once, never retried', async () => {
+    const { store, engine, state } = await setup();
+    state.itemIds = { tuition: null, registration: null };
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    const result = await engine.syncInvoice(created.invoice.id);
+    assert.equal(result.invoice.status, 'failed');
+    assert.match(result.invoice.lastError, /not configured/);
+  });
+
+  test('a stale QuickBooks customer id is forgotten and re-resolved once', async () => {
+    const { store, qb, engine, state } = await setup();
+    state.customerResets = 0;
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    qb.failNext('createInvoice', new (require('../../quickbooksClient').QuickbooksError)(
+      'validation', 'Invalid Reference Id: Customer 58 is not valid', { code: '2500' }
+    ));
+    const result = await engine.syncInvoice(created.invoice.id);
+    assert.equal(result.invoice.status, 'sent');
+    assert.equal(state.customerResets, 1);
+    assert.equal(state.invalidated, 0, 'the item cache is left alone for a customer problem');
+  });
+
+  test('a voided or paid invoice that was never emailed is not emailed by the queue', async () => {
+    const { store, qb, engine, clockHelper } = await setup();
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    qb.failNext('sendInvoice', transient('mail down'));
+    const first = await engine.syncInvoice(created.invoice.id);
+    assert.equal(first.invoice.status, 'created');
+
+    qb.voidInvoice(first.invoice.quickbooksInvoiceId);
+    clockHelper.advanceMinutes(30);
+    await engine.processQueue();
+    assert.equal(qb.counters.sent, 0, 'a void invoice must never be emailed');
+    assert.equal((await store.getInvoice(created.invoice.id)).status, 'void');
+  });
+
+  test('a fee waived while its invoice was only queued is never created or emailed', async () => {
+    const { store, qb, engine } = await setup();
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    const studentId = uid('stu');
+    const enrolled = await enroll(store, cls.id, studentId);
+    await engine.reconcileEnrollmentBilling(enrolled.enrollment.id);
+    qb.failNext('createInvoice', transient('blip'));
+    const fee = await store.getFee(`${studentId}__2026-27`);
+    await engine.syncInvoice(fee.invoiceId);
+
+    await store.waiveRegistrationFee({
+      studentId, familyEmail: enrolled.enrollment.familyEmail, schoolYear: '2026-27', reason: 'Scholarship', actor: 'owner:test'
+    });
+    await engine.processQueue();
+    assert.equal(qb.counters.created, 0);
+    assert.equal((await store.getInvoice(fee.invoiceId)).status, 'void');
+  });
+
+  test('a voided registration fee can be re-issued and is then invoiced again', async () => {
+    const { store, qb, engine } = await setup();
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    const studentId = uid('stu');
+    const enrolled = await enroll(store, cls.id, studentId);
+    await engine.reconcileEnrollmentBilling(enrolled.enrollment.id);
+    const fee = await store.getFee(`${studentId}__2026-27`);
+    await engine.syncInvoice(fee.invoiceId);
+    qb.voidInvoice((await store.getInvoice(fee.invoiceId)).quickbooksInvoiceId);
+    await engine.syncPayments();
+    assert.equal((await store.getFee(`${studentId}__2026-27`)).status, 'void');
+
+    await store.releaseVoidedFee({ feeKey: `${studentId}__2026-27`, actor: 'owner:test' });
+    const again = await engine.reconcileEnrollmentBilling(enrolled.enrollment.id);
+    assert.equal(again.action, 'fee_invoiced');
+    assert.notEqual(again.invoiceId, fee.invoiceId);
+  });
+
+  test('plain-English reasons are stored, not internal codes', async () => {
+    const { store, qb, engine } = await setup();
+    const created = await store.createRegistrationFeeInvoice({
+      studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
+      schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
+    });
+    const sent = await engine.syncInvoice(created.invoice.id);
+    qb.remove(sent.invoice.quickbooksInvoiceId);
+    await engine.syncPayments();
+    assert.equal((await store.getInvoice(created.invoice.id)).lastError, 'No longer found in QuickBooks.');
   });
 }

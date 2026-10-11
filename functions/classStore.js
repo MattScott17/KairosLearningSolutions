@@ -86,6 +86,24 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     tx.set(col('audit').doc(), auditDoc(event));
   };
 
+  // A fee settled another way (waived/activated by staff) must not still be
+  // emailed to the family: an invoice that never reached QuickBooks is voided,
+  // and one that exists there but was not emailed is held back.
+  const settleSupersededFeeInvoice = (tx, invoiceRef, invoiceSnap) => {
+    if (!invoiceRef || !invoiceSnap || !invoiceSnap.exists) return;
+    const { status } = invoiceSnap.data();
+    if (status === 'pending' || status === 'failed') {
+      tx.update(invoiceRef, {
+        status: 'void',
+        claimedAt: null,
+        lastError: 'This registration fee was waived, so the invoice was not sent.',
+        updatedAt: clock()
+      });
+    } else if (status === 'created') {
+      tx.update(invoiceRef, { feeWaived: true, updatedAt: clock() });
+    }
+  };
+
   const appendAuditEvent = async (event) => {
     await col('audit').doc().set(auditDoc(event));
   };
@@ -94,10 +112,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
   const getClass = async (classId) => withId(await col('classes').doc(classId).get());
 
-  const listClasses = async () => {
-    const snap = await col('classes').limit(LIST_LIMIT).get();
-    return snap.docs.map(withId);
-  };
+  const listClasses = async () => readAll(col('classes'));
 
   const createClass = async ({ value, actor }) => {
     const now = clock();
@@ -310,6 +325,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         billingSettledAt: null,
         registrationFeeKey: feeKey,
         schoolYear: schoolYear || null,
+        // While waitlisted the student holds no seat; billing starts only
+        // when a seat is granted (see PROMOTE), so remember since when.
+        waitlistedSince: next.status === 'waitlisted' ? startDate : null,
+        billingFrom: existing ? existing.billingFrom || null : null,
         statusChangedAt: now
       };
       const doc = existing
@@ -363,8 +382,8 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     if (event === E.OVERRIDE_ACTIVATE && !(reason && reason.trim())) {
       throw new StoreError('invalid', 'A reason is required to activate an enrollment without payment.');
     }
-    if (event === E.DROP && !billing.isDateString(todayStr)) {
-      throw new StoreError('invalid', 'Dropping an enrollment needs today’s date.');
+    if ((event === E.DROP || event === E.PROMOTE || event === E.BILLING_ENABLED) && !billing.isDateString(todayStr)) {
+      throw new StoreError('invalid', 'This action needs today’s date.');
     }
 
     return db.runTransaction(async (tx) => {
@@ -378,6 +397,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       const feeRef = enrollment.registrationFeeKey ? col('fees').doc(enrollment.registrationFeeKey) : null;
       const feeSnap = feeRef ? await tx.get(feeRef) : null;
       const feeState = feeSnap && feeSnap.exists ? feeSnap.data().status : 'none';
+      const feeInvoiceRef = feeSnap && feeSnap.exists && feeSnap.data().invoiceId
+        ? col('invoices').doc(feeSnap.data().invoiceId)
+        : null;
+      const feeInvoiceSnap = feeInvoiceRef && event === E.OVERRIDE_ACTIVATE ? await tx.get(feeInvoiceRef) : null;
 
       const seatsTaken = cls.seatsTaken || 0;
       const waitlistCount = cls.waitlistCount || 0;
@@ -401,6 +424,19 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       const patch = { status: next.status, billingEnabled, statusChangedAt: now };
       if (event === E.DROP) patch.droppedOn = todayStr;
       if (event === E.OVERRIDE_ACTIVATE) patch.activatedReason = reason.trim();
+
+      // Time spent on the waitlist is never billed: leaving the waitlist
+      // (a seat granted, or dropped while waiting) closes that interval as a
+      // gap. Turning billing back ON bills from today forward only.
+      if (enrollment.status === 'waitlisted' && enrollment.waitlistedSince
+        && (event === E.PROMOTE || event === E.DROP)) {
+        const to = event === E.PROMOTE ? billing.addDays(todayStr, -1) : todayStr;
+        if (enrollment.waitlistedSince <= to) {
+          patch.gaps = [...(enrollment.gaps || []), { from: enrollment.waitlistedSince, to }];
+        }
+        patch.waitlistedSince = null;
+      }
+      if (event === E.BILLING_ENABLED) patch.billingFrom = todayStr;
       tx.update(enrollmentRef, patch);
 
       if (next.seatDelta !== 0 || next.waitlistDelta !== 0) {
@@ -424,6 +460,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
           createdAt: feeSnap.exists ? feeSnap.data().createdAt : now,
           paidAt: null
         }, { merge: true });
+        settleSupersededFeeInvoice(tx, feeInvoiceRef, feeInvoiceSnap);
       }
 
       writeAudit(tx, {
@@ -478,6 +515,8 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     const feeRef = col('fees').doc(feeKey);
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(feeRef);
+      const invoiceRef = snap.exists && snap.data().invoiceId ? col('invoices').doc(snap.data().invoiceId) : null;
+      const invoiceSnap = invoiceRef ? await tx.get(invoiceRef) : null;
       const now = clock();
       if (snap.exists && snap.data().status === 'paid') {
         throw new StoreError('conflict', 'This registration fee has already been paid.');
@@ -494,6 +533,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         createdAt: snap.exists ? snap.data().createdAt : now,
         paidAt: null
       }, { merge: true });
+      settleSupersededFeeInvoice(tx, invoiceRef, invoiceSnap);
       writeAudit(tx, { actor, type: 'fee_waived', studentId, reason: reason.trim(), detail: { feeKey, schoolYear } });
     });
     const activated = await activateEnrollmentsForFee({
@@ -550,7 +590,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     updatedAt: clock(),
     sentAt: null,
     paidAt: null,
-    lastSyncedAt: null
+    lastSyncedAt: null,
+    rebilledAt: null,
+    acknowledgedAt: null,
+    feeWaived: false
   });
 
   const lineForStorage = (line) => ({
@@ -615,7 +658,9 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       const enrollments = [];
       for (const id of enrollmentIds) {
         const snap = await tx.get(col('enrollments').doc(id));
-        if (snap.exists) enrollments.push({ id, ...snap.data() });
+        // Only enrollments still billed to THIS family (a reinstatement may
+        // have changed the billing email since the plan was made).
+        if (snap.exists && snap.data().familyEmail === familyEmail) enrollments.push({ id, ...snap.data() });
       }
       const classIds = Array.from(new Set(enrollments.map((e) => e.classId)));
       const classes = new Map();
@@ -696,13 +741,20 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       const markers = [];
       for (const markerRef of markerRefs) markers.push(await tx.get(markerRef));
       let released = 0;
+      const reopened = new Set();
       markers.forEach((marker, index) => {
         // Only release markers that still belong to THIS invoice.
         if (marker.exists && marker.data().invoiceId === invoiceId) {
           tx.delete(markerRefs[index]);
+          reopened.add(invoice.lines[index].enrollmentId);
           released += 1;
         }
       });
+      // A dropped student whose billing had been settled must be considered
+      // again, or the released period would never be invoiced.
+      for (const enrollmentId of reopened) {
+        tx.update(col('enrollments').doc(enrollmentId), { billingSettledAt: null });
+      }
       tx.update(ref, { rebilledAt: clock(), updatedAt: clock() });
       writeAudit(tx, { actor, type: 'invoice_rebilled', invoiceId, detail: { released } });
       return { released };
@@ -711,18 +763,26 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
   const getInvoice = async (invoiceId) => withId(await col('invoices').doc(invoiceId).get());
 
+  // Everything that still needs a look (never truncated), plus the most
+  // recent paid/void history.
   const listInvoices = async ({ limit = 300 } = {}) => {
-    const snap = await col('invoices').orderBy('createdAt', 'desc').limit(limit).get();
-    return snap.docs.map(withId);
+    const open = await readAllInvoicesByStatus(['failed', 'created', 'pending', 'syncing', 'sent']);
+    const closed = [];
+    for (const status of ['paid', 'void']) {
+      const snap = await col('invoices').where('status', '==', status).orderBy('createdAt', 'desc').limit(limit).get();
+      closed.push(...snap.docs.map(withId));
+    }
+    return [...open, ...closed].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   };
 
-  const listInvoicesByStatus = async (statuses) => {
+  const readAllInvoicesByStatus = async (statuses) => {
     const results = [];
     for (const status of statuses) {
       results.push(...await readAll(col('invoices').where('status', '==', status)));
     }
     return results;
   };
+  const listInvoicesByStatus = readAllInvoicesByStatus;
 
   // Cheap counts for the admin nav (no documents are read).
   const countInvoicesByStatus = async (statuses) => {
@@ -750,6 +810,21 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       const invoice = snap.data();
       const nowIso = clock();
       let status = invoice.status;
+
+      // A registration invoice for a fee that was settled another way in the
+      // meantime must never be created in QuickBooks or emailed.
+      if (invoice.kind === 'registration' && invoice.feeKey && (status === 'pending' || status === 'syncing')) {
+        const feeSnap = await tx.get(col('fees').doc(invoice.feeKey));
+        if (feeSnap.exists && feeSnap.data().status !== 'invoiced') {
+          tx.update(ref, {
+            status: 'void',
+            claimedAt: null,
+            lastError: 'This registration fee was settled another way, so the invoice was not sent.',
+            updatedAt: nowIso
+          });
+          return null;
+        }
+      }
 
       if (status === 'syncing') {
         const claimedAt = invoice.claimedAt ? Date.parse(invoice.claimedAt) : 0;
@@ -858,6 +933,49 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     await col('enrollments').doc(enrollmentId).update({ feeTierMissingAt: clock() });
   };
 
+  // Staff re-issue a registration fee whose invoice was voided in
+  // QuickBooks: dropping the void fee record lets the next reconcile invoice
+  // it again.
+  const releaseVoidedFee = async ({ feeKey, actor }) => {
+    const feeRef = col('fees').doc(feeKey);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(feeRef);
+      if (!snap.exists || snap.data().status !== 'void') {
+        throw new StoreError('precondition', 'Only a voided registration fee can be re-issued.');
+      }
+      tx.delete(feeRef);
+      writeAudit(tx, { actor, type: 'fee_reissued', studentId: snap.data().studentId, detail: { feeKey } });
+    });
+  };
+
+  // "Leave void": staff decided a voided tuition invoice should not be
+  // billed again, so it stops counting as work waiting.
+  const acknowledgeVoidedInvoice = async ({ invoiceId, actor }) => {
+    const ref = col('invoices').doc(invoiceId);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new StoreError('not_found', 'Invoice not found.');
+      const invoice = snap.data();
+      if (invoice.kind !== 'tuition' || invoice.status !== 'void') {
+        throw new StoreError('precondition', 'Only a voided tuition invoice can be marked as handled.');
+      }
+      tx.update(ref, { acknowledgedAt: clock(), updatedAt: clock() });
+      writeAudit(tx, { actor, type: 'invoice_acknowledged', invoiceId });
+    });
+  };
+
+  // Voided tuition invoices nobody has decided about (bill again / leave void).
+  const countVoidedAwaitingDecision = async () => {
+    const snap = await col('invoices')
+      .where('status', '==', 'void')
+      .where('kind', '==', 'tuition')
+      .where('rebilledAt', '==', null)
+      .where('acknowledgedAt', '==', null)
+      .count()
+      .get();
+    return snap.data().count;
+  };
+
   // Marks an invoice whose QuickBooks total differs from the sum of our
   // lines, so the mismatch is flagged once and shown to staff.
   const flagAmountMismatch = async (invoiceId) => {
@@ -866,31 +984,34 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
   // ------------------------------------------------- registration requests ---
 
+  // Transactional so two simultaneous submissions for the same family and
+  // student merge into one request instead of creating duplicates.
   const createRegistrationRequest = async (request) => {
-    const duplicate = await col('requests')
-      .where('normalizedEmail', '==', request.normalizedEmail)
-      .where('status', '==', 'new')
-      .get();
-    const same = duplicate.docs.find((doc) => (
-      doc.data().normalizedStudentName === request.normalizedStudentName
-    ));
-    if (same) {
-      const merged = Array.from(new Set([...(same.data().classIds || []), ...request.classIds])).slice(0, 5);
-      await same.ref.update({ classIds: merged, lastSubmittedAt: clock() });
-      return { id: same.id, created: false };
-    }
-    const ref = col('requests').doc();
-    await ref.set({
-      ...request,
-      status: 'new',
-      staffNotifiedAt: null,
-      createdAt: clock(),
-      lastSubmittedAt: clock(),
-      resolvedAt: null,
-      resolvedBy: null,
-      resultRef: null
+    return db.runTransaction(async (tx) => {
+      const existing = await tx.get(col('requests')
+        .where('normalizedEmail', '==', request.normalizedEmail)
+        .where('status', '==', 'new'));
+      const same = existing.docs.find((doc) => (
+        doc.data().normalizedStudentName === request.normalizedStudentName
+      ));
+      if (same) {
+        const merged = Array.from(new Set([...(same.data().classIds || []), ...request.classIds])).slice(0, 5);
+        tx.update(same.ref, { classIds: merged, lastSubmittedAt: clock() });
+        return { id: same.id, created: false };
+      }
+      const ref = col('requests').doc();
+      tx.set(ref, {
+        ...request,
+        status: 'new',
+        staffNotifiedAt: null,
+        createdAt: clock(),
+        lastSubmittedAt: clock(),
+        resolvedAt: null,
+        resolvedBy: null,
+        resultRef: null
+      });
+      return { id: ref.id, created: true };
     });
-    return { id: ref.id, created: true };
   };
 
   const listRegistrationRequests = async ({ status = 'new' } = {}) => {
@@ -966,6 +1087,9 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     countRegistrationRequests,
     rebillVoidedInvoice,
     markFeeTierMissing,
+    releaseVoidedFee,
+    acknowledgeVoidedInvoice,
+    countVoidedAwaitingDecision,
     activateEnrollmentsForFee,
     waiveRegistrationFee,
     recountSeats,

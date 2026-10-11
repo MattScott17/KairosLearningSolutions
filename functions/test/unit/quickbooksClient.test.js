@@ -176,11 +176,19 @@ test('getInvoiceStatus returns null when QuickBooks says the invoice is gone', a
   await assert.rejects(() => authFail.getInvoiceStatus('77'), (error) => error.kind === 'auth');
 });
 
-test('a malformed amount from QuickBooks fails loudly instead of being rounded', async () => {
-  const { client } = makeClient([
-    jsonResponse(200, { QueryResponse: { Invoice: [{ Id: '1', TotalAmt: 10.005, Balance: 0 }] } })
+test('a malformed amount is never rounded: the batch skips it and a single read fails loudly', async () => {
+  const batch = makeClient([
+    jsonResponse(200, { QueryResponse: { Invoice: [
+      { Id: '1', TotalAmt: 10.005, Balance: 0 },
+      { Id: '2', TotalAmt: 20, Balance: 20, EmailStatus: 'NotSet' }
+    ] } })
   ]);
-  await assert.rejects(() => client.getInvoiceStatuses(['1']), /two decimal/);
+  const statuses = await batch.client.getInvoiceStatuses(['1', '2']);
+  assert.equal(statuses.has('1'), false, 'the odd invoice is left out, not rounded');
+  assert.equal(statuses.get('2').balanceCents, 2000, 'and it does not hide its neighbour');
+
+  const single = makeClient([jsonResponse(200, { Invoice: { Id: '1', TotalAmt: 10.005, Balance: 0 } })]);
+  await assert.rejects(() => single.client.getInvoiceStatus('1'), /two decimal/);
 });
 
 test('the client requires its dependencies', () => {

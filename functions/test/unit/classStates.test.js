@@ -155,7 +155,8 @@ test('invoice: every (status, event) pair not listed is forbidden; paid and void
     'created:QB_SENT', 'created:EMAIL_ALREADY_SENT', 'created:SEND_FAILED',
     'created:BALANCE_ZERO', 'sent:BALANCE_ZERO',
     'created:VOIDED', 'sent:VOIDED', 'created:MISSING_IN_QUICKBOOKS', 'sent:MISSING_IN_QUICKBOOKS',
-    'failed:STAFF_RETRY'
+    'failed:STAFF_RETRY',
+    'pending:SUPERSEDED', 'failed:SUPERSEDED'
   ]);
   for (const status of states.INVOICE_STATUSES) {
     for (const event of Object.values(V)) {

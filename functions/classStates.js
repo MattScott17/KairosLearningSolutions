@@ -126,7 +126,10 @@ const INVOICE_EVENTS = {
   BALANCE_ZERO: 'BALANCE_ZERO',
   VOIDED: 'VOIDED',
   MISSING_IN_QUICKBOOKS: 'MISSING_IN_QUICKBOOKS',
-  STAFF_RETRY: 'STAFF_RETRY'
+  STAFF_RETRY: 'STAFF_RETRY',
+  // The fee this invoice was for was settled another way (waived) before it
+  // ever reached QuickBooks, so it must not be sent.
+  SUPERSEDED: 'SUPERSEDED'
 };
 
 const MAX_SEND_ATTEMPTS = 5;
@@ -186,6 +189,10 @@ const transitionInvoiceStatus = (current, event, ctx = {}) => {
     case INVOICE_EVENTS.VOIDED:
     case INVOICE_EVENTS.MISSING_IN_QUICKBOOKS:
       if (current !== 'created' && current !== 'sent') return fail();
+      return invoiceResult('void');
+
+    case INVOICE_EVENTS.SUPERSEDED:
+      if (current !== 'pending' && current !== 'failed') return fail();
       return invoiceResult('void');
 
     case INVOICE_EVENTS.STAFF_RETRY:

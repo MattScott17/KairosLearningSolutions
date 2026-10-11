@@ -30,6 +30,16 @@ const DEFAULT_SCHOOL_YEAR_START_MONTH = 8;
 
 const REGISTRATION_PERIOD_KEY = 'registration';
 
+// Our own data is inconsistent (a missing item id, an invoice line whose
+// quantity × unit is not its amount). Retrying cannot fix it, so the sync
+// treats it as a permanent failure instead of spending retries on it.
+class BillingDataError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'BillingDataError';
+  }
+}
+
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 // ---------------------------------------------------------------- dates ---
@@ -234,9 +244,14 @@ const priceEnrollmentPeriod = ({ cls, enrollment, period }) => {
   // Sessions this enrollment is billed for: from the original start date,
   // up to the drop date if currently dropped, and never within a gap — a
   // stretch between a drop and a later reinstatement.
+  // `billingFrom` is set when staff turn billing back ON for a student, so
+  // sessions held while it was off are never invoiced retroactively.
+  const firstBillable = enrollment.billingFrom && enrollment.billingFrom > enrollment.startDate
+    ? enrollment.billingFrom
+    : enrollment.startDate;
   const gaps = enrollment.gaps || [];
   const eligible = period.sessionDates.filter((dateStr) => (
-    dateStr >= enrollment.startDate
+    dateStr >= firstBillable
     && (!enrollment.droppedOn || dateStr <= enrollment.droppedOn)
     && !gaps.some((gap) => dateStr >= gap.from && dateStr <= gap.to)
   ));
@@ -273,6 +288,10 @@ const makeLineId = (enrollmentId, periodKey) => `${enrollmentId}:${periodKey}`;
 // already billed, and priced > 0. Pure: callers pass the enrollment's
 // already-billed period keys and today's date.
 const getDueLines = ({ cls, enrollment, todayStr, billedPeriodKeys = [], leadDays = DEFAULT_LEAD_DAYS }) => {
+  // A missing/invalid "today" would make every future period look due.
+  if (!isDateString(todayStr)) {
+    throw new BillingDataError('Today’s date is not a valid yyyy-MM-dd date.');
+  }
   if (!enrollment.billingEnabled) return [];
   if (enrollment.status !== 'active' && enrollment.status !== 'dropped') return [];
 
@@ -326,6 +345,11 @@ const DEFAULT_FEE_TIERS = [
   { id: 'extended', label: 'Extended', amountCents: 15000 }
 ];
 
+const DEFAULT_TIMEZONE = 'America/New_York';
+const isValidTimezone = (value) => (
+  typeof value === 'string' && value.length > 0 && DateTime.now().setZone(value).isValid
+);
+
 // The class-billing view of settings/appSettings, with defaults applied and
 // anything malformed ignored (the stored doc is validated on write, but old
 // or hand-edited docs must not crash a billing run).
@@ -356,7 +380,7 @@ const normalizeBillingSettings = (raw = {}) => {
     defaultRegistrationFeeTier: defaultTier,
     schoolYearStartMonth: startMonth,
     invoiceLeadDays: leadDays,
-    timezone: raw.timezone || 'America/New_York'
+    timezone: isValidTimezone(raw.timezone) ? raw.timezone : DEFAULT_TIMEZONE
   };
 };
 
@@ -374,7 +398,7 @@ const REQUEST_ID_MAX = 50;
 const buildRequestId = (invoiceId, generation = 0) => {
   const requestId = `${invoiceId}-${generation}`;
   if (requestId.length > REQUEST_ID_MAX || !/^[A-Za-z0-9_-]+$/.test(requestId)) {
-    throw new Error('Invoice request id is invalid or too long.');
+    throw new BillingDataError('Invoice request id is invalid or too long.');
   }
   return requestId;
 };
@@ -383,15 +407,15 @@ const buildRequestId = (invoiceId, generation = 0) => {
 // the dry run and tests — one code path.
 const buildQuickbooksInvoicePayload = ({ invoice, customerId, itemIds, requestId }) => {
   if (!invoice || !Array.isArray(invoice.lines) || invoice.lines.length === 0) {
-    throw new Error('An invoice needs at least one line.');
+    throw new BillingDataError('An invoice needs at least one line.');
   }
   const lines = invoice.lines.map((line) => {
     const itemId = line.periodKey === REGISTRATION_PERIOD_KEY ? itemIds.registration : itemIds.tuition;
     if (!itemId) {
-      throw new Error('QuickBooks item ids are not configured.');
+      throw new BillingDataError('QuickBooks item ids are not configured.');
     }
     if (money.multiplyCents(line.unitCents, line.qty) !== line.amountCents) {
-      throw new Error(`Invoice line ${line.lineId} is inconsistent (qty × unit ≠ amount).`);
+      throw new BillingDataError(`Invoice line ${line.lineId} is inconsistent (qty × unit ≠ amount).`);
     }
     return {
       Amount: money.centsToDollarsNumber(line.amountCents),
@@ -708,6 +732,7 @@ module.exports = {
   DEFAULT_SCHOOL_YEAR_START_MONTH,
   REGISTRATION_PERIOD_KEY,
   MAX_CLASS_SPAN_DAYS,
+  BillingDataError,
   isDateString,
   addDays,
   getSchoolYearKey,

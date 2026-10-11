@@ -84,6 +84,12 @@ const invoiceView = (invoice, { quickbooksAppBaseUrl = null } = {}) => ({
   // release them with "Bill again".
   rebillable: invoice.kind === 'tuition' && invoice.status === 'void' && !invoice.rebilledAt,
   rebilledAt: invoice.rebilledAt || null,
+  acknowledgedAt: invoice.acknowledgedAt || null,
+  feeWaived: Boolean(invoice.feeWaived),
+  // Work for staff: failed / not-yet-emailed invoices, and voided tuition
+  // that nobody has decided about (bill again, or leave void).
+  needsAttention: invoice.status === 'failed' || invoice.status === 'created'
+    || (invoice.kind === 'tuition' && invoice.status === 'void' && !invoice.rebilledAt && !invoice.acknowledgedAt),
   payUrl: invoice.payUrl || null,
   lastError: invoice.lastError || null,
   sendAttempts: invoice.sendAttempts || 0,
@@ -232,7 +238,8 @@ const publicClassView = (cls, settings) => {
     dates: summary.dates,
     price: summary.pricing,
     billing: summary.billing,
-    registrationFee: tier ? money.formatUsd(tier.amountCents) : null,
+    // Never advertise a fee from suggested defaults the owner has not saved.
+    registrationFee: tier && settings.tiersConfigured ? money.formatUsd(tier.amountCents) : null,
     isFull: cls.capacity !== null && cls.capacity !== undefined && (cls.seatsTaken || 0) >= cls.capacity
   };
 };

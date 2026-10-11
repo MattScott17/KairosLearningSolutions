@@ -62,9 +62,18 @@ test('dryRunView formats each invoice and keeps blocked reasons', () => {
 });
 
 test('publicClassView hides instructors, seat counts and billing internals', () => {
-  const settings = billing.normalizeBillingSettings({});
+  const settings = billing.normalizeBillingSettings({
+    registrationFeeTiers: [
+      { id: 'standard', label: 'Standard', amountCents: 7500 },
+      { id: 'extended', label: 'Extended', amountCents: 15000 }
+    ],
+    defaultRegistrationFeeTier: 'standard'
+  });
   const view = views.publicClassView(cls, settings);
   assert.equal(view.registrationFee, '$75.00');
+
+  // Suggested defaults the owner never saved are not advertised.
+  assert.equal(views.publicClassView(cls, billing.normalizeBillingSettings({})).registrationFee, null);
   assert.equal(view.isFull, true);
   for (const hidden of ['instructorId', 'instructorName', 'seatsTaken', 'waitlistCount', 'capacity', 'billingLockedAt', 'createdBy']) {
     assert.equal(hidden in view, false, `${hidden} must not be exposed publicly`);

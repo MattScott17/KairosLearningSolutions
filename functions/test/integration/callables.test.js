@@ -458,4 +458,113 @@ if (!EMULATOR) {
     assert.equal(result.released, 1);
     await expectCode(call('rebillClassInvoice', { invoiceId: invoiceRef.id }), 'failed-precondition');
   });
+
+  test('promote previews the consequences without changing anything, then promotes from today', async () => {
+    await seed();
+    await db.collection('students').doc('ben-lee').set({ name: 'Ben Lee', isActive: true });
+    const cls = await createClass({ capacity: 1 });
+    await call('enrollStudent', { classId: cls.id, studentId: 'ava-lee', familyEmail: 'a@example.com' });
+    const waiting = await call('enrollStudent', { classId: cls.id, studentId: 'ben-lee', familyEmail: 'b@example.com' });
+    assert.equal(waiting.enrollment.status, 'waitlisted');
+
+    const full = await call('promoteWaitlistedEnrollment', { enrollmentId: waiting.enrollment.id, dryRun: true });
+    assert.equal(full.hasSeat, false);
+
+    const avaId = `${cls.id}__ava-lee`;
+    await call('dropEnrollment', { enrollmentId: avaId });
+    const preview = await call('promoteWaitlistedEnrollment', { enrollmentId: waiting.enrollment.id, dryRun: true });
+    assert.equal(preview.hasSeat, true);
+    assert.ok(preview.consequence.lines.length >= 1);
+    assert.equal((await db.collection('enrollments').doc(waiting.enrollment.id).get()).data().status, 'waitlisted');
+
+    const done = await call('promoteWaitlistedEnrollment', { enrollmentId: waiting.enrollment.id });
+    assert.equal(done.enrollment.status, 'active');
+    const stored = (await db.collection('enrollments').doc(waiting.enrollment.id).get()).data();
+    assert.equal(stored.waitlistedSince, null);
+    assert.equal(stored.droppedOn, null);
+    // Waitlisted and promoted the same day: no waiting time to exclude.
+    assert.deepEqual(stored.gaps || [], []);
+  });
+
+  test('approve never silently merges into a same-named student on another family', async () => {
+    await seed();
+    const cls = await createClass({ capacity: 5 });
+    await db.collection('families').doc('fam@example.com').set({ contactName: 'Pat Lee' });
+    await call('submitRegistration', {
+      email: 'fam@example.com', contactName: 'Pat Lee', classIds: [cls.id], studentName: 'Ava Lee'
+    }, { owner: false });
+    const { requests } = await call('listRegistrationRequests', {});
+    const requestId = requests[0].id;
+
+    // "Ava Lee" already exists (seeded for another family): staff must choose.
+    const dry = await call('resolveRegistrationRequest', { requestId, action: 'approve', dryRun: true });
+    assert.equal(dry.needsStudentChoice, true);
+    assert.deepEqual(dry.existingStudents.map((student) => student.id), ['ava-lee']);
+    await expectCode(call('resolveRegistrationRequest', { requestId, action: 'approve' }), 'failed-precondition');
+
+    const separate = await call('resolveRegistrationRequest', { requestId, action: 'approve', createNew: true });
+    assert.equal(separate.status, 'approved');
+    const students = await db.collection('students').get();
+    assert.equal(students.size, 2);
+    assert.ok(students.docs.some((doc) => doc.id === 'ava-lee-2'), 'a separate, suffixed record was created');
+  });
+
+  test('re-issuing a voided fee and leaving a voided invoice void', async () => {
+    await seed({ classBillingEnabled: true });
+    const cls = await createClass();
+    await db.collection('families').doc('p@example.com').set({ contactName: 'Pat Lee' });
+    const enrolled = await call('enrollStudent', { classId: cls.id, studentId: 'ava-lee', familyEmail: 'p@example.com' });
+    await expectCode(call('reissueRegistrationFee', { enrollmentId: enrolled.enrollment.id }), 'failed-precondition');
+
+    await db.collection('registrationFees').doc('ava-lee__2099-00').set({ status: 'void', studentId: 'ava-lee' }).catch(() => null);
+    const feeKey = (await db.collection('enrollments').doc(enrolled.enrollment.id).get()).data().registrationFeeKey;
+    await db.collection('registrationFees').doc(feeKey).set({ status: 'void', studentId: 'ava-lee', invoiceId: null });
+    const result = await call('reissueRegistrationFee', { enrollmentId: enrolled.enrollment.id });
+    assert.equal(result.ok, true);
+    // The void record was dropped and the fee invoiced afresh.
+    const reissued = (await db.collection('registrationFees').doc(feeKey).get()).data();
+    assert.equal(reissued.status, 'invoiced');
+    assert.ok(reissued.invoiceId);
+
+    const invoiceRef = await db.collection('invoices').add({
+      kind: 'tuition', familyEmail: 'p@example.com', status: 'void', createdAt: new Date().toISOString(),
+      rebilledAt: null, acknowledgedAt: null,
+      lines: [{ lineId: 'l', enrollmentId: enrolled.enrollment.id, classId: cls.id, periodKey: 'p', description: 'd', qty: 1, unitCents: 100, amountCents: 100 }]
+    });
+    const before = await call('getClassesAttentionCounts', {});
+    assert.equal(before.invoices >= 1, true);
+    await call('acknowledgeVoidedInvoice', { invoiceId: invoiceRef.id });
+    const after = await call('getClassesAttentionCounts', {});
+    assert.equal(after.invoices, before.invoices - 1);
+  });
+
+  test('the public list says whether an invoice will really be emailed, and hides unsaved default fees', async () => {
+    await seed();
+    await createClass();
+    const configured = await call('listOpenClasses', {}, { owner: false });
+    assert.equal(configured.invoicing, false, 'invoicing is off in the seed');
+    assert.equal(configured.classes[0].registrationFee, '$75.00');
+
+    await db.collection('settings').doc('appSettings').update({
+      classBillingEnabled: true,
+      registrationFeeTiers: require('firebase-admin/firestore').FieldValue.delete()
+    });
+    const unsaved = await call('listOpenClasses', {}, { owner: false });
+    assert.equal(unsaved.invoicing, false);
+    assert.equal(unsaved.classes[0].registrationFee, null);
+  });
+
+  test('owner callables refuse ids that could not be a document id', async () => {
+    await seed();
+    for (const bad of ['..', 'a/b', '', 'x'.repeat(250)]) {
+      await expectCode(call('listEnrollments', { classId: bad }), 'invalid-argument');
+    }
+  });
+
+  test('the config reports when the school-year month is locked', async () => {
+    await seed();
+    assert.equal((await call('getClassBillingConfig', {})).schoolYearLocked, false);
+    await db.collection('registrationFees').doc('x__2026-27').set({ status: 'invoiced' });
+    assert.equal((await call('getClassBillingConfig', {})).schoolYearLocked, true);
+  });
 }

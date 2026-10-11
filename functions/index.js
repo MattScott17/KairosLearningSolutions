@@ -2649,8 +2649,11 @@ exports.updateSettings = onCall(async (request) => {
     const existingSnap = await getSettingsRef().get();
     const existing = existingSnap.exists ? existingSnap.data() : {};
     const merged = classBilling.normalizeBillingSettings({ ...existing, ...update });
-    if (!merged.registrationFeeTiers.some((tier) => tier.id === (update.defaultRegistrationFeeTier || merged.defaultRegistrationFeeTier))) {
-      throw new HttpsError('invalid-argument', 'The default registration fee level must be one of the fee levels.');
+    // The default must be a real, explicitly chosen level — not whatever the
+    // normalizer would silently fall back to when the old one is removed.
+    const wantedDefault = update.defaultRegistrationFeeTier || existing.defaultRegistrationFeeTier;
+    if (wantedDefault && !merged.registrationFeeTiers.some((tier) => tier.id === wantedDefault)) {
+      throw new HttpsError('invalid-argument', 'Choose a default registration fee level from the fee levels you saved.');
     }
     if (update.classBillingEnabled === true && existing.hasQuickbooksConnection !== true) {
       throw new HttpsError('failed-precondition', 'Connect QuickBooks before turning on invoicing.');
@@ -2672,9 +2675,10 @@ exports.updateSettings = onCall(async (request) => {
   }
   if ('schoolYearStartMonth' in update) {
     const existingSnap = await getSettingsRef().get();
-    const current = existingSnap.exists ? existingSnap.data().schoolYearStartMonth : undefined;
+    // Compare against the EFFECTIVE month (the default when never saved).
+    const current = classBilling.normalizeBillingSettings(existingSnap.exists ? existingSnap.data() : {}).schoolYearStartMonth;
     const anyFee = await db.collection('registrationFees').limit(1).get();
-    if (!anyFee.empty && current !== undefined && current !== update.schoolYearStartMonth) {
+    if (!anyFee.empty && current !== update.schoolYearStartMonth) {
       throw new HttpsError('failed-precondition', 'The school year start month can\'t change once registration fees exist, or families could be charged twice.');
     }
   }
@@ -5867,6 +5871,37 @@ const CLASS_RATE_LIMITS = {
   registrationByEmail: { windowMs: 60 * 60 * 1000, max: 6, lockoutMs: 60 * 60 * 1000 }
 };
 
+// Always creates a NEW student record (suffixing the id if needed), never
+// reusing a same-named one like findOrCreateStudentForLead does.
+const createDistinctStudent = async ({ studentName, ownerId }) => {
+  const trimmed = String(studentName || '').trim();
+  const lastSpace = trimmed.lastIndexOf(' ');
+  const firstName = lastSpace === -1 ? trimmed : trimmed.slice(0, lastSpace).trim();
+  const lastName = lastSpace === -1 ? '' : trimmed.slice(lastSpace + 1).trim();
+  const baseSlug = trimmed.toLowerCase().replace(/\s+/g, '-');
+  return db.runTransaction(async (transaction) => {
+    for (let suffix = 0; suffix < MAX_STUDENT_SLUG_ATTEMPTS; suffix += 1) {
+      const candidateId = suffix === 0 ? baseSlug : `${baseSlug}-${suffix + 1}`;
+      const ref = db.collection(STUDENTS_COLLECTION).doc(candidateId);
+      const snap = await transaction.get(ref);
+      if (!snap.exists) {
+        transaction.set(ref, {
+          name: trimmed,
+          firstName,
+          lastName,
+          dob: null,
+          hasSignedWaiver: false,
+          addedBy: ownerId,
+          isActive: true,
+          createdAt: new Date().toISOString()
+        });
+        return candidateId;
+      }
+    }
+    throw new HttpsError('failed-precondition', 'Could not find a free student record id for this name.');
+  });
+};
+
 // A plain "total calls in a window" limiter, counting successes too. The
 // PIN-attempt helpers above only throttle FAILED attempts (a success refunds
 // its reservation), which is no defence for a tokenless public write like
@@ -5879,7 +5914,7 @@ const consumeTotalCallsAllowance = async (baseKey, scope, { windowMs, max, locko
     const now = Date.now();
     const state = snap.exists ? snap.data() : { count: 0, windowStart: 0, lockedUntil: 0 };
     if (state.lockedUntil && state.lockedUntil > now) {
-      throw new HttpsError('resource-exhausted', `Too many attempts from this connection. Please wait ${formatWaitDuration(state.lockedUntil - now)} and try again.`);
+      throw new HttpsError('resource-exhausted', `Too many registrations were submitted recently. Please wait ${formatWaitDuration(state.lockedUntil - now)} and try again, or call the office.`);
     }
     const inWindow = state.windowStart && now - state.windowStart < windowMs;
     const windowStart = inWindow ? state.windowStart : now;
@@ -5926,6 +5961,16 @@ const requireClassOwner = async (request) => {
   return { owner, actor: `owner:${owner.id}` };
 };
 
+// An id the client sent that will be used as a Firestore document id: no
+// slashes, no path tricks, bounded.
+const requiredId = (value, label) => {
+  const text = String(value || '').trim();
+  if (!/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,199}$/.test(text) || text === '.' || text === '..') {
+    throw new HttpsError('invalid-argument', `${label} is not valid.`);
+  }
+  return text;
+};
+
 const requiredText = (value, label, max = 200) => {
   const text = String(value || '').trim();
   if (!text) throw new HttpsError('invalid-argument', `${label} is required.`);
@@ -5954,10 +5999,10 @@ const getTodayStr = (timezone) => DateTime.now().setZone(timezone).toISODate();
 const ensureClassFamilyCustomer = async (email) => {
   const snap = await getFamilyRef(email).get();
   const family = snap.exists ? snap.data() : {};
-  if (!family.contactName) {
+  if (!family.contactName && !family.quickbooksCustomerId) {
     throw new HttpsError('failed-precondition', 'This family has no contact name on file, so QuickBooks cannot create a customer.');
   }
-  return ensureQuickbooksCustomerForFamily(normalizeFamilyEmail(email), family.contactName, family.contactPhone || '');
+  return ensureQuickbooksCustomerForFamily(normalizeFamilyEmail(email), family.contactName || '', family.contactPhone || '');
 };
 
 const buildClassBillingEngine = () => {
@@ -5987,6 +6032,15 @@ const buildClassBillingEngine = () => {
   const invalidateItemIds = async () => {
     await getSecureSettingsRef().set({ quickbooksItemIds: FieldValue.delete() }, { merge: true });
   };
+  // The stored QuickBooks customer id was rejected (customer deleted/merged,
+  // or the app was reconnected to a different company): forget it so the
+  // next attempt creates/finds the customer again.
+  const invalidateCustomer = async (email) => {
+    await getFamilyRef(email).set({ quickbooksCustomerId: FieldValue.delete() }, { merge: true });
+    await classStore.appendAuditEvent({
+      actor: 'job:billing', type: 'quickbooks_customer_reset', detail: { email: normalizeFamilyEmail(email) }
+    });
+  };
 
   return createBillingEngine({
     store: classStore,
@@ -5996,6 +6050,7 @@ const buildClassBillingEngine = () => {
     ensureCustomer: ensureClassFamilyCustomer,
     getItemIds,
     invalidateItemIds,
+    invalidateCustomer,
     getToday: getTodayStr,
     log: (...args) => console.warn('[class-billing]', ...args)
   });
@@ -6042,6 +6097,7 @@ const prepareClassValue = async (input) => {
 exports.getClassBillingConfig = classCallable(async (request) => {
   await requireClassOwner(request);
   const { billing, tutorSubjects, quickbooksConnected } = await loadClassSettings();
+  const anyFee = await db.collection('registrationFees').limit(1).get();
   return {
     classBillingEnabled: billing.classBillingEnabled,
     quickbooksConnected,
@@ -6049,6 +6105,8 @@ exports.getClassBillingConfig = classCallable(async (request) => {
     tiersConfigured: billing.tiersConfigured,
     defaultRegistrationFeeTier: billing.defaultRegistrationFeeTier,
     schoolYearStartMonth: billing.schoolYearStartMonth,
+    // Once any registration fee exists the start month can no longer change.
+    schoolYearLocked: !anyFee.empty,
     invoiceLeadDays: billing.invoiceLeadDays,
     subjects: tutorSubjects,
     gradeLevels: GRADE_LEVELS,
@@ -6072,7 +6130,7 @@ exports.createClass = classCallable(async (request) => {
 
 exports.updateClass = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
-  const classId = requiredText((request.data || {}).classId, 'classId');
+  const classId = requiredId((request.data || {}).classId, 'classId');
   const value = await prepareClassValue((request.data || {}).class);
   const updated = await classStore.updateClass({ classId, value, actor });
   return { class: classViews.classView(updated) };
@@ -6085,7 +6143,7 @@ exports.setClassStatus = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
   const data = request.data || {};
   const updated = await classStore.setClassStatus({
-    classId: requiredText(data.classId, 'classId'),
+    classId: requiredId(data.classId, 'classId'),
     status: String(data.status || ''),
     actor
   });
@@ -6096,7 +6154,7 @@ exports.cancelClassSession = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
   const { classId, date, cancelled } = request.data || {};
   const updated = await classStore.setSessionCancelled({
-    classId: requiredText(classId, 'classId'),
+    classId: requiredId(classId, 'classId'),
     date: String(date || ''),
     cancelled: cancelled !== false,
     actor
@@ -6137,17 +6195,18 @@ exports.previewClassBilling = classCallable(async (request) => {
 
 exports.getClassesAttentionCounts = classCallable(async (request) => {
   await requireClassOwner(request);
-  const [registrations, invoices] = await Promise.all([
+  const [registrations, failedOrUnsent, voidedAwaitingDecision] = await Promise.all([
     classStore.countRegistrationRequests('new'),
-    classStore.countInvoicesByStatus(['failed', 'created'])
+    classStore.countInvoicesByStatus(['failed', 'created']),
+    classStore.countVoidedAwaitingDecision()
   ]);
-  return { registrations, invoices };
+  return { registrations, invoices: failedOrUnsent + voidedAwaitingDecision };
 });
 
 // --- Enrollment ----------------------------------------------------------------
 
 const getActiveStudent = async (studentId) => {
-  const snap = await db.collection(STUDENTS_COLLECTION).doc(requiredText(studentId, 'studentId')).get();
+  const snap = await db.collection(STUDENTS_COLLECTION).doc(requiredId(studentId, 'studentId')).get();
   if (!snap.exists || snap.data().isActive === false) {
     throw new HttpsError('not-found', 'Student not found.');
   }
@@ -6178,7 +6237,7 @@ const getKnownStudentsForEmail = async (email) => {
 
 exports.getEnrollmentFamilySuggestions = classCallable(async (request) => {
   await requireClassOwner(request);
-  const studentId = requiredText((request.data || {}).studentId, 'studentId');
+  const studentId = requiredId((request.data || {}).studentId, 'studentId');
   const suggestions = new Map();
   const [leadsSnap, rateSnap] = await Promise.all([
     db.collection(LEADS_COLLECTION).where('linkedStudentId', '==', studentId).limit(20).get(),
@@ -6200,7 +6259,7 @@ exports.getEnrollmentFamilySuggestions = classCallable(async (request) => {
 
 exports.listEnrollments = classCallable(async (request) => {
   await requireClassOwner(request);
-  const classId = requiredText((request.data || {}).classId, 'classId');
+  const classId = requiredId((request.data || {}).classId, 'classId');
   const cls = await classStore.getClass(classId);
   if (!cls) throw new HttpsError('not-found', 'Class not found.');
   const { billing, quickbooksConnected } = await loadClassSettings();
@@ -6302,7 +6361,7 @@ exports.enrollStudent = classCallable(async (request) => {
   const data = request.data || {};
   const student = await getActiveStudent(data.studentId);
   return enrollStudentForOwner({
-    classId: requiredText(data.classId, 'classId'),
+    classId: requiredId(data.classId, 'classId'),
     student,
     familyEmail: data.familyEmail,
     contactName: data.contactName,
@@ -6315,7 +6374,7 @@ exports.enrollStudent = classCallable(async (request) => {
 
 const applyOwnerEnrollmentEvent = async (request, event, { reason = null, needsToday = false, reconcile = false } = {}) => {
   const { actor } = await requireClassOwner(request);
-  const enrollmentId = requiredText((request.data || {}).enrollmentId, 'enrollmentId');
+  const enrollmentId = requiredId((request.data || {}).enrollmentId, 'enrollmentId');
   const { billing } = await loadClassSettings();
   const updated = await classStore.applyEnrollmentEvent({
     enrollmentId,
@@ -6331,20 +6390,68 @@ const applyOwnerEnrollmentEvent = async (request, event, { reason = null, needsT
 const ENROLLMENT_EVENT = classStates.ENROLLMENT_EVENTS;
 
 exports.dropEnrollment = classCallable((request) => applyOwnerEnrollmentEvent(request, ENROLLMENT_EVENT.DROP, { needsToday: true }));
-exports.promoteWaitlistedEnrollment = classCallable((request) => applyOwnerEnrollmentEvent(request, ENROLLMENT_EVENT.PROMOTE, { reconcile: true }));
+// With { dryRun: true } nothing changes: it returns what promoting would do
+// (seat, fee, tuition) so staff see the money consequence before confirming.
+exports.promoteWaitlistedEnrollment = classCallable(async (request) => {
+  const data = request.data || {};
+  if (data.dryRun !== true) {
+    return applyOwnerEnrollmentEvent(request, ENROLLMENT_EVENT.PROMOTE, { needsToday: true, reconcile: true });
+  }
+  await requireClassOwner(request);
+  const enrollment = await classStore.getEnrollment(requiredId(data.enrollmentId, 'enrollmentId'));
+  if (!enrollment) throw new HttpsError('not-found', 'Enrollment not found.');
+  if (enrollment.status !== 'waitlisted') {
+    throw new HttpsError('failed-precondition', 'Only a waitlisted student can be promoted.');
+  }
+  const cls = await classStore.getClass(enrollment.classId);
+  if (!cls) throw new HttpsError('not-found', 'Class not found.');
+  const { billing } = await loadClassSettings();
+  const fee = enrollment.registrationFeeKey ? await classStore.getFee(enrollment.registrationFeeKey) : null;
+  const feeState = fee ? fee.status : 'none';
+  const hasSeat = cls.capacity === null || cls.capacity === undefined || (cls.seatsTaken || 0) < cls.capacity;
+  const consequence = hasSeat
+    ? classViews.consequenceView({
+      studentName: enrollment.studentName,
+      cls,
+      result: {
+        outcome: 'enrolled',
+        feeState,
+        seatsTaken: (cls.seatsTaken || 0) + 1,
+        enrollment: { status: 'pending_payment' }
+      },
+      billingEnabled: Boolean(enrollment.billingEnabled) && billing.classBillingEnabled,
+      schoolYear: enrollment.schoolYear
+        || (classBilling.parseRegistrationFeeKey(enrollment.registrationFeeKey) || {}).schoolYear,
+      tier: billing.tiersConfigured ? classBilling.resolveFeeTier(cls, billing) : null,
+      familyEmail: enrollment.familyEmail
+    })
+    : { lines: ['This class is full — free a seat before promoting.'], primaryLabel: 'Promote' };
+  return { dryRun: true, hasSeat, consequence };
+});
 exports.activateEnrollmentOverride = classCallable((request) => applyOwnerEnrollmentEvent(request, ENROLLMENT_EVENT.OVERRIDE_ACTIVATE, {
   reason: String(((request.data || {}).reason) || '').trim()
 }));
 exports.setEnrollmentBilling = classCallable((request) => applyOwnerEnrollmentEvent(
   request,
   (request.data || {}).enabled === true ? ENROLLMENT_EVENT.BILLING_ENABLED : ENROLLMENT_EVENT.BILLING_DISABLED,
-  { reconcile: (request.data || {}).enabled === true }
+  { needsToday: (request.data || {}).enabled === true, reconcile: (request.data || {}).enabled === true }
 ));
+
+// A voided registration fee can be re-issued: the void fee record is dropped
+// and the next reconcile invoices the fee again.
+exports.reissueRegistrationFee = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  const enrollment = await classStore.getEnrollment(requiredId((request.data || {}).enrollmentId, 'enrollmentId'));
+  if (!enrollment || !enrollment.registrationFeeKey) throw new HttpsError('not-found', 'Enrollment not found.');
+  await classStore.releaseVoidedFee({ feeKey: enrollment.registrationFeeKey, actor });
+  await reconcileBestEffort(enrollment.id, actor);
+  return { ok: true };
+});
 
 exports.reinstateEnrollment = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
   const data = request.data || {};
-  const enrollment = await classStore.getEnrollment(requiredText(data.enrollmentId, 'enrollmentId'));
+  const enrollment = await classStore.getEnrollment(requiredId(data.enrollmentId, 'enrollmentId'));
   if (!enrollment) throw new HttpsError('not-found', 'Enrollment not found.');
   if (enrollment.status !== 'dropped') {
     throw new HttpsError('failed-precondition', 'Only a dropped enrollment can be re-enrolled.');
@@ -6363,7 +6470,7 @@ exports.reinstateEnrollment = classCallable(async (request) => {
 exports.recountClassSeats = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
   const counts = await classStore.recountSeats({
-    classId: requiredText((request.data || {}).classId, 'classId'),
+    classId: requiredId((request.data || {}).classId, 'classId'),
     actor
   });
   return counts;
@@ -6372,7 +6479,7 @@ exports.recountClassSeats = classCallable(async (request) => {
 exports.waiveRegistrationFee = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
   const data = request.data || {};
-  const enrollment = await classStore.getEnrollment(requiredText(data.enrollmentId, 'enrollmentId'));
+  const enrollment = await classStore.getEnrollment(requiredId(data.enrollmentId, 'enrollmentId'));
   if (!enrollment || !enrollment.registrationFeeKey) {
     throw new HttpsError('not-found', 'Enrollment not found.');
   }
@@ -6409,25 +6516,36 @@ exports.listClassInvoices = classCallable(async (request) => {
   return { invoices: invoices.map((invoice) => classViews.invoiceView(invoice, options)) };
 });
 
+// "Leave void": staff decided not to bill a voided tuition invoice again, so
+// it stops counting as work waiting.
+exports.acknowledgeVoidedInvoice = classCallable(async (request) => {
+  const { actor } = await requireClassOwner(request);
+  await classStore.acknowledgeVoidedInvoice({
+    invoiceId: requiredId((request.data || {}).invoiceId, 'invoiceId'),
+    actor
+  });
+  return { ok: true };
+});
+
 // Releases a voided tuition invoice's periods so the next run bills them
 // again. A void is never re-billed unless staff explicitly choose this.
 exports.rebillClassInvoice = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
-  const invoiceId = requiredText((request.data || {}).invoiceId, 'invoiceId');
+  const invoiceId = requiredId((request.data || {}).invoiceId, 'invoiceId');
   const result = await classStore.rebillVoidedInvoice({ invoiceId, actor });
   return { released: result.released };
 });
 
 exports.retryClassInvoice = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
-  const invoiceId = requiredText((request.data || {}).invoiceId, 'invoiceId');
+  const invoiceId = requiredId((request.data || {}).invoiceId, 'invoiceId');
   await buildClassBillingEngine().retryInvoice(invoiceId, { actor });
   return { invoice: classViews.invoiceView(await classStore.getInvoice(invoiceId), { quickbooksAppBaseUrl: getQuickbooksAppBaseUrl() }) };
 }, { timeoutSeconds: 120 });
 
 exports.resendClassInvoice = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
-  const invoiceId = requiredText((request.data || {}).invoiceId, 'invoiceId');
+  const invoiceId = requiredId((request.data || {}).invoiceId, 'invoiceId');
   await buildClassBillingEngine().resendInvoice(invoiceId, { actor });
   return { invoice: classViews.invoiceView(await classStore.getInvoice(invoiceId), { quickbooksAppBaseUrl: getQuickbooksAppBaseUrl() }) };
 }, { timeoutSeconds: 120 });
@@ -6494,7 +6612,11 @@ const sendClassStaffNotifications = async () => {
 exports.runClassBillingDaily = onSchedule(
   { schedule: '30 11 * * *', timeZone: 'UTC', timeoutSeconds: 540 },
   async () => {
-    const run = await buildClassBillingEngine().runBilling({ actor: 'job:daily', limit: 200 });
+    // Leave headroom under the 540s function timeout; anything not reached is
+    // reported as `remaining` and handled by the next run.
+    const run = await buildClassBillingEngine().runBilling({
+      actor: 'job:daily', limit: 200, deadlineMs: Date.now() + 480000
+    });
     console.log('Class billing run:', JSON.stringify({
       skipped: run.skipped, todayStr: run.todayStr, created: run.created, remaining: run.remaining, blocked: run.blocked.length
     }));
@@ -6523,7 +6645,12 @@ exports.listOpenClasses = onCall(async (request) => {
   const classes = (await classStore.listClasses())
     .filter((cls) => classBilling.isOpenForRegistration(cls, today))
     .sort((a, b) => (a.startDate === b.startDate ? a.name.localeCompare(b.name) : (a.startDate < b.startDate ? -1 : 1)));
-  return { classes: classes.map((cls) => classViews.publicClassView(cls, billing)) };
+  return {
+    classes: classes.map((cls) => classViews.publicClassView(cls, billing)),
+    // Whether a registration-fee invoice will actually be emailed — the page
+    // only promises one when that is true.
+    invoicing: billing.classBillingEnabled && billing.tiersConfigured
+  };
 });
 
 // A salted, one-way fingerprint for the abuse log (never the raw IP). The key
@@ -6548,7 +6675,9 @@ const parsePublicRegistration = (data) => {
   if (!email || email.length > 200 || !isValidEmailFormat(email)) fields.email = 'Enter a valid email address.';
   if (!contactName || contactName.length > 100) fields.contactName = 'Enter your name.';
   if (contactPhone.length > 40) fields.contactPhone = 'That phone number is too long.';
-  if (!studentName || studentName.length > 100 || studentName.includes('/')) fields.studentName = 'Enter the student’s name.';
+  if (!studentName || studentName.length > 100 || studentName.includes('/') || !/[\p{L}\p{N}]/u.test(studentName)) {
+    fields.studentName = 'Enter the student’s name.';
+  }
   if (classIds.length < 1) fields.classIds = 'Choose at least one class.';
   else if (classIds.length > 5 || classIds.some((id) => !/^[A-Za-z0-9]{1,40}$/.test(id))) fields.classIds = 'Choose up to five classes.';
 
@@ -6683,7 +6812,7 @@ exports.listRegistrationRequests = classCallable(async (request) => {
 exports.resolveRegistrationRequest = classCallable(async (request) => {
   const { owner, actor } = await requireClassOwner(request);
   const data = request.data || {};
-  const requestId = requiredText(data.requestId, 'requestId');
+  const requestId = requiredId(data.requestId, 'requestId');
   const action = String(data.action || '');
   const item = await classStore.getRegistrationRequest(requestId);
   if (!item) throw new HttpsError('not-found', 'Registration request not found.');
@@ -6717,9 +6846,23 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
     return { status: 'converted', leadId: lead.id };
   }
 
+  // Students already on file with this exact name. Approving with no chosen
+  // student would otherwise merge into one of them (they may belong to a
+  // different family), so staff must pick one or ask for a separate record.
+  const sameNameStudents = async () => {
+    const snap = await db.collection(STUDENTS_COLLECTION).where('name', '==', item.studentName).limit(10).get();
+    return snap.docs
+      .filter((doc) => doc.data().isActive !== false)
+      .map((doc) => ({ id: doc.id, name: doc.data().name }));
+  };
+
   if (action === 'approve' && data.dryRun === true) {
     // Same enrollment code path, nothing written: what approving would do,
     // class by class, so the owner sees the consequences before committing.
+    const existingStudents = data.studentId || data.createNew === true ? [] : await sameNameStudents();
+    if (existingStudents.length > 0) {
+      return { dryRun: true, needsStudentChoice: true, studentName: item.studentName, existingStudents, outcomes: [] };
+    }
     const student = data.studentId
       ? await getActiveStudent(data.studentId)
       : { id: 'new-student', name: item.studentName };
@@ -6750,10 +6893,11 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
     if (data.studentId) {
       student = await getActiveStudent(data.studentId);
     } else {
-      const created = await findOrCreateStudentForLead({
-        studentName: item.studentName, studentDob: '', ownerId: owner.id
-      });
-      student = await getActiveStudent(created.studentId);
+      if (data.createNew !== true && (await sameNameStudents()).length > 0) {
+        throw new HttpsError('failed-precondition', `A student named ${item.studentName} is already on file. Choose that student, or confirm creating a separate record.`);
+      }
+      const created = await createDistinctStudent({ studentName: item.studentName, ownerId: owner.id });
+      student = await getActiveStudent(created);
     }
     const outcomes = [];
     for (const classId of item.classIds || []) {

@@ -542,3 +542,37 @@ test('summarizeClass gives cancelled sessions a display label', () => {
   const summary = billing.summarizeClass(makeClass({ cancelledDates: ['2026-10-20'] }));
   assert.deepEqual(summary.cancelledSessions, [{ date: '2026-10-20', label: 'Tue, Oct 20' }]);
 });
+
+test('an invalid stored timezone falls back to the default, and an invalid "today" is refused', () => {
+  assert.equal(billing.normalizeBillingSettings({ timezone: 'Mars/Phobos' }).timezone, 'America/New_York');
+  assert.equal(billing.normalizeBillingSettings({ timezone: 'America/Los_Angeles' }).timezone, 'America/Los_Angeles');
+  assert.equal(billing.normalizeBillingSettings({}).timezone, 'America/New_York');
+  assert.throws(
+    () => billing.getDueLines({ cls: makeClass(), enrollment: makeEnrollment(), todayStr: null }),
+    billing.BillingDataError
+  );
+  assert.throws(
+    () => billing.getDueLines({ cls: makeClass(), enrollment: makeEnrollment(), todayStr: 'tomorrow' }),
+    billing.BillingDataError
+  );
+});
+
+test('turning billing back on bills only sessions from that date forward', () => {
+  const cls = makeClass({ billing: { frequency: 'per_session', timing: 'arrears' } });
+  const lines = billing.getDueLines({
+    cls,
+    enrollment: makeEnrollment({ billingFrom: '2026-10-27' }),
+    todayStr: '2026-12-01',
+    billedPeriodKeys: []
+  });
+  assert.deepEqual(lines.map((line) => line.periodKey.split(':')[1]), [
+    '2026-10-27', '2026-10-29', '2026-11-03', '2026-11-05', '2026-11-10', '2026-11-12'
+  ]);
+});
+
+test('our own data problems are BillingDataError so a sync does not retry them', () => {
+  assert.throws(() => billing.buildRequestId('x'.repeat(60), 0), billing.BillingDataError);
+  assert.throws(() => billing.buildQuickbooksInvoicePayload({
+    invoice: { id: 'i', familyEmail: 'a@b.co', lines: [] }, customerId: '1', itemIds: {}, requestId: 'i-0'
+  }), billing.BillingDataError);
+});
