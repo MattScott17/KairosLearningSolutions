@@ -185,7 +185,7 @@ New Cloud Functions (v2 `onCall` unless noted). Owner-gated = `getAuthorizedOwne
 
 | Function | Auth | Purpose |
 |---|---|---|
-| `createClass`, `updateClass` (includes status changes), `listClasses`, `cancelClassSession`, `getClassBillingConfig` (fee tiers etc. as money views) | owner | Layer 1 |
+| `createClass`, `updateClass` (includes status changes), `listClasses`, `cancelClassSession`, `getClassBillingConfig` (fee tiers etc. as money views), `previewClassBilling` (read-only: session count, first/last class, first-invoice sentence), `getClassesAttentionCounts` | owner | Layer 1 |
 | `listEnrollments`, `getEnrollmentFamilySuggestions`, `enrollStudent`, `dropEnrollment`, `reinstateEnrollment`, `promoteWaitlistedEnrollment`, `activateEnrollmentOverride`, `setEnrollmentBilling`, `recountClassSeats` | owner | Layer 2 |
 | `runClassBillingNow({dryRun})`, `listClassInvoices`, `retryClassInvoice`, `resendClassInvoice`, `refreshClassInvoiceStatuses`, `waiveRegistrationFee` (reason required), `listClassAuditEvents` | owner | Layer 3 |
 | `runClassBillingDaily` (`onSchedule`, timeout 540s), `processClassBillingQueue` (`onSchedule`, every 15 min, timeout 300s) | system | Layer 3 |
@@ -194,18 +194,99 @@ New Cloud Functions (v2 `onCall` unless noted). Owner-gated = `getAuthorizedOwne
 
 Modified: `updateSettings` allowlist (`SETTINGS_EDITABLE_VALIDATORS`, `functions/index.js:2562`) gains the five new keys; enabling `classBillingEnabled` additionally requires a QuickBooks connection. `createLead` is refactored so its body is a shared internal `createLeadRecord(...)` with **identical observable behaviour** (only the owner-gated `resolveRegistrationRequest → convert` path reuses it; no public path calls it).
 
-Money in API: callables accept money as plain **strings** (`"75.00"`) and return every amount as a **money view** `{ cents, display: "$75.00", input: "75.00" }` produced by the single server-side `money.js`. Client code does no money arithmetic, rounding or parsing.
+Money in API: callables accept money as plain **strings** (`"75.00"`) and return every amount as a **money view** `{ cents, display: "$75.00", input: "75.00" }` produced by the single server-side `money.js`. Client code does no money arithmetic, rounding or parsing. Class and enrollment views also carry pre-formatted `summary` strings (schedule, dates, price, billing sentence, seats), so the client never constructs a `Date` from a `yyyy-MM-dd` string.
 
 Public response contract: `submitRegistration` returns `{ ok: true }` for every valid-shaped submission (recognised, unrecognised, waitlisted, duplicate) and `HttpsError('invalid-argument')` only for malformed input / `resource-exhausted` for rate limiting. It never reveals whether the email matched, and performs no external I/O. It sets `timeoutSeconds` explicitly only where a handler makes QuickBooks calls (`runClassBillingNow` 300, scheduled jobs 540/300); public callables use the default.
 
-### UI Changes
+### UI Changes — UI/UX Design Brief
 
-- **Admin → new tab "Classes"** (`src/components/classes/AdminClassesTab.jsx`): class list with status/term filters and `Badge`s; create/edit `ClassFormModal`; `ClassRosterModal` (enrolled / pending / waitlist, add student, drop, promote, override, per-enrollment billing toggle, cancel-a-session control). Registered in `adminSections.js` and rendered in `AdminPanel.jsx` beside `rooms` (`AdminPanel.jsx:258`).
-- **Admin → Classes tab, "Registrations" sub-view**: the inbox of `registrationRequests` with *Approve & enroll*, *Convert to lead*, *Dismiss*, a count badge on the tab, and the reason each request was not auto-processed.
-- **Admin → new tab "Invoices"** (labelled "Class Invoices" in the page title so it is not confused with the existing weekly hours×rate "Billing" tab): invoice list with status filter, retry/resend/refresh, "Preview billing run" (dry run) and "Run billing now", "Open in QuickBooks"/copy pay link.
-- **Settings tab**: new "Classes & Billing" section — registration fee tiers, default tier, school-year start month, lead days, and the `classBillingEnabled` switch with an explicit warning that invoices will be created in the live QuickBooks company.
-- **Public `/register`** (`src/pages/RegisterForClass.jsx`, lazy-loaded, `PublicShell`): class cards, one form, loading/empty/error/success states, mobile-first, same visual language as `SignWaiver.jsx`.
-- All new UI reuses `Modal`, `ConfirmDialog`/`useConfirm`, `Badge`, `Button`, `Notice`, `EmptyState`, `adminStyles`. Mobile layouts verified at phone width (admin tabs already pass `isMobile`).
+**Visual authority:** the incumbent system (no PRODUCT.md/DESIGN.md exist; this pass reads the code). Brand green `#4e6b35`, neutral grays, white 12-px cards with the standard shadow, 8-px `#f9fafb` list rows with a `#e5e7eb` border, `Badge` tones, `Button` variants, 16-px inputs, 44-px touch targets, `Modal` (bottom sheet on phones), `FilterChips`, `MoreMenu`, `EmptyState`, `Notice`, `useConfirm`/`usePrompt`, the ClientIntake `role="tablist"` pattern with count badges, and `PublicShell`/`PublicCard`/`Field` on the public side. **No new colours, fonts, components libraries or visual language are introduced.**
+**Modes:** admin = *Operate* (scanability, consistency, safe money actions); `/register` = *Operate for a parent on a phone* (finish fast, feel safe).
+**Primary users/tasks:** the owner (one admin, occasionally on a phone) setting up classes, seating students, resolving online registrations, and checking that invoices went out and got paid; a parent registering a child on their phone in a couple of minutes.
+
+#### Information architecture (changed from the first draft)
+- **One new admin section, "Classes"**, not two. Inside it, the ClientIntake tablist pattern: **Classes · Registrations (n) · Invoices (n)**. The `n` badges are *work waiting* (new registration requests; invoices needing attention), exactly like the Leads count badge today. The mobile nav strip already scrolls through 8 items; this adds 1, not 2.
+- A small attention dot/count on the "Classes" nav item (desktop sidebar and mobile strip) when registrations or failed invoices are waiting, supplied by one lightweight `getClassesAttentionCounts` call when the admin panel opens. Cut-line: if it complicates the nav components, the in-page badges alone are acceptable.
+- Existing "Billing" tab is untouched and keeps the hours × rate report; a one-line `Notice` there points to Classes → Invoices.
+
+#### Vocabulary (one name per concept, used everywhere including public copy)
+| Internal | Shown to staff / parents |
+|---|---|
+| `active` | **Enrolled** (success badge) |
+| `pending_payment` | **Awaiting registration fee** (warning badge) |
+| `waitlisted` | **On waitlist** (info badge) |
+| `dropped` | **Dropped** (neutral badge) |
+| class `draft`/`open`/`closed`/`archived` | **Draft** / **Open for registration** / **Closed** / **Archived**; plus a separate **Full** (warning) badge |
+| invoice `pending`/`syncing`/`created`/`sent`/`paid`/`void`/`failed` | **Queued** / **Sending…** / **Created, not emailed yet** (warning) / **Sent** (info) / **Paid** (success) / **Void** / **Needs attention** (danger) |
+| capacity / `seatsTaken` | **Seats** ("8 of 10 seats filled") |
+| advance / arrears | **in advance** / **after the class** — never "arrears" |
+Status is never conveyed by colour alone: every badge carries its text label.
+
+#### Screen 1 — Classes list
+- Card (`cardStyle`) with header "Classes", `New class` primary button, `FilterChips` (Open · Draft · Closed · Archived · All; default Open+Draft shown as "Active"), search box, and a Term select that appears only when any class has a term.
+- Each class is a standard list row: **name** (600) with status and Full/Waitlist badges; one muted line `Reading · Grades 3–5 · Tue & Thu 3:30–4:30 pm · Oct 14 – Dec 18, 2026`; a right-aligned seats readout `8 of 10 seats` and a price line `$40 per session · billed weekly, in advance`. All these strings come from the server (`summary`), so dates are never built from `yyyy-MM-dd` on the client (no timezone drift).
+- The row's primary action is **Roster** (a visible button, plus the whole name is a button); `MoreMenu`: Edit, Cancel a session, Close/Reopen registration, Archive.
+- Empty state (first run): "No classes yet — Create your first class to start taking registrations." with the New class button. Filtered-empty: "No classes match your filters."
+- Loading: skeleton rows (3) — no layout shift; error: `Notice` with Retry.
+
+#### Screen 2 — Class form (modal, size `xl`, bottom sheet on phones, sticky footer)
+Sections in order, each with an `h3`; one column on phones, `autoFitGrid` on desktop:
+1. **Basics** — name, description (textarea, 4 rows, counter at 500), subject (select from `tutorSubjects`), grade range (two selects from `GRADE_LEVELS`, "to").
+2. **Schedule** — meeting days as seven toggle buttons (`aria-pressed`), start/end time, first/last date, room (select, "None" default), instructor (select of active tutors, "None" default). Below it a **server-computed preview line**: "12 sessions · first class Tue Oct 14 · last class Thu Dec 18" (from `previewClassBilling`, debounced, shows "Checking…" while loading).
+3. **Seats** — capacity (number, blank = unlimited with helper text), status select.
+4. **Pricing & invoicing** — *how it's priced* as three radio cards (**One price for the class** / **Per session** / **Per month**) each with a one-line example; an amount field with a `$` prefix; then *when to invoice* as two plain controls that adapt to the price type:
+   - One price → "Invoice **when the student enrolls** / **after the class ends**".
+   - Per month → "Invoice **at the start of each month** / **at the end of each month**".
+   - Per session → "How often: **Each class · Every week · Every two weeks**" and "When: **In advance / After the class**".
+   - Under the controls, a **plain-English summary** the owner can sanity-check ("Families are invoiced $40.00 per session, weekly, in advance — each Monday for that week's classes. First invoice: Mon Oct 13 for 2 sessions — $80.00"), computed by the server preview, never on the client.
+   - Registration fee tier select ("Use studio default (Standard $75)").
+5. **Locked state** — once any period has been invoiced, section 4 and the schedule become read-only with a `Notice` ("Prices and schedule are locked because invoices have been created. You can still change seats, room and instructor, and cancel a session."). Prevents silent re-pricing.
+- Validation: inline per field with the existing `Field` pattern (`aria-invalid`, `aria-describedby`, message under field), a top summary `Notice` on submit failure, focus moves to the first invalid field. Footer: `Cancel` (secondary) and `Create class`/`Save changes` (primary, disabled + "Saving…" while busy).
+- Dirty guard: closing with unsaved edits asks "Discard changes?" (the ClientIntake data-loss lesson) — Escape and backdrop included.
+
+#### Screen 3 — Roster (modal `xl`)
+- Header: class name, status badge, the schedule line, and a **seats meter**: `8 of 10 seats filled` with a thin bar (text is the truth; the bar is decoration with `aria-hidden`) and `2 on waitlist`.
+- `Add student` primary button top-right. Sections, each collapsible and only shown when non-empty: **Enrolled**, **Awaiting registration fee**, **On waitlist**, **Dropped** (collapsed by default).
+- Row: student name (600); muted family email; badges (status, "Registered online" when `source: 'public'`); and a one-line **billing explanation** from `explainEnrollmentBilling` in plain words: "Registration fee paid · tuition billed weekly" / "Waiting on registration fee — invoice sent Oct 3" / "Billing is off for this student".
+- Row actions are status-specific, never a wall of buttons: Awaiting fee → `Resend invoice` + `More` (Waive fee…, Activate without payment…); Waitlist → `Promote` (disabled with visible reason "Class is full" when no seat); Enrolled → `More` (Drop…, Turn billing off, History); Dropped → `Re-enroll`. `History` opens the audit drawer.
+- Destructive/irreversible actions use `useConfirm` with consequences in the message ("Dropping Ava stops billing for sessions after today. Invoices already sent are not changed — issue a credit in QuickBooks if needed."). Waive/activate use `usePrompt` and require a reason.
+
+#### Screen 4 — Add student (modal over the roster)
+- Fields: student (searchable `StudentSelect`), family email (pre-filled; chips under the field "From intake · parent@x.com", "From billing rates · parent@x.com" when known), start date (default today; helper "Billing starts from this date").
+- **Consequence preview before the action** (server `enrollStudent` with `dryRun`): a bordered summary — "Ava Lee will take seat 9 of 10 · A $75 registration fee for 2026–27 will be invoiced to parent@x.com · Tuition will be billed weekly in advance." If the fee is already paid: "Registration fee for 2026–27 already paid — no new fee." If the class is full: the primary becomes `Add to waitlist` with "This class is full." If billing is off: "Invoicing is turned off — no invoice will be created."
+- Primary label states the outcome (`Enroll & invoice` / `Enroll` / `Add to waitlist`); never a generic "Submit".
+
+#### Screen 5 — Registrations inbox
+- Card list, newest first, `n` in the tab badge. Each request: received time ("2 hours ago"), parent name · email · phone, student name as typed, requested class chips, and a **plain-English reason** ("We don't have this email on file" / "This name doesn't match a student on this family" / "This student was dropped from a class before").
+- When the family is known, show **that family's students as one-tap suggestions** ("Did you mean Sofie Lee?  [Use Sofie Lee]") so a typo is a one-click fix.
+- Actions: `Approve & enroll` (opens Screen 4 prefilled; hidden when the email is unknown), `Convert to lead`, `Dismiss` (light confirm). Resolved items leave the list with a `Notice` ("Enrolled Sofie in Reading Lab · Undo is not available") — no silent disappearance.
+- Empty: "No registrations waiting. Online registrations from recognised families are enrolled automatically." — this sentence also teaches the model.
+
+#### Screen 6 — Invoices
+- **First-run / billing-off state** replaces the list with a short setup checklist (the onboarding pattern): ① QuickBooks connected ✓/✗ with a link to Settings ② Registration fee tiers set ③ "Preview a billing run" (opens the dry-run result) ④ **Turn on invoicing** (disabled until ①–②). A persistent `Notice` explains: "Invoicing is OFF. Enrolling students and online registration still work; nothing is sent to QuickBooks."
+- Once on: `FilterChips` **Needs attention · Awaiting payment · Paid · All** (default Needs attention if any, else Awaiting payment), search by family/email. Rows: family contact, kind badge (**Registration fee** / **Tuition**), one-line description ("Reading Lab · 4 sessions · Oct 14–23"), amount (right-aligned, tabular figures), status badge, "QuickBooks #1043 · updated 5 min ago". Actions: `Retry` (failed), `Resend` (created/sent), `Copy pay link`, `Open in QuickBooks` (external, labelled with an icon *and* text), `History`.
+- Header actions: `Preview next billing run` (secondary) and `Run billing now` (secondary). Both open the **dry-run result** modal: a table of invoices that would be created (family · lines · total) and a separate **"Won't be billed"** list with the plain reason ("Registration fee not paid yet", "Billing turned off for this student"). `Run billing now` additionally requires a confirm that repeats the invoice count and total.
+- Totals use tabular numerals and right alignment; never red unless the item needs action.
+
+#### Screen 7 — Settings → "Classes & invoicing" section
+- Registration fee tiers as editable rows (label, amount with `$` prefix, remove), `Add a fee level`, and a "Default for new classes" radio. 
+- School year: month select with the live line "School year runs August 1 – July 31."
+- Invoicing: a status line ("Invoicing is OFF") and a deliberate button — `Turn on invoicing…` opens a confirm dialog listing consequences (real QuickBooks invoices will be created and emailed; QuickBooks company name; "You can turn this off at any time; invoices already created are not removed"). **Not a bare toggle.** Disabled with the reason shown when QuickBooks isn't connected.
+
+#### Screen 8 — Public `/register` (PublicShell, max width 680)
+- **Order:** title "Register for a class" and one reassuring line ("Takes about two minutes. We'll email an invoice for the registration fee — you don't pay on this page.") → **1 Choose classes** → **2 About you** → **3 About your student** → sticky submit.
+- **Classes** are selectable cards using the existing selected-row pattern (checkbox semantics, 2-px brand border + `#f0f5ec` fill, ≥ 44 px, keyboard operable): name, grade range, `Tuesdays & Thursdays · 3:30–4:30 pm`, dates, price (`$40 per session`), and the **registration fee stated up front** ("$75 one-time fee, once per school year"). Full classes read "Full — join the waitlist" (still selectable). Cost is never hidden until after submit.
+- **Forms:** parent full name, email, phone, student full name — `Field` component with `autocomplete` (`name`, `email`, `tel`), correct `inputMode`, 16-px inputs, inline errors, error summary focus. Honeypot field is off-screen, `aria-hidden`, `tabindex="-1"`.
+- **Sticky submit bar on phones** shows `2 classes selected` + `Submit registration`; disabled until at least one class and the required fields, with a visible reason line when disabled ("Choose at least one class").
+- **Success (identical for every outcome):** "Thanks, {first name} — we've received your registration for {student}. If everything matches our records you'll get an email from Kairos shortly with the registration-fee invoice; otherwise our office will follow up within 1–2 business days." + `OfficeContact` + a `Register another student` button that keeps the parent details and clears the student and classes (siblings).
+- **Other states:** loading spinner (same as `LoadingFallback`); no open classes ("Registration is closed right now — call or email the office" + `OfficeContact`); load failed with retry; rate-limited ("Too many attempts from this connection — please wait a few minutes"); submit failure keeps all typed values.
+- Copy is warm and plain, matches SignWaiver's tone; no jargon (no "waitlisted", "enrollment", "billing period").
+
+#### Cross-cutting
+- **Accessibility:** WCAG 2.1 AA; modals trap and restore focus (existing `Modal`); tablist with `aria-selected`, `aria-controls`; every icon-only control has an `aria-label`; status via text + colour; error text `#991b1b` on white (≥ 4.5:1); `prefers-reduced-motion` respected (no new animation beyond the existing `.ui-btn` transition).
+- **Mobile:** ≥ 44-px targets via `useAdminLayout().btnSize`; modals become bottom sheets (existing); rows stack (`isMobile`); invoice table collapses to stacked rows; tab strip wraps; no horizontal page scroll at 375 px.
+- **Feedback:** success/error through AdminPanel's existing page-level `Notice` (auto-dismiss), plus per-row busy labels ("Resending…") and disabled states; no optimistic money changes — always reload from the server.
+- **Anti-goals:** no dashboard/charts, no new colour palette, no client-side money or date arithmetic, no auto-dismissing confirmations for money actions, no bare "Submit" buttons, no hidden costs on the public page.
 
 ### Single Source of Truth Map (money)
 
@@ -357,15 +438,15 @@ Existing code that CAN be extended:
 
 ### Step 4: Classes backend (Layer 1)
 - **Files:** Modify `functions/index.js` (new contiguous block appended near the calendar functions; add `CLASSES_COLLECTION` etc. beside `FAMILIES_COLLECTION` `:80`).
-- **Add:** `createClass`, `updateClass` (rejects pricing/billing/schedule edits that would change already-billed periods when any `billedPeriods` exist — only `name`, `description`, `capacity`, `status`, `roomId`, `instructor*`, `term`, `cancelledDates` stay editable once billed; status open/close/archive goes through this one callable), `listClasses` (returns enrolled/waitlist counts), `cancelClassSession` (add/remove a date; blocked for dates already billed in `per_session` periods with a clear error).
+- **Add:** `createClass`, `updateClass` (rejects pricing/billing/schedule edits that would change already-billed periods when any `billedPeriods` exist — only `name`, `description`, `capacity`, `status`, `roomId`, `instructor*`, `term`, `cancelledDates` stay editable once billed; status open/close/archive goes through this one callable), `listClasses` (returns enrolled/waitlist counts and server-formatted `summary` strings for schedule, dates, price, billing sentence and seats), `cancelClassSession`, `getClassBillingConfig`, `previewClassBilling` (read-only), `getClassesAttentionCounts` (add/remove a date; blocked for dates already billed in `per_session` periods with a clear error).
 - **Reuse:** Pattern of `createLead` (`:4519`) for auth, trimming, `/` guard, subject allowlist; `validateClassInput` from Step 1; `BOOKABLE_ROOM_IDS`.
 - **Watch out:** Instructor must be an existing active tutor account (`USERS_COLLECTION`); store a denormalized name and refresh it on `updateClass` only (accepted duplication, documented). `listClasses` must paginate/limit (≤ 300).
 
 ### Step 5: Classes frontend (Layer 1)
-- **Files:** Create `src/services/classesService.js`, `src/components/classes/AdminClassesTab.jsx`, `src/components/classes/ClassFormModal.jsx`; modify `src/components/admin/adminSections.js`, `src/pages/AdminPanel.jsx`.
-- **Modify details:** Append `{ id: 'classes', label: 'Classes', title: 'Class Management' }` before `settings`; add the `activeTab === 'classes'` branch after `rooms` (`AdminPanel.jsx:258`) passing the same style props as `AdminRoomsTab`.
-- **Reuse:** `leadsService.js` wrapper shape + `ownerAuthArgs`; `Modal`, `useConfirm`, `Badge`, `EmptyState`, `Notice`; unsaved-changes guard pattern from `ClientIntake` (typed form must not be silently discarded on Escape/backdrop).
-- **Watch out:** Nav labels are asserted in `e2e/tests/admin-panel.spec.js:14` only for existing tabs, so adding is safe, but re-run it. The pricing model constrains the timing controls (hide/lock frequency for `monthly` and `flat`). Price inputs are plain strings sent as typed; the server parses/validates with `money.js` and returns money views — the form does no money arithmetic.
+- **Files:** Create `src/services/classesService.js`, `src/components/classes/AdminClassesTab.jsx` (hosts the tablist: Classes · Registrations · Invoices), `src/components/classes/ClassFormModal.jsx`, `src/components/classes/ClassRow.jsx`, `src/components/classes/statusLabels.js` (the vocabulary table → label/tone maps); modify `src/components/admin/adminSections.js`, `src/pages/AdminPanel.jsx`, `src/components/admin/AdminSidebar.jsx` and `AdminMobileNav.jsx` (optional attention count).
+- **Modify details:** Append `{ id: 'classes', label: 'Classes', title: 'Class Management' }` before `settings`; add the `activeTab === 'classes'` branch after `rooms` (`AdminPanel.jsx:258`). Implement Screens 1–2 of the UI brief. Registrations and Invoices tabs are stubs until Steps 11/14 and are not shown until their data exists.
+- **Reuse:** `leadsService.js` wrapper shape + `ownerAuthArgs`; `Modal`, `useConfirm`, `Badge`, `FilterChips`, `MoreMenu`, `EmptyState`, `Notice`, `Field`-style inputs from `SignWaiver.jsx`/`styles/common.js`; the ClientIntake tablist + count-badge markup and its unsaved-form guard; `useAdminLayout`.
+- **Watch out:** Nav labels are asserted in `e2e/tests/admin-panel.spec.js:14` only for existing tabs, so adding is safe, but re-run it. Price/timing controls adapt to the price model (never show an invalid combination). Price inputs are strings sent as typed; the form does no money arithmetic and never builds a `Date` from a date string — use the server `summary` and `previewClassBilling`. Keep both tab panes mounted (display toggled) like ClientIntake so filters/search survive tab switches.
 
 ### Step 6: Layer-1 e2e
 - **Files:** Create `e2e/tests/classes.spec.js`.
@@ -374,15 +455,16 @@ Existing code that CAN be extended:
 
 ### Step 7: Enrollment backend (Layer 2)
 - **Files:** Create `functions/classStore.js` (`enrollStudent`, `applyEnrollmentEvent`, `recountSeats`, `appendAuditEvent`; `db`/`FieldValue` injected); modify `functions/index.js`.
-- **Add (index.js):** internal `enrollStudentInternal(args)` — a thin wrapper over `classStore.enrollStudent` shared by the owner callable and (Step 13) the public path; callables `listEnrollments`, `getEnrollmentFamilySuggestions` (leads where `linkedStudentId == studentId` → emails; `customerRates/{studentId}.parentEmail`), `enrollStudent`, `dropEnrollment`, `reinstateEnrollment`, `promoteWaitlistedEnrollment`, `activateEnrollmentOverride` (non-empty reason; marks the fee `waived` if unpaid), `setEnrollmentBilling`, `recountClassSeats`.
+- **Add (index.js):** internal `enrollStudentInternal(args)` — a thin wrapper over `classStore.enrollStudent` shared by the owner callable and (Step 13) the public path; callables `listEnrollments`, `getEnrollmentFamilySuggestions` (leads where `linkedStudentId == studentId` → emails; `customerRates/{studentId}.parentEmail`), `enrollStudent` (accepts `dryRun`: the identical code path, returning the consequence summary — seat, fee to be invoiced, billing sentence — without writing), `dropEnrollment`, `reinstateEnrollment`, `promoteWaitlistedEnrollment`, `activateEnrollmentOverride` (non-empty reason; marks the fee `waived` if unpaid), `setEnrollmentBilling`, `recountClassSeats`.
 - **Concurrency note:** every status change runs inside one transaction that (1) reads the class doc (`seatsTaken`, `waitlistCount`, `capacity`), the enrollment doc and the `registrationFees` doc, (2) asks `transitionEnrollmentStatus` for the target status and counter deltas, (3) writes the enrollment, the updated counters and an audit event. Two enrollments racing for the last seat contend on the single class document, so exactly one is seated and the other is waitlisted. A re-enroll of an existing `active`/`pending_payment`/`waitlisted` enrollment is a no-op; a `dropped` one is reinstated only by the staff `REINSTATE` event (fresh `startDate`, `droppedOn: null`, `billedPeriods` untouched so nothing bills twice) and **never** by `source: 'public'`.
 - **Reuse:** `normalizeFamilyEmail`, `isValidEmailFormat`, owner-callable pattern of `createLead`.
 - **Watch out:** Never write to `students`. Enrollment never throws because billing failed — it commits first, then calls `reconcileEnrollmentBilling` (Step 10a) inside try/catch and logs. With `classBillingEnabled` false the enrollment is `active` with `billingEnabled: false`. Fee year is `schoolYear(class.startDate)`.
 
 ### Step 8: Enrollment frontend (Layer 2)
-- **Files:** Create `src/services/enrollmentService.js`, `src/components/classes/ClassRosterModal.jsx`, `src/components/classes/EnrollStudentModal.jsx`; modify `AdminClassesTab.jsx` (roster entry point).
-- **Reuse:** `StudentSelect.jsx` / `useStudentsData` (`useAdminData.js:78`) for the student picker; `MoreMenu` for row actions; `useConfirm` for drop; `usePrompt` for the override reason.
-- **Watch out:** The same actions must be exposed only from the roster (single surface) — no second entry point to keep gating consistent. Show capacity and pending/waitlist badges and each enrollment's `blockedReason` from `explainEnrollmentBilling` ("why isn't this being billed?"); offer *Waive registration fee* and *Activate manually* (both require a reason), *Disable billing for this enrollment*, *Reinstate*, and an *History* drawer fed by `listClassAuditEvents`. Drop is confirmed with a message that invoiced amounts are not credited.
+- **Files:** Create `src/services/enrollmentService.js`, `src/components/classes/ClassRosterModal.jsx`, `src/components/classes/EnrollStudentModal.jsx`, `src/components/classes/EnrollmentRow.jsx`, `src/components/classes/AuditHistoryDrawer.jsx`; modify `AdminClassesTab.jsx` (Roster entry point).
+- **Implements:** Screens 3–4 of the UI brief — sectioned roster with per-status actions and billing explanation line, consequence-preview enroll flow via `enrollStudent({dryRun:true})`, reinstate, promote (disabled with a visible reason when full), waive/activate via `usePrompt` with required reason, history drawer.
+- **Reuse:** `StudentSelect.jsx` / `useStudentsData` (`useAdminData.js:78`) for the picker; `MoreMenu` for row actions; `useConfirm`/`usePrompt`; `Badge` with the shared status maps; `Modal` stacking behaviour (Escape closes only the top modal).
+- **Watch out:** All enrollment mutations are exposed only from the roster (single surface) and gated by status (promote only on waitlisted, activate/waive only on awaiting-fee, re-enroll only on dropped). Never optimistic: reload from the server after each action and surface the result in the page-level `Notice`. Confirm copy states the money consequence.
 
 ### Step 9: QuickBooks invoice client module and environment switch
 - **Files:** Create `functions/quickbooksClient.js`, `functions/test/unit/quickbooksClient.test.js`; modify `functions/index.js` (two constants + `defineString`).
@@ -414,9 +496,10 @@ Existing code that CAN be extended:
 - **Watch out:** Pass raw class + enrollment into `getDueLines` — handlers never pre-compute amounts. Jobs no-op (log once) when `classBillingEnabled` is false or QuickBooks is disconnected. All emailed data goes through `escapeHtml`.
 
 ### Step 11: Invoicing frontend (Layer 3)
-- **Files:** Create `src/services/classInvoicingService.js`, `src/components/invoices/AdminClassInvoicesTab.jsx`; modify `adminSections.js` (`{ id: 'class-invoices', label: 'Class Invoices', title: 'Class Invoices' }` after `classes`), `AdminPanel.jsx`.
-- **Reuse:** `FilterChips`, `Badge`, `Notice`, `useConfirm` ("Run billing now" confirmation shows the dry-run totals first). Also adds one `Notice` to the existing weekly `CustomerBilling.jsx` ("Class tuition and registration fees are invoiced separately in Class Invoices") so staff never expect the hours × rate report to include them — the existing report's logic is not touched.
-- **Watch out:** Show a persistent banner when `classBillingEnabled` is false or QuickBooks is disconnected, with a link to Settings, so an empty list is explained. The dry-run result renders the exact lines, customer (existing/would-create), request id and every `blockedReason`; each invoice row has an *History* drawer (audit events with actor, QuickBooks request/invoice ids, retry count, last error).
+- **Files:** Create `src/services/classInvoicingService.js`, `src/components/classes/ClassInvoicesPanel.jsx`, `src/components/classes/DryRunResultModal.jsx`, `src/components/classes/BillingSetupChecklist.jsx`; modify `AdminClassesTab.jsx` (Invoices tab), `SettingsTab.jsx` ("Classes & invoicing" section with tier rows, school-year select, the deliberate `Turn on invoicing…` flow), `CustomerBilling.jsx` (one `Notice` only).
+- **Implements:** Screens 6–7 of the UI brief — setup checklist when billing is off, filterable invoice list with status vocabulary, Retry/Resend/Copy link/Open in QuickBooks/History, dry-run result modal with "Won't be billed" reasons, confirm-with-totals for Run billing now.
+- **Reuse:** `FilterChips`, `Badge`, `Notice`, `useConfirm`, `AuditHistoryDrawer` (Step 8), `getQuickbooksAuthUrl`/connection flags already used by `SettingsTab`.
+- **Watch out:** Persistent state banners explain empty lists (billing off, QuickBooks disconnected). Amounts render server `display` strings with tabular figures; no client math. External links open in a new tab with `rel="noopener noreferrer"` and an icon plus text. The weekly Billing tab logic is not touched beyond the `Notice`.
 
 ### Step 12: Billing verification (required before billing is turned on)
 - **Files:** Create `functions/test/integration/classStore.test.js` and extend the unit tests and `e2e/tests/classes.spec.js`.
@@ -447,9 +530,10 @@ Existing code that CAN be extended:
 - **Watch out:** Never create `students`, `leads`, Mailchimp members or QuickBooks customers from this callable. `addedBy` strings on owner-resolved records use the resolving owner's id. A QuickBooks outage cannot affect registration because registration does not call QuickBooks.
 
 ### Step 14: Public registration frontend (Layer 4)
-- **Files:** Create `src/pages/RegisterForClass.jsx`, `src/services/registrationService.js`; modify `src/App.jsx` (lazy import near `:15-22`, `isRegisterRoute` beside `:76-79`, branch in `App()`); create `src/components/classes/RegistrationRequestsPanel.jsx` (inbox) rendered inside `AdminClassesTab.jsx`.
-- **Reuse:** `PublicShell`, `SignWaiver.jsx` structure and copy tone, `Button`, `Notice`, `GRADE_LEVELS`, `useConfirm`.
-- **Watch out:** Module-level pathname check (no hooks in `App()`); unsaved-form `beforeunload` guard like `ClientIntake`; accessible labels; the success state is the same text for every outcome and says an invoice/confirmation will be emailed shortly if the registration can be processed.
+- **Files:** Create `src/pages/RegisterForClass.jsx`, `src/services/registrationService.js`, `src/components/classes/RegistrationRequestsPanel.jsx` (Screen 5, inside the Registrations tab); modify `src/App.jsx` (lazy import near `:15-22`, `isRegisterRoute` beside `:76-79`, branch in `App()`).
+- **Implements:** Screen 8 (public page) and Screen 5 (staff inbox) of the UI brief.
+- **Reuse:** `PublicShell`/`PublicCard`/`OfficeContact`, the `Field` + radio-row patterns and error-focus behaviour from `SignWaiver.jsx`, `Button`, `Notice`, `useBreakpoint`, `GRADE_LEVELS`; `useConfirm` for Dismiss.
+- **Watch out:** Module-level pathname check (no hooks in `App()`); `beforeunload` guard while the form is dirty; `autocomplete`/`inputMode` attributes set; honeypot is visually hidden, not `display:none`-only; success screen is the same copy for every outcome and never echoes whether the family was found; mobile sticky submit bar must not cover the last field (bottom padding equal to its height).
 
 ### Step 15: Public e2e + docs
 - **Files:** Extend `e2e/tests/classes.spec.js`; create `docs/superpowers/specs/` addendum only if behaviour diverged; PR description includes the deploy order (rules/indexes → functions → hosting), the Settings steps (set fee tiers, enable billing), and the first-invoice manual test.
@@ -502,6 +586,13 @@ Existing code that CAN be extended:
 - [ ] The payment sync compares `sumCents(lines)` to QuickBooks `TotalAmt`, and a mismatch writes an audit event (unit-tested with the fake client).
 - [ ] The existing weekly Billing logic (`billingService.js`, `customerEmailService.js`, `updateCustomerRate`, `parseBoundedRate`) is unchanged — `git diff` shows only the added `Notice` in `CustomerBilling.jsx`; no new code reads `customerRates` or `timeEntries`.
 - [ ] The Single Source of Truth Map in the spec matches the code: every "reused as-is" item is imported/called (not copied), verified by grep for each named function.
+- [ ] UI vocabulary: no internal status string (`pending_payment`, `waitlisted`, `arrears`, `advance`, `created`, `syncing`) appears in rendered text; every status shows a text label via the shared `statusLabels.js` maps (grep new components for raw enum strings in JSX).
+- [ ] No new colours or one-off button/badge styles: new UI uses `Button`, `Badge`, `Notice`, `EmptyState`, `Modal`, `FilterChips`, `MoreMenu`, `PublicShell` and `styles/common.js`; grep for new hex colours in the new files finds only values already present in those shared files.
+- [ ] Accessibility: every input has a label and `aria-invalid`/`aria-describedby` wiring on errors; tablist has `aria-selected`/`aria-controls`; icon-only buttons have `aria-label`; modals use the shared `Modal`; Playwright checks the public page is fully keyboard operable and has no axe-detectable violations.
+- [ ] Responsive: `/register`, the roster, the class form and the invoices list have no horizontal page scroll at 375 px and keep ≥ 44 px targets on touch (Playwright viewport check).
+- [ ] All money-affecting actions show their consequence before confirming (enroll preview, drop, run billing, enable invoicing, waive) and none auto-dismiss; destructive/irreversible confirms use `useConfirm`/`usePrompt` with a required reason where specified.
+- [ ] Unsaved-changes guard exists on the class form and the public form (Escape, backdrop, navigation).
+- [ ] Empty, loading, error, filtered-empty and billing-off states exist for every list and are covered in the e2e/visual pass.
 
 ---
 
