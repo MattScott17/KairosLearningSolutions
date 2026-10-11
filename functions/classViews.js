@@ -161,6 +161,7 @@ const auditView = (event) => ({
 });
 
 const REQUEST_REASON_TEXT = {
+  awaiting_approval: 'Recognised family — waiting for your approval.',
   unknown_email: 'We don’t have this email on file.',
   unknown_student: 'This name doesn’t match a student on this family.',
   previously_dropped: 'This student was dropped from a class before.',

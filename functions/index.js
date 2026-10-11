@@ -6810,37 +6810,9 @@ exports.submitRegistration = onCall(async (request) => {
     return { ok: true };
   }
 
-  const family = familySnap.data();
-  const staged = [];
-  const unavailable = [];
-  for (const cls of openClasses) {
-    const schoolYear = classBilling.getSchoolYearKey(cls.startDate, billing.schoolYearStartMonth);
-    try {
-      const result = await classStore.enrollStudent({
-        classId: cls.id,
-        studentId: studentDoc.id,
-        studentName: studentDoc.name,
-        familyEmail: normalizedEmail,
-        contactName: family.contactName || null,
-        source: 'public',
-        actor: 'public',
-        startDate: todayStr,
-        billingEnabled: billing.classBillingEnabled,
-        schoolYear,
-        requireOpen: true
-      });
-      if (result.outcome === 'previously_dropped') staged.push(cls.id);
-    } catch (error) {
-      if (error instanceof StoreError) {
-        // Closed, archived or otherwise unavailable between listing and submitting.
-        unavailable.push(cls.id);
-      } else {
-        throw error;
-      }
-    }
-  }
-  if (staged.length > 0) await stage('previously_dropped', staged);
-  if (unavailable.length > 0) await stage('class_unavailable', unavailable);
+  // Every registration waits for staff, however well it matches a family:
+  // nothing is enrolled, invoiced or emailed until an admin approves it.
+  await stage('awaiting_approval', input.classIds);
   return { ok: true };
 });
 

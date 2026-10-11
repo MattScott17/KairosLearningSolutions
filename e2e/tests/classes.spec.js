@@ -167,7 +167,7 @@ test('public registration lists open classes and gives the same thank-you for an
 
   await expect(visitor.getByRole('heading', { name: 'Registration received' })).toBeVisible();
   await expect(visitor.getByText(/received your registration for Sam Stranger/)).toBeVisible();
-  await expect(visitor.getByText(/office will follow up/)).toBeVisible();
+  await expect(visitor.getByText(/follow up within 1–2 business days/)).toBeVisible();
   await shot(visitor, '10-register-success');
 
   // The unrecognised submission is waiting for a human, not enrolled. The
@@ -206,7 +206,7 @@ test('submitting with nothing chosen keeps the visitor on the form with a clear 
   await expect(visitor.getByRole('button', { name: 'Submit registration' })).toBeDisabled();
 });
 
-test('a recognised returning student is enrolled straight away and shows as registered online', async ({ browser, page }) => {
+test('a recognised returning student waits for admin approval, then is enrolled when approved', async ({ browser, page }) => {
   test.setTimeout(120_000);
   const stamp = Date.now();
   const studentId = `e2e-known-${stamp}`;
@@ -235,11 +235,20 @@ test('a recognised returning student is enrolled straight away and shows as regi
   await page.goto('/');
   await page.getByRole('button', { name: 'Admin Panel' }).click();
   await page.getByRole('button', { name: /^Classes/ }).click();
+
+  // Nothing was enrolled: the request waits in the Registrations inbox.
+  await page.getByRole('tab', { name: /Registrations/ }).click();
+  await expect(page.getByText('Recognised family — waiting for your approval.')).toBeVisible();
+  await page.getByRole('button', { name: new RegExp(`Use ${studentName}`) }).click();
+  const approve = page.getByRole('dialog');
+  await approve.getByRole('button', { name: /^Enroll/ }).click();
+  await expect(page.getByText(/enrolled in|awaiting/i).first()).toBeVisible();
+
+  await page.getByRole('tab', { name: /^Classes/ }).click();
   await page.locator('div', { hasText: name }).getByRole('button', { name: 'Roster' }).first().click();
   const roster = page.getByRole('dialog').first();
   await expect(roster.getByText(studentName)).toBeVisible();
-  await expect(roster.getByText('Registered online')).toBeVisible();
-  await shot(page, '13-roster-registered-online');
+  await shot(page, '13-roster-after-approval');
 });
 
 test('an unknown email can only be converted to a lead or dismissed, never approved', async ({ browser, page }) => {

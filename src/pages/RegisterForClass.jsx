@@ -315,12 +315,8 @@ const RegisterForClass = () => {
           <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#f0f5ec', color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
           <h1 ref={successHeadingRef} tabIndex={-1} style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND, outline: 'none' }}>Registration received</h1>
           <p style={{ fontSize: '15px', color: '#374151', lineHeight: 1.6, margin: '0 0 20px' }}>
-            {invoicing
-              ? <>Thanks, {submitted.parentFirst} — we&rsquo;ve received your registration for {submitted.student}. If everything
-                matches our records you&rsquo;ll get an email from Kairos shortly with the registration-fee invoice; otherwise
-                our office will follow up within 1–2 business days.</>
-              : <>Thanks, {submitted.parentFirst} — we&rsquo;ve received your registration for {submitted.student}. Our office
-                will follow up within 1–2 business days about registration and any fees.</>}
+            Thanks, {submitted.parentFirst} — we&rsquo;ve received your registration for {submitted.student}. Our office
+            reviews every registration and will follow up within 1–2 business days about your spot and any fees.
           </p>
           <Button variant="secondary" size="lg" onClick={registerAnother}>Register another student</Button>
         </div>
@@ -392,7 +388,7 @@ const RegisterForClass = () => {
           <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 6px', textAlign: 'center' }}>Register for a class</h1>
           <p style={{ ...mutedStyle, textAlign: 'center' }}>
             {invoicing
-              ? <>Takes about two minutes. If we recognise your family, we&rsquo;ll email an invoice for the registration fee — you don&rsquo;t pay on this page.</>
+              ? <>Takes about two minutes. Our office reviews every registration and will follow up about your spot and any fees — you don&rsquo;t pay on this page.</>
               : 'Takes about two minutes. Our office will follow up about registration and any fees.'}
           </p>
         </PublicCard>
