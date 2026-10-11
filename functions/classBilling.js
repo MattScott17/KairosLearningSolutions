@@ -299,6 +299,51 @@ const buildRegistrationFeeLine = ({ feeKey, schoolYear, studentName, amountCents
   amountCents
 });
 
+// ------------------------------------------------------------ settings ---
+
+const DEFAULT_FEE_TIERS = [
+  { id: 'standard', label: 'Standard', amountCents: 7500 },
+  { id: 'extended', label: 'Extended', amountCents: 15000 }
+];
+
+// The class-billing view of settings/appSettings, with defaults applied and
+// anything malformed ignored (the stored doc is validated on write, but old
+// or hand-edited docs must not crash a billing run).
+const normalizeBillingSettings = (raw = {}) => {
+  const tiers = Array.isArray(raw.registrationFeeTiers)
+    ? raw.registrationFeeTiers.filter((tier) => (
+      tier && typeof tier.id === 'string' && tier.id
+      && typeof tier.label === 'string'
+      && Number.isSafeInteger(tier.amountCents) && tier.amountCents >= 0
+    ))
+    : [];
+  const registrationFeeTiers = tiers.length > 0 ? tiers : DEFAULT_FEE_TIERS;
+  const defaultTier = registrationFeeTiers.some((tier) => tier.id === raw.defaultRegistrationFeeTier)
+    ? raw.defaultRegistrationFeeTier
+    : registrationFeeTiers[0].id;
+  const startMonth = Number.isInteger(raw.schoolYearStartMonth) && raw.schoolYearStartMonth >= 1 && raw.schoolYearStartMonth <= 12
+    ? raw.schoolYearStartMonth
+    : DEFAULT_SCHOOL_YEAR_START_MONTH;
+  const leadDays = Number.isInteger(raw.invoiceLeadDays) && raw.invoiceLeadDays >= 0 && raw.invoiceLeadDays <= 14
+    ? raw.invoiceLeadDays
+    : DEFAULT_LEAD_DAYS;
+  return {
+    classBillingEnabled: raw.classBillingEnabled === true,
+    registrationFeeTiers,
+    defaultRegistrationFeeTier: defaultTier,
+    schoolYearStartMonth: startMonth,
+    invoiceLeadDays: leadDays,
+    timezone: raw.timezone || 'America/New_York'
+  };
+};
+
+// The fee tier a class charges: its own override, else the studio default.
+// Returns null when the configured tier no longer exists.
+const resolveFeeTier = (cls, settings) => {
+  const wanted = cls.registrationFeeTier || settings.defaultRegistrationFeeTier;
+  return settings.registrationFeeTiers.find((tier) => tier.id === wanted) || null;
+};
+
 // ----------------------------------------------------- QuickBooks payload ---
 
 const REQUEST_ID_MAX = 50;
@@ -651,6 +696,9 @@ module.exports = {
   normalizeStudentName,
   recognizeStudentForFamily,
   validateClassInput,
+  normalizeBillingSettings,
+  resolveFeeTier,
+  DEFAULT_FEE_TIERS,
   summarizeClass,
   previewClassBilling,
   formatDate,
