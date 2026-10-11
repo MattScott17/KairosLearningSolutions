@@ -349,7 +349,7 @@ const ClassInvoicesPanel = ({
         );
       }
       if (invoice.status === 'created' || invoice.status === 'sent') {
-        const text = busyLabel || 'Resend';
+        const text = busyLabel || (invoice.status === 'created' ? 'Send' : 'Resend');
         return (
           <Button
             size={btnSize}

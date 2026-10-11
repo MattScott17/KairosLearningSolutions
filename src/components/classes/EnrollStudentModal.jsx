@@ -197,7 +197,7 @@ const EnrollForm = ({
           disabled={!canSubmit}
           aria-describedby={disabledReason ? 'enroll-disabled-reason' : undefined}
         >
-          {submitting ? 'Enrolling…' : primaryLabel}
+          {submitting ? (/waitlist/i.test(primaryLabel) ? 'Adding…' : 'Enrolling…') : primaryLabel}
         </Button>
       </div>
     </div>

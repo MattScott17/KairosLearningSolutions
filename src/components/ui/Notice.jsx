@@ -10,18 +10,18 @@ const TONES = {
 
 // Inline banner: icon + message, optional Retry and dismiss. Errors use
 // role="alert" (announced immediately); other tones use role="status".
-const Notice = ({ tone = 'error', onRetry, onDismiss, style, children }) => {
+const Notice = ({ tone = 'error', onRetry, onDismiss, style, scrollIntoView = true, children }) => {
   const t = TONES[tone];
   const ref = useRef(null);
 
   // An error that appears below the fold (inside a long modal or roster) must
   // not go unseen: bring it into view when it shows up.
   useEffect(() => {
-    if (tone === 'error' && ref.current && typeof ref.current.scrollIntoView === 'function') {
+    if (scrollIntoView && tone === 'error' && ref.current && typeof ref.current.scrollIntoView === 'function') {
       ref.current.scrollIntoView({ block: 'nearest' });
     }
     // Once per appearance, not on every re-render of the same message.
-  }, [tone]);
+  }, [tone, scrollIntoView]);
 
   return (
     <div

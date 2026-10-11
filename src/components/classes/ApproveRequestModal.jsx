@@ -50,8 +50,8 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
     setSubmitting(true);
     setSubmitError('');
     try {
-      await resolveRegistrationRequest(request.id, 'approve', fields, user);
-      await onApproved();
+      const result = await resolveRegistrationRequest(request.id, 'approve', fields, user);
+      await onApproved(result);
     } catch (err) {
       const message = getCallableErrorInfo(err).message;
       setSubmitError(message);

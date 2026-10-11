@@ -399,7 +399,7 @@ const RegisterForClass = () => {
 
         <div ref={errorRef} tabIndex={-1} style={{ outline: 'none', scrollMarginTop: '16px' }}>
           {error && (
-            <Notice tone="error">
+            <Notice tone="error" scrollIntoView={false}>
               {error}
               {errorShowsContact && <>{' '}<OfficeContact /></>}
             </Notice>

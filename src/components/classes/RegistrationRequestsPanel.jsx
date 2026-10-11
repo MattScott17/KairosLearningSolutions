@@ -52,16 +52,31 @@ const RegistrationRequestsPanel = ({
     }
   };
 
-  const classNames = (request) => (request.classes || []).map((c) => c.name).join(', ');
-
   const approve = (request, studentId, studentName) => setApproving({ request, studentId, studentName });
 
-  const handleApproved = async () => {
+  // What really happened per class, not just "enrolled".
+  const describeOutcomes = (name, request, result) => {
+    const nameFor = (id) => ((request.classes || []).find((c) => c.id === id) || {}).name || 'the class';
+    const groups = { enrolled: [], waitlisted: [], existing: [], other: [] };
+    for (const entry of (result && result.outcomes) || []) {
+      const key = entry.outcome === 'waitlisted' ? 'waitlisted'
+        : entry.outcome === 'existing' ? 'existing'
+          : entry.outcome === 'enrolled' || entry.outcome === 'pending_payment' || entry.outcome === 'reinstated' ? 'enrolled' : 'other';
+      groups[key].push(nameFor(entry.classId));
+    }
+    const parts = [];
+    if (groups.enrolled.length) parts.push(`enrolled in ${groups.enrolled.join(', ')}`);
+    if (groups.waitlisted.length) parts.push(`on the waitlist for ${groups.waitlisted.join(', ')}`);
+    if (groups.existing.length) parts.push(`already in ${groups.existing.join(', ')}`);
+    if (groups.other.length) parts.push(`updated in ${groups.other.join(', ')}`);
+    return parts.length ? `${name}: ${parts.join('; ')}.` : `Approved ${name}.`;
+  };
+
+  const handleApproved = async (result) => {
     const { request, studentName } = approving;
     const name = studentName || request.studentName;
-    const where = classNames(request);
     setApproving(null);
-    if (onSuccess) onSuccess(where ? `Enrolled ${name} in ${where}.` : `Enrolled ${name}.`);
+    if (onSuccess) onSuccess(describeOutcomes(name, request, result));
     if (onResolved) onResolved();
   };
 
