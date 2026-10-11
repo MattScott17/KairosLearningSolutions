@@ -23,12 +23,14 @@ const OBJECT_NOT_FOUND_CODE = '610';
 class QuickbooksError extends Error {
   // kind: 'transient' (retry later) | 'validation' (will not succeed as-is)
   //       | 'auth' (connection problem) | 'not_found'
-  constructor(kind, message, { status = null, code = null } = {}) {
+  constructor(kind, message, { status = null, code = null, element = null } = {}) {
     super(message);
     this.name = 'QuickbooksError';
     this.kind = kind;
     this.status = status;
     this.code = code;
+    // Which part of the request QuickBooks objected to ("CustomerRef", ...).
+    this.element = element;
   }
 }
 
@@ -41,10 +43,11 @@ const classifyStatus = (status) => {
 
 const readFault = (data) => {
   const error = data && data.Fault && Array.isArray(data.Fault.Error) ? data.Fault.Error[0] : null;
-  if (!error) return { message: null, code: null };
+  if (!error) return { message: null, code: null, element: null };
   return {
     message: [error.Message, error.Detail].filter(Boolean).join(' — ') || null,
-    code: error.code ? String(error.code) : null
+    code: error.code ? String(error.code) : null,
+    element: error.element ? String(error.element) : null
   };
 };
 
@@ -103,13 +106,13 @@ const createQuickbooksInvoiceClient = ({
       throw new QuickbooksError(
         kind,
         fault.message || `QuickBooks returned ${response.status}.`,
-        { status: response.status, code: fault.code }
+        { status: response.status, code: fault.code, element: fault.element }
       );
     }
     if (data && data.Fault) {
       const fault = readFault(data);
       const kind = fault.code === OBJECT_NOT_FOUND_CODE ? 'not_found' : 'validation';
-      throw new QuickbooksError(kind, fault.message || 'QuickBooks rejected the request.', { code: fault.code });
+      throw new QuickbooksError(kind, fault.message || 'QuickBooks rejected the request.', { code: fault.code, element: fault.element });
     }
     return data || {};
   };
@@ -166,8 +169,7 @@ const createQuickbooksInvoiceClient = ({
     return {
       id: String(invoice.Id),
       docNumber: invoice.DocNumber || null,
-      totalCents: money.dollarsNumberToCents(invoice.TotalAmt, 'Invoice total'),
-      balanceCents: money.dollarsNumberToCents(invoice.Balance, 'Invoice balance')
+      totalCents: money.dollarsNumberToCents(invoice.TotalAmt, 'Invoice total')
     };
   };
 

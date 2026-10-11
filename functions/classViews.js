@@ -37,7 +37,7 @@ const classView = (cls) => ({
   summary: billing.summarizeClass(cls)
 });
 
-const enrollmentView = (enrollment, explanation, fee = null) => ({
+const enrollmentView = (enrollment, explanation, fee = null, feeInvoice = null) => ({
   id: enrollment.id,
   classId: enrollment.classId,
   className: enrollment.className,
@@ -55,6 +55,10 @@ const enrollmentView = (enrollment, explanation, fee = null) => ({
   // resend it from the roster.
   feeStatus: fee ? fee.status : 'none',
   feeInvoiceId: fee ? fee.invoiceId || null : null,
+  // What has actually happened to that invoice, so the roster only offers
+  // Resend when there is something in QuickBooks to re-send.
+  feeInvoiceStatus: feeInvoice ? feeInvoice.status : null,
+  feeInvoiceHeld: Boolean(feeInvoice && (feeInvoice.amountMismatch || feeInvoice.feeWaived)),
   explanation: explanation
     ? { code: explanation.code, message: explanation.message, blocked: explanation.blocked }
     : null
@@ -89,6 +93,8 @@ const invoiceView = (invoice, { quickbooksAppBaseUrl = null } = {}) => ({
   // Work for staff: failed / not-yet-emailed invoices, and voided tuition
   // that nobody has decided about (bill again, or leave void).
   needsAttention: invoice.status === 'failed' || invoice.status === 'created'
+    // a fee was waived but its invoice is still open in QuickBooks
+    || (invoice.feeWaived && invoice.status !== 'void' && invoice.status !== 'paid')
     || (invoice.kind === 'tuition' && invoice.status === 'void' && !invoice.rebilledAt && !invoice.acknowledgedAt),
   payUrl: invoice.payUrl || null,
   lastError: invoice.lastError || null,

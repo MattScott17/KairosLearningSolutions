@@ -230,9 +230,53 @@ if (!EMULATOR) {
     assert.equal(toggled.status, 'pending_payment');
     assert.equal(toggled.billingEnabled, true);
     const off = await store.applyEnrollmentEvent({
-      enrollmentId: enrolled.enrollment.id, event: E.BILLING_DISABLED, actor: 'owner:test'
+      enrollmentId: enrolled.enrollment.id, event: E.BILLING_DISABLED, actor: 'owner:test', todayStr: '2026-10-21'
     });
     assert.equal(off.status, 'active');
+  });
+
+  test('billing toggles are idempotent, and off→on records a gap instead of billing the stretch', async () => {
+    const store = makeStore();
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    const studentId = uid('stu');
+    await store.waiveRegistrationFee({
+      studentId, familyEmail: 'fam@example.com', schoolYear: '2026-27', reason: 'test', actor: 'owner:test'
+    });
+    const enrolled = await enroll(store, cls.id, studentId, { familyEmail: 'fam@example.com', billingEnabled: true });
+    const id = enrolled.enrollment.id;
+
+    const off = await store.applyEnrollmentEvent({ enrollmentId: id, event: E.BILLING_DISABLED, actor: 'o', todayStr: '2026-10-20' });
+    assert.equal(off.billingEnabled, false);
+    assert.equal(off.billingOffAt, '2026-10-20');
+    const offAgain = await store.applyEnrollmentEvent({ enrollmentId: id, event: E.BILLING_DISABLED, actor: 'o', todayStr: '2026-10-25' });
+    assert.equal(offAgain.billingOffAt, '2026-10-20', 'a repeated "off" does not move the date');
+
+    const on = await store.applyEnrollmentEvent({ enrollmentId: id, event: E.BILLING_ENABLED, actor: 'o', todayStr: '2026-11-03' });
+    assert.equal(on.billingEnabled, true);
+    assert.deepEqual(on.gaps, [{ from: '2026-10-20', to: '2026-11-02' }]);
+    const onAgain = await store.applyEnrollmentEvent({ enrollmentId: id, event: E.BILLING_ENABLED, actor: 'o', todayStr: '2026-11-04' });
+    assert.deepEqual(onAgain.gaps, on.gaps, 'a repeated "on" adds no second gap');
+  });
+
+  test('re-enrolling a dropped student keeps their own billing flag and family email', async () => {
+    const store = makeStore();
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    const studentId = uid('stu');
+    const first = await enroll(store, cls.id, studentId, { familyEmail: 'fam@example.com', billingEnabled: false });
+    await store.applyEnrollmentEvent({
+      enrollmentId: first.enrollment.id, event: E.DROP, actor: 'o', todayStr: '2026-10-20'
+    });
+    const again = await enroll(store, cls.id, studentId, { familyEmail: 'other@example.com', billingEnabled: true });
+    assert.equal(again.enrollment.status === 'dropped', false);
+    assert.equal(again.enrollment.billingEnabled, false);
+    assert.equal(again.enrollment.familyEmail, 'fam@example.com');
+  });
+
+  test('school year start is locked once any enrollment carries a school year', async () => {
+    const store = makeStore();
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    await enroll(store, cls.id, uid('stu'));
+    assert.equal(await store.hasSchoolYearData(), true);
   });
 
   // A student whose registration fee is settled, so tuition can be billed.

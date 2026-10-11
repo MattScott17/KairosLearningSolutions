@@ -41,7 +41,7 @@ test('createInvoice sends the requestid, bearer token and body, and returns cent
   ]);
   const result = await client.createInvoice({ body: { Line: [] }, requestId: 'inv1-0' });
 
-  assert.deepEqual(result, { id: '77', docNumber: '1043', totalCents: 15500, balanceCents: 15500 });
+  assert.deepEqual(result, { id: '77', docNumber: '1043', totalCents: 15500 });
   const [call] = calls;
   assert.equal(call.url.pathname, '/v3/company/999/invoice');
   assert.equal(call.url.searchParams.get('requestid'), 'inv1-0');

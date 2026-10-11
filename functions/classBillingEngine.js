@@ -38,7 +38,16 @@ const isInvalidReference = (error) => (
   && error.kind === 'validation'
   && (error.code === '2500' || /invalid reference|itemref|customerref/i.test(error.message))
 );
-const isCustomerReference = (error) => /customer/i.test(error.message);
+// The fault names the offending element ("CustomerRef" / "ItemRef"); the
+// message text is generic ("...accounts, customers, items, vendors...") so it
+// cannot be used to tell them apart.
+const isCustomerReference = (error) => (
+  /customer/i.test(String(error.element || ''))
+  || (!error.element && /customerref|customer id|customer \d/i.test(error.message))
+);
+const isInfrastructureError = (error) => (
+  error instanceof QuickbooksError && (error.kind === 'transient' || error.kind === 'auth')
+);
 
 const createBillingEngine = ({
   store,
@@ -49,6 +58,7 @@ const createBillingEngine = ({
   getItemIds,
   invalidateItemIds = async () => {},
   invalidateCustomer = async () => {},
+  getRealmId = async () => null,
   getToday,
   clock = () => new Date().toISOString(),
   log = () => {}
@@ -312,7 +322,7 @@ const createBillingEngine = ({
           log('sync after run failed', created.invoice.id, errorMessage(error));
         }
       } catch (error) {
-        log('billing run failed for family', familyEmail, errorMessage(error));
+        log('billing run failed for a family', errorMessage(error));
       }
     }
     return result;
@@ -327,6 +337,11 @@ const createBillingEngine = ({
   // from ours is held — never auto-sent — until staff explicitly resend it.
   const sendStep = async (invoice, { actor, force = false }) => {
     if ((invoice.amountMismatch || invoice.feeWaived) && !force) {
+      return { invoice, held: true };
+    }
+    // Created in a different QuickBooks company than the one connected now:
+    // its id means something else here, so never act on it.
+    if (invoice.quickbooksRealmId && (await getRealmId()) && invoice.quickbooksRealmId !== (await getRealmId())) {
       return { invoice, held: true };
     }
     let event;
@@ -355,24 +370,26 @@ const createBillingEngine = ({
       event = alreadySent ? V.EMAIL_ALREADY_SENT : V.QB_SENT;
       patch = { payUrl: payUrl || null, lastError: null };
     } catch (error) {
-      event = V.SEND_FAILED;
+      // An outage or lapsed token is not this invoice's fault and must not
+      // use up its send attempts.
+      event = isInfrastructureError(error) ? V.SEND_DEFERRED : V.SEND_FAILED;
       patch = { lastError: errorMessage(error) };
     }
     return store.applyInvoiceEvent({ invoiceId: invoice.id, event, patch, actor });
   };
 
   const createInQuickbooks = async (claimed, requestId) => {
-    const attemptCreate = async () => {
+    const attemptCreate = async (id) => {
       const customerId = await ensureCustomer(claimed.familyEmail);
       const itemIds = await resolveItemIds();
       const payload = billing.buildQuickbooksInvoicePayload({
-        invoice: claimed, customerId, itemIds, requestId
+        invoice: claimed, customerId, itemIds, requestId: id
       });
-      const created = await quickbooks.createInvoice({ body: payload.body, requestId });
-      return { created, payload, customerId };
+      const created = await quickbooks.createInvoice({ body: payload.body, requestId: id });
+      return { created, payload, customerId, requestId: id };
     };
     try {
-      return await attemptCreate();
+      return await attemptCreate(requestId);
     } catch (error) {
       if (!isInvalidReference(error)) throw error;
       // A stale reference: refresh whichever it was and try once more.
@@ -382,7 +399,9 @@ const createBillingEngine = ({
         memoItemIds = null;
         await invalidateItemIds();
       }
-      return attemptCreate();
+      // The body changed (a refreshed reference), so it must not reuse the
+      // first request id — Intuit would reject it as a replay.
+      return attemptCreate(billing.buildRequestId(claimed.id, `${claimed.syncGeneration || 0}r`));
     }
   };
 
@@ -423,6 +442,7 @@ const createBillingEngine = ({
     }
 
     const { created, payload, customerId } = outcome;
+    const realmId = await getRealmId();
     if (created.totalCents !== payload.totalCents) {
       await store.appendAuditEvent({
         actor, type: 'amount_mismatch', invoiceId: claimed.id,
@@ -441,16 +461,27 @@ const createBillingEngine = ({
         quickbooksCustomerId: String(customerId),
         quickbooksInvoiceId: created.id,
         quickbooksDocNumber: created.docNumber,
+        quickbooksRealmId: realmId || null,
         lastError: created.totalCents !== payload.totalCents
           ? 'QuickBooks total differs from ours — review the invoice before it is emailed.'
           : null
       },
       actor,
-      quickbooksRequestId: requestId
+      quickbooksRequestId: outcome.requestId
     });
-    const flagged = created.totalCents !== payload.totalCents
+    let flagged = created.totalCents !== payload.totalCents
       ? { ...after.invoice, amountMismatch: true }
       : after.invoice;
+
+    // The fee may have been waived while QuickBooks was creating this
+    // invoice (the claim-time check cannot see that): hold it, never email it.
+    if (claimed.kind === 'registration' && claimed.feeKey) {
+      const fee = await store.getFee(claimed.feeKey);
+      if (fee && fee.status !== 'invoiced' && fee.status !== 'paid') {
+        await store.flagInvoiceFeeWaived(claimed.id);
+        flagged = { ...flagged, feeWaived: true };
+      }
+    }
     const sent = await sendStep(flagged, { actor });
     return { skipped: false, invoice: sent.invoice };
   };
@@ -520,14 +551,31 @@ const createBillingEngine = ({
   const syncPayments = async ({ actor = 'job:billing' } = {}) => {
     const open = (await store.listInvoicesByStatus(['created', 'sent']))
       .filter((invoice) => invoice.quickbooksInvoiceId);
-    const summary = { checked: open.length, paid: 0, voided: 0, activated: 0, mismatched: 0, failed: 0 };
+    const summary = {
+      checked: open.length, paid: 0, voided: 0, activated: 0, mismatched: 0, failed: 0, otherCompany: 0
+    };
     if (open.length === 0) return summary;
 
-    const statuses = await quickbooks.getInvoiceStatuses(open.map((invoice) => invoice.quickbooksInvoiceId));
+    // An invoice created in another QuickBooks company is never judged
+    // against this one (the same id could be an unrelated, paid invoice).
+    const realmId = await getRealmId();
+    const current = open.filter((invoice) => {
+      const foreign = Boolean(invoice.quickbooksRealmId && realmId && invoice.quickbooksRealmId !== realmId);
+      if (foreign) summary.otherCompany += 1;
+      return !foreign;
+    });
+
+    let statuses = new Map();
+    try {
+      statuses = await quickbooks.getInvoiceStatuses(current.map((invoice) => invoice.quickbooksInvoiceId));
+    } catch (error) {
+      // A failing batch falls back to reading each invoice on its own below.
+      log('batch invoice status failed', errorMessage(error));
+    }
 
     // Each invoice is isolated: one deleted/odd invoice must never stop the
     // payments of everyone behind it.
-    for (const invoice of open) {
+    for (const invoice of current) {
       try {
         let status = statuses.get(String(invoice.quickbooksInvoiceId)) || null;
         if (!status) {
@@ -554,7 +602,8 @@ const createBillingEngine = ({
 
   // The 15-minute queue: fees → pending invoices → stale created invoices →
   // payments. Each stage is independent and bounded.
-  const processQueue = async ({ actor = 'job:queue' } = {}) => {
+  const processQueue = async ({ actor = 'job:queue', deadlineMs = null } = {}) => {
+    const outOfTime = () => deadlineMs !== null && Date.now() > deadlineMs;
     const settings = await loadSettings();
     const summary = { skipped: null, reconciled: 0, synced: 0, resent: 0, payments: null };
     if (!settings.classBillingEnabled) return { ...summary, skipped: 'billing_disabled' };
@@ -572,12 +621,14 @@ const createBillingEngine = ({
 
     const awaiting = await store.listEnrollmentsByStatus('pending_payment', { billingEnabled: true });
     for (const enrollment of awaiting) {
+      if (outOfTime()) break;
       const outcome = await attempt('reconcile', enrollment.id, () => reconcileEnrollmentBilling(enrollment.id, { actor }));
       if (outcome && outcome.action !== 'skipped') summary.reconciled += 1;
     }
 
     const pending = await store.listInvoicesByStatus(['pending', 'syncing']);
     for (const invoice of pending.slice(0, QUEUE_SYNC_LIMIT)) {
+      if (outOfTime()) break;
       const outcome = await attempt('sync', invoice.id, () => syncInvoice(invoice.id, { actor }));
       if (outcome && !outcome.skipped) summary.synced += 1;
     }
@@ -585,7 +636,8 @@ const createBillingEngine = ({
     const created = await store.listInvoicesByStatus(['created']);
     const cutoff = Date.parse(clock()) - CREATED_RESEND_AFTER_MS;
     for (const invoice of created.slice(0, QUEUE_SYNC_LIMIT)) {
-      if (Date.parse(invoice.updatedAt) > cutoff || invoice.amountMismatch) continue;
+      if (outOfTime()) break;
+      if (Date.parse(invoice.updatedAt) > cutoff || invoice.amountMismatch || invoice.feeWaived) continue;
       const outcome = await attempt('resend', invoice.id, () => sendStep(invoice, { actor }));
       if (outcome) summary.resent += 1;
     }

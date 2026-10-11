@@ -123,6 +123,9 @@ const INVOICE_EVENTS = {
   QB_SENT: 'QB_SENT',
   EMAIL_ALREADY_SENT: 'EMAIL_ALREADY_SENT',
   SEND_FAILED: 'SEND_FAILED',
+  // The email could not be attempted because QuickBooks (or its token) is
+  // unavailable. Unlike SEND_FAILED it is not counted against the budget.
+  SEND_DEFERRED: 'SEND_DEFERRED',
   BALANCE_ZERO: 'BALANCE_ZERO',
   VOIDED: 'VOIDED',
   MISSING_IN_QUICKBOOKS: 'MISSING_IN_QUICKBOOKS',
@@ -182,6 +185,10 @@ const transitionInvoiceStatus = (current, event, ctx = {}) => {
         : invoiceResult('created', { sendAttemptsDelta: 1 });
     }
 
+    case INVOICE_EVENTS.SEND_DEFERRED:
+      if (current !== 'created') return fail();
+      return invoiceResult('created');
+
     case INVOICE_EVENTS.BALANCE_ZERO:
       if (current !== 'created' && current !== 'sent') return fail();
       return invoiceResult('paid');
@@ -212,7 +219,7 @@ const transitionInvoiceStatus = (current, event, ctx = {}) => {
 
 // Plain-English "why is / isn't this student being billed" for the roster.
 // code is stable for the UI/tests; message is what staff read.
-const explainEnrollmentBilling = ({ cls, enrollment, fee, settings, quickbooksConnected }) => {
+const explainEnrollmentBilling = ({ cls, enrollment, fee, feeInvoice = null, settings, quickbooksConnected }) => {
   const feeState = fee ? fee.status : 'none';
 
   if (enrollment.status === 'waitlisted') {
@@ -239,6 +246,17 @@ const explainEnrollmentBilling = ({ cls, enrollment, fee, settings, quickbooksCo
       return { code: 'fee_void', blocked: true, message: 'The registration fee invoice was voided — waive the fee or activate this enrollment manually.' };
     }
     if (feeState === 'invoiced') {
+      // Say what has really happened to the invoice, not just that a fee exists.
+      const status = feeInvoice ? feeInvoice.status : null;
+      if (status === 'failed') {
+        return { code: 'fee_invoice_failed', blocked: true, message: 'The registration fee invoice could not be sent — see the Invoices tab.' };
+      }
+      if (status === 'pending' || status === 'syncing') {
+        return { code: 'fee_queued', blocked: false, message: 'The registration fee invoice is queued to be sent.' };
+      }
+      if (status === 'created' || (feeInvoice && (feeInvoice.amountMismatch || feeInvoice.feeWaived))) {
+        return { code: 'fee_invoice_held', blocked: true, message: 'The registration fee invoice exists in QuickBooks but has not been emailed — see the Invoices tab.' };
+      }
       return { code: 'awaiting_fee', blocked: true, message: 'Waiting on the registration fee — the invoice has been sent.' };
     }
     return { code: 'fee_queued', blocked: true, message: 'The registration fee invoice is queued to be sent.' };

@@ -153,6 +153,7 @@ test('invoice: every (status, event) pair not listed is forbidden; paid and void
     'pending:CLAIM',
     'syncing:CLAIM_EXPIRED', 'syncing:TRANSIENT_ERROR', 'syncing:QB_CREATED', 'syncing:VALIDATION_ERROR',
     'created:QB_SENT', 'created:EMAIL_ALREADY_SENT', 'created:SEND_FAILED',
+    'created:SEND_DEFERRED',
     'created:BALANCE_ZERO', 'sent:BALANCE_ZERO',
     'created:VOIDED', 'sent:VOIDED', 'created:MISSING_IN_QUICKBOOKS', 'sent:MISSING_IN_QUICKBOOKS',
     'failed:STAFF_RETRY',
@@ -192,6 +193,12 @@ test('explainEnrollmentBilling gives a stable code and a plain-English reason', 
   assert.equal(explain({ enrollment, settings: { classBillingEnabled: false } }).code, 'billing_off_studio');
   assert.equal(explain({ enrollment, quickbooksConnected: false }).code, 'quickbooks_disconnected');
   assert.equal(explain({ enrollment: { ...enrollment, status: 'pending_payment' }, fee: { status: 'invoiced' } }).code, 'awaiting_fee');
+  const awaiting = { enrollment: { ...enrollment, status: 'pending_payment' }, fee: { status: 'invoiced' } };
+  assert.equal(explain({ ...awaiting, feeInvoice: { status: 'sent' } }).code, 'awaiting_fee');
+  assert.equal(explain({ ...awaiting, feeInvoice: { status: 'pending' } }).code, 'fee_queued');
+  assert.equal(explain({ ...awaiting, feeInvoice: { status: 'failed' } }).code, 'fee_invoice_failed');
+  assert.equal(explain({ ...awaiting, feeInvoice: { status: 'created' } }).code, 'fee_invoice_held');
+  assert.equal(explain({ ...awaiting, feeInvoice: { status: 'sent', feeWaived: true } }).code, 'fee_invoice_held');
   assert.equal(explain({ enrollment: { ...enrollment, status: 'pending_payment' }, fee: null }).code, 'fee_queued');
   assert.equal(explain({ enrollment: { ...enrollment, status: 'pending_payment' }, fee: { status: 'void' } }).code, 'fee_void');
 

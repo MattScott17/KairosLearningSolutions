@@ -207,7 +207,7 @@ if (!EMULATOR) {
     qb.failNext('sendInvoice', transient('mail down'));
     const result = await engine.syncInvoice(created.invoice.id);
     assert.equal(result.invoice.status, 'created');
-    assert.equal(result.invoice.sendAttempts, 1);
+    assert.equal(result.invoice.sendAttempts || 0, 0, 'an outage does not use up send attempts');
     assert.equal(qb.counters.created, 1);
 
     // Too soon: the queue leaves it alone.
@@ -228,7 +228,7 @@ if (!EMULATOR) {
       studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
       schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
     });
-    for (let i = 0; i < 5; i += 1) qb.failNext('sendInvoice', transient('mail down'));
+    for (let i = 0; i < 5; i += 1) qb.failNext('sendInvoice', validation('mail rejected'));
     const first = await engine.syncInvoice(created.invoice.id);
     assert.equal(first.invoice.status, 'created');
     for (let i = 0; i < 4; i += 1) {
@@ -485,7 +485,7 @@ if (!EMULATOR) {
       studentId: uid('stu'), studentName: 'Ava', familyEmail: 'a@example.com',
       schoolYear: '2026-27', tierId: 'standard', amountCents: 7500, actor: 'job:test'
     });
-    for (let i = 0; i < 5; i += 1) qb.failNext('sendInvoice', transient('mail down'));
+    for (let i = 0; i < 5; i += 1) qb.failNext('sendInvoice', validation('mail rejected'));
     await engine.syncInvoice(created.invoice.id);
     for (let i = 0; i < 4; i += 1) await engine.resendInvoice(created.invoice.id, { actor: 'owner:test' });
     assert.equal((await store.getInvoice(created.invoice.id)).status, 'failed');
