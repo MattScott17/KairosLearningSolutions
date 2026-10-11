@@ -209,6 +209,8 @@ const consequenceView = ({ studentName, cls, result, billingEnabled, schoolYear,
     lines.push(`A ${schoolYear} registration fee invoice is already waiting to be paid.`);
   } else if (result.feeState === 'void') {
     lines.push(`The earlier ${schoolYear} registration fee invoice was voided — waive the fee or activate this enrollment manually.`);
+  } else if (tier && tier.amountCents === 0) {
+    lines.push(`No registration fee at this fee level — nothing to invoice for the ${schoolYear} registration.`);
   } else if (tier) {
     invoicesFee = true;
     lines.push(`A ${money.formatUsd(tier.amountCents)} registration fee for ${schoolYear} will be invoiced to ${familyEmail}.`);

@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('node:crypto');
+
 // Orchestrates class invoicing: ensures registration fees are invoiced,
 // computes and records tuition invoices, syncs invoices to QuickBooks and
 // reads payment status back. All side effects go through injected
@@ -113,7 +115,28 @@ const createBillingEngine = ({
     if (enrollment.status !== 'pending_payment') return { action: 'skipped', reason: 'not_awaiting_fee' };
     if (!enrollment.registrationFeeKey) return { action: 'skipped', reason: 'no_fee_key' };
 
-    const fee = await store.getFee(enrollment.registrationFeeKey);
+    let fee = await store.getFee(enrollment.registrationFeeKey);
+
+    // A fee that has not reached the family yet follows the highest level
+    // among the student's classes, whichever order they were enrolled in.
+    const upgradable = fee && ((fee.status === 'waived' && fee.automatic === true) || fee.status === 'invoiced');
+    if (upgradable && settings.tiersConfigured) {
+      const { tier } = await chooseFeeTier(enrollment, settings);
+      if (tier && tier.amountCents > 0) {
+        const parsedKey = billing.parseRegistrationFeeKey(enrollment.registrationFeeKey);
+        const upgraded = await store.upgradeFee({
+          studentId: enrollment.studentId,
+          studentName: enrollment.studentName,
+          familyEmail: enrollment.familyEmail,
+          schoolYear: enrollment.schoolYear || (parsedKey && parsedKey.schoolYear),
+          tierId: tier.id,
+          amountCents: tier.amountCents,
+          actor
+        });
+        if (upgraded.upgraded) return { action: 'fee_invoiced', reason: 'fee_raised', invoiceId: upgraded.invoiceId };
+      }
+    }
+    fee = fee || null;
     if (fee) {
       if (fee.status === 'paid' || fee.status === 'waived') {
         await store.applyEnrollmentEvent({
@@ -151,6 +174,7 @@ const createBillingEngine = ({
         familyEmail: enrollment.familyEmail,
         schoolYear,
         reason: 'No registration fee at this fee level.',
+        automatic: true,
         actor
       });
       return { action: 'fee_not_required', reason: null, activated: waived.activated };
@@ -380,10 +404,21 @@ const createBillingEngine = ({
     return store.applyInvoiceEvent({ invoiceId: invoice.id, event, patch, actor });
   };
 
-  const createInQuickbooks = async (claimed, requestId) => {
-    const attemptCreate = async (id) => {
+  // The request id is tied to the references the body carries: a retry with
+  // the same references replays the same id (so a create that actually
+  // landed is returned, not duplicated), while a body built on refreshed
+  // references gets a new id.
+  const referenceRequestId = (claimed, customerId, itemIds) => billing.buildRequestId(
+    claimed.id,
+    `${claimed.syncGeneration || 0}h${crypto.createHash('sha1')
+      .update(`${customerId}|${itemIds.tuition}|${itemIds.registration}`).digest('hex').slice(0, 8)}`
+  );
+
+  const createInQuickbooks = async (claimed) => {
+    const attemptCreate = async () => {
       const customerId = await ensureCustomer(claimed.familyEmail);
       const itemIds = await resolveItemIds();
+      const id = referenceRequestId(claimed, customerId, itemIds);
       const payload = billing.buildQuickbooksInvoicePayload({
         invoice: claimed, customerId, itemIds, requestId: id
       });
@@ -391,7 +426,7 @@ const createBillingEngine = ({
       return { created, payload, customerId, requestId: id };
     };
     try {
-      return await attemptCreate(requestId);
+      return await attemptCreate();
     } catch (error) {
       if (!isInvalidReference(error)) throw error;
       // A stale reference: refresh whichever it was and try once more.
@@ -401,9 +436,7 @@ const createBillingEngine = ({
         memoItemIds = null;
         await invalidateItemIds();
       }
-      // The body changed (a refreshed reference), so it must not reuse the
-      // first request id — Intuit would reject it as a replay.
-      return attemptCreate(billing.buildRequestId(claimed.id, `${claimed.syncGeneration || 0}r`));
+      return attemptCreate();
     }
   };
 
@@ -416,7 +449,7 @@ const createBillingEngine = ({
     const requestId = billing.buildRequestId(claimed.id, claimed.syncGeneration || 0);
     let outcome;
     try {
-      outcome = await createInQuickbooks(claimed, requestId);
+      outcome = await createInQuickbooks(claimed);
     } catch (error) {
       const message = errorMessage(error);
       // Our own inconsistent data, or a request QuickBooks will always
@@ -656,7 +689,7 @@ const createBillingEngine = ({
     for (const invoice of resendable.slice(0, QUEUE_SYNC_LIMIT)) {
       if (outOfTime()) break;
       const outcome = await attempt('resend', invoice.id, () => sendStep(invoice, { actor }));
-      if (outcome) summary.resent += 1;
+      if (outcome && !outcome.held && outcome.invoice && outcome.invoice.status === 'sent') summary.resent += 1;
     }
 
     summary.payments = await attempt('payments', 'all', () => syncPayments({ actor, deadlineMs }));

@@ -12,6 +12,7 @@
 
 const billing = require('./classBilling');
 const states = require('./classStates');
+const money = require('./money');
 
 const COLLECTIONS = {
   classes: 'classes',
@@ -217,8 +218,12 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       }
 
       const periodKey = billing.getPeriodKeyForDate(cls, date);
+      // Restoring a session makes sessions billable again, so dropped
+      // students already "settled" must be considered once more.
+      const enrollmentsSnap = (cls.billingLockedAt && periodKey) || !cancelled
+        ? await tx.get(col('enrollments').where('classId', '==', classId))
+        : null;
       if (cls.billingLockedAt && periodKey) {
-        const enrollmentsSnap = await tx.get(col('enrollments').where('classId', '==', classId));
         const markers = await Promise.all(enrollmentsSnap.docs.map((doc) => (
           tx.get(doc.ref.collection('billedPeriods').doc(periodKey))
         )));
@@ -231,6 +236,13 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         ? [...(cls.cancelledDates || []), date].sort()
         : (cls.cancelledDates || []).filter((d) => d !== date);
       tx.update(classRef, { cancelledDates: next, updatedAt: clock() });
+      if (!cancelled && enrollmentsSnap) {
+        for (const doc of enrollmentsSnap.docs) {
+          if (doc.data().status === 'dropped' && doc.data().billingSettledAt) {
+            tx.update(doc.ref, { billingSettledAt: null });
+          }
+        }
+      }
       writeAudit(tx, { actor, type: 'session_cancelled', classId, detail: { date, cancelled } });
       return { id: classId, ...cls, cancelledDates: next };
     });
@@ -313,7 +325,11 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         return { outcome: 'previously_dropped', dryRun, enrollment: { id: enrollmentRef.id, ...existing }, feeState: 'none' };
       }
 
-      const feeState = feeSnap && feeSnap.exists ? feeSnap.data().status : 'none';
+      // A fee the system waived only because the class's level was free is
+      // not a settled fee for a class that charges one.
+      const feeState = feeSnap && feeSnap.exists
+        && !(feeSnap.data().status === 'waived' && feeSnap.data().automatic === true)
+        ? feeSnap.data().status : 'none';
       const seatsTaken = cls.seatsTaken || 0;
       const waitlistCount = cls.waitlistCount || 0;
       const seatAvailable = cls.capacity === null || cls.capacity === undefined || seatsTaken < cls.capacity;
@@ -466,7 +482,11 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
       const now = clock();
       const patch = { status: next.status, billingEnabled, statusChangedAt: now };
-      if (event === E.DROP) patch.droppedOn = todayStr;
+      if (event === E.DROP) {
+        patch.droppedOn = todayStr;
+        // Never carry a stale "settled" marker into a fresh drop.
+        patch.billingSettledAt = null;
+      }
       if (event === E.OVERRIDE_ACTIVATE) patch.activatedReason = reason.trim();
 
       // Time spent on the waitlist is never billed: leaving the waitlist
@@ -588,7 +608,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
   // Staff waives the fee for a student's school year (reason required),
   // settling it whether or not an invoice was ever created.
-  const waiveRegistrationFee = async ({ studentId, familyEmail, schoolYear, reason, actor }) => {
+  const waiveRegistrationFee = async ({ studentId, familyEmail, schoolYear, reason, actor, automatic = false }) => {
     if (!(reason && reason.trim())) {
       throw new StoreError('invalid', 'A reason is required to waive a registration fee.');
     }
@@ -611,6 +631,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         status: 'waived',
         invoiceId: snap.exists ? snap.data().invoiceId : null,
         waivedReason: reason.trim(),
+        // Set when the system waived it because the class's fee level is
+        // free (as opposed to a staff decision): a later, paid level for the
+        // same school year may still replace it.
+        automatic: Boolean(automatic),
         createdAt: snap.exists ? snap.data().createdAt : now,
         paidAt: null
       }, { merge: true });
@@ -621,6 +645,49 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       feeKey, event: states.ENROLLMENT_EVENTS.FEE_WAIVED, actor
     });
     return { feeKey, activated };
+  };
+
+  // A later, higher fee level for the same school year takes effect while the
+  // fee has not reached the family yet: a still-unsent invoice is raised, and
+  // a fee the system waived (free level) becomes a real invoice. A fee that
+  // is already in QuickBooks, paid, or waived by staff is never changed.
+  const upgradeFee = async ({ studentId, studentName, familyEmail, schoolYear, tierId, amountCents, actor }) => {
+    const feeKey = billing.getRegistrationFeeKey(studentId, schoolYear);
+    const feeRef = col('fees').doc(feeKey);
+    return db.runTransaction(async (tx) => {
+      const feeSnap = await tx.get(feeRef);
+      if (!feeSnap.exists) return { upgraded: false };
+      const fee = feeSnap.data();
+      const line = billing.buildRegistrationFeeLine({ feeKey, schoolYear, studentName, amountCents });
+
+      if (fee.status === 'waived' && fee.automatic === true) {
+        const invoiceRef = col('invoices').doc();
+        const invoice = newInvoiceDoc({
+          kind: 'registration', familyEmail: fee.familyEmail || familyEmail, lines: [lineForStorage(line)], feeKey
+        });
+        tx.set(invoiceRef, invoice);
+        tx.set(feeRef, {
+          ...fee, status: 'invoiced', tierId, invoiceId: invoiceRef.id, waivedReason: null, automatic: false
+        });
+        writeAudit(tx, { actor, type: 'fee_invoiced', studentId, invoiceId: invoiceRef.id, detail: { feeKey, schoolYear, tierId, upgraded: true } });
+        return { upgraded: true, invoiceId: invoiceRef.id };
+      }
+
+      if (fee.status === 'invoiced' && fee.invoiceId) {
+        const invoiceRef = col('invoices').doc(fee.invoiceId);
+        const invoiceSnap = await tx.get(invoiceRef);
+        if (!invoiceSnap.exists || invoiceSnap.data().status !== 'pending' || invoiceSnap.data().quickbooksInvoiceId) {
+          return { upgraded: false };
+        }
+        const current = money.sumCents((invoiceSnap.data().lines || []).map((l) => l.amountCents));
+        if (amountCents <= current) return { upgraded: false };
+        tx.update(invoiceRef, { lines: [lineForStorage(line)], updatedAt: clock() });
+        tx.update(feeRef, { tierId });
+        writeAudit(tx, { actor, type: 'fee_raised', studentId, invoiceId: fee.invoiceId, detail: { feeKey, tierId, fromCents: current, toCents: amountCents } });
+        return { upgraded: true, invoiceId: fee.invoiceId };
+      }
+      return { upgraded: false };
+    });
   };
 
   // Recomputes the seat counters from the enrollment documents (repair tool).
@@ -905,7 +972,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
       // A registration invoice for a fee that was settled another way in the
       // meantime must never be created in QuickBooks or emailed.
-      if (invoice.kind === 'registration' && invoice.feeKey && (status === 'pending' || status === 'syncing')) {
+      // (A live claim held by another worker is left to finish first.)
+      const claimLive = status === 'syncing'
+        && (Date.parse(nowIso) - (invoice.claimedAt ? Date.parse(invoice.claimedAt) : 0)) / 1000 < ttlSeconds;
+      if (invoice.kind === 'registration' && invoice.feeKey && !claimLive && (status === 'pending' || status === 'syncing')) {
         const feeSnap = await tx.get(col('fees').doc(invoice.feeKey));
         if (feeSnap.exists && feeSnap.data().status !== 'invoiced') {
           const superseded = states.transitionInvoiceStatus(
@@ -1195,6 +1265,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     countVoidedAwaitingDecision,
     activateEnrollmentsForFee,
     waiveRegistrationFee,
+    upgradeFee,
     recountSeats,
     getFee,
     createRegistrationFeeInvoice,

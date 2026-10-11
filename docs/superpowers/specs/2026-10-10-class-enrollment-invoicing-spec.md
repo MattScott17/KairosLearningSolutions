@@ -600,7 +600,7 @@ Existing code that CAN be extended:
 
 The implementation follows the plan; these are the places it was refined by review or by what the code and emulator taught us. Where this section and an earlier section disagree, this section is current.
 
-**Modules.** `functions/money.js`, `classBilling.js`, `classStates.js`, `classStore.js`, `classBillingEngine.js`, `quickbooksClient.js`, `classViews.js`; `index.js` holds thin callables and jobs. Tests: `functions/test/unit/*` (`npm test`), `functions/test/integration/*` (`npm run test:integration`, Firestore emulator on port 8099 so it never collides with the Playwright emulator), and `e2e/tests/classes.spec.js`.
+**Modules.** `functions/money.js`, `classBilling.js`, `classStates.js`, `classStore.js`, `classBillingEngine.js`, `quickbooksClient.js`, `classViews.js`; `index.js` holds thin callables and jobs. Tests: `functions/test/unit/*` (`npm test`), `functions/test/integration/*` (`npm run test:integration`, Firestore emulator on port 8157 so it never collides with the Playwright emulator), and `e2e/tests/classes.spec.js`.
 
 **Data model changes beyond the plan.**
 - `enrollments`: `schoolYear` (stored, never re-parsed), `gaps: [{from, to}]` (the stretch between a drop and a reinstatement, never billed), the original `startDate` is preserved on reinstatement, `feeTierMissingAt`.
@@ -670,4 +670,10 @@ The implementation follows the plan; these are the places it was refined by revi
 - **QuickBooks failures:** token/refresh failures and customer-creation failures are classified (auth/transient/validation) so outages never burn an invoice's attempts and rejections stop immediately; customer creation has a timeout.
 - **Safety:** resending a `sent` invoice checks company and live balance first; emails containing "/" are rejected; staging distinguishes a class that closed mid-submit (`class_unavailable`).
 - **Run limits:** deadlines on payment sync and manual runs; resend queue filters before slicing; correct `remaining`; held fee-waived invoices counted in the Invoices badge.
+
+### Round 5 — independent reviews (applied)
+- **Fee level is order-independent while the fee has not reached the family:** a later, higher level raises a still-unsent fee invoice; a fee the system waived because a class was free (`automatic`) is replaced by a real invoice when a paid class is added. A fee already in QuickBooks, paid, or waived by staff is never changed. Approving a multi-class request enrolls everything first, then invoices once.
+- **QuickBooks request ids** are derived from the references in the body (`<invoice>-<generation>h<hash>`), so a retry on the same references replays the same id and a refreshed reference gets a new one.
+- **Resend** tells staff when nothing was emailed (held, deferred or rejected) instead of reporting success.
+- Quickbooks-disconnected state is shown as its own state (not ON/OFF); roster actions keep keyboard focus; dropping/un-cancelling re-open settled dropped enrollments correctly; claim-time supersede honours a live claim; removed fee levels are checked against archived classes too.
 

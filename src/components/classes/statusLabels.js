@@ -42,9 +42,6 @@ export const WEEKDAYS = [
   { value: 7, short: 'Sun', long: 'Sunday' }
 ];
 
-// Statuses that count as "needs attention" in the Invoices tab.
-export const INVOICE_NEEDS_ATTENTION = ['failed', 'created'];
-
 // Plain-language options for "when to invoice", per price model. Values are
 // what the server stores; labels are what staff read.
 export const BILLING_TIMING_OPTIONS = {

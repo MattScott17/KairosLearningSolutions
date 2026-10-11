@@ -237,6 +237,10 @@ const EnrollForm = ({
               aria-describedby={describedBy}
               onChange={(e) => {
                 setStudentId(e.target.value);
+                // The previous student's family details must not carry over.
+                setEmail('');
+                setContactName('');
+                setEmailTouched(false);
                 setPreview(null);
                 setNameError('');
                 setExistingNotice('');

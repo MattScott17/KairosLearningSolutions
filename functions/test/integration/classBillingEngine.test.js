@@ -249,7 +249,7 @@ if (!EMULATOR) {
     // Simulate: QuickBooks already created it under the request id, but our
     // write never landed.
     await qb.createInvoice({
-      body: { Line: [{ Amount: 75 }] }, requestId: `${created.invoice.id}-0`
+      body: { Line: [{ Amount: 75 }] }, requestId: `${created.invoice.id}-0hcd86db57`
     });
     assert.equal(qb.counters.created, 1);
 
@@ -404,6 +404,42 @@ if (!EMULATOR) {
     assert.equal(qb.counters.created, 0);
     const run = await engine.runBilling();
     assert.equal(run.created, 1);
+  });
+
+  test('enrolling later in a higher-level class raises a fee that has not been sent yet', async () => {
+    const { store, qb, engine } = await setup();
+    const standard = await store.createClass({ value: makeClassValue({ name: 'Standard class' }), actor: 'owner:test' });
+    const extended = await store.createClass({
+      value: makeClassValue({ name: 'Extended class', registrationFeeTier: 'extended' }), actor: 'owner:test'
+    });
+    const studentId = uid('stu');
+    const familyEmail = `${uid('fam')}@example.com`;
+    const first = await enroll(store, standard.id, studentId, { familyEmail });
+    await engine.reconcileEnrollmentBilling(first.enrollment.id);
+    const second = await enroll(store, extended.id, studentId, { familyEmail });
+    const outcome = await engine.reconcileEnrollmentBilling(second.enrollment.id);
+    assert.equal(outcome.reason, 'fee_raised');
+    const fee = await store.getFee(`${studentId}__2026-27`);
+    assert.equal((await store.getInvoice(fee.invoiceId)).lines[0].amountCents, 15000);
+    assert.equal(fee.tierId, 'extended');
+    assert.equal(qb.counters.created, 0);
+  });
+
+  test('a free first class does not waive the fee for a later paid class', async () => {
+    const { store, engine } = await setup();
+    const free = await store.createClass({ value: makeClassValue({ name: 'Free', registrationFeeTier: 'free' }), actor: 'owner:test' });
+    const paid = await store.createClass({ value: makeClassValue({ name: 'Paid' }), actor: 'owner:test' });
+    const studentId = uid('stu');
+    const familyEmail = `${uid('fam')}@example.com`;
+    const a = await enroll(store, free.id, studentId, { familyEmail });
+    await engine.reconcileEnrollmentBilling(a.enrollment.id);
+    const b = await enroll(store, paid.id, studentId, { familyEmail });
+    assert.equal(b.enrollment.status, 'pending_payment');
+    const outcome = await engine.reconcileEnrollmentBilling(b.enrollment.id);
+    assert.equal(outcome.action, 'fee_invoiced');
+    const fee = await store.getFee(`${studentId}__2026-27`);
+    assert.equal(fee.status, 'invoiced');
+    assert.equal((await store.getInvoice(fee.invoiceId)).lines[0].amountCents, 7500);
   });
 
   test('the fee level does not depend on which class reconciles first', async () => {

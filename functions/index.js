@@ -2667,7 +2667,7 @@ exports.updateSettings = onCall(async (request) => {
       // its students would be stuck waiting for a fee that can't be priced.
       const keptIds = new Set(update.registrationFeeTiers.map((tier) => tier.id));
       const inUse = (await classStore.listClasses()).find((cls) => (
-        cls.status !== 'archived' && cls.registrationFeeTier && !keptIds.has(cls.registrationFeeTier)
+        cls.registrationFeeTier && !keptIds.has(cls.registrationFeeTier)
       ));
       if (inUse) {
         throw new HttpsError('failed-precondition', `The fee level used by "${inUse.name}" can't be removed. Change that class first.`);
@@ -6300,7 +6300,7 @@ exports.listEnrollments = classCallable(async (request) => {
 
 // Shared by the owner callable and the "approve" path of a registration
 // request. `dryRun` runs the identical code path and writes nothing.
-const enrollStudentForOwner = async ({ classId, student, familyEmail, contactName, contactPhone, startDate, dryRun, actor, source = 'admin' }) => {
+const enrollStudentForOwner = async ({ classId, student, familyEmail, contactName, contactPhone, startDate, dryRun, actor, source = 'admin', reconcile = true, requireContactName = true }) => {
   const email = normalizeFamilyEmail(familyEmail);
   if (!email || !isValidEmailFormat(email)) {
     throw new HttpsError('invalid-argument', 'Enter a valid family email address.');
@@ -6318,7 +6318,7 @@ const enrollStudentForOwner = async ({ classId, student, familyEmail, contactNam
   const familySnap = await getFamilyRef(email).get();
   const familyHasName = Boolean(familySnap.exists && familySnap.data().contactName);
   const trimmedName = String(contactName || '').trim();
-  if (billing.classBillingEnabled && !dryRun && !familyHasName && !trimmedName) {
+  if (billing.classBillingEnabled && requireContactName && !dryRun && !familyHasName && !trimmedName) {
     throw new HttpsError('invalid-argument', 'Enter the parent or guardian’s name so invoices can be addressed.');
   }
   if (!dryRun && !familyHasName && trimmedName) {
@@ -6365,7 +6365,7 @@ const enrollStudentForOwner = async ({ classId, student, familyEmail, contactNam
       { knownStudentIds: FieldValue.arrayUnion(student.id) },
       { merge: true }
     ).catch((error) => console.error('Could not link student to family:', error.message));
-    if (billing.classBillingEnabled) await reconcileBestEffort(result.enrollment.id, actor);
+    if (billing.classBillingEnabled && reconcile) await reconcileBestEffort(result.enrollment.id, actor);
   }
   return {
     outcome: result.outcome,
@@ -6485,6 +6485,8 @@ exports.reinstateEnrollment = classCallable(async (request) => {
     contactName: enrollment.contactName,
     startDate: data.startDate,
     dryRun: false,
+    // The roster has no name field; a missing name is reported on the invoice.
+    requireContactName: false,
     actor
   });
 });
@@ -6571,6 +6573,14 @@ exports.resendClassInvoice = classCallable(async (request) => {
   const outcome = await buildClassBillingEngine().resendInvoice(invoiceId, { actor });
   if (outcome && outcome.skipped) {
     throw new HttpsError('failed-precondition', 'This invoice can\'t be re-sent right now — refresh the list to see its current state.');
+  }
+  // Reaching QuickBooks is not the same as the family being emailed: say so
+  // when nothing went out.
+  if (outcome && (outcome.held || (outcome.invoice && outcome.invoice.status === 'created'))) {
+    const why = outcome.invoice && outcome.invoice.lastError;
+    throw new HttpsError('failed-precondition', why
+      ? `The invoice was not emailed: ${why}`
+      : 'The invoice was not emailed — it is on hold. Check it in QuickBooks.');
   }
   return { invoice: classViews.invoiceView(await classStore.getInvoice(invoiceId), { quickbooksAppBaseUrl: getQuickbooksAppBaseUrl() }) };
 }, { timeoutSeconds: 120 });
@@ -6807,8 +6817,8 @@ exports.submitRegistration = onCall(async (request) => {
       if (result.outcome === 'previously_dropped') staged.push(cls.id);
     } catch (error) {
       if (error instanceof StoreError) {
-        // Closed or archived between listing and submitting.
-        (error.code === 'precondition' ? unavailable : staged).push(cls.id);
+        // Closed, archived or otherwise unavailable between listing and submitting.
+        unavailable.push(cls.id);
       } else {
         throw error;
       }
@@ -6941,9 +6951,15 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
         contactName: item.contactName,
         contactPhone: item.contactPhone,
         dryRun: false,
-        actor
+        actor,
+        // Enroll in every class first, then invoice once, so the fee level
+        // reflects all of them.
+        reconcile: false
       });
-      outcomes.push({ classId, outcome: result.outcome });
+      outcomes.push({ classId, outcome: result.outcome, enrollmentId: result.enrollment && result.enrollment.id });
+    }
+    for (const entry of outcomes) {
+      if (entry.enrollmentId && entry.outcome !== 'existing') await reconcileBestEffort(entry.enrollmentId, actor);
     }
     await classStore.resolveRegistrationRequest({ requestId, status: 'approved', actor, resultRef: `student:${student.id}` });
     return { status: 'approved', outcomes };
