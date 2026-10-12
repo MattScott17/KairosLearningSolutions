@@ -446,6 +446,12 @@ const buildQuickbooksInvoicePayload = ({ invoice, customerId, itemIds, requestId
     };
   });
 
+  // QuickBooks accepts at most 100 characters for BillEmail and silently
+  // skips sending to an address it dislikes — so refuse up front.
+  if (String(invoice.familyEmail || '').length > 100) {
+    throw new BillingDataError('The family email address is longer than QuickBooks allows (100 characters).');
+  }
+
   return {
     requestId,
     totalCents: money.sumCents(invoice.lines.map((line) => line.amountCents)),

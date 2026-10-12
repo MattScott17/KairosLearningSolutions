@@ -342,6 +342,8 @@ const ClassesPanel = ({
         onSaved={(saved) => {
           const wasEditing = Boolean(formState.cls);
           closeForm();
+          // Show the class that was just saved, whatever its status.
+          if (saved && !matchesFilter(saved, filter)) setFilter(saved.status === 'archived' ? 'archived' : 'closed');
           onSuccess(wasEditing ? `${saved?.name || 'Class'} updated.` : `${saved?.name || 'Class'} created.`);
           onReload();
         }}

@@ -90,13 +90,15 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     setBusy({ id: enrollment.id, label: busyLabel });
     setFeedback(null);
     try {
-      await work();
+      const outcome = await work();
       await refresh();
       keepFocus();
       if (onChanged) onChanged();
-      if (successMessage) {
-        setFeedback({ tone: 'success', message: successMessage });
-        if (onSuccess) onSuccess(successMessage);
+      // A work function may return the message that matches what happened.
+      const message = typeof outcome === 'string' ? outcome : successMessage;
+      if (message) {
+        setFeedback({ tone: 'success', message });
+        if (onSuccess) onSuccess(message);
       }
     } catch (err) {
       const message = getCallableErrorInfo(err).message;
@@ -223,7 +225,11 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         confirmLabel: 'Re-enroll'
       });
       if (!ok) return;
-      await run(enrollment, 'Re-enrolling…', () => reinstateEnrollment(enrollment.id, user), `${name} was re-enrolled.`);
+      await run(enrollment, 'Re-enrolling…', async () => {
+        const result = await reinstateEnrollment(enrollment.id, user);
+        const waitlisted = result && result.enrollment && result.enrollment.status === 'waitlisted';
+        return waitlisted ? `${name} was added to the waitlist for ${className}.` : `${name} was re-enrolled.`;
+      }, null);
       return;
     }
 

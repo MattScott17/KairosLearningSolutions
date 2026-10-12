@@ -248,8 +248,14 @@ if (!EMULATOR) {
     });
     // Simulate: QuickBooks already created it under the request id, but our
     // write never landed.
+    // (The id binds the references and the lines, exactly as the engine does.)
+    const doc = await store.getInvoice(created.invoice.id);
+    const digest = require('node:crypto').createHash('sha1').update(JSON.stringify([
+      '58', '11', '12', doc.familyEmail,
+      doc.lines.map((line) => [line.lineId, line.description, line.qty, line.unitCents, line.amountCents])
+    ])).digest('hex').slice(0, 8);
     await qb.createInvoice({
-      body: { Line: [{ Amount: 75 }] }, requestId: `${created.invoice.id}-0hcd86db57`
+      body: { Line: [{ Amount: 75 }] }, requestId: `${created.invoice.id}-0h${digest}`
     });
     assert.equal(qb.counters.created, 1);
 

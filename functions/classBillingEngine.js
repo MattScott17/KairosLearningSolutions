@@ -428,7 +428,10 @@ const createBillingEngine = ({
   const referenceRequestId = (claimed, customerId, itemIds) => billing.buildRequestId(
     claimed.id,
     `${claimed.syncGeneration || 0}h${crypto.createHash('sha1')
-      .update(`${customerId}|${itemIds.tuition}|${itemIds.registration}`).digest('hex').slice(0, 8)}`
+      .update(JSON.stringify([
+        customerId, itemIds.tuition, itemIds.registration, claimed.familyEmail,
+        (claimed.lines || []).map((line) => [line.lineId, line.description, line.qty, line.unitCents, line.amountCents])
+      ])).digest('hex').slice(0, 8)}`
   );
 
   const createInQuickbooks = async (claimed) => {
