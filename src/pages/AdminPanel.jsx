@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import CustomerBilling from '../components/CustomerBilling';
 import AdminRoomsTab from '../components/rooms/AdminRoomsTab';
-import AdminClassesTab from '../components/classes/AdminClassesTab';
+// Loaded only when an owner opens Classes, so it doesn't weigh on every admin visit.
+const AdminClassesTab = lazy(() => import('../components/classes/AdminClassesTab'));
 import AdminTutorsTab from '../components/tutors/AdminTutorsTab';
 import Notice from '../components/ui/Notice';
 import AdminSidebar from '../components/admin/AdminSidebar';
@@ -281,16 +282,18 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
           )}
 
           {activeTab === 'classes' && (
-            <AdminClassesTab
-              user={user}
-              allStudents={allStudents}
-              allAccounts={allAccounts}
-              initialCounts={classAttention}
-              onOpenSettings={() => requestTabChange('settings')}
-              onAttentionChange={setClassAttention}
-              onError={setError}
-              onSuccess={setSuccess}
-            />
+            <Suspense fallback={<p role="status" style={{ color: '#4b5563' }}>Loading classes…</p>}>
+              <AdminClassesTab
+                user={user}
+                allStudents={allStudents}
+                allAccounts={allAccounts}
+                initialCounts={classAttention}
+                onOpenSettings={() => requestTabChange('settings')}
+                onAttentionChange={setClassAttention}
+                onError={setError}
+                onSuccess={setSuccess}
+              />
+            </Suspense>
           )}
 
           {activeTab === 'settings' && settingsLoadFailed && (

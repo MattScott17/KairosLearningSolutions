@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import Button from '../ui/Button';
 import useConfirm from '../../hooks/useConfirm';
 import { getSettings, updateSettings, updateResendApiKey, updateQuickbooksCredentials, getQuickbooksAuthUrl } from '../../services/settingsService';
@@ -7,7 +7,7 @@ import { getCurrentPayPeriod, addPayPeriodLength, formatInTimezone } from '../..
 import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
 import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
-import ClassBillingSettings from './ClassBillingSettings';
+const ClassBillingSettings = lazy(() => import('./ClassBillingSettings'));
 
 const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
   try {
@@ -456,7 +456,9 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
         </div>
       </form>
     </div>
-    <ClassBillingSettings user={user} onError={onError} onSuccess={onSuccess} onDirtyChange={setClassBillingDirty} focusOnMount={focusBilling} />
+    <Suspense fallback={<p role="status" style={{ color: '#4b5563' }}>Loading class settings…</p>}>
+      <ClassBillingSettings user={user} onError={onError} onSuccess={onSuccess} onDirtyChange={setClassBillingDirty} focusOnMount={focusBilling} />
+    </Suspense>
     </div>
   );
 };
