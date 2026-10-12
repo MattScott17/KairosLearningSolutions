@@ -4,6 +4,15 @@ import useBreakpoint from '../hooks/useBreakpoint';
 // Shared stack of currently-open modal instances so that when several are
 // stacked (e.g. a booking modal opened from a room-detail modal), Escape
 // closes only the topmost one instead of every open modal at once.
+// The last real element focused anywhere (a disabled opener drops focus to
+// <body> before the dialog opens).
+let lastFocusedElement = null;
+if (typeof document !== 'undefined') {
+  document.addEventListener('focusin', (event) => {
+    if (event.target && event.target !== document.body) lastFocusedElement = event.target;
+  });
+}
+
 let openModalStack = [];
 
 const Modal = ({ isOpen, onClose, title, children, footer, size = 'md', zIndex = 50 }) => {
@@ -19,7 +28,11 @@ const Modal = ({ isOpen, onClose, title, children, footer, size = 'md', zIndex =
 
     const instanceId = instanceIdRef.current;
     openModalStack = [...openModalStack, instanceId];
-    previouslyFocusedRef.current = document.activeElement;
+    // An opener that was disabled while its request ran has already lost
+    // focus: fall back to the last element the user actually focused.
+    previouslyFocusedRef.current = document.activeElement && document.activeElement !== document.body
+      ? document.activeElement
+      : lastFocusedElement;
 
     const focusableSelector = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
     const focusFirst = () => {
@@ -146,7 +159,9 @@ const Modal = ({ isOpen, onClose, title, children, footer, size = 'md', zIndex =
               fontSize: '20px',
               fontWeight: 700,
               color: '#111827',
-              margin: 0
+              margin: 0,
+              overflowWrap: 'anywhere',
+              minWidth: 0
             }}>{title}</h3>
             <button
               onClick={onClose}

@@ -304,7 +304,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
   const selectStyle = (key) => ({
     ...inputStyle,
     backgroundColor: 'white',
-    ...(errors[key] ? { borderColor: '#b91c1c' } : null)
+    ...(errors[key] ? { border: '1px solid #b91c1c' } : null)
   });
   const inputProps = (key, { hint = false, disabled = false } = {}) => ({
     id: fieldId(key),

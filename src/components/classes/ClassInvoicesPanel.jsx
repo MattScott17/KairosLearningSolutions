@@ -120,6 +120,9 @@ const ClassInvoicesPanel = ({
   };
 
   const runRowAction = async (invoice, busyLabel, action, successMessage) => {
+    // The acted-on button is disabled while the call runs, which drops
+    // keyboard focus: remember it and put it back afterwards.
+    const opener = typeof document !== 'undefined' ? document.activeElement : null;
     setRowBusy((prev) => ({ ...prev, [invoice.id]: busyLabel }));
     try {
       const result = await action(invoice.id, user);
@@ -139,6 +142,18 @@ const ClassInvoicesPanel = ({
         return next;
       });
       await reloadAfterChange();
+      // After the row has re-rendered: restore focus to the same control, or
+      // to the first control left on that row.
+      window.requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        if (opener && opener.isConnected && typeof opener.focus === 'function' && !opener.disabled) {
+          opener.focus();
+          return;
+        }
+        const fallback = Array.from(document.querySelectorAll('button[aria-label]'))
+          .find((button) => !button.disabled && (button.getAttribute('aria-label') || '').includes(invoice.familyEmail));
+        if (fallback) fallback.focus();
+      });
     }
   };
 

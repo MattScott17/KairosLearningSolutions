@@ -1041,9 +1041,22 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     return total;
   };
 
+  // A claim older than this was abandoned (the approving instance died).
+  const STALE_CLAIM_MS = 5 * 60 * 1000;
+  const isStaleClaim = (request) => (
+    request.status === 'processing'
+    && (!request.claimedAt || Date.parse(clock()) - Date.parse(request.claimedAt) > STALE_CLAIM_MS)
+  );
+
   const countRegistrationRequests = async (status = 'new') => {
     const snap = await col('requests').where('status', '==', status).count().get();
-    return snap.data().count;
+    let total = snap.data().count;
+    if (status === 'new') {
+      // Abandoned approvals count as waiting again.
+      const processing = await col('requests').where('status', '==', 'processing').limit(100).get();
+      total += processing.docs.filter((doc) => isStaleClaim(doc.data())).length;
+    }
+    return total;
   };
 
   // Moves a pending invoice (or one whose sync claim expired) to `syncing`
@@ -1221,7 +1234,9 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     });
   };
 
-  // Voided tuition invoices nobody has decided about (bill again / leave void).
+  // Voided tuition invoices nobody has decided about (bill again / leave
+  // void), plus voids withdrawn after a create attempt that staff must check
+  // in QuickBooks.
   const countVoidedAwaitingDecision = async () => {
     const snap = await col('invoices')
       .where('status', '==', 'void')
@@ -1230,7 +1245,16 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       .where('acknowledgedAt', '==', null)
       .count()
       .get();
-    return snap.data().count;
+    const mayExist = await col('invoices')
+      .where('status', '==', 'void')
+      .where('qbMayExist', '==', true)
+      .limit(200)
+      .get();
+    const extra = mayExist.docs.filter((doc) => {
+      const invoice = doc.data();
+      return invoice.kind !== 'tuition' && !invoice.acknowledgedAt;
+    }).length;
+    return snap.data().count + extra;
   };
 
   // A fee was settled another way while its invoice was being created in
@@ -1280,7 +1304,13 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
   const listRegistrationRequests = async ({ status = 'new' } = {}) => {
     // Newest first, so a flood of old requests never hides recent ones.
     const snap = await col('requests').where('status', '==', status).orderBy('createdAt', 'desc').limit(LIST_LIMIT).get();
-    return snap.docs.map(withId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const rows = snap.docs.map(withId);
+    if (status === 'new') {
+      // An approval whose instance died mid-way is shown again, as new.
+      const processing = await col('requests').where('status', '==', 'processing').limit(100).get();
+      rows.push(...processing.docs.map(withId).filter(isStaleClaim).map((row) => ({ ...row, status: 'new' })));
+    }
+    return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   };
 
   const getRegistrationRequest = async (requestId) => withId(await col('requests').doc(requestId).get());
@@ -1293,7 +1323,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new StoreError('not_found', 'Registration request not found.');
-      if (snap.data().status !== 'new') {
+      if (snap.data().status !== 'new' && !isStaleClaim(snap.data())) {
         throw new StoreError('conflict', 'This registration request was already handled.');
       }
       tx.update(ref, { status: 'processing', claimedAt: clock(), claimedBy: actor });

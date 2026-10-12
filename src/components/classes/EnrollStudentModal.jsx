@@ -271,7 +271,7 @@ const EnrollForm = ({
               onBlur={() => setEmailTouched(true)}
               aria-invalid={invalid ? 'true' : undefined}
               aria-describedby={describedBy}
-              style={{ ...inputStyle, ...(invalid ? { borderColor: '#b91c1c' } : null) }}
+              style={{ ...inputStyle, ...(invalid ? { border: '1px solid #b91c1c' } : null) }}
             />
           )}
         </Field>
@@ -305,7 +305,7 @@ const EnrollForm = ({
                 onChange={(e) => { setContactName(e.target.value); setNameError(''); }}
                 aria-invalid={invalid ? 'true' : undefined}
                 aria-describedby={describedBy}
-                style={{ ...inputStyle, ...(invalid ? { borderColor: '#b91c1c' } : null) }}
+                style={{ ...inputStyle, ...(invalid ? { border: '1px solid #b91c1c' } : null) }}
               />
             )}
           </Field>

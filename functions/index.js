@@ -2634,7 +2634,9 @@ exports.updateSettings = onCall(async (request) => {
       throw new HttpsError('invalid-argument', `${key} cannot be changed here.`);
     }
     if (!validate(value)) {
-      throw new HttpsError('invalid-argument', `Invalid value for ${key}.`);
+      throw new HttpsError('invalid-argument', key === 'registrationFeeTiers'
+        ? 'Check the fee levels: each needs a name and an amount in dollars and cents (for example 75 or 75.00).'
+        : `Invalid value for ${key}.`);
     }
     if (key === 'registrationFeeTiers') {
       update[key] = parseRegistrationFeeTiers(value);
@@ -3001,6 +3003,11 @@ const getValidQuickbooksAccessToken = async () => {
 
   if (!refreshResponse.ok) {
     const errorBody = await refreshResponse.text();
+    // A refused refresh token (revoked, expired, disconnected in QuickBooks)
+    // will never work again: say reconnect, not "try later".
+    if (refreshResponse.status === 400 || refreshResponse.status === 401) {
+      throw new HttpsError('failed-precondition', 'QuickBooks needs to be reconnected in Settings.');
+    }
     throw new HttpsError('internal', `Failed to refresh QuickBooks access token: ${errorBody}`);
   }
   const refreshData = await refreshResponse.json();
@@ -3036,8 +3043,28 @@ const getValidQuickbooksAccessToken = async () => {
 const normalizeFamilyEmail = (email) => String(email || '').trim().toLowerCase();
 const getFamilyRef = (email) => db.collection(FAMILIES_COLLECTION).doc(normalizeFamilyEmail(email));
 
+// Finds an existing customer (active or not) with this display name whose
+// primary email matches — used to recover from a customer we created but
+// never recorded.
+const findQuickbooksCustomerByNameAndEmail = async (accessToken, realmId, displayName, email) => {
+  const literal = String(displayName).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const statement = `select * from Customer where DisplayName = '${literal}' and Active in (true,false)`;
+  const response = await fetch(
+    `${getQuickbooksApiBaseUrl()}/v3/company/${realmId}/query?minorversion=75&query=${encodeURIComponent(statement)}`,
+    { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) }
+  );
+  if (!response.ok) return null;
+  const data = await response.json();
+  const customers = (data.QueryResponse && data.QueryResponse.Customer) || [];
+  const wanted = String(email || '').trim().toLowerCase();
+  const match = customers.find((customer) => (
+    customer.PrimaryEmailAddr && String(customer.PrimaryEmailAddr.Address || '').trim().toLowerCase() === wanted
+  ));
+  return match ? match.Id : null;
+};
+
 const createQuickbooksCustomer = async (accessToken, realmId, displayName, contactEmail, contactPhone) => {
-  const response = await fetch(`${getQuickbooksApiBaseUrl()}/v3/company/${realmId}/customer?minorversion=65`, {
+  const response = await fetch(`${getQuickbooksApiBaseUrl()}/v3/company/${realmId}/customer?minorversion=75`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -3160,15 +3187,35 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
   // that surfaces to the caller as an opaque "internal" failure. Capped
   // well under 500 to leave room for the " (email)" suffix the duplicate-
   // name retry below appends.
-  const trimmedName = (String(contactName || '').trim() || 'Unnamed Contact').slice(0, 400);
+  // QuickBooks rejects ":" (its sub-customer separator), tabs and newlines in
+  // a display name; the address and phone have their own length limits.
+  const cleanName = String(contactName || '')
+    .replace(/[:\t\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const trimmedName = (cleanName || 'Unnamed Contact').slice(0, 400);
+  const safeEmail = String(email || '').slice(0, 100);
+  const safePhone = String(contactPhone || '').slice(0, 21);
   let customerId;
   try {
-    customerId = await createQuickbooksCustomer(accessToken, realmId, trimmedName, email, contactPhone);
+    customerId = await createQuickbooksCustomer(accessToken, realmId, trimmedName, safeEmail, safePhone);
   } catch (error) {
     if (error.isDuplicateName) {
-      // Two different families can genuinely share a common name — retry
-      // once with the contact email appended to disambiguate.
-      customerId = await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`.slice(0, 500), email, contactPhone);
+      // The same family may already be there (a crash after creating the
+      // customer, before we recorded it): reuse a customer with this name
+      // AND this email. Otherwise two different families genuinely share a
+      // common name, so create one with the email appended.
+      const existingId = await findQuickbooksCustomerByNameAndEmail(accessToken, realmId, trimmedName, safeEmail);
+      if (existingId) {
+        customerId = existingId;
+      } else {
+        try {
+          customerId = await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`.slice(0, 500), safeEmail, safePhone);
+        } catch (secondError) {
+          await familyRef.set({ customerCreationClaimedAt: null }, { merge: true });
+          throw secondError;
+        }
+      }
     } else {
       await familyRef.set({ customerCreationClaimedAt: null }, { merge: true });
       throw error;

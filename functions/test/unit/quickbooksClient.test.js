@@ -45,7 +45,7 @@ test('createInvoice sends the requestid, bearer token and body, and returns cent
   const [call] = calls;
   assert.equal(call.url.pathname, '/v3/company/999/invoice');
   assert.equal(call.url.searchParams.get('requestid'), 'inv1-0');
-  assert.equal(call.url.searchParams.get('minorversion'), '65');
+  assert.equal(call.url.searchParams.get('minorversion'), '75');
   assert.equal(call.options.method, 'POST');
   assert.equal(call.options.headers.Authorization, 'Bearer tok');
   assert.equal(call.options.body, JSON.stringify({ Line: [] }));
@@ -104,7 +104,10 @@ test('ensureItem returns an existing item without creating one', async () => {
   ]);
   assert.equal(await client.ensureItem("Class Tuition's"), '5');
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url.searchParams.get('query'), "select * from Item where Name = 'Class Tuition\\'s'");
+  assert.equal(
+    calls[0].url.searchParams.get('query'),
+    "select * from Item where Name = 'Class Tuition\\'s' and Active in (true,false)"
+  );
 });
 
 test('ensureItem creates the item against the first income account', async () => {

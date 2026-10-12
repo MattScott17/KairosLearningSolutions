@@ -15,7 +15,7 @@
 const money = require('./money');
 
 const DEFAULT_TIMEOUT_MS = 20000;
-const MINOR_VERSION = 65;
+const MINOR_VERSION = 75;
 const STATUS_QUERY_CHUNK = 30;
 const DUPLICATE_NAME_CODE = '6240';
 const OBJECT_NOT_FOUND_CODE = '610';
@@ -41,11 +41,16 @@ const classifyStatus = (status) => {
   return 'validation';
 };
 
+// Gateway-level failures (401, 429) can use lower-case keys.
 const readFault = (data) => {
-  const error = data && data.Fault && Array.isArray(data.Fault.Error) ? data.Fault.Error[0] : null;
+  const fault = data && (data.Fault || data.fault);
+  const list = fault && (fault.Error || fault.error);
+  const error = Array.isArray(list) ? list[0] : null;
   if (!error) return { message: null, code: null, element: null };
+  const message = error.Message || error.message;
+  const detail = error.Detail || error.detail;
   return {
-    message: [error.Message, error.Detail].filter(Boolean).join(' — ') || null,
+    message: [message, detail].filter(Boolean).join(' — ') || null,
     code: error.code ? String(error.code) : null,
     element: error.element ? String(error.element) : null
   };
@@ -137,15 +142,29 @@ const createQuickbooksInvoiceClient = ({
     return data.QueryResponse || {};
   };
 
+  // A plain query returns only Active records, but an inactive item still
+  // owns its name (creating another fails with a duplicate-name fault), so
+  // look at both and bring an inactive item back.
   const findItemIdByName = async (name) => {
-    const found = await runQuery(`select * from Item where Name = '${escapeQueryLiteral(name)}'`);
+    const found = await runQuery(
+      `select * from Item where Name = '${escapeQueryLiteral(name)}' and Active in (true,false)`
+    );
     const item = (found.Item || [])[0];
-    return item ? String(item.Id) : null;
+    if (!item) return null;
+    if (item.Active === false) {
+      await request('POST', 'item', { body: { Id: String(item.Id), SyncToken: item.SyncToken, Active: true, sparse: true } });
+    }
+    return String(item.Id);
   };
 
+  // Prefer an obviously-right services/tuition account over whichever income
+  // account happens to be listed first (e.g. "Uncategorized Income").
+  const PREFERRED_INCOME_NAME = /^(services?|tuition|sales|class(es)? (income|revenue))$/i;
   const findIncomeAccountId = async () => {
-    const found = await runQuery("select * from Account where AccountType = 'Income' maxresults 1");
-    const account = (found.Account || [])[0];
+    const found = await runQuery("select * from Account where AccountType = 'Income' maxresults 50");
+    const accounts = found.Account || [];
+    const preferred = accounts.find((account) => PREFERRED_INCOME_NAME.test(String(account.Name || '').trim()));
+    const account = preferred || accounts[0];
     return account ? String(account.Id) : null;
   };
 

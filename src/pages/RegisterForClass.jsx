@@ -34,7 +34,7 @@ const Field = ({ id, label, error, hint, inputProps }) => {
       <label style={labelStyle} htmlFor={id}>{label}</label>
       <input
         id={id}
-        style={{ ...inputStyle, ...(error ? { borderColor: '#b91c1c' } : null) }}
+        style={{ ...inputStyle, ...(error ? { border: '1px solid #b91c1c' } : null) }}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={describedBy}
         {...inputProps}

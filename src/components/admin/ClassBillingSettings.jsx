@@ -124,6 +124,19 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
       setSaveError('Give every fee level a name and an amount, or remove the empty ones.');
       return;
     }
+    // Format and range only; the server remains the one place money is parsed.
+    for (const row of tiers) {
+      const amount = row.amount.trim();
+      if (!/^\d{1,6}(\.\d{1,2})?$/.test(amount)) {
+        setSaveError(`“${row.label.trim()}”: enter a dollar amount like 75 or 75.00 (no negative or more than two decimals).`);
+        return;
+      }
+      const [whole, cents = ''] = amount.split('.');
+      if (Number(whole) > 10000 || (Number(whole) === 10000 && /[1-9]/.test(cents))) {
+        setSaveError(`“${row.label.trim()}”: fee levels are limited to $10,000.00 — double-check it wasn't a typo.`);
+        return;
+      }
+    }
     if (leadDays.trim() === '' || !Number.isInteger(Number(leadDays)) || Number(leadDays) < 0 || Number(leadDays) > 14) {
       setSaveError('Days before each class must be a whole number from 0 to 14.');
       return;
