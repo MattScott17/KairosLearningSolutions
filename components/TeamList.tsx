@@ -20,9 +20,9 @@ function Who({ member }: { member: TeamMember }) {
 /** A short, scannable team list. Initials stand in until a headshot exists. */
 export function TeamList({ members, columns = 2 }: { members: TeamMember[]; columns?: 2 | 4 }) {
   return (
-    <ul className={`grid gap-x-10 gap-y-3 sm:grid-cols-2 sm:gap-y-6 ${columns === 4 ? "lg:grid-cols-4" : ""}`}>
+    <ul className={`grid gap-3 sm:grid-cols-2 sm:gap-4 ${columns === 4 ? "lg:grid-cols-4" : ""}`}>
       {members.map((member) => (
-        <li key={member.name} className="sm:border-t sm:border-forest-200 sm:pt-4">
+        <li key={member.name}>
           {/* Phones: a card per person, the bio opens on a tap. */}
           <div className="rounded-lg bg-cream p-3 sm:hidden">
             {member.bio ? (
@@ -43,9 +43,14 @@ export function TeamList({ members, columns = 2 }: { members: TeamMember[]; colu
               </div>
             )}
           </div>
-          <div className="hidden grid-cols-[4rem_1fr] content-start items-start gap-x-4 sm:grid">
-            <Who member={member} />
-            {member.bio && <p className="col-start-2 mt-1 text-base text-ink/85">{firstSentence(member.bio)}</p>}
+          {/* Wider screens: the same card with the bio already open. */}
+          <div className="hidden h-full rounded-lg bg-cream p-5 sm:block">
+            <div className="flex items-center gap-4">
+              <Who member={member} />
+            </div>
+            {member.bio && (
+              <p className="mt-4 border-t border-forest-100 pt-3 text-base text-ink">{firstSentence(member.bio)}</p>
+            )}
           </div>
         </li>
       ))}

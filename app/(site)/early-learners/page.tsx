@@ -57,27 +57,27 @@ export default function EarlyLearnersPage() {
         </p>
       </PageHero>
 
-      {/* The three groups as a path: on phones the photo swaps sides and an arrow leads to the next */}
+      {/* The three groups as a path: the photo swaps sides and an arrow leads to the next */}
       <Section>
-        <h2 className="text-3xl font-semibold sm:text-4xl">Three groups, by skill</h2>
-        <ol className="mt-8 md:grid md:grid-cols-3 md:gap-8">
+        <h2 className="text-3xl font-semibold sm:text-4xl md:text-center">Three groups, by skill</h2>
+        <ol className="mx-auto mt-8 max-w-3xl md:mt-12">
           {earlyLearners.groups.map((group, i) => {
             const photo = groupPhotos[i % groupPhotos.length];
             const flip = i % 2 === 1;
             return (
               <li key={group.name}>
-                <div className={`flex items-center gap-5 md:flex-col md:items-start ${flip ? "flex-row-reverse" : ""}`}>
-                  <div className="arch relative aspect-[4/5] w-32 shrink-0 overflow-hidden border-4 border-cream ring-1 ring-forest-300 md:w-full">
+                <div className={`flex items-center gap-5 md:gap-14 ${flip ? "flex-row-reverse" : ""}`}>
+                  <div className="arch relative aspect-[4/5] w-32 shrink-0 overflow-hidden border-4 border-cream ring-1 ring-forest-300 md:w-72 md:border-8">
                     <Image
                       src={photo.src}
                       alt={photo.alt}
                       fill
-                      sizes="(max-width: 768px) 8rem, 33vw"
+                      sizes="(max-width: 767px) 8rem, 18rem"
                       className="object-cover"
                     />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="font-display text-2xl font-semibold text-forest-900">{group.name}</h3>
+                    <h3 className="font-display text-2xl font-semibold text-forest-900 md:text-4xl">{group.name}</h3>
                     <ul className="mt-2 space-y-2 md:hidden">
                       {group.points.map((point) => (
                         <li key={point} className="flex gap-2 text-base leading-snug text-ink">
@@ -86,12 +86,12 @@ export default function EarlyLearnersPage() {
                         </li>
                       ))}
                     </ul>
-                    <p className="mt-2 hidden text-base leading-relaxed text-ink md:block">{group.body}</p>
+                    <p className="mt-3 hidden text-xl leading-relaxed text-ink md:block">{group.body}</p>
                   </div>
                 </div>
                 {i < earlyLearners.groups.length - 1 && (
                   <HandArrow
-                    className={`mx-auto my-2 h-14 w-11 text-gold-500 md:hidden ${flip ? "-scale-x-100" : ""}`}
+                    className={`mx-auto my-2 h-14 w-11 text-gold-500 md:h-20 md:w-16 ${flip ? "-scale-x-100" : ""}`}
                   />
                 )}
               </li>
