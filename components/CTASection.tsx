@@ -39,7 +39,7 @@ export function CTASection({
             {intro}
           </p>
           {/* Phones get two full-width buttons; larger screens show the number big. */}
-          <a href={site.phoneHref} className="btn-accent mt-6 w-full text-base md:hidden">
+          <a href={site.phoneHref} className="btn-accent mt-6 w-full md:hidden">
             <Phone className="h-4 w-4" aria-hidden="true" />
             Call {site.phone}
           </a>
@@ -54,7 +54,7 @@ export function CTASection({
           <div className="mt-3 md:mt-6">
             <Link
               href={primaryHref}
-              className={`btn-outline w-full text-base md:w-auto md:text-sm ${
+              className={`btn-outline w-full md:w-auto ${
                 dark
                   ? "border-cream text-cream hover:bg-cream hover:text-forest-800 focus-visible:ring-offset-forest-900"
                   : ""

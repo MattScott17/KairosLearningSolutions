@@ -105,7 +105,7 @@
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-md px-5 py-3 text-center text-[1.0625rem] font-semibold sm:text-sm
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-5 py-3 text-center text-[1.0625rem] font-semibold
       transition-all duration-200 focus-visible:outline-none focus-visible:ring-2
       focus-visible:ring-forest-500 focus-visible:ring-offset-2 focus-visible:ring-offset-cream
       disabled:cursor-not-allowed disabled:opacity-60;

@@ -45,41 +45,34 @@ export default function DistrictPartnershipsPage() {
         </div>
       </PageHero>
       <Section>
-        {/* Phones: a photo, then three short steps */}
-        <div className="md:hidden">
-          <h2 className="text-3xl font-semibold">What we do with districts</h2>
-          <div className="arch relative mt-6 aspect-[4/5] overflow-hidden border-8 border-cream ring-1 ring-forest-300">
-            <Image src={photos.teamwork.src} alt={photos.teamwork.alt} fill sizes="100vw" className="object-cover" />
-          </div>
-          <ol className="mt-6">
-            {steps.map((step, i) => (
-              <li key={step.title} className="text-center">
-                {i > 0 && <HandArrow className="mx-auto my-2 h-12 w-10 text-gold-500" />}
-                <p className="font-display text-2xl font-semibold leading-snug text-forest-900">{step.title}</p>
-                {step.note && <p className="mx-auto mt-2 max-w-xs text-base text-ink">{step.note}</p>}
-              </li>
-            ))}
-          </ol>
-        </div>
-
-        <div className="hidden items-center gap-8 md:grid lg:grid-cols-2 lg:gap-16">
-          <div>
-        <h2 className="text-3xl font-semibold sm:text-4xl">What we do with districts</h2>
-        <p className="mt-4 text-base sm:text-lg leading-relaxed text-ink">
-          We run on-site after-school programs for children who stay after the school day. Every
-          partnership looks different, so we start with a conversation about who your students are
-          and where they need support.
-        </p>
-          </div>
-          <div className="relative aspect-[4/3] overflow-hidden rounded-lg">
+        {/* A framed photo and three short steps. Side by side on wider screens. */}
+        <h2 className="text-3xl font-semibold sm:text-4xl md:text-center">What we do with districts</h2>
+        <div className="md:mt-10 md:grid md:grid-cols-2 md:items-center md:gap-10 lg:gap-16">
+          <div className="arch relative mt-6 aspect-[4/5] w-full overflow-hidden border-8 border-cream ring-1 ring-forest-300 md:mx-auto md:mt-0 md:max-w-md">
             <Image
               src={photos.teamwork.src}
               alt={photos.teamwork.alt}
               fill
-              sizes="(max-width: 1024px) 100vw, 50vw"
+              sizes="(max-width: 767px) 100vw, 28rem"
               className="object-cover"
             />
           </div>
+          <ol className="mt-6 md:mt-0">
+            {steps.map((step, i) => (
+              <li key={step.title} className="text-center">
+                {i > 0 && <HandArrow className="mx-auto my-2 h-12 w-10 text-gold-500 md:my-4 md:h-16 md:w-14" />}
+                <p className="font-display text-2xl font-semibold leading-snug text-forest-900 md:text-3xl">
+                  {step.title}
+                </p>
+                {step.note && (
+                  <p className="mx-auto mt-2 max-w-xs text-base text-ink md:max-w-sm md:text-lg">
+                    {step.note}
+                    <span className="hidden md:inline"> Every partnership looks different.</span>
+                  </p>
+                )}
+              </li>
+            ))}
+          </ol>
         </div>
       </Section>
       <CTASection
