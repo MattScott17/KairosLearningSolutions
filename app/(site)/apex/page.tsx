@@ -130,12 +130,12 @@ export default function ApexPage() {
           </div>
           <div>
             <SectionHeading title="How the day works" intro={apex.model} />
-            <p className="mt-4 text-lg leading-relaxed text-ink">
+            <p className="mt-4 text-base sm:text-lg leading-relaxed text-ink">
               Mastery-based means a student moves on when they have understood the topic, not when
               the calendar says so. If a student has a gap, say from first grade, the program finds
               it and fills it in before moving on.
             </p>
-            <p className="mt-4 text-lg leading-relaxed text-ink">
+            <p className="mt-4 text-base sm:text-lg leading-relaxed text-ink">
               During the academic blocks, AI checks what each student already knows. The lessons are
               already written, and any gaps get retaught. The AI does not teach your child, and
               adults are in the room with the students.
@@ -158,7 +158,7 @@ export default function ApexPage() {
           </ol>
           <details className="group sm:hidden">
             <summary className="flex cursor-pointer list-none items-center justify-between text-2xl font-semibold text-cream [&::-webkit-details-marker]:hidden">
-              <h2>A typical day, 9:00 to 2:00</h2>
+              <h2 className="text-cream">A typical day, 9:00 to 2:00</h2>
               <span aria-hidden="true" className="text-2xl">
                 <span className="group-open:hidden">+</span>
                 <span className="hidden group-open:inline">&minus;</span>
@@ -224,24 +224,19 @@ export default function ApexPage() {
         </div>
       </Section>
       {/* Pricing */}
-      <Section className="bg-sand/50">
+      <Section className="bg-sand">
         <div className="grid gap-10 lg:grid-cols-[1fr_1.6fr]">
           <SectionHeading
             title="Ways to enroll"
             intro="Call or fill out the interest form, then come in for a tour and we will go over what fits your student."
           />
           <div>
-            <ul className="border-t border-forest-200">
+            <ul className="space-y-4">
               {apex.tiers.map((tier) => (
-                <li
-                  key={tier.name}
-                  className="flex flex-col gap-1 border-b border-forest-100 py-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6"
-                >
-                  <div>
-                    <p className="font-semibold text-forest-900">{tier.name}</p>
-                    <p className="text-sm text-ink/70">{tier.description}</p>
-                  </div>
-                  <p className="text-sm text-ink/75 sm:whitespace-nowrap">
+                <li key={tier.name} className="rounded-lg border border-forest-200 bg-cream p-5">
+                  <h3 className="text-[1.375rem] font-semibold leading-snug text-forest-900">{tier.name}</h3>
+                  <p className="mt-2 text-lg leading-relaxed text-ink">{tier.description}</p>
+                  <p className="mt-4 border-t border-forest-100 pt-3 text-base text-ink">
                     {tier.price.replace(" / ", " a ")}
                   </p>
                 </li>

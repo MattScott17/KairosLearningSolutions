@@ -74,7 +74,7 @@ export default function AboutPage() {
           </div>
           <div>
             <h2 className="text-3xl font-semibold sm:text-4xl">Why I opened Kairos</h2>
-            <div className="prose-kairos mt-5 space-y-4 text-lg">
+            <div className="prose-kairos mt-5 space-y-4 text-base sm:text-lg">
               <p>
                 I taught grades 3 through 12 for more than 30 years. In {site.foundedYear} I opened Kairos so students could work at their own
                 pace, one-on-one or in small groups, with teachers who know them by name.
@@ -88,8 +88,8 @@ export default function AboutPage() {
             <p className="text-base text-ink/80">MA in Educational Leadership and Curriculum &amp; Instruction</p>
 
             {/* Alissa, who runs day to day, is part of the same story, not a separate section */}
-            <div className="mt-8 flex gap-5 border-t border-forest-100 pt-8">
-              <div className="relative aspect-[4/5] w-24 shrink-0 overflow-hidden rounded-lg bg-forest-50 sm:w-32">
+            <div className="mt-8 grid grid-cols-[6rem_1fr] content-start items-center gap-x-5 border-t border-forest-100 pt-8 sm:grid-cols-[8rem_1fr] sm:items-start">
+              <div className="relative aspect-[4/5] w-full overflow-hidden rounded-lg bg-forest-50 sm:row-span-2">
                 {alissa.image && (
                   <Image
                     src={alissa.image}
@@ -103,11 +103,11 @@ export default function AboutPage() {
               <div>
                 <h3 className="text-xl font-semibold">{alissa.name}</h3>
                 <p className="text-sm text-forest-700">{alissa.role}</p>
-                <p className="mt-3 text-base text-ink/85">
-                  BA in Elementary Education and a Multiple Subject Teaching Credential from Grand
-                  Canyon University. She grew up at Kairos as a student, tutor and teacher.
-                </p>
               </div>
+              <p className="col-span-2 mt-3 text-base text-ink/85 sm:col-span-1">
+                BA in Elementary Education and a Multiple Subject Teaching Credential from Grand Canyon
+                University. She grew up at Kairos as a student, tutor and teacher.
+              </p>
             </div>
           </div>
         </div>
@@ -153,6 +153,7 @@ export default function AboutPage() {
       <CTASection
         title="Come meet us"
         intro="Call or fill out the interest form, then come see the space and meet the teachers."
+        photo={photos.candles}
       />
     </>
   );

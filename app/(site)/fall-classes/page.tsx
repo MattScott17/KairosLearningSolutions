@@ -130,7 +130,7 @@ export default function FallClassesPage() {
       <Section id="classes" className="scroll-mt-20">
         <div className="max-w-2xl">
           <h2 className="text-3xl font-semibold sm:text-4xl">This fall&apos;s classes</h2>
-          <p className="prose-kairos mt-4 text-lg">
+          <p className="prose-kairos mt-4 text-base sm:text-lg">
             Each class meets once a week in a small group, plus a {classFee} registration fee.
           </p>
         </div>

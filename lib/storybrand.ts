@@ -58,7 +58,7 @@ export const conceptC: ConceptCopy = {
   label: "Concept C: Find your program",
   pitch:
     "A program-finder homepage for parents who arrive already comparing options. It's organized around which program fits, with less story.",
-  heroHeadline: "Which Kairos program fits your student?",
+  heroHeadline: "Which KAIROS program fits your student?",
   heroSub:
     "We offer everything from an hour of tutoring to a full school day for TK to 9th grade, all at our center in Salinas. Homeschool families can sign up month to month. Pick what your student needs below, or call and I'll help you choose.",
   heroSubShort: "From an hour of tutoring to a full school day, with homeschool support month to month.",

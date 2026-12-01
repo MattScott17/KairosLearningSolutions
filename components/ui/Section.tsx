@@ -16,7 +16,7 @@ const containers = {
 
 export function Section({ children, id, className = "", container = "page" }: SectionProps) {
   return (
-    <section id={id} className={`py-16 sm:py-24 ${className}`}>
+    <section id={id} className={`py-12 sm:py-24 ${className}`}>
       {container === "none" ? children : <div className={containers[container]}>{children}</div>}
     </section>
   );
@@ -33,7 +33,7 @@ export function SectionHeading({ title, intro, center = false, className = "" }:
   return (
     <Reveal className={`${center ? "mx-auto max-w-2xl text-center" : "max-w-2xl"} ${className}`}>
       <h2 className="text-3xl font-semibold sm:text-4xl">{title}</h2>
-      {intro && <p className="prose-kairos mt-4 text-lg">{intro}</p>}
+      {intro && <p className="prose-kairos mt-4 text-base sm:text-lg">{intro}</p>}
     </Reveal>
   );
 }

@@ -14,7 +14,7 @@ colors:
   forest-900: "#2c4306"
   forest-950: "#1a2804"
   cream: "#ffffff"
-  sand: "#f4f5f0"
+  sand: "#eef3e2"
   ink: "#1f2319"
   gold-400: "#e6b64c"
   gold-500: "#e0a23c"
@@ -146,7 +146,7 @@ A white page with one family of greens pulled from the logo and a single gold ac
 
 ### Neutral
 - **Page White** (`#ffffff`, cream): page and card surface, and text on dark green. The token is named cream but is pure white.
-- **Quiet Sand** (`#f4f5f0`, sand): the one light neutral, used to alternate page bands.
+- **Quiet Sand** (`#eef3e2`, sand): the one light neutral, used to alternate page bands.
 - **Pale Meadow** (`#f5f8ee`, forest-50): tinted hero and section backgrounds, usually at 60% opacity.
 - **Ink** (`#1f2319`, ink): body text, usually at 80% opacity for paragraphs.
 

@@ -24,7 +24,7 @@ const config: Config = {
           950: "#1a2804",
         },
         cream: "#ffffff", // page + card surface (kept as a token so text-cream still reads as white-on-green)
-        sand: "#f4f5f0", // the one light neutral used for alternating bands
+        sand: "#eef3e2", // the light green band that alternates with white
         ink: "#1f2319",
         gold: {
           400: "#e6b64c",

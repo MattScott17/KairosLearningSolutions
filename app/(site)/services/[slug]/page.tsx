@@ -73,10 +73,18 @@ export default async function ServiceDetailPage({ params }: { params: Promise<Pa
       <PageHero
         title={service.title}
         mark={service.title.split(" ").pop()}
-        intro={service.summary}
+        intro={
+          service.summaryShort ? (
+            <>
+              <span className="sm:hidden">{service.summaryShort}</span>
+              <span className="hidden sm:inline">{service.summary}</span>
+            </>
+          ) : (
+            service.summary
+          )
+        }
         photo={servicePhotos[slug] ?? photos.studentsLearning}
-        variant="card"
-        tone="cream"
+        variant="arch"
       >
         <div className="flex flex-col gap-3 sm:flex-row">
           <a href={site.phoneHref} className="btn-accent">
@@ -123,7 +131,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<Pa
         {steps.length >= 3 ? (
         <div className="max-w-3xl">
           <h2 className="text-3xl font-semibold sm:text-4xl">How it works</h2>
-          <p className="mt-4 text-lg leading-relaxed text-ink">{steps[0]}</p>
+          <p className="mt-4 text-base sm:text-lg leading-relaxed text-ink">{steps[0]}</p>
           <ol className="mt-6 space-y-5">
             {[
               `Call ${site.phone} or fill out the interest form.`,
@@ -133,14 +141,14 @@ export default async function ServiceDetailPage({ params }: { params: Promise<Pa
                 <span aria-hidden className="font-display text-4xl font-semibold leading-none text-forest-700">
                   {i + 1}
                 </span>
-                <span className="text-lg leading-relaxed text-ink">{detail}</span>
+                <span className="text-base sm:text-lg leading-relaxed text-ink">{detail}</span>
               </li>
             ))}
           </ol>
         </div>
         ) : (
           steps.map((note) => (
-            <p key={note} className="prose-kairos max-w-2xl text-lg">
+            <p key={note} className="prose-kairos max-w-2xl text-base sm:text-lg">
               {note}
             </p>
           ))
@@ -214,9 +222,9 @@ export default async function ServiceDetailPage({ params }: { params: Promise<Pa
               {registrationFees
                 .filter((fee) => slug === "homeschool-support" || fee.label.startsWith("Tutor"))
                 .map((fee) => (
-                <div key={fee.label} className="flex justify-between gap-4 text-sm">
+                <div key={fee.label} className="flex flex-col text-sm sm:flex-row sm:justify-between sm:gap-4">
                   <dt className="text-ink/75">{fee.label}</dt>
-                  <dd className="whitespace-nowrap text-right font-medium text-forest-800">{fee.value}</dd>
+                  <dd className="whitespace-nowrap font-medium text-forest-800 sm:text-right">{fee.value}</dd>
                 </div>
               ))}
             </dl>
@@ -233,13 +241,13 @@ export default async function ServiceDetailPage({ params }: { params: Promise<Pa
       </Section>
 
       {/* Other programs */}
-      <section className="bg-sand/50 py-12 sm:py-16">
+      <section className="bg-sand py-12 sm:py-16">
         <div className="container-page">
           <h2 className="text-2xl font-semibold sm:text-3xl">Other programs</h2>
           <ul className="mt-6 grid gap-x-10 sm:grid-cols-2">
             {otherPrograms.map((o) => (
               <li key={o.href} className="border-t border-forest-200">
-                <Link href={o.href} className="group flex items-baseline justify-between gap-4 py-4">
+                <Link href={o.href} className="group flex flex-col gap-0.5 py-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                   <span className="font-display text-xl font-semibold text-forest-900 group-hover:text-forest-700">
                     {o.name}
                   </span>

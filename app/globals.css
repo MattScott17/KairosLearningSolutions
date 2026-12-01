@@ -25,6 +25,15 @@
     }
   }
 
+  /* No single word stranded on its own line. */
+  p,
+  li,
+  dd,
+  blockquote,
+  figcaption {
+    text-wrap: pretty;
+  }
+
   ::selection {
     @apply bg-forest-500/25 text-forest-900;
   }
@@ -96,7 +105,7 @@
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-md px-5 py-3 text-sm font-semibold
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-5 py-3 text-center text-[1.0625rem] font-semibold sm:text-sm
       transition-all duration-200 focus-visible:outline-none focus-visible:ring-2
       focus-visible:ring-forest-500 focus-visible:ring-offset-2 focus-visible:ring-offset-cream
       disabled:cursor-not-allowed disabled:opacity-60;

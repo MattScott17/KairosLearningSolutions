@@ -45,7 +45,7 @@ export const pagePhotos = {
   about: { ...photos.staff, position: "50% 25%" } as Photo,
   apex: photos.threeDPrinting,
   earlyLearners: photos.smilingGirl,
-  summer: { ...photos.outdoors, position: "30% 70%" } as Photo,
+  summer: photos.homework,
   fallClasses: photos.worksheets,
 };
 
@@ -73,9 +73,9 @@ export type HeroVideo = { mp4: string; webm?: string };
 
 /** Photo shown beside each row of the programs-and-prices list, keyed by the row's link. */
 export const programPhotos: Record<string, Photo> = {
-  "/services/private-tutoring": photos.readingTogether,
+  "/services/private-tutoring": { ...photos.readingTogether, position: "50% 30%" },
   "/services/homeschool-support": photos.studentsLearning,
   "/early-learners": photos.playDough,
-  "/apex": photos.threeDPrinting,
+  "/apex": { ...photos.threeDPrinting, position: "50% 39%" },
   "/fall-classes": photos.worksheets,
 };

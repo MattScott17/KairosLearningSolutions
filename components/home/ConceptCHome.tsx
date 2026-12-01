@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Phone } from "lucide-react";
@@ -41,6 +42,7 @@ const paths: Path[] = [
     needShort: "extra help",
     program: tutoring.title,
     summary: tutoring.summary,
+    summaryShort: tutoring.summaryShort,
     facts: [
       tutoring.highlights[0],
       tutoring.highlights[1],
@@ -56,6 +58,7 @@ const paths: Path[] = [
     needShort: "homeschool help",
     program: homeschool.title,
     summary: homeschool.summary,
+    summaryShort: homeschool.summaryShort,
     facts: [
       homeschool.highlights[0],
       homeschool.highlights[1],
@@ -71,6 +74,7 @@ const paths: Path[] = [
     needShort: "early learning (TK–2nd)",
     program: earlyLearners.name,
     summary: earlyLearners.intro,
+    summaryShort: earlyLearners.introShort,
     facts: [
       { label: "Grades", value: earlyLearners.ageRange },
       { label: "Days", value: "Tue to Thu" },
@@ -86,6 +90,7 @@ const paths: Path[] = [
     needShort: "full-time school",
     program: "APEX",
     summary: apex.intro,
+    summaryShort: apex.introShort,
     facts: [
       { label: "Grades", value: apex.gradeRange },
       { label: "First step", value: "Free call and tour" },
@@ -125,20 +130,26 @@ export function ConceptCHome() {
         <div className="container-page grid items-center gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
           <div className="text-center lg:text-left">
             <h1 className="mx-auto max-w-2xl text-4xl font-semibold leading-[1.1] sm:text-5xl lg:mx-0 lg:text-[3.25rem]">
-              {headlineLead}
+              {headlineLead.split("KAIROS").map((part, i) => (
+                <Fragment key={i}>
+                  {/* The name is set like the logo wordmark: Verdana, in the logo green. */}
+                  {i > 0 && <span className="font-[Verdana,'DejaVu_Sans',Geneva,sans-serif] text-[0.92em] font-normal text-forest-700">KAIROS</span>}
+                  {part}
+                </Fragment>
+              ))}
               <span className="relative inline-block whitespace-nowrap">
                 {headlineMark}
                 <HandUnderline className="absolute -bottom-2 left-0 h-3 w-full text-gold-500 sm:-bottom-3 sm:h-4" />
               </span>
               {headlineTail}
             </h1>
-            <p className="prose-kairos mx-auto mt-6 max-w-sm text-lg lg:hidden">
+            <p className="prose-kairos mx-auto mt-6 max-w-sm text-base sm:text-lg lg:hidden">
               {conceptC.heroSubShort ?? conceptC.heroSub}
             </p>
             <p className="prose-kairos mt-8 hidden max-w-xl text-lg lg:block">{conceptC.heroSub}</p>
 
             <div className="mt-6 flex flex-col items-center gap-1 lg:hidden">
-              <a href={site.phoneHref} className="btn-primary">
+              <a href={site.phoneHref} className="btn-primary w-full sm:w-auto">
                 <Phone className="h-4 w-4" />
                 Call {site.phone}
               </a>
@@ -163,7 +174,7 @@ export function ConceptCHome() {
             </p>
           </div>
 
-          <div className="relative mx-auto w-full max-w-[13rem] sm:max-w-sm lg:max-w-none">
+          <div className="relative mx-auto w-full max-w-[17rem] sm:max-w-sm lg:max-w-none">
             <NameRing>
               <div className="arch relative aspect-[4/5] overflow-hidden">
                 <Image
@@ -171,7 +182,7 @@ export function ConceptCHome() {
                   alt={heroPhotos.main.alt}
                   fill
                   priority
-                  sizes="(max-width: 640px) 13rem, (max-width: 1024px) 24rem, 40vw"
+                  sizes="(max-width: 640px) 17rem, (max-width: 1024px) 24rem, 40vw"
                   className="object-cover"
                 />
               </div>
@@ -182,9 +193,9 @@ export function ConceptCHome() {
 
         {/* Quick facts, then a hand-drawn nudge down to the chooser */}
         <div className="container-page mt-8 sm:mt-12">
-          <ul className="grid grid-cols-2 justify-items-center gap-x-4 gap-y-2 border-y border-forest-100 py-4 text-center text-sm text-ink/75 lg:flex lg:flex-wrap lg:items-center lg:justify-center lg:gap-0">
+          <ul className="grid grid-cols-[repeat(3,auto)] justify-between gap-x-2 gap-y-2 border-y border-forest-100 py-4 text-center text-sm text-ink/75 lg:flex lg:flex-wrap lg:items-center lg:justify-center lg:gap-0">
             {quickFacts.map((fact, i) => (
-              <li key={fact.full} className={`items-center justify-center ${fact.wide ? "col-span-2 lg:col-span-1" : ""} ${fact.short ? "flex" : "hidden lg:flex"}`}>
+              <li key={fact.full} className={`items-center justify-center ${fact.wide ? "order-last col-span-3 lg:order-none lg:col-span-1" : ""} ${fact.short ? "flex" : "hidden lg:flex"}`}>
                 {i > 0 && (
                   <span aria-hidden="true" className="mx-5 hidden h-1 w-1 rounded-full bg-gold-500 lg:inline-block" />
                 )}
@@ -203,7 +214,10 @@ export function ConceptCHome() {
       {/* The path-finder: the core mechanic of this concept */}
       <Section id="programs" className="!pt-4 sm:!pt-6">
         <PathFinder paths={paths} />
-        <figure className="mx-auto mt-12 max-w-3xl text-center">
+      </Section>
+
+      <Section className="bg-sand !py-12 sm:!py-16">
+        <figure className="mx-auto max-w-3xl text-center">
           <blockquote className="font-display text-2xl italic leading-relaxed text-forest-800 sm:text-3xl">
             &ldquo;{featuredReview.pull}&rdquo;
           </blockquote>
@@ -211,7 +225,7 @@ export function ConceptCHome() {
             {featuredReview.author} · {featuredReview.role}
           </figcaption>
         </figure>
-        <div className="mt-10 flex flex-col items-center justify-between gap-4 rounded-lg border border-forest-200 bg-sand/50 px-6 py-6 text-center sm:flex-row sm:text-left">
+        <div className="mt-10 flex flex-col items-center justify-between gap-4 rounded-lg bg-cream px-6 py-6 text-center sm:flex-row sm:text-left">
           <p className="font-display text-xl font-semibold text-forest-900 sm:text-2xl">
             Looking for weekly classes in writing, speaking, art and reading?
           </p>
@@ -229,7 +243,7 @@ export function ConceptCHome() {
       <HowWeTeach />
 
       {/* Who teaches */}
-      <Section className="bg-sand/50">
+      <Section className="bg-sand">
         <div>
           <SectionHeading
             title="Who will be teaching your child"
@@ -263,7 +277,7 @@ export function ConceptCHome() {
           />
           <div>
             <h2 className="text-3xl font-semibold text-cream sm:text-4xl">How APEX works</h2>
-            <p className="mt-4 text-lg text-cream/85">{apex.model}</p>
+            <p className="mt-4 text-base sm:text-lg text-cream/85">{apex.model}</p>
             <dl className="mt-6 divide-y divide-cream/15 border-y border-cream/15">
               {apex.comparison.map((row) => (
                 <div key={row.traditional} className="grid gap-1 py-3 sm:grid-cols-2 sm:gap-6">
@@ -282,6 +296,8 @@ export function ConceptCHome() {
       </section>
 
       <CTASection
+        tone="light"
+        photo={photos.candles}
         title="Not sure which program fits?"
         intro="Tell us about your student and we'll tell you where we'd start."
       />
