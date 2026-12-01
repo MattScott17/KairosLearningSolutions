@@ -16,7 +16,7 @@ export function Faq({ items, title = "Common questions" }: { items: FaqItem[]; t
               {item.question}
               <ChevronDown className="h-5 w-5 shrink-0 text-forest-600 transition-transform group-open:rotate-180" aria-hidden />
             </summary>
-            <p className="prose-kairos mt-3 text-lg">{item.answer}</p>
+            <p className="prose-kairos mt-3 text-base sm:text-lg">{item.answer}</p>
           </details>
         ))}
       </div>

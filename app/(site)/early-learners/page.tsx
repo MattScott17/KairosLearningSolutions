@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { Reveal } from "@/components/ui/Reveal";
 import { pageMetadata, breadcrumbJsonLd, serviceJsonLd } from "@/lib/seo";
 import { JsonLd } from "@/components/JsonLd";
 import { Faq } from "@/components/Faq";
+import { HandArrow } from "@/components/concepts/HandDrawn";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Phone } from "lucide-react";
+import { ArrowRight, Check, Clock, Phone } from "lucide-react";
 import { PageHero } from "@/components/ui/PageHero";
 import { Section } from "@/components/ui/Section";
 import { CTASection } from "@/components/CTASection";
@@ -20,6 +20,8 @@ export const metadata: Metadata = pageMetadata({
   path: "/early-learners",
   image: pagePhotos.earlyLearners,
 });
+
+const groupPhotos = [photos.blockPlay, photos.circleTime, photos.craftProject];
 
 export default function EarlyLearnersPage() {
   return (
@@ -39,7 +41,6 @@ export default function EarlyLearnersPage() {
         mark={earlyLearners.ageRange}
         intro={earlyLearners.intro}
         photo={pagePhotos.earlyLearners}
-        tone="sand"
       >
         <div className="flex flex-col gap-3 sm:flex-row">
           <a href={site.phoneHref} className="btn-accent">
@@ -52,37 +53,71 @@ export default function EarlyLearnersPage() {
           </Link>
         </div>
         <p className="mt-4 text-lg font-semibold text-forest-900">
-          {earlyLearners.pricing[0].value.replace(" / ", " a ")}, {earlyLearners.schedule[0].value}.
+          {earlyLearners.pricing[0].value.replace(" / ", " a ")}, {earlyLearners.schedule[0].value.replace(/ (AM|PM)/g, "\u00a0$1")}.
         </p>
       </PageHero>
 
-      {/* The three groups, then schedule and prices in one flow */}
+      {/* The three groups as a path: on phones the photo swaps sides and an arrow leads to the next */}
       <Section>
         <h2 className="text-3xl font-semibold sm:text-4xl">Three groups, by skill</h2>
-        <dl className="mt-8 grid gap-x-10 gap-y-6 border-t border-forest-200 pt-6 md:grid-cols-3">
-          {earlyLearners.groups.map((group) => (
-            <div key={group.name}>
-              <dt className="font-display text-xl font-semibold text-forest-900">{group.name}</dt>
-              <dd className="mt-1 text-base leading-relaxed text-ink">{group.body}</dd>
-            </div>
-          ))}
-        </dl>
+        <ol className="mt-8 md:grid md:grid-cols-3 md:gap-8">
+          {earlyLearners.groups.map((group, i) => {
+            const photo = groupPhotos[i % groupPhotos.length];
+            const flip = i % 2 === 1;
+            return (
+              <li key={group.name}>
+                <div className={`flex items-center gap-5 md:flex-col md:items-start ${flip ? "flex-row-reverse" : ""}`}>
+                  <div className="arch relative aspect-[4/5] w-32 shrink-0 overflow-hidden border-4 border-cream ring-1 ring-forest-300 md:w-full">
+                    <Image
+                      src={photo.src}
+                      alt={photo.alt}
+                      fill
+                      sizes="(max-width: 768px) 8rem, 33vw"
+                      className="object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-display text-2xl font-semibold text-forest-900">{group.name}</h3>
+                    <ul className="mt-2 space-y-2 md:hidden">
+                      {group.points.map((point) => (
+                        <li key={point} className="flex gap-2 text-base leading-snug text-ink">
+                          <Check aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-forest-600" />
+                          {point}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 hidden text-base leading-relaxed text-ink md:block">{group.body}</p>
+                  </div>
+                </div>
+                {i < earlyLearners.groups.length - 1 && (
+                  <HandArrow
+                    className={`mx-auto my-2 h-14 w-11 text-gold-500 md:hidden ${flip ? "-scale-x-100" : ""}`}
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </Section>
 
-        <h2 className="mt-14 text-3xl font-semibold sm:text-4xl">Schedule and prices</h2>
-        <dl className="mt-6 border-t border-forest-200">
+      <Section className="bg-sand">
+        <h2 className="text-3xl font-semibold sm:text-4xl">Schedule and prices</h2>
+        <ul className="mt-8 grid gap-5 md:grid-cols-2">
           {earlyLearners.schedule.map((s) => (
-            <div
-              key={s.label}
-              className="grid gap-1 border-b border-forest-100 py-4 sm:grid-cols-[1fr_auto_auto] sm:gap-8"
-            >
-              <dt className="font-semibold text-forest-900">{s.label}</dt>
-              <dd className="text-ink">{s.value}</dd>
-              <dd className="font-semibold text-forest-800 sm:text-right">
+            <li key={s.label} className="flex flex-col overflow-hidden rounded-lg border border-forest-200 bg-cream">
+              <div className="flex-1 p-5">
+                <h3 className="font-display text-xl font-semibold text-forest-900">{s.label}</h3>
+                <p className="mt-3 flex items-center gap-3 text-base text-ink">
+                  <Clock aria-hidden="true" className="h-5 w-5 shrink-0 text-forest-600" />
+                  {s.value.replace("Tuesday to Thursday, 9:00 AM to 12:00 PM", "Tue to Thu, 9 AM to noon")}
+                </p>
+              </div>
+              <p className="bg-forest-900 px-5 py-3 font-display text-2xl font-semibold text-cream">
                 {earlyLearners.pricing.find((p) => p.label === s.label)?.value.replace(" / ", " a ")}
-              </dd>
-            </div>
+              </p>
+            </li>
           ))}
-        </dl>
+        </ul>
       </Section>
 
       <Faq items={faqs.earlyLearners} />
@@ -90,6 +125,7 @@ export default function EarlyLearnersPage() {
         title="Come see the space"
         intro="Call or fill out the interest form. You can see the space, meet the teachers, and ask which group your child would start in."
         primaryHref="/contact"
+        photo={photos.handprints}
       />
     </>
   );

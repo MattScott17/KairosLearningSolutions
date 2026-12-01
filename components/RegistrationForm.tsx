@@ -375,7 +375,7 @@ export function RegistrationForm({
       >
         <CheckCircle2 className="h-10 w-10 text-forest-600" aria-hidden="true" />
         <h2 className="mt-4 text-3xl font-semibold">We got your registration. Thank you!</h2>
-        <p className="prose-kairos mt-3 max-w-xl text-lg">
+        <p className="prose-kairos mt-3 max-w-xl text-base sm:text-lg">
           No one loves forms, so thank you for filling this one out. We&apos;ll be in touch at {submitted.parent.email} or {submitted.parent.phone} to confirm
           your spot and the registration fee
           {confirmationTimeframe ? `, usually within ${confirmationTimeframe}` : ""}.

@@ -27,11 +27,13 @@ type PageHeroProps = {
   tone?: HeroTone;
   /** Sits where the photo would, e.g. a sign-up card. */
   aside?: ReactNode;
+  /** For pages whose content right below is already full of photos. */
+  hidePhotoOnPhone?: boolean;
   children?: ReactNode;
 };
 
 const tones: Record<HeroTone, string> = {
-  green: "bg-forest-50/60",
+  green: "bg-sand",
   sand: "bg-sand",
   cream: "bg-cream border-b border-forest-100",
   // Medium forest green with white text, for pages that want a stronger band.
@@ -55,15 +57,15 @@ function Title({ title, mark }: { title: string; mark?: string }) {
 
 function ArchPhoto({ photo }: { photo: Photo }) {
   return (
-    <div className="hero-pop relative mx-auto w-full max-w-[19rem] sm:max-w-sm lg:max-w-none">
+    <div className="hero-pop relative mx-auto w-full max-w-[21.875rem] sm:max-w-sm lg:max-w-none">
       <div>
-        <div className="arch relative aspect-[4/5] overflow-hidden">
+        <div className="arch relative aspect-[4/5] overflow-hidden border-8 border-cream ring-1 ring-forest-300">
           <Image
             src={photo.src}
             alt={photo.alt}
             fill
             priority
-            sizes="(max-width: 1024px) 20rem, 40vw"
+            sizes="(max-width: 1024px) 22rem, 40vw"
             className="object-cover"
             style={{ objectPosition: photo.position }}
           />
@@ -102,6 +104,7 @@ export function PageHero({
   variant,
   tone = "green",
   aside,
+  hidePhotoOnPhone = false,
   children,
 }: PageHeroProps) {
   const v: HeroVariant = variant ?? (photo ? "arch" : "plain");
@@ -124,7 +127,7 @@ export function PageHero({
       {intro && (
         <p
           style={{ "--hero-delay": "0.12s" } as CSSProperties}
-          className={`hero-rise mt-7 text-lg ${centered ? "mx-auto max-w-2xl" : "max-w-xl"} ${
+          className={`hero-rise mt-5 text-base sm:mt-7 sm:text-lg ${centered ? "mx-auto max-w-2xl" : "max-w-xl"} ${
             onDark ? "leading-relaxed text-cream/85" : "prose-kairos"
           }`}
         >
@@ -134,7 +137,7 @@ export function PageHero({
       {children && (
         <div
           style={{ "--hero-delay": "0.24s" } as CSSProperties}
-          className={`hero-rise mt-8 ${centered ? "flex justify-center" : ""} ${onDark ? darkButtons : ""}`}
+          className={`hero-rise mt-6 sm:mt-8 ${centered ? "flex justify-center" : ""} ${onDark ? darkButtons : ""}`}
         >
           {children}
         </div>
@@ -166,7 +169,7 @@ export function PageHero({
         ) : (
           <>
             {text}
-            {side}
+            {hidePhotoOnPhone ? <div className="hidden lg:block">{side}</div> : side}
           </>
         )}
       </div>
@@ -186,7 +189,7 @@ export function PageHero({
     <section
       className={`overflow-hidden ${
         dark ? "bg-forest-900" : tones[tone]
-      } pb-14 pt-28 sm:pb-20 sm:pt-36`}
+      } pb-10 pt-24 sm:pb-20 sm:pt-36`}
     >
       {body}
     </section>

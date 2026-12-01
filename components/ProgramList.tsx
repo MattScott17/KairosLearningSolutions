@@ -1,80 +1,68 @@
-"use client";
-
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Clock, Users } from "lucide-react";
 import { getProgramList } from "@/lib/content";
 import { programPhotos } from "@/lib/photos";
 
 const rows = getProgramList();
 
-/**
- * Every program on one list: who it's for, when it runs, what it costs.
- * On desktop a photo column beside the list swaps to whichever program is hovered
- * or focused; on phones each row carries a small photo instead.
- */
+/** Every program on one list, each with its own photo: who it's for, when it runs, what it costs. */
 export function ProgramList() {
-  const reduce = useReducedMotion();
-  const [active, setActive] = useState<string>(rows[0].href);
-  const photo = programPhotos[active];
-
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_19rem]">
-      <div className="border-t border-forest-200">
-        <ul>
-          {rows.map((row) => {
-            const thumb = programPhotos[row.href];
-            return (
-              <li key={row.name} className="border-b border-forest-100">
-                <Link
-                  href={row.href}
-                  onMouseEnter={() => setActive(row.href)}
-                  onFocus={() => setActive(row.href)}
-                  className="group flex gap-4 py-7 transition-colors hover:bg-forest-50/70 sm:gap-6 md:px-3"
-                >
-                  {thumb && (
-                    <span className="relative h-20 w-20 shrink-0 overflow-hidden rounded-md md:hidden">
-                      <Image src={thumb.src} alt="" fill sizes="80px" className="object-cover" />
-                    </span>
-                  )}
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-                      <span className="font-display text-2xl font-semibold text-forest-900 transition-colors group-hover:text-forest-700">
-                        {row.name}
-                      </span>
-                      <span className="text-base font-semibold text-forest-800">{row.price}</span>
-                    </span>
-                    <span className="mt-2 block text-base text-ink/85">{row.blurb}</span>
+    <ul className="space-y-5 sm:space-y-6">
+      {rows.map((row) => {
+        const photo = programPhotos[row.href];
+        return (
+          <li key={row.name}>
+            <Link
+              href={row.href}
+              className="group grid overflow-hidden rounded-lg border border-forest-200 bg-cream transition-colors hover:border-forest-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-500 focus-visible:ring-offset-2 md:grid-cols-[18rem_1fr]"
+            >
+              {photo && (
+                <span className="relative block aspect-[8/3] md:aspect-auto md:min-h-48">
+                  <Image
+                    src={photo.src}
+                    alt=""
+                    fill
+                    sizes="(max-width: 768px) 100vw, 18rem"
+                    className="object-cover"
+                    style={{ objectPosition: photo.position }}
+                  />
+                </span>
+              )}
+              <span className="flex min-w-0 flex-col">
+                <span className="flex flex-1 flex-col justify-center p-5 sm:px-7">
+                  <span className="font-display text-2xl font-semibold text-forest-900 sm:text-3xl">{row.name}</span>
+                  {/* Phones get two facts to scan; wider screens get the sentence. */}
+                  <span className="mt-3 flex flex-col gap-2 sm:hidden">
+                    {row.facts.map((fact, i) => {
+                      const Icon = i === 0 ? Users : Clock;
+                      return (
+                        <span key={fact} className="flex items-center gap-3 text-base text-ink">
+                          <Icon aria-hidden="true" className="h-5 w-5 shrink-0 text-forest-600" />
+                          {fact}
+                        </span>
+                      );
+                    })}
                   </span>
-                  <ArrowRight className="mt-2 hidden h-5 w-5 shrink-0 text-forest-700 transition-transform group-hover:translate-x-1 md:block" />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-
-      {/* Photo column (desktop): follows whichever program is hovered or focused */}
-      <div aria-hidden className="hidden lg:block">
-        <div className="sticky top-28 aspect-[3/4] overflow-hidden rounded-lg">
-          <AnimatePresence initial={false}>
-            {photo && (
-              <motion.div
-                key={photo.src}
-                className="absolute inset-0"
-                initial={{ opacity: 0, scale: reduce ? 1 : 1.04 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: reduce ? 0 : 0.35 }}
-              >
-                <Image src={photo.src} alt="" fill sizes="304px" className="object-cover" />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </div>
-    </div>
+                  <span className="mt-2 hidden text-base text-ink/85 sm:block">{row.blurb}</span>
+                </span>
+                {/* Price bar */}
+                <span className="flex items-center justify-between gap-3 bg-forest-900 px-5 py-3 sm:px-7">
+                  <span className="font-display text-xl font-semibold text-cream">{row.price}</span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-gold-500 px-3 py-2 text-sm font-semibold text-ink">
+                    Details
+                    <ArrowRight
+                      aria-hidden="true"
+                      className="h-4 w-4 transition-transform group-hover:translate-x-1"
+                    />
+                  </span>
+                </span>
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

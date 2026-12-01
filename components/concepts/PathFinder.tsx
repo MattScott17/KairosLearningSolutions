@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { TabBar } from "@/components/aceternity/TabBar";
+import { HandUnderline } from "@/components/concepts/HandDrawn";
 import type { Photo } from "@/lib/photos";
 
 export type Path = {
@@ -16,6 +17,7 @@ export type Path = {
   needShort?: string;
   program: string;
   summary: string;
+  summaryShort?: string;
   facts: { label: string; value: string }[];
   href: string;
   cta: string;
@@ -54,10 +56,14 @@ export function PathFinder({ paths }: { paths: Path[] }) {
 
   return (
     <div>
-      <p className="text-center font-display text-2xl font-semibold text-forest-900 sm:text-3xl">
-        My student needs…
+      <p className="text-center font-display text-[2rem] font-semibold leading-tight text-forest-900 sm:text-4xl">
+        My student{" "}
+        <span className="relative inline-block">
+          needs…
+          <HandUnderline className="absolute -bottom-3 left-0 h-3.5 w-full text-gold-500" />
+        </span>
       </p>
-      <p className="mx-auto mt-2 max-w-xl text-center text-base text-ink/75">
+      <p className="mx-auto mt-5 hidden max-w-xl text-center text-base text-ink/75 sm:block">
         Four ways to learn here: private tutoring, homeschool support, Early Learners (TK to 2nd grade) and APEX,
         our full-time school.
       </p>
@@ -96,7 +102,10 @@ export function PathFinder({ paths }: { paths: Path[] }) {
             </div>
             <div className="md:pr-4">
               <h2 className="text-3xl font-semibold">{path.program}</h2>
-              <p className="prose-kairos mt-3">{path.summary}</p>
+              <p className="prose-kairos mt-3">
+                <span className={path.summaryShort ? "sm:hidden" : "hidden"}>{path.summaryShort}</span>
+                <span className={path.summaryShort ? "hidden sm:inline" : ""}>{path.summary}</span>
+              </p>
               <dl className="mt-6 grid gap-3 border-t border-forest-300/70 pt-5 sm:grid-cols-3 sm:gap-4">
                 {path.facts.map((f) => (
                   <div key={f.label} className="flex items-baseline justify-between gap-4 sm:block">

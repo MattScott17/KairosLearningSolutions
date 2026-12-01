@@ -6,6 +6,7 @@ import { Section } from "@/components/ui/Section";
 import { ProgramList } from "@/components/ProgramList";
 import { CTASection } from "@/components/CTASection";
 import { site } from "@/lib/site";
+import { photos } from "@/lib/photos";
 import Link from "next/link";
 import { Phone } from "lucide-react";
 
@@ -23,7 +24,8 @@ export default function ServicesPage() {
       <PageHero
         title="Programs and prices"
         mark="prices"
-        variant="centered"
+        photo={photos.teacherGirl}
+        hidePhotoOnPhone
         intro="Who each program is for and what it costs. Not sure which fits? Call us or fill out the interest form."
       >
         <div className="flex flex-col gap-3 sm:flex-row">

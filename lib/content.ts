@@ -21,6 +21,8 @@ export type Service = {
   short: string;
   icon: LucideIcon;
   summary: string;
+  /** Phone-sized version of `summary`. */
+  summaryShort?: string;
   details: string[];
   highlights: { label: string; value: string }[];
   cta: string;
@@ -34,6 +36,7 @@ export const services: Service[] = [
     icon: BookOpen,
     summary:
       "Our tutors work one-on-one with students of every age, from early reading to AP science. Call or fill out the interest form and we will match your student with the right tutor.",
+    summaryShort: "Our tutors work one-on-one with students of every age, from early reading to AP science.",
     details: [
       "Subjects include early literacy, math, writing, world languages, test prep and AP coursework.",
       "We match each student with a tutor by subject, learning style and personality.",
@@ -53,6 +56,7 @@ export const services: Service[] = [
     icon: Home,
     summary:
       "Four levels, from a place to work with occasional help to a custom program planned and taught by our teachers. Month to month.",
+    summaryShort: "Four levels, from occasional help to a custom program. Month to month.",
     details: [
       "Level A: a place to work alongside other students, with occasional instruction or tutoring.",
       "Level B: we assess your student, plan the work and teach it at Kairos, with time and space to finish assignments.",
@@ -235,22 +239,26 @@ export const values = [
     icon: Users,
     title: "Individual attention",
     body: "Lessons are planned around each student, one-on-one or in small groups.",
+    bodyShort: "One-on-one or in small groups.",
   },
   {
     icon: GraduationCap,
     title: "Experienced teachers",
     body: "Many of our teachers spent 15 to 38 years in classrooms before joining Kairos.",
+    bodyShort: "Many of our teachers spent 15 to 38 years in classrooms.",
   },
   {
     icon: HeartHandshake,
     title: "Mentoring",
     body: "We combine tutoring, group lessons and mentoring to build skills and confidence.",
+    bodyShort: "To build skills and confidence.",
   },
 ];
 
 export const apex = {
   name: "APEX",
   tagline: "Full-time school for grades 3 to 9",
+  introShort: "APEX is our full-time program, run in small groups as an alternative to traditional school.",
   intro:
     "APEX is our full-time program for grades 3 to 9, run in small groups as an alternative to traditional school. Students do personalized, mastery-based academics first, then spend the rest of the day on projects and life skills.",
   gradeRange: "Grades 3 to 9",
@@ -730,20 +738,27 @@ export const earlyLearners = {
   name: "Early Learners",
   tagline: "Grouped by skill instead of grade, so each child can move ahead or take more time",
   ageRange: "TK to 2nd grade",
+  introShort: "We group children by skill instead of age or grade.",
   intro:
     "A half-day program for TK through 2nd grade, Tuesday to Thursday mornings. We group children by skill instead of age or grade, so a child who is ready can move ahead and a child who needs more time gets it.",
   groups: [
     {
       name: "Explorers",
       body: "Children just starting on foundational skills. Lots of hands-on play, at a comfortable pace.",
+      /** Phone version of `body`. */
+      points: ["Just starting on foundational skills", "Lots of hands-on play"],
     },
     {
       name: "Navigators",
       body: "Children getting more confident and independent with core skills, moving on as they master each one.",
+      /** Phone version of `body`. */
+      points: ["Getting more confident and independent", "Moving on as they master each one"],
     },
     {
       name: "Discoverers",
       body: "Children ready for more challenge and more independence, moving as fast as they are ready to go.",
+      /** Phone version of `body`. */
+      points: ["Ready for more challenge and independence", "Moving as fast as they are ready"],
     },
   ],
   schedule: [
@@ -765,6 +780,8 @@ export type ProgramRow = {
   when: string;
   price: string;
   blurb: string;
+  /** Phone cards: who it's for, then when or how. Each fits one line. */
+  facts: [string, string];
 };
 
 
@@ -778,6 +795,7 @@ export function getProgramList(): ProgramRow[] {
       when: "Weekly or as needed, in person or online",
       price: "$70 to $120 an hour",
       blurb: "One-on-one, from early reading to AP science. In person or online.",
+      facts: ["Any age, any subject", "Weekly or as needed"],
     },
     {
       name: homeschool.title,
@@ -786,6 +804,7 @@ export function getProgramList(): ProgramRow[] {
       when: `Month to month, ${homeschoolPricing.hoursPerMonth[0]} to ${homeschoolPricing.hoursPerMonth[homeschoolPricing.hoursPerMonth.length - 1]} hours`,
       price: `From $${homeschoolPricing.levels.A[0]} a month`,
       blurb: "A place to work with help when you need it, up to a custom program. Month to month.",
+      facts: ["For homeschool families", "Month to month"],
     },
     {
       name: earlyLearners.name,
@@ -794,6 +813,7 @@ export function getProgramList(): ProgramRow[] {
       when: "Tuesday to Thursday, 9 AM to noon",
       price: earlyLearners.pricing[0].value.replace(" / ", " a "),
       blurb: "Half-day for TK to 2nd grade, Tuesday to Thursday, 9 AM to noon.",
+      facts: ["TK to 2nd grade", "Tue to Thu, 9 AM to noon"],
     },
     {
       name: "APEX",
@@ -802,6 +822,7 @@ export function getProgramList(): ProgramRow[] {
       when: `Full school day, ${apex.tuition.term.toLowerCase()}`,
       price: "Call for a tour",
       blurb: "Full-time school for grades 3 to 9, in small groups.",
+      facts: ["Grades 3 to 9", "Mon to Thu, 9 AM to 2 PM"],
     },
     {
       name: "Enrichment classes",
@@ -810,6 +831,7 @@ export function getProgramList(): ProgramRow[] {
       when: "Weekly: writing, speaking, art and reading",
       price: "From $160 a month",
       blurb: "Weekly enrichment classes in writing, speaking, art and reading for grades K to 7.",
+      facts: ["Grades K to 7", "Mondays and Wednesdays"],
     },
   ];
 }
