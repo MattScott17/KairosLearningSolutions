@@ -13,17 +13,30 @@ import { Section } from "@/components/ui/Section";
 import { CTASection } from "@/components/CTASection";
 import { FallClassCallback } from "@/components/FallClassCallback";
 import { pagePhotos } from "@/lib/photos";
-import { site } from "@/lib/site";
+import { site, fallClassesAreOver } from "@/lib/site";
 import { fallClasses, getTestimonials, registrationFees, type FallClass } from "@/lib/content";
 import { registrationOptions } from "@/lib/registration";
 
-export const metadata: Metadata = pageMetadata({
-  title: "Fall 2026 Classes, Grades K to 7",
-  description:
-    "Fall 2026 classes for grades K to 7 at Kairos in Salinas, CA: writing labs, a speaking lab, art, nature journaling and a K to 2 learning lab. From $160 a month. Call (831) 500-2520 to save a spot.",
-  path: "/fall-classes",
-  image: pagePhotos.fallClasses,
-});
+// Re-check hourly so the page switches to "spring is on the way" by itself when fall ends.
+export const revalidate = 3600;
+
+export function generateMetadata(): Metadata {
+  return fallClassesAreOver()
+    ? pageMetadata({
+        title: "Spring 2027 Classes, Grades K to 7",
+        description:
+          "Spring 2027 enrichment classes for grades K to 7 at Kairos in Salinas, CA are on the way. Leave your number and we'll call you when the schedule is ready, or call (831) 500-2520.",
+        path: "/fall-classes",
+        image: pagePhotos.fallClasses,
+      })
+    : pageMetadata({
+        title: "Fall 2026 Classes, Grades K to 7",
+        description:
+          "Fall 2026 classes for grades K to 7 at Kairos in Salinas, CA: writing labs, a speaking lab, art, nature journaling and a K to 2 learning lab. From $160 a month. Call (831) 500-2520 to save a spot.",
+        path: "/fall-classes",
+        image: pagePhotos.fallClasses,
+      });
+}
 
 const classFee = registrationFees.find((f) => f.label.includes("enrichment"))?.value.replace(" / ", " a ");
 const endDate = site.fallClassesDateRange.split(" – ")[1];
@@ -87,7 +100,66 @@ function ClassCard({ c }: { c: FallClass }) {
   );
 }
 
+/** Shown between seasons, once fall is over and before the spring schedule is in. */
+function SpringComingSoon() {
+  return (
+    <>
+      <JsonLd data={breadcrumbJsonLd([{ name: "Classes", path: "/fall-classes" }])} />
+      <PageHero
+        title="Spring classes are on the way"
+        mark="on the way"
+        intro={`Our fall classes wrapped up on ${endDate}. I'm putting the spring schedule together now. Leave your name and number and we'll call you as soon as it's ready, before it goes up here.`}
+        tone="forest"
+        aside={
+          <FallClassCallback
+            classTitles={[]}
+            program="Spring Classes"
+            intro="We'll call you when the spring schedule is ready."
+          />
+        }
+      >
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <a href={site.phoneHref} className="btn-accent px-6 py-4 text-base">
+            <Phone className="h-5 w-5" />
+            Call {site.phone}
+          </a>
+        </div>
+      </PageHero>
+
+      <Section>
+        <div className="max-w-2xl">
+          <h2 className="text-3xl font-semibold sm:text-4xl">What ran this fall</h2>
+          <p className="prose-kairos mt-4 text-base sm:text-lg">
+            To give you an idea of what spring may look like, these were our fall classes. Each met once a
+            week in a small group.
+          </p>
+        </div>
+        <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {fallClasses.map((c) => (
+            <li key={c.slug} className="rounded-lg border border-forest-100 bg-cream px-5 py-4">
+              <p className="font-semibold text-ink">{c.title}</p>
+              <p className="mt-1 text-sm text-ink/70">{c.grades}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-12 text-ink/70">
+          Need something before spring? Our{" "}
+          <Link href="/services/private-tutoring" className="link-underline">
+            tutoring
+          </Link>{" "}
+          runs all year, and{" "}
+          <Link href="/apex" className="link-underline">
+            APEX
+          </Link>{" "}
+          is our full-time program.
+        </p>
+      </Section>
+    </>
+  );
+}
+
 export default function FallClassesPage() {
+  if (fallClassesAreOver()) return <SpringComingSoon />;
   return (
     <>
       <JsonLd data={breadcrumbJsonLd([{ name: "Fall Classes", path: "/fall-classes" }])} />
