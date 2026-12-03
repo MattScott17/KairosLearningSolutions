@@ -41,8 +41,6 @@ export const site = {
     instagram: "https://instagram.com/kairoslearningsolutions",
     facebook: "https://facebook.com/KairosLearningSolutions",
   },
-  // Hosted on this site (was a Wix file link, which stops working once the domain leaves Wix).
-  schoolCalendarUrl: "/files/kairos-2026-2027-school-calendar.pdf",
   fallClassesDateRange: "August 5 – December 18, 2026",
   // Midnight Pacific after the last fall class. From then on /fall-classes shows a
   // "spring classes are on the way" interest form instead of the fall schedule.

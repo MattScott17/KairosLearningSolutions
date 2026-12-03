@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { Section, SectionHeading } from "@/components/ui/Section";
 import { JsonLd } from "@/components/JsonLd";
@@ -17,6 +18,11 @@ export function Faq({ items, title = "Common questions" }: { items: FaqItem[]; t
               <ChevronDown className="h-5 w-5 shrink-0 text-forest-600 transition-transform group-open:rotate-180" aria-hidden />
             </summary>
             <p className="prose-kairos mt-3 text-base sm:text-lg">{item.answer}</p>
+            {item.link && (
+              <Link href={item.link.href} className="link-underline mt-2 inline-block py-2 text-base">
+                {item.link.label}
+              </Link>
+            )}
           </details>
         ))}
       </div>

@@ -304,11 +304,11 @@ export default function FallClassesPage() {
               <div className="border-b border-forest-200 py-5">
                 <dt className="font-semibold text-forest-900">Which days are you closed?</dt>
                 <dd className="prose-kairos mt-1">
-                  Holidays and breaks are on the{" "}
-                  <a href={site.schoolCalendarUrl} target="_blank" rel="noopener noreferrer" className="link-underline">
+                  Holidays and breaks are on our{" "}
+                  <Link href="/contact#school-calendar" className="link-underline">
                     2026 to 2027 school calendar
-                  </a>{" "}
-                  (PDF).
+                  </Link>
+                  .
                 </dd>
               </div>
             </dl>
