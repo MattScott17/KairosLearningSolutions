@@ -645,7 +645,7 @@ export function RegistrationForm({
             type: "tel",
             autoComplete: "tel",
             inputMode: "tel",
-            hint: "10 digits, like 831-555-0123.",
+            hint: "10 digits, area code first.",
           })}
         </div>
       </fieldset>
