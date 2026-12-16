@@ -10,9 +10,9 @@ export const contactSchema = z.object({
       "Private Tutoring",
       "Homeschool Support",
       "Classes & Enrichment",
-  "District Partnerships",
       "District Partnerships",
       "Summer Programs",
+      "Monterey enrollment",
       "Something else",
     ])
     .optional(),
@@ -33,7 +33,7 @@ export const interestOptions = [
   "Private Tutoring",
   "Homeschool Support",
   "Classes & Enrichment",
-  "District Partnerships",
   "Summer Programs",
+  "Monterey enrollment",
   "Something else",
 ] as const;

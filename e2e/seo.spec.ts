@@ -13,6 +13,7 @@ const indexable = [
   "/summer",
   "/district-partnerships",
   "/contact",
+  "/monterey",
 ];
 
 const noindex = ["/fall-classes/register", "/landingpages", "/classic", "/concepts/c", "/lp/apex-site", "/lp/apex", "/lp/tutoring", "/lp/apex/a"];

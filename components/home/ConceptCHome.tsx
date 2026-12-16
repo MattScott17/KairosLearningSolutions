@@ -8,7 +8,7 @@ import { ParallaxPhoto } from "@/components/home/ParallaxPhoto";
 import { StickyCallBar } from "@/components/lp/StickyCallBar";
 import { PhotosFromKairos, HowWeTeach, GetStarted } from "@/components/home/HomeSections";
 import { TutorRow } from "@/components/TutorCard";
-import { FallClassesBanner } from "@/components/home/FallClassesBanner";
+import { FallClassesBanner, MontereyBanner } from "@/components/home/FallClassesBanner";
 import { PathFinder, type Path } from "@/components/concepts/PathFinder";
 import { HandArrow, HandUnderline } from "@/components/concepts/HandDrawn";
 import { NameRing } from "@/components/concepts/NameRing";
@@ -126,7 +126,10 @@ export function ConceptCHome() {
     <>
       {/* Hero: the decision framing, split with an arched photo */}
       <section className="relative overflow-hidden pt-24 sm:pt-28">
-        <FallClassesBanner variant="slim" className="mb-6 lg:mb-10" />
+        <div className="mb-6 space-y-3 lg:mb-10">
+          <MontereyBanner variant="slim" />
+          <FallClassesBanner variant="slim" />
+        </div>
         <div className="container-page grid items-center gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
           <div className="text-center lg:text-left">
             <h1 className="mx-auto max-w-2xl text-4xl font-semibold leading-[1.1] sm:text-5xl lg:mx-0 lg:text-[3.25rem]">

@@ -7,6 +7,7 @@ const footerNav = [
   { label: "About", href: "/about" },
   { label: "Reviews", href: "/about#reviews" },
   { label: "Contact", href: "/contact" },
+  { label: "Monterey, opening 2027", href: "/monterey" },
 ];
 
 const programNav = [
@@ -67,6 +68,7 @@ const phoneNav = [
   { label: "About", href: "/about" },
   { label: "Reviews", href: "/about#reviews" },
   { label: "Contact", href: "/contact" },
+  { label: "Monterey", href: "/monterey" },
 ];
 
 /** Phones: name and socials, three ways to reach us, and the page links folded into one row. */
