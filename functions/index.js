@@ -6143,6 +6143,134 @@ exports.reactivateStudent = onCall(async (request) => {
   return updateExistingStudent(requireStudentId(request.data?.studentId), { isActive: true });
 });
 
+// ---------------------------------------------------------------------------
+// Parent logins (groundwork for the parent portal; nothing parent-facing
+// uses this yet).
+//
+// Parents sign in with Firebase Authentication (email link), which is
+// separate from staff PIN sessions. A parent is matched to exactly one
+// family by their VERIFIED sign-in email, never by an id the browser sends:
+//   - the family's own email (families/{email}, the existing primary key), or
+//   - an extra parent email an owner added to that family (a family can
+//     have more than one parent login), kept in parentLogins/{email} so the
+//     lookup is one read and an email can never belong to two families.
+// Unknown emails get no access ("call the office"), so only families Jackie
+// already has on file can get in.
+// ---------------------------------------------------------------------------
+
+const PARENT_LOGINS_COLLECTION = 'parentLogins';
+const MAX_EXTRA_PARENT_EMAILS = 3;
+const NO_FAMILY_MESSAGE = 'We could not find a family for this email. Please call the office.';
+
+const getParentLoginRef = (email) => db.collection(PARENT_LOGINS_COLLECTION).doc(normalizeFamilyEmail(email));
+
+// Resolves the signed-in parent to their family, or throws. Every future
+// parent callable must start with this and scope every read to the
+// familyEmail it returns.
+const getAuthorizedParent = async (request) => {
+  const token = request?.auth?.token;
+  if (!request?.auth?.uid || !token) {
+    throw new HttpsError('unauthenticated', 'Please sign in.');
+  }
+  const email = normalizeFamilyEmail(token.email);
+  if (!email || token.email_verified !== true || !isValidEmailFormat(email)) {
+    throw new HttpsError('permission-denied', 'Please sign in with the link we emailed you.');
+  }
+
+  const loginSnap = await getParentLoginRef(email).get();
+  const familyEmail = loginSnap.exists ? normalizeFamilyEmail(loginSnap.data().familyEmail) : email;
+  const familySnap = await getFamilyRef(familyEmail).get();
+  if (!familySnap.exists) {
+    throw new HttpsError('permission-denied', NO_FAMILY_MESSAGE);
+  }
+  // An extra login only counts while the family still lists it (an owner
+  // removing a parent takes effect even if the index write lagged).
+  if (loginSnap.exists && !(familySnap.data().extraParentEmails || []).includes(email)) {
+    throw new HttpsError('permission-denied', NO_FAMILY_MESSAGE);
+  }
+  return { uid: request.auth.uid, email, familyEmail, isPrimary: email === familyEmail };
+};
+
+// Lets the portal confirm a sign-in worked. Returns no family data.
+exports.getParentAccess = onCall(async (request) => {
+  const parent = await getAuthorizedParent(request);
+  return { linked: true, signedInAs: parent.email, isPrimary: parent.isPrimary };
+});
+
+const requireFamilyEmailArg = (value) => {
+  const email = normalizeFamilyEmail(typeof value === 'string' ? value : '');
+  if (!email || !isValidEmailFormat(email)) {
+    throw new HttpsError('invalid-argument', 'A valid family email is required.');
+  }
+  return email;
+};
+
+exports.listFamilyParentEmails = onCall(async (request) => {
+  const { adminPin, ownerUserId, deviceId, familyEmail } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const email = requireFamilyEmailArg(familyEmail);
+  const snap = await getFamilyRef(email).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Family not found.');
+  return { familyEmail: email, extraParentEmails: snap.data().extraParentEmails || [] };
+});
+
+// Owner-only: replaces the list of extra parent emails for one family.
+exports.setFamilyParentEmails = onCall(async (request) => {
+  const { adminPin, ownerUserId, deviceId, familyEmail, parentEmails } = request.data || {};
+  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const primary = requireFamilyEmailArg(familyEmail);
+  if (!Array.isArray(parentEmails)) {
+    throw new HttpsError('invalid-argument', 'parentEmails must be a list.');
+  }
+  const wanted = [];
+  for (const raw of parentEmails) {
+    if (typeof raw !== 'string') throw new HttpsError('invalid-argument', 'Each parent email must be text.');
+    const email = normalizeFamilyEmail(raw);
+    if (!email) continue;
+    if (!isValidEmailFormat(email)) throw new HttpsError('invalid-argument', `${raw.trim()} does not look like a valid email address.`);
+    if (email === primary) continue; // the family email already signs in
+    if (!wanted.includes(email)) wanted.push(email);
+  }
+  if (wanted.length > MAX_EXTRA_PARENT_EMAILS) {
+    throw new HttpsError('invalid-argument', `A family can have at most ${MAX_EXTRA_PARENT_EMAILS} extra parent emails.`);
+  }
+
+  const familyRef = getFamilyRef(primary);
+  return db.runTransaction(async (transaction) => {
+    const familySnap = await transaction.get(familyRef);
+    if (!familySnap.exists) throw new HttpsError('not-found', 'Family not found.');
+    const current = familySnap.data().extraParentEmails || [];
+
+    // All reads before any writes.
+    const checks = await Promise.all(wanted.map(async (email) => {
+      const [loginSnap, otherFamilySnap] = await Promise.all([
+        transaction.get(getParentLoginRef(email)),
+        transaction.get(getFamilyRef(email))
+      ]);
+      return { email, loginSnap, otherFamilySnap };
+    }));
+    for (const { email, loginSnap, otherFamilySnap } of checks) {
+      if (loginSnap.exists && normalizeFamilyEmail(loginSnap.data().familyEmail) !== primary) {
+        throw new HttpsError('already-exists', `${email} is already a parent login for another family.`);
+      }
+      // A different family's own email would be ambiguous to sign in with.
+      if (otherFamilySnap.exists) {
+        throw new HttpsError('already-exists', `${email} is already the main email of another family.`);
+      }
+    }
+
+    const now = new Date().toISOString();
+    current.filter((email) => !wanted.includes(email)).forEach((email) => {
+      transaction.delete(getParentLoginRef(email));
+    });
+    wanted.forEach((email) => {
+      transaction.set(getParentLoginRef(email), { familyEmail: primary, addedBy: owner.id, updatedAt: now });
+    });
+    transaction.set(familyRef, { extraParentEmails: wanted, parentEmailsUpdatedAt: now }, { merge: true });
+    return { familyEmail: primary, extraParentEmails: wanted };
+  });
+});
+
 // onCall wrapper: authenticated-owner callables share one error mapping.
 const classCallable = (handler, options = {}) => onCall(options, async (request) => {
   try {

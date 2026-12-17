@@ -67,6 +67,7 @@ cd .. && npm run test:e2e   # Playwright against the Firestore + Functions emula
 | (students rules) | Clients could flip the waiver badge or delete students | `coreRules.security` |
 | (lock-down-students) | Anyone could read every child's name, and rename or archive a student (that name lands on QuickBooks invoices) | `coreRules.security`, `firestoreRules.security`, `moneySafety.security`, `students.callables` |
 | 120ce76 | Families / QuickBooks references | `firestoreRules.security` (existing) |
+| (parent logins) | Parent login index must stay private; a parent must only ever reach their own family | `coreRules.security`, `parentLogins` |
 
 ## Classes, billing and registration
 
