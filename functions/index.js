@@ -6271,6 +6271,113 @@ exports.setFamilyParentEmails = onCall(async (request) => {
   });
 });
 
+// Parent portal overview: everything the first portal page shows, for the
+// signed-in parent's own family only. Every query is keyed by the
+// familyEmail getAuthorizedParent resolved from the verified sign-in, never
+// by anything in request.data, and every object is rebuilt from an allowlist
+// so internal fields (QuickBooks ids, audit data, notes, rates, other
+// families) can't leak by accident.
+//
+// Paying: an unpaid invoice that has been emailed carries the QuickBooks
+// pay link that was saved when it was sent (payUrl). The parent pays on
+// QuickBooks' own page; the existing payment sync marks it paid here.
+const PARENT_VISIBLE_ENROLLMENT_STATUSES = new Set(['pending_payment', 'active', 'waitlisted']);
+const PARENT_VISIBLE_INVOICE_STATUSES = new Set(['sent', 'paid']);
+const PARENT_MAX_INVOICES = 24;
+
+const toParentCardStatus = (familyData) => {
+  const status = getEffectivePaymentStatus(familyData);
+  if (status === 'completed') return 'on_file';
+  if (status === 'sent' || status === 'attaching') return 'requested';
+  return 'none';
+};
+
+exports.getParentOverview = onCall(async (request) => {
+  const parent = await getAuthorizedParent(request);
+  const { familyEmail } = parent;
+
+  const [familySnap, knownStudents, enrollmentsSnap, invoicesSnap] = await Promise.all([
+    getFamilyRef(familyEmail).get(),
+    getKnownStudentsForEmail(familyEmail),
+    db.collection('enrollments').where('familyEmail', '==', familyEmail).limit(200).get(),
+    db.collection('invoices').where('familyEmail', '==', familyEmail).limit(500).get()
+  ]);
+  const familyData = familySnap.exists ? familySnap.data() : {};
+
+  const enrollments = enrollmentsSnap.docs
+    .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+    .filter((enrollment) => normalizeFamilyEmail(enrollment.familyEmail) === familyEmail)
+    .filter((enrollment) => PARENT_VISIBLE_ENROLLMENT_STATUSES.has(enrollment.status));
+
+  // Kids: those already known for this family, plus any enrolled under it.
+  const studentIds = new Set(knownStudents.map((student) => student.id));
+  enrollments.forEach((enrollment) => { if (enrollment.studentId) studentIds.add(enrollment.studentId); });
+  const classIds = Array.from(new Set(enrollments.map((enrollment) => enrollment.classId).filter(Boolean)));
+
+  const [studentSnaps, classSnaps] = await Promise.all([
+    Promise.all(Array.from(studentIds).slice(0, 50).map((id) => db.collection(STUDENTS_COLLECTION).doc(id).get())),
+    Promise.all(classIds.slice(0, 100).map((id) => db.collection('classes').doc(id).get()))
+  ]);
+  const classesById = new Map(classSnaps.filter((snap) => snap.exists).map((snap) => [snap.id, snap.data()]));
+
+  const children = studentSnaps
+    .filter((snap) => snap.exists && snap.data().isActive !== false && snap.data().name)
+    .map((snap) => ({
+      id: snap.id,
+      name: snap.data().name,
+      waiverSigned: Boolean(snap.data().hasSignedWaiver),
+      classes: enrollments
+        .filter((enrollment) => enrollment.studentId === snap.id && classesById.has(enrollment.classId))
+        .map((enrollment) => {
+          const cls = classesById.get(enrollment.classId);
+          return {
+            name: cls.name || '',
+            schedule: cls.schedule
+              ? { weekdays: cls.schedule.weekdays || [], startTime: cls.schedule.startTime || null, endTime: cls.schedule.endTime || null }
+              : null,
+            startDate: enrollment.startDate || cls.startDate || null,
+            endDate: cls.endDate || null,
+            status: enrollment.status
+          };
+        })
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const invoices = invoicesSnap.docs
+    .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+    .filter((invoice) => normalizeFamilyEmail(invoice.familyEmail) === familyEmail)
+    .filter((invoice) => PARENT_VISIBLE_INVOICE_STATUSES.has(invoice.status))
+    .sort((a, b) => String(b.sentAt || b.createdAt || '').localeCompare(String(a.sentAt || a.createdAt || '')))
+    .slice(0, PARENT_MAX_INVOICES)
+    .map((invoice) => {
+      const lines = (Array.isArray(invoice.lines) ? invoice.lines : []).map((line) => ({
+        description: String(line.description || ''),
+        amountCents: Number.isInteger(line.amountCents) ? line.amountCents : 0
+      }));
+      const unpaid = invoice.status === 'sent';
+      const payUrl = unpaid && typeof invoice.payUrl === 'string' && /^https:\/\//.test(invoice.payUrl) ? invoice.payUrl : null;
+      return {
+        id: invoice.id,
+        number: invoice.quickbooksDocNumber || null,
+        kind: invoice.kind === 'registration' ? 'registration' : 'tuition',
+        status: unpaid ? 'unpaid' : 'paid',
+        totalCents: money.sumCents(lines.map((line) => line.amountCents)),
+        sentAt: invoice.sentAt || null,
+        paidAt: invoice.paidAt || null,
+        lines,
+        payUrl
+      };
+    });
+
+  return {
+    family: { contactName: familyData.contactName || null, signedInAs: parent.email },
+    children,
+    invoices,
+    card: { status: toParentCardStatus(familyData) },
+    office: { phone: EMAIL_FOOTER_PHONE }
+  };
+});
+
 // onCall wrapper: authenticated-owner callables share one error mapping.
 const classCallable = (handler, options = {}) => onCall(options, async (request) => {
   try {
