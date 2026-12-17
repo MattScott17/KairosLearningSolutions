@@ -11,7 +11,7 @@ import { StatsBar } from "@/components/StatsBar";
 import { Faq } from "@/components/Faq";
 import { PhotosFromKairos } from "@/components/home/HomeSections";
 import { getTestimonials } from "@/lib/content";
-import { monterey, montereyFaqs } from "@/lib/monterey";
+import { monterey, montereyFaqs, montereyPartner } from "@/lib/monterey";
 import { montereyOwners, photos } from "@/lib/photos";
 import { site } from "@/lib/site";
 
@@ -96,7 +96,7 @@ export default function MontereyPage() {
                 community.
               </p>
               <p>
-                My partner Vanessa and I are working through the city&apos;s use permit now and hope to
+                My partner {montereyPartner.first} and I are working through the city&apos;s use permit now and hope to
                 open in early 2027. You don&apos;t have to wait for the doors to open to talk with us.
               </p>
               <p className="font-display text-forest-800">{monterey.owners}</p>

@@ -3,11 +3,14 @@ import type { FaqItem } from "@/lib/seo";
 // Everything about the Monterey location that is likely to change lives here, so the
 // /monterey page and the homepage strip stay in step. Update `opening` when the permit clears.
 
+/** Jackie's partner and part owner of the Monterey location. Change the spelling here only. */
+export const montereyPartner = { first: "Venessa", full: "Venessa Gilbride" } as const;
+
 export const monterey = {
   /** Shown in the hero and the homepage strip. Keep it honest: the date depends on the city permit. */
   opening: "Opening early 2027, pending city approval",
-  /** Who runs the Monterey location. Vanessa is part owner. */
-  owners: "Jackie Scott and Vanessa",
+  /** Who runs the Monterey location. */
+  owners: `Jackie Scott and ${montereyPartner.full}`,
   ctaLabel: "Ask About Monterey Enrollment",
   ctaHref: "/monterey#enroll",
   /** Value sent as `interest` so Monterey leads are labeled in Jackie's inbox. */
