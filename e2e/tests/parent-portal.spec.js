@@ -56,7 +56,7 @@ const signInAs = async (page, email) => {
 
 test('a parent signs in with an email link and sees only their own family', async ({ page }) => {
   await signInAs(page, 'portal-mom@example.com');
-  await expect(page.getByRole('heading', { name: 'Hi, Pat Portal' })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('heading', { name: 'Hi, Pat' })).toBeVisible({ timeout: 15000 });
   await expect(page).toHaveURL(/\/portal$/);
   await expect(page.getByText('Ava Portal')).toBeVisible();
   await expect(page.getByText('Waiver signed')).toBeVisible();
@@ -85,7 +85,7 @@ test('a used sign-in link does not sign anyone in again', async ({ page, browser
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
   const link = await latestSignInLink('portal-mom@example.com');
   await page.goto(link);
-  await expect(page.getByRole('heading', { name: 'Hi, Pat Portal' })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('heading', { name: 'Hi, Pat' })).toBeVisible({ timeout: 15000 });
 
   // Same link again, from a different browser with nothing remembered.
   const other = await browser.newContext();

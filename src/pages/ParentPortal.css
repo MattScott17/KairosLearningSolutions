@@ -1,0 +1,159 @@
+/* Parent portal look. Matches the Kairos marketing site
+   (kairoslearningsolutions.com): logo greens, white page with a light green
+   band, Source Serif 4 headings, Public Sans body, rounded-lg corners, thin
+   borders instead of drop shadows. Everything is scoped under .pp so the
+   staff app is untouched. */
+@import '@fontsource-variable/public-sans';
+@import '@fontsource-variable/source-serif-4';
+
+.pp {
+  --forest-50: #f5f8ee;
+  --forest-100: #e9f0d9;
+  --forest-200: #d3e1b0;
+  --forest-600: #6a8c1f;
+  --forest-700: #4a700a;
+  --forest-800: #3b5a08;
+  --forest-900: #2c4306;
+  --sand: #eef3e2;
+  --ink: #1f2319;
+  --ink-soft: rgba(31, 35, 25, 0.72);
+  --gold-500: #e0a23c;
+  --gold-50: #fdf6e7;
+  --gold-text: #8a5a12;
+  --danger: #9f1d1d;
+
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  color: var(--ink);
+  font-family: 'Public Sans Variable', system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+.pp *, .pp *::before, .pp *::after { box-sizing: border-box; }
+.pp h1, .pp h2, .pp h3 {
+  font-family: 'Source Serif 4 Variable', Georgia, serif;
+  color: var(--forest-900);
+  font-weight: 600;
+  line-height: 1.15;
+  margin: 0;
+  text-wrap: balance;
+}
+.pp p { margin: 0; text-wrap: pretty; }
+.pp a { color: var(--forest-800); }
+
+.pp-wrap { width: 100%; max-width: 46rem; margin: 0 auto; padding: 0 20px; }
+@media (min-width: 640px) { .pp-wrap { padding: 0 32px; } }
+
+/* Header */
+.pp-header { border-bottom: 1px solid var(--forest-100); background: #fff; }
+.pp-header .pp-wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+.pp-logo { height: 36px; width: auto; display: block; }
+@media (min-width: 640px) { .pp-header .pp-wrap { height: 76px; } .pp-logo { height: 44px; } }
+
+/* Light green band at the top of each screen */
+.pp-band { background: var(--sand); padding: 32px 0 36px; }
+@media (min-width: 640px) { .pp-band { padding: 56px 0 60px; } }
+.pp-band h1 { font-size: 2rem; }
+@media (min-width: 640px) { .pp-band h1 { font-size: 2.6rem; } }
+.pp-lede { margin-top: 10px; color: var(--ink-soft); font-size: 1.0625rem; }
+
+.pp-main { flex: 1; padding: 28px 0 48px; }
+@media (min-width: 640px) { .pp-main { padding: 48px 0 72px; } }
+.pp-section + .pp-section { margin-top: 40px; }
+.pp-section > h2 { font-size: 1.5rem; margin-bottom: 14px; }
+@media (min-width: 640px) { .pp-section > h2 { font-size: 1.75rem; } }
+
+/* Cards: white, thin green border, no shadow */
+.pp-card { background: #fff; border: 1px solid var(--forest-100); border-radius: 8px; padding: 18px; }
+@media (min-width: 640px) { .pp-card { padding: 24px; } }
+.pp-stack { display: flex; flex-direction: column; gap: 12px; }
+
+/* Buttons, same as the site's .btn-primary / .btn-outline / .btn-ghost */
+.pp-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 6px; padding: 12px 20px; font: inherit; font-weight: 600; font-size: 1.0625rem;
+  line-height: 1.2; text-decoration: none; cursor: pointer; border: 2px solid transparent;
+  transition: background-color 0.15s, color 0.15s;
+}
+.pp-btn:focus-visible { outline: 2px solid var(--forest-600); outline-offset: 2px; }
+.pp-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.pp-btn-primary { background: var(--forest-800); color: #fff !important; }
+.pp-btn-primary:hover:not(:disabled) { background: var(--forest-700); }
+.pp-btn-outline { background: transparent; border-color: var(--forest-800); color: var(--forest-800); }
+.pp-btn-outline:hover { background: var(--forest-800); color: #fff; }
+.pp-btn-ghost { background: transparent; color: var(--forest-800); padding: 8px 12px; font-size: 1rem; }
+.pp-btn-ghost:hover { background: var(--forest-100); }
+.pp-btn-block { width: 100%; }
+
+/* Forms */
+.pp-label { display: block; font-weight: 600; font-size: 0.95rem; margin-bottom: 6px; color: var(--ink); }
+.pp-input {
+  width: 100%; font: inherit; font-size: 1.0625rem; padding: 13px 14px; border-radius: 6px;
+  border: 1px solid #c9d3b8; background: #fff; color: var(--ink); margin-bottom: 16px;
+}
+.pp-input:focus { outline: 2px solid var(--forest-600); outline-offset: 1px; border-color: var(--forest-600); }
+.pp-note { margin-top: 14px; font-size: 0.95rem; color: var(--ink-soft); }
+.pp-error {
+  border: 1px solid #f1c7c7; background: #fdf3f3; color: var(--danger); border-radius: 6px;
+  padding: 12px 14px; font-size: 0.95rem; margin-bottom: 16px;
+}
+
+/* Sign-in screen */
+.pp-signin { max-width: 30rem; }
+.pp-icon-circle {
+  width: 52px; height: 52px; border-radius: 999px; background: var(--forest-100); color: var(--forest-800);
+  display: flex; align-items: center; justify-content: center; margin-bottom: 16px;
+}
+
+/* Balance summary in the band */
+.pp-due {
+  margin-top: 22px; background: #fff; border: 1px solid var(--forest-200); border-radius: 8px; padding: 16px 18px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+}
+.pp-due-amount { font-family: 'Source Serif 4 Variable', Georgia, serif; font-size: 1.9rem; font-weight: 600; color: var(--forest-900); line-height: 1.1; }
+.pp-due-label { font-size: 0.95rem; color: var(--ink-soft); }
+.pp-due-clear { display: flex; align-items: center; gap: 10px; color: var(--forest-800); font-weight: 600; }
+
+/* Invoices */
+.pp-invoice-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.pp-invoice-title { font-weight: 700; }
+.pp-amount { font-family: 'Source Serif 4 Variable', Georgia, serif; font-size: 1.5rem; font-weight: 600; color: var(--forest-900); white-space: nowrap; }
+.pp-meta { font-size: 0.95rem; color: var(--ink-soft); }
+.pp-lines { list-style: none; padding: 0; margin: 14px 0 0; border-top: 1px solid var(--forest-100); }
+.pp-lines li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; font-size: 0.95rem; border-bottom: 1px solid var(--forest-100); }
+.pp-lines li span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pp-pay { margin-top: 16px; }
+@media (min-width: 640px) { .pp-pay .pp-btn { width: auto; min-width: 14rem; } }
+.pp-due-tag { color: var(--gold-text); font-weight: 600; }
+
+.pp-paid-list { list-style: none; padding: 0; margin: 0; }
+.pp-paid-list li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--forest-100); font-size: 0.95rem; }
+.pp-paid-list li:first-child { border-top: 0; padding-top: 0; }
+.pp-paid-list li:last-child { padding-bottom: 0; }
+.pp-paid-check { display: inline-flex; align-items: center; gap: 6px; color: var(--forest-700); font-weight: 600; }
+.pp-subhead { font-size: 1.05rem !important; font-family: 'Public Sans Variable', system-ui, sans-serif !important; color: var(--ink) !important; font-weight: 700 !important; margin: 26px 0 10px !important; }
+
+/* Kids */
+.pp-kid-top { display: flex; align-items: center; gap: 12px; }
+.pp-avatar {
+  width: 44px; height: 44px; border-radius: 999px; background: var(--forest-100); color: var(--forest-800);
+  display: flex; align-items: center; justify-content: center; font-weight: 700; flex-shrink: 0;
+}
+.pp-kid-name { font-family: 'Source Serif 4 Variable', Georgia, serif; font-size: 1.3rem; font-weight: 600; color: var(--forest-900); line-height: 1.2; }
+.pp-status { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; font-weight: 600; }
+.pp-status-ok { color: var(--forest-700); }
+.pp-status-todo { color: var(--gold-text); }
+.pp-classes { list-style: none; padding: 0; margin: 14px 0 0; }
+.pp-classes li { padding: 10px 0; border-top: 1px solid var(--forest-100); }
+.pp-classes li:last-child { padding-bottom: 0; }
+.pp-class-name { font-weight: 600; }
+
+/* Footer */
+.pp-footer { background: var(--forest-900); color: rgba(255, 255, 255, 0.85); font-size: 0.95rem; padding: 28px 0 32px; }
+.pp-footer a { color: #fff; font-weight: 600; }
+.pp-footer p + p { margin-top: 8px; }
+.pp-footer-links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px; font-size: 0.875rem; }
+.pp-footer-links a { font-weight: 400; color: rgba(255, 255, 255, 0.8); }
