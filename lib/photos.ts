@@ -35,6 +35,12 @@ export const photos = {
   candles: lib("img-5443.jpg", "A student holding the candles he dipped himself"),
 };
 
+/** Jackie and Vanessa, the Monterey location's owners. */
+export const montereyOwners: Photo = {
+  src: "/images/monterey/jackie-and-vanessa.jpg",
+  alt: "Jackie Scott and Vanessa, owners of Kairos Monterey, standing together in a glass doorway",
+};
+
 export const heroPhotos = {
   main: photos.craftTable,
   secondary: photos.presenting,
