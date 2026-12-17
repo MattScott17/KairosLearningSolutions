@@ -4,6 +4,7 @@ const admin = require('firebase-admin');
 // stays on the default export. Use the modular imports instead.
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
+const { getAuth: getAdminAuth } = require('firebase-admin/auth');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
@@ -6161,6 +6162,10 @@ exports.reactivateStudent = onCall(async (request) => {
 const PARENT_LOGINS_COLLECTION = 'parentLogins';
 const MAX_EXTRA_PARENT_EMAILS = 3;
 const NO_FAMILY_MESSAGE = 'We could not find a family for this email. Please call the office.';
+const { PASSWORD_NOT_ALLOWED_MESSAGE, isEmailLinkSignInEvent } = require('./parentAuthPolicy');
+const assertEmailLinkSignIn = (event) => {
+  if (!isEmailLinkSignInEvent(event)) throw new HttpsError('permission-denied', PASSWORD_NOT_ALLOWED_MESSAGE);
+};
 
 const getParentLoginRef = (email) => db.collection(PARENT_LOGINS_COLLECTION).doc(normalizeFamilyEmail(email));
 
@@ -6177,6 +6182,21 @@ const getAuthorizedParent = async (request) => {
     throw new HttpsError('permission-denied', 'Please sign in with the link we emailed you.');
   }
 
+  // Email link only: parents never get a password. The portal has no
+  // password option, and an account that somehow has one set (made through
+  // the raw Auth API) is refused here. See also the optional
+  // parentEmailLinkOnly* blocking functions below.
+  let userRecord;
+  try {
+    userRecord = await getAdminAuth().getUser(request.auth.uid);
+  } catch (error) {
+    console.error('Parent sign-in check failed:', error);
+    throw new HttpsError('unavailable', 'Sign-in could not be checked. Please try again.');
+  }
+  if (userRecord.disabled || userRecord.passwordHash) {
+    throw new HttpsError('permission-denied', PASSWORD_NOT_ALLOWED_MESSAGE);
+  }
+
   const loginSnap = await getParentLoginRef(email).get();
   const familyEmail = loginSnap.exists ? normalizeFamilyEmail(loginSnap.data().familyEmail) : email;
   const familySnap = await getFamilyRef(familyEmail).get();
@@ -6190,6 +6210,18 @@ const getAuthorizedParent = async (request) => {
   }
   return { uid: request.auth.uid, email, familyEmail, isPrimary: email === familyEmail };
 };
+
+// Optional hard block on any non-email-link sign-in (password, Google,
+// phone, anonymous) for the whole Firebase project. Staff never use
+// Firebase Auth, so this only affects parents. Blocking functions need the
+// project upgraded to Firebase Authentication with Identity Platform, and
+// deploying them without that fails, so they are only exported when
+// functions/.env sets ENABLE_PARENT_AUTH_BLOCKING=true.
+if (process.env.ENABLE_PARENT_AUTH_BLOCKING === 'true') {
+  const identity = require('firebase-functions/v2/identity');
+  exports.parentEmailLinkOnlyBeforeCreate = identity.beforeUserCreated((event) => assertEmailLinkSignIn(event));
+  exports.parentEmailLinkOnlyBeforeSignIn = identity.beforeUserSignedIn((event) => assertEmailLinkSignIn(event));
+}
 
 // Lets the portal confirm a sign-in worked. Returns no family data.
 exports.getParentAccess = onCall(async (request) => {

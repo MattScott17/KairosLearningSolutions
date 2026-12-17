@@ -1,6 +1,7 @@
 {
   "emulators": {
     "firestore": { "port": 8157 },
+    "auth": { "port": 9157 },
     "ui": { "enabled": false }
   }
 }
