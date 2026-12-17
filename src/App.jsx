@@ -22,6 +22,7 @@ const AddPaymentMethod = lazy(() => import('./pages/AddPaymentMethod'));
 const RegisterForClass = lazy(() => import('./pages/RegisterForClass'));
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
 const TermsOfService = lazy(() => import('./pages/TermsOfService'));
+const ParentPortal = lazy(() => import('./pages/ParentPortal'));
 
 const LoadingFallback = ({ label = 'Loading' }) => (
   <div
@@ -79,6 +80,10 @@ const isAddPaymentMethodRoute = window.location.pathname === '/add-payment-metho
 const isRegisterRoute = window.location.pathname === '/register';
 const isPrivacyPolicyRoute = window.location.pathname === '/privacy-policy';
 const isTermsOfServiceRoute = window.location.pathname === '/terms';
+// The parent portal stays off until a deploy sets VITE_PARENT_PORTAL_ENABLED
+// to 'true'. While off, /portal just shows the normal staff app.
+const isParentPortalRoute = window.location.pathname === '/portal'
+  && import.meta.env.VITE_PARENT_PORTAL_ENABLED === 'true';
 
 function App() {
   if (isSignWaiverRoute) {
@@ -106,6 +111,13 @@ function App() {
     return (
       <Suspense fallback={<LoadingFallback />}>
         <PrivacyPolicy />
+      </Suspense>
+    );
+  }
+  if (isParentPortalRoute) {
+    return (
+      <Suspense fallback={<LoadingFallback />}>
+        <ParentPortal />
       </Suspense>
     );
   }
