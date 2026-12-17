@@ -52,7 +52,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     try {
       const rates = await fetchReport();
 
-      const studentsData = await getActiveStudents();
+      const studentsData = await getActiveStudents(currentUser);
       setStudents(studentsData);
 
       const editing = {};
@@ -71,7 +71,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     } finally {
       setLoading(false);
     }
-  }, [onError, fetchReport]);
+  }, [onError, fetchReport, currentUser]);
 
   useEffect(() => {
     loadBillingData();

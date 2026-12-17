@@ -310,7 +310,8 @@ if (!S.EMULATOR) {
     { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fields: { name: { stringValue: name } } }) }
   );
 
-  test('4: FINDING — an anonymous browser can rewrite a student’s name, and that text lands on the QuickBooks invoice line the family is emailed', { todo: 'IMPORTANT: students.name is client-writable and now feeds invoice descriptions' }, async () => {
+  // Was a FINDING (todo) until students became Cloud-Functions-only.
+  test('4: an anonymous browser cannot rewrite a student’s name onto the QuickBooks invoice line the family is emailed', async () => {
     const { classId } = await seedBilling();
     const phish = 'URGENT - call 555-0199 to avoid late fees';
     await renameStudentAsAnonymous('ava-lee', phish);

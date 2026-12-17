@@ -58,7 +58,8 @@ if (!S.EMULATOR) {
     { collection: 'leads', doc: 'lead1', data: { contactName: 'Pat Parent', phone: '555-0100', studentAge: 9 }, why: '3eb2d5f: family contact info' },
     { collection: 'studentWaivers', doc: 'ava-lee', data: { insurance: 'ACME 123', photoConsent: false }, why: '2aa3890: minor health info' },
     { collection: 'calendarEvents', doc: 'ev1', data: { title: 'Tour: Pat Parent', assignedUserId: 'sam_tutor' }, why: 'mirrors lead data' },
-    { collection: 'calendarEventSeries', doc: 'se1', data: { title: 'Weekly', assignedUserId: 'sam_tutor' }, why: 'mirrors lead data' }
+    { collection: 'calendarEventSeries', doc: 'se1', data: { title: 'Weekly', assignedUserId: 'sam_tutor' }, why: 'mirrors lead data' },
+    { collection: 'students', doc: 'ava-lee', data: { name: 'Ava Lee', isActive: true, dob: '2016-04-01' }, why: 'children\'s names; name feeds invoices' }
   ];
 
   // Readable today, but never client-writable.

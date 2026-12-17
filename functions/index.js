@@ -5971,6 +5971,178 @@ const classToHttpsError = (error) => {
   return error;
 };
 
+// ---------------------------------------------------------------------------
+// Students: server-side reads and writes.
+//
+// students/{id} used to be readable and partly writable by anyone with the
+// app's public web config (this app has no Firebase Auth, so a rule cannot
+// tell staff from strangers). That exposed children's names publicly and let
+// an anonymous browser rename a student, and that name is copied onto
+// enrollments and QuickBooks invoice lines. The collection is now
+// Cloud-Functions-only in firestore.rules, and every client read and write
+// goes through these callables.
+//
+// - Any signed-in staff member (session or PIN) can list active students and
+//   add a student, exactly as the kiosk always allowed.
+// - Listing archived students, renaming, archiving and reactivating are
+//   owner-only, matching the Admin panel where those controls live.
+// - Only the fields the app shows are ever returned (no dob or lead data).
+// ---------------------------------------------------------------------------
+
+const MAX_STUDENT_NAME_PART_LENGTH = 60;
+const PUBLIC_STUDENT_FIELDS = ['name', 'firstName', 'lastName', 'isActive', 'hasSignedWaiver', 'createdAt'];
+
+const toStudentSummary = (docSnap) => {
+  const data = docSnap.data() || {};
+  const summary = { id: docSnap.id };
+  for (const field of PUBLIC_STUDENT_FIELDS) {
+    if (data[field] !== undefined) summary[field] = data[field];
+  }
+  summary.hasSignedWaiver = Boolean(data.hasSignedWaiver);
+  return summary;
+};
+
+const normalizeStudentNameForCompare = (name) => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+// Trims, bounds and checks one part of a student's name. Control characters
+// and "/" are refused (the name becomes part of the doc id and invoice text).
+const cleanStudentNamePart = (value, label) => {
+  if (typeof value !== 'string') {
+    throw new HttpsError('invalid-argument', `${label} is required.`);
+  }
+  // Control characters (newlines, tabs, ...) are checked before spaces are
+  // collapsed, so a line break can't sneak through as a plain space.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(value.trim())) {
+    throw new HttpsError('invalid-argument', `${label} contains characters that aren't allowed.`);
+  }
+  const trimmed = value.trim().replace(/ +/g, ' ');
+  if (!trimmed) {
+    throw new HttpsError('invalid-argument', `${label} is required.`);
+  }
+  if (trimmed.length > MAX_STUDENT_NAME_PART_LENGTH) {
+    throw new HttpsError('invalid-argument', `${label} must be ${MAX_STUDENT_NAME_PART_LENGTH} characters or fewer.`);
+  }
+  if (trimmed.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Student name cannot contain "/".');
+  }
+  return trimmed;
+};
+
+const requireStudentId = (studentId) => {
+  const id = typeof studentId === 'string' ? studentId.trim() : '';
+  if (!id || id.length > 200 || id.includes('/') || id === '.' || id === '..' || /^__.*__$/.test(id)) {
+    throw new HttpsError('invalid-argument', 'A valid studentId is required.');
+  }
+  return id;
+};
+
+const getStaffCaller = (request) => {
+  const { pin, ownerUserId, deviceId } = request.data || {};
+  return getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+};
+
+const getOwnerCaller = (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  return getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+};
+
+exports.listStudents = onCall(async (request) => {
+  const includeArchived = request.data?.includeArchived === true;
+  if (includeArchived) {
+    await getOwnerCaller(request);
+  } else {
+    await getStaffCaller(request);
+  }
+
+  // Single-field query + in-memory sort, matching this file's habit of
+  // avoiding composite indexes.
+  const query = includeArchived
+    ? db.collection(STUDENTS_COLLECTION)
+    : db.collection(STUDENTS_COLLECTION).where('isActive', '==', true);
+  const snap = await query.get();
+  const students = snap.docs
+    .map(toStudentSummary)
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  return { students };
+});
+
+exports.addStudent = onCall(async (request) => {
+  const caller = await getStaffCaller(request);
+  const firstName = cleanStudentNamePart(request.data?.firstName, 'First name');
+  const lastName = cleanStudentNamePart(request.data?.lastName, 'Last name');
+  const fullName = `${firstName} ${lastName}`;
+
+  let baseSlug = fullName.toLowerCase().replace(/\s+/g, '-');
+  if (/^__.*__$/.test(baseSlug) || baseSlug === '.' || baseSlug === '..') {
+    baseSlug = `student-${baseSlug.replace(/^[_.]+|[_.]+$/g, '') || 'x'}`;
+  }
+
+  const student = {
+    name: fullName,
+    firstName,
+    lastName,
+    addedBy: caller.id,
+    isActive: true,
+    createdAt: new Date().toISOString()
+  };
+
+  // Same slug scheme and rules as the old client-side addStudent: a slug
+  // held by an archived student, or by a since-renamed active one, belongs
+  // to a different record (its own waiver, DOB and time entries), so it is
+  // never overwritten; the next suffix is tried instead.
+  const docId = await db.runTransaction(async (transaction) => {
+    for (let suffix = 0; suffix < MAX_STUDENT_SLUG_ATTEMPTS; suffix += 1) {
+      const candidateId = suffix === 0 ? baseSlug : `${baseSlug}-${suffix + 1}`;
+      const candidateRef = db.collection(STUDENTS_COLLECTION).doc(candidateId);
+      const candidateSnap = await transaction.get(candidateRef);
+      if (!candidateSnap.exists) {
+        transaction.set(candidateRef, student);
+        return candidateId;
+      }
+      const candidateData = candidateSnap.data();
+      if (candidateData.isActive && normalizeStudentNameForCompare(candidateData.name) === normalizeStudentNameForCompare(fullName)) {
+        throw new HttpsError('already-exists', 'Student with this name already exists');
+      }
+    }
+    throw new HttpsError('resource-exhausted', 'Could not find an available student record slot');
+  });
+
+  return { id: docId, ...student, hasSignedWaiver: false };
+});
+
+const updateExistingStudent = async (studentId, patch) => {
+  const ref = db.collection(STUDENTS_COLLECTION).doc(studentId);
+  await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists) {
+      throw new HttpsError('not-found', 'Student not found.');
+    }
+    transaction.update(ref, patch);
+  });
+  return toStudentSummary(await ref.get());
+};
+
+// Only the display name changes. The doc id (from the original name) stays,
+// and past time entries keep their own stored studentName.
+exports.renameStudent = onCall(async (request) => {
+  await getOwnerCaller(request);
+  const studentId = requireStudentId(request.data?.studentId);
+  const firstName = cleanStudentNamePart(request.data?.firstName, 'First name');
+  const lastName = cleanStudentNamePart(request.data?.lastName, 'Last name');
+  return updateExistingStudent(studentId, { name: `${firstName} ${lastName}`, firstName, lastName });
+});
+
+exports.archiveStudent = onCall(async (request) => {
+  await getOwnerCaller(request);
+  return updateExistingStudent(requireStudentId(request.data?.studentId), { isActive: false });
+});
+
+exports.reactivateStudent = onCall(async (request) => {
+  await getOwnerCaller(request);
+  return updateExistingStudent(requireStudentId(request.data?.studentId), { isActive: true });
+});
+
 // onCall wrapper: authenticated-owner callables share one error mapping.
 const classCallable = (handler, options = {}) => onCall(options, async (request) => {
   try {
