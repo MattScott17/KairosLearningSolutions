@@ -61,36 +61,31 @@ const MailIcon = (props) => <Icon {...props} path={<><rect x="3" y="5" width="18
 const CheckIcon = (props) => <Icon {...props} path={<path d="M20 6 9 17l-5-5" />} />;
 const AlertIcon = (props) => <Icon {...props} path={<><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></>} />;
 const CardIcon = (props) => <Icon {...props} path={<><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></>} />;
+const ClockIcon = (props) => <Icon {...props} path={<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>} />;
 
-const Shell = ({ onSignOut, children }) => (
-  <div className="pp">
-    <header className="pp-header">
-      <div className="pp-wrap">
-        <img src={kairosLogo} alt="Kairos Learning Solutions" className="pp-logo" />
-        {onSignOut && <button type="button" className="pp-btn pp-btn-ghost" onClick={onSignOut}>Sign out</button>}
-      </div>
-    </header>
-    {children}
-    <footer className="pp-footer">
-      <div className="pp-wrap">
-        <p>Questions about classes or a bill? We're happy to help.</p>
-        <p>Call <a href={`tel:${OFFICE_PHONE.replace(/\D/g, '')}`} style={{ whiteSpace: 'nowrap' }}>{OFFICE_PHONE}</a> or email <a href={`mailto:${OFFICE_EMAIL}`}>{OFFICE_EMAIL}</a></p>
-        <div className="pp-footer-links">
-          <a href="/privacy-policy">Privacy Policy</a>
-          <a href="/terms">Terms of Service</a>
-        </div>
-      </div>
-    </footer>
-  </div>
+const TONES = ['sage', 'butter', 'sky', 'rose'];
+const toneFor = (id) => TONES[Array.from(String(id)).reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % TONES.length];
+const telHref = `tel:${OFFICE_PHONE.replace(/\D/g, '')}`;
+
+const Footer = () => (
+  <footer className="pp-foot">
+    <p>Questions? Call <a href={telHref}>{OFFICE_PHONE}</a> or email <a href={`mailto:${OFFICE_EMAIL}`}>{OFFICE_EMAIL}</a></p>
+    <div className="pp-foot-links">
+      <a href="/privacy-policy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+    </div>
+  </footer>
 );
 
-const Band = ({ title, children }) => (
-  <section className="pp-band">
-    <div className="pp-wrap">
-      <h1>{title}</h1>
-      {children}
-    </div>
-  </section>
+// Sign-in pages: the logo above one centered card.
+const AuthFrame = ({ children }) => (
+  <div className="pp">
+    <main className="pp-auth">
+      <img src={kairosLogo} alt="Kairos Learning Solutions" className="pp-logo" />
+      <div className="pp-card pp-auth-card">{children}</div>
+    </main>
+    <Footer />
+  </div>
 );
 
 const SignIn = ({ initialError }) => {
@@ -121,49 +116,41 @@ const SignIn = ({ initialError }) => {
 
   if (sent) {
     return (
-      <Shell>
-        <main className="pp-main pp-band" style={{ paddingTop: 40 }}>
-          <div className="pp-wrap pp-signin">
-            <div className="pp-card">
-              <div className="pp-icon-circle"><MailIcon size={24} /></div>
-              <h1 style={{ fontSize: '1.9rem' }}>Check your email</h1>
-              <p className="pp-lede">We sent a sign-in link to <strong>{email.trim()}</strong>. Open it on this phone or computer and you'll land on your family page.</p>
-              <p className="pp-note">The link works once. Don't see it? Check your spam folder, or send another.</p>
-              <button type="button" className="pp-btn pp-btn-outline pp-btn-block" style={{ marginTop: 20 }} onClick={() => setSent(false)}>Use a different email</button>
-            </div>
-          </div>
-        </main>
-      </Shell>
+      <AuthFrame>
+        <div className="pp-sent-icon"><MailIcon size={26} /></div>
+        <h1 className="pp-auth-title">Check your email</h1>
+        <p className="pp-quiet">We sent a sign-in link to <span className="pp-email">{email.trim()}</span>. Open it on this device to see your family's page.</p>
+        <p className="pp-small">The link works once. Not there in a minute? Check spam, or send a new one.</p>
+        <button type="button" className="pp-btn pp-btn-secondary pp-btn-block" onClick={() => setSent(false)}>Use a different email</button>
+      </AuthFrame>
     );
   }
 
   return (
-    <Shell>
-      <main className="pp-main pp-band" style={{ paddingTop: 40 }}>
-        <div className="pp-wrap pp-signin">
-          <div className="pp-card">
-            <h1 style={{ fontSize: '1.9rem' }}>Parent sign in</h1>
-            <p className="pp-lede" style={{ marginBottom: 22 }}>See your kids' classes and pay your invoices. Enter the email you use with Kairos and we'll send you a link to sign in.</p>
-            {error && <div className="pp-error" role="alert">{error}</div>}
-            <form onSubmit={submit} noValidate>
-              <label className="pp-label" htmlFor="portal-email">Email</label>
-              <input
-                id="portal-email"
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                className="pp-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              <button type="submit" className="pp-btn pp-btn-primary pp-btn-block" disabled={busy}>{busy ? 'Sending...' : 'Email me a sign-in link'}</button>
-            </form>
-            <p className="pp-note">No password to remember. We email you a fresh link each time.</p>
-          </div>
+    <AuthFrame>
+      <div>
+        <h1 className="pp-auth-title">Parent sign in</h1>
+        <p className="pp-quiet" style={{ marginTop: 6 }}>See your kids' classes and pay invoices.</p>
+      </div>
+      {error && <div className="pp-error" role="alert">{error}</div>}
+      <form onSubmit={submit} noValidate>
+        <div className="pp-field">
+          <label className="pp-label" htmlFor="portal-email">Email</label>
+          <input
+            id="portal-email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            placeholder="The email you gave Kairos"
+            className="pp-input"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </div>
-      </main>
-    </Shell>
+        <button type="submit" className="pp-btn pp-btn-primary pp-btn-block" disabled={busy}>{busy ? 'Sending...' : 'Email me a sign-in link'}</button>
+      </form>
+      <p className="pp-small">No password. We email you a link each time you sign in.</p>
+    </AuthFrame>
   );
 };
 
@@ -186,162 +173,172 @@ const ConfirmEmail = ({ onDone }) => {
     }
   };
   return (
-    <Shell>
-      <main className="pp-main pp-band" style={{ paddingTop: 40 }}>
-        <div className="pp-wrap pp-signin">
-          <div className="pp-card">
-            <h1 style={{ fontSize: '1.9rem' }}>Confirm your email</h1>
-            <p className="pp-lede" style={{ marginBottom: 22 }}>You opened the link on a different phone or computer. Enter the same email to finish signing in.</p>
-            {error && <div className="pp-error" role="alert">{error}</div>}
-            <form onSubmit={submit} noValidate>
-              <label className="pp-label" htmlFor="portal-confirm-email">Email</label>
-              <input id="portal-confirm-email" type="email" inputMode="email" autoComplete="email" className="pp-input" value={email} onChange={(e) => setEmail(e.target.value)} />
-              <button type="submit" className="pp-btn pp-btn-primary pp-btn-block" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
-            </form>
-          </div>
+    <AuthFrame>
+      <div>
+        <h1 className="pp-auth-title">Confirm your email</h1>
+        <p className="pp-quiet" style={{ marginTop: 6 }}>You opened the link on a different device. Enter the same email to finish signing in.</p>
+      </div>
+      {error && <div className="pp-error" role="alert">{error}</div>}
+      <form onSubmit={submit} noValidate>
+        <div className="pp-field">
+          <label className="pp-label" htmlFor="portal-confirm-email">Email</label>
+          <input id="portal-confirm-email" type="email" inputMode="email" autoComplete="email" className="pp-input" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
-      </main>
-    </Shell>
+        <button type="submit" className="pp-btn pp-btn-primary pp-btn-block" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
+      </form>
+    </AuthFrame>
   );
 };
 
-const UnpaidInvoice = ({ invoice }) => {
-  const label = invoice.number ? `Invoice ${invoice.number}` : 'Invoice';
-  return (
-    <li className="pp-card">
-      <div className="pp-invoice-top">
-        <div>
-          <div className="pp-invoice-title">{label}</div>
-          <div className="pp-meta">Sent {formatDate(invoice.sentAt)} · <span className="pp-due-tag">Due</span></div>
-        </div>
-        <div className="pp-amount">{formatMoney(invoice.totalCents)}</div>
-      </div>
-      <ul className="pp-lines">
-        {invoice.lines.map((line, index) => (
-          <li key={index}><span>{line.description}</span><span>{formatMoney(line.amountCents)}</span></li>
-        ))}
-      </ul>
-      <div className="pp-pay">
-        {invoice.payUrl
-          ? (
-            <a
-              href={invoice.payUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="pp-btn pp-btn-primary pp-btn-block"
-              aria-label={`Pay ${invoice.number ? `invoice ${invoice.number}` : 'invoice'}, ${formatMoney(invoice.totalCents)}`}
-            >
-              Pay {formatMoney(invoice.totalCents)}
-            </a>
-          )
-          : <p className="pp-meta">Pay from the invoice email, or call the office.</p>}
-      </div>
-    </li>
-  );
-};
+// Signed-in pages: the family heading, then sections in one column.
+const PortalFrame = ({ head, children }) => (
+  <div className="pp">
+    <main className="pp-column">
+      {head}
+      {children}
+    </main>
+    <Footer />
+  </div>
+);
 
-const Overview = ({ data }) => {
+const billLabel = (invoice) => (invoice.number ? `Invoice ${invoice.number}` : 'Invoice');
+
+const DueInvoice = ({ invoice }) => (
+  <li className="pp-due">
+    <div className="pp-due-main">
+      <span className="pp-due-name">{billLabel(invoice)}</span>
+      <span className="pp-due-amount">{formatMoney(invoice.totalCents)}</span>
+    </div>
+    <div className="pp-due-when">
+      <span className="pp-chip pp-chip-due"><ClockIcon size={14} /> Due</span>
+      <span>Sent {formatDate(invoice.sentAt)}</span>
+    </div>
+    <ul className="pp-due-lines">
+      {invoice.lines.map((line, index) => (
+        <li key={index}><span>{line.description}</span><span>{formatMoney(line.amountCents)}</span></li>
+      ))}
+    </ul>
+    <div className="pp-pay">
+      {invoice.payUrl
+        ? (
+          <a
+            href={invoice.payUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="pp-btn pp-btn-primary pp-btn-block"
+            aria-label={`Pay ${invoice.number ? `invoice ${invoice.number}` : 'invoice'}, ${formatMoney(invoice.totalCents)}`}
+          >
+            Pay {formatMoney(invoice.totalCents)}
+          </a>
+        )
+        : <p className="pp-small">Pay from the invoice email, or call the office.</p>}
+    </div>
+  </li>
+);
+
+const Overview = ({ data, onSignOut }) => {
   const unpaid = data.invoices.filter((invoice) => invoice.status === 'unpaid');
-  const paid = data.invoices.filter((invoice) => invoice.status === 'paid');
-  const dueCents = unpaid.reduce((sum, invoice) => sum + (invoice.totalCents || 0), 0);
   const name = firstName(data.family.contactName);
-  const cardOnFile = data.card.status === 'on_file';
+
+  const head = (
+    <header className="pp-head">
+      <div className="pp-head-row">
+        <img src={kairosLogo} alt="Kairos Learning Solutions" className="pp-logo" />
+        <button type="button" className="pp-btn pp-btn-quiet" onClick={onSignOut}>Sign out</button>
+      </div>
+      <div>
+        <h1 className="pp-title">{name ? `Hi, ${name}` : 'Your family'}</h1>
+        <p className="pp-who">Signed in as {data.family.signedInAs}</p>
+      </div>
+    </header>
+  );
 
   return (
-    <>
-      <Band title={name ? `Hi, ${name}` : 'Your family'}>
-        <p className="pp-lede">Signed in as {data.family.signedInAs}</p>
-        <div className="pp-due">
-          {unpaid.length > 0 ? (
-            <>
-              <div>
-                <div className="pp-due-label">Balance due</div>
-                <div className="pp-due-amount">{formatMoney(dueCents)}</div>
-              </div>
-              <a href="#invoices" className="pp-btn pp-btn-primary">{unpaid.length === 1 ? 'See invoice' : `See ${unpaid.length} invoices`}</a>
-            </>
-          ) : (
-            <div className="pp-due-clear"><CheckIcon /> You're all paid up. Thank you!</div>
-          )}
-        </div>
-      </Band>
-
-      <main className="pp-main">
-        <div className="pp-wrap">
-          <section className="pp-section" id="invoices" aria-labelledby="pp-invoices">
-            <h2 id="pp-invoices">Invoices</h2>
-            {data.invoices.length === 0 && <div className="pp-card"><p className="pp-meta">No invoices yet.</p></div>}
-            {unpaid.length > 0 && (
+    <PortalFrame head={head}>
+      <section className="pp-section" aria-labelledby="pp-attention">
+        <h2 id="pp-attention" className="pp-heading">{unpaid.length ? 'Needs your attention' : 'Payments'}</h2>
+        <div className="pp-card">
+          {unpaid.length > 0
+            ? (
               <>
-                <ul className="pp-stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                  {unpaid.map((invoice) => <UnpaidInvoice key={invoice.id} invoice={invoice} />)}
-                </ul>
-                <p className="pp-note">Pay opens QuickBooks' secure payment page in a new tab. It can take a few minutes to show as paid here.</p>
+                <ul>{unpaid.map((invoice) => <DueInvoice key={invoice.id} invoice={invoice} />)}</ul>
+                <p className="pp-small" style={{ marginTop: 16 }}>Pay opens QuickBooks' secure checkout in a new tab. It can take a few minutes to show as paid here.</p>
               </>
-            )}
-            {paid.length > 0 && (
-              <>
-                <h3 className="pp-subhead">Paid</h3>
-                <div className="pp-card">
-                  <ul className="pp-paid-list">
-                    {paid.map((invoice) => (
-                      <li key={invoice.id}>
-                        <div>
-                          <div style={{ fontWeight: 600 }}>{invoice.number ? `Invoice ${invoice.number}` : 'Invoice'}</div>
-                          <div className="pp-paid-check"><CheckIcon size={16} /> Paid{invoice.paidAt ? ` ${formatDate(invoice.paidAt)}` : ''}</div>
-                        </div>
-                        <div style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{formatMoney(invoice.totalCents)}</div>
+            )
+            : <p className="pp-clear"><CheckIcon /> You're all paid up.</p>}
+        </div>
+      </section>
+
+      <section className="pp-section" aria-labelledby="pp-kids">
+        <h2 id="pp-kids" className="pp-heading">Your kids</h2>
+        <div className="pp-card pp-card-flush">
+          {data.children.length === 0 && <p className="pp-quiet" style={{ padding: '16px 20px' }}>We don't have any students on file for this email yet.</p>}
+          {data.children.map((child) => (
+            <div key={child.id} className="pp-kid">
+              <div className="pp-kid-top">
+                <div className={`pp-tile pp-tone-${toneFor(child.id)}`} aria-hidden="true">{initials(child.name)}</div>
+                <div>
+                  <div className="pp-kid-name">{child.name}</div>
+                  {child.waiverSigned
+                    ? <span className="pp-inline pp-status-ok"><CheckIcon size={15} /> Waiver signed</span>
+                    : <span className="pp-inline pp-status-todo"><AlertIcon size={15} /> Waiver not signed yet</span>}
+                </div>
+              </div>
+              {child.classes.length === 0
+                ? <p className="pp-small" style={{ margin: '12px 0 0 56px' }}>No current classes.</p>
+                : (
+                  <ul className="pp-classes">
+                    {child.classes.map((cls, index) => (
+                      <li key={`${cls.name}-${index}`}>
+                        <div className="pp-class-name">{cls.name}</div>
+                        {formatSchedule(cls.schedule) && <div className="pp-small">{formatSchedule(cls.schedule)}</div>}
+                        {CLASS_STATUS[cls.status] && <div className="pp-inline pp-status-todo" style={{ marginTop: 2 }}>{CLASS_STATUS[cls.status]}</div>}
                       </li>
                     ))}
                   </ul>
-                </div>
-              </>
-            )}
-          </section>
-
-          <section className="pp-section" aria-labelledby="pp-kids">
-            <h2 id="pp-kids">Your kids</h2>
-            {data.children.length === 0 && <div className="pp-card"><p className="pp-meta">We don't have any students on file for this email yet.</p></div>}
-            <div className="pp-stack">
-              {data.children.map((child) => (
-                <div key={child.id} className="pp-card">
-                  <div className="pp-kid-top">
-                    <div className="pp-avatar" aria-hidden="true">{initials(child.name)}</div>
-                    <div>
-                      <div className="pp-kid-name">{child.name}</div>
-                      {child.waiverSigned
-                        ? <span className="pp-status pp-status-ok"><CheckIcon size={16} /> Waiver signed</span>
-                        : <span className="pp-status pp-status-todo"><AlertIcon size={16} /> Waiver not signed yet</span>}
-                    </div>
-                  </div>
-                  {child.classes.length === 0
-                    ? <p className="pp-meta" style={{ marginTop: 12 }}>No current classes.</p>
-                    : (
-                      <ul className="pp-classes">
-                        {child.classes.map((cls, index) => (
-                          <li key={`${cls.name}-${index}`}>
-                            <div className="pp-class-name">{cls.name}</div>
-                            {formatSchedule(cls.schedule) && <div className="pp-meta">{formatSchedule(cls.schedule)}</div>}
-                            {CLASS_STATUS[cls.status] && <div className="pp-status pp-status-todo" style={{ marginTop: 2 }}>{CLASS_STATUS[cls.status]}</div>}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                </div>
-              ))}
+                )}
             </div>
-          </section>
-
-          <section className="pp-section" aria-labelledby="pp-card">
-            <h2 id="pp-card">Card on file</h2>
-            <div className="pp-card" style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-              <div className="pp-avatar" aria-hidden="true"><CardIcon /></div>
-              <p className={cardOnFile ? '' : 'pp-meta'}>{CARD_STATUS[data.card.status] || CARD_STATUS.none}</p>
-            </div>
-          </section>
+          ))}
         </div>
-      </main>
-    </>
+      </section>
+
+      <section className="pp-section" aria-labelledby="pp-invoices">
+        <h2 id="pp-invoices" className="pp-heading">Invoices</h2>
+        <div className="pp-card pp-card-flush">
+          {data.invoices.length === 0 && <p className="pp-quiet" style={{ padding: '16px 20px' }}>No invoices yet.</p>}
+          <ul>
+            {data.invoices.map((invoice) => (
+              <li key={invoice.id} className="pp-row">
+                <div className="pp-row-main">
+                  <div className="pp-row-title">{billLabel(invoice)}</div>
+                  <div className="pp-row-sub">
+                    {invoice.status === 'paid'
+                      ? `Paid${invoice.paidAt ? ` ${formatDate(invoice.paidAt)}` : ''}`
+                      : `Sent ${formatDate(invoice.sentAt)}`}
+                  </div>
+                </div>
+                <div className="pp-row-end">
+                  <span style={{ fontWeight: 600 }}>{formatMoney(invoice.totalCents)}</span>
+                  {invoice.status === 'paid'
+                    ? <span className="pp-chip pp-chip-ok"><CheckIcon size={13} /> Paid</span>
+                    : <span className="pp-chip pp-chip-due">Due</span>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section className="pp-section" aria-labelledby="pp-card">
+        <h2 id="pp-card" className="pp-heading">Card on file</h2>
+        <div className="pp-card pp-card-flush">
+          <div className="pp-row">
+            <div className="pp-tile pp-tone-sage" aria-hidden="true"><CardIcon /></div>
+            <p className="pp-row-main">{CARD_STATUS[data.card.status] || CARD_STATUS.none}</p>
+          </div>
+        </div>
+      </section>
+    </PortalFrame>
   );
 };
 
@@ -407,27 +404,19 @@ const ParentPortal = () => {
 
   if (stage === 'signIn') return <SignIn initialError={error} />;
   if (stage === 'confirmEmail') return <ConfirmEmail onDone={load} />;
+  if (stage === 'overview' && data) return <Overview data={data} onSignOut={handleSignOut} />;
+  if (stage === 'error') {
+    return (
+      <AuthFrame>
+        <div className="pp-error" role="alert">{error}</div>
+        <p className="pp-quiet">Call us at <a href={telHref}>{OFFICE_PHONE}</a> and we'll get your email linked.</p>
+        <button type="button" className="pp-btn pp-btn-primary pp-btn-block" onClick={load}>Try again</button>
+        <button type="button" className="pp-btn pp-btn-secondary pp-btn-block" onClick={handleSignOut}>Sign out</button>
+      </AuthFrame>
+    );
+  }
   return (
-    <Shell onSignOut={stage === 'overview' || stage === 'error' ? handleSignOut : undefined}>
-      {(stage === 'checking' || stage === 'loading') && (
-        <main className="pp-main"><div className="pp-wrap"><p className="pp-meta" role="status">Loading...</p></div></main>
-      )}
-      {stage === 'error' && (
-        <main className="pp-main pp-band" style={{ paddingTop: 40 }}>
-          <div className="pp-wrap pp-signin">
-            <div className="pp-card">
-              <div className="pp-error" role="alert">{error}</div>
-              <p className="pp-meta" style={{ marginBottom: 18 }}>Call us at <a href={`tel:${OFFICE_PHONE.replace(/\D/g, '')}`}>{OFFICE_PHONE}</a> and we'll get your email linked.</p>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <button type="button" className="pp-btn pp-btn-primary" onClick={load}>Try again</button>
-                <button type="button" className="pp-btn pp-btn-outline" onClick={handleSignOut}>Use a different email</button>
-              </div>
-            </div>
-          </div>
-        </main>
-      )}
-      {stage === 'overview' && data && <Overview data={data} />}
-    </Shell>
+    <div className="pp"><main className="pp-auth"><p className="pp-quiet" role="status">Loading...</p></main></div>
   );
 };
 
