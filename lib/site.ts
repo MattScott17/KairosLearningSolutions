@@ -41,10 +41,16 @@ export const site = {
     instagram: "https://instagram.com/kairoslearningsolutions",
     facebook: "https://facebook.com/KairosLearningSolutions",
   },
-  schoolCalendarUrl:
-    "https://www.kairoslearningsolutions.com/_files/ugd/89a30a_c52f3d3ff26c4edb9169ed59a9097dc8.pdf",
   fallClassesDateRange: "August 5 – December 18, 2026",
+  // Midnight Pacific after the last fall class. From then on /fall-classes shows a
+  // "spring classes are on the way" interest form instead of the fall schedule.
+  fallClassesOverAt: "2026-12-19T08:00:00Z",
 } as const;
+
+/** True once the fall session has ended. Pages that use it revalidate hourly so they flip on their own. */
+export function fallClassesAreOver(now: Date = new Date()) {
+  return now.getTime() >= new Date(site.fallClassesOverAt).getTime();
+}
 
 export type NavItem = {
   label: string;
@@ -83,9 +89,9 @@ export const mainNav: NavItem[] = [
         description: "Working with schools and districts",
       },
       {
-        label: "Fall Classes",
+        label: "Classes",
         href: "/fall-classes",
-        description: "Enrichment classes, August – December",
+        description: "Weekly enrichment classes for K to 7th grade",
       },
       {
         label: "Summer",

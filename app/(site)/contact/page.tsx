@@ -4,6 +4,8 @@ import { JsonLd } from "@/components/JsonLd";
 import { PageHero } from "@/components/ui/PageHero";
 import { ContactForm } from "@/components/ContactForm";
 import { site } from "@/lib/site";
+import { SchoolCalendar } from "@/components/SchoolCalendar";
+import { schoolYear } from "@/lib/calendar";
 
 export const metadata: Metadata = pageMetadata({
   title: "Contact and Directions",
@@ -82,6 +84,20 @@ export default function ContactPage() {
                 <ContactForm />
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="school-calendar" className="scroll-mt-24 bg-sand py-16 sm:py-24">
+        <div className="container-page">
+          <div className="max-w-2xl">
+            <h2 className="text-3xl font-semibold sm:text-4xl">{schoolYear.label} school calendar</h2>
+            <p className="prose-kairos mt-4 text-base sm:text-lg">
+              The days we&apos;re closed, our breaks, and the first and last days of school.
+            </p>
+          </div>
+          <div className="mt-8">
+            <SchoolCalendar />
           </div>
         </div>
       </section>

@@ -230,7 +230,7 @@ export function ConceptCHome() {
             Looking for weekly classes in writing, speaking, art and reading?
           </p>
           <Link href="/fall-classes" className="btn-primary shrink-0">
-            See our fall classes
+            See our classes
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>

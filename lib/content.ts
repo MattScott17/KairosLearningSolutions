@@ -4,6 +4,7 @@
 import type { LucideIcon } from "lucide-react";
 import { site } from "@/lib/site";
 import type { FaqItem } from "@/lib/seo";
+import { findEvent, formatRange } from "@/lib/calendar";
 import {
   BookOpen,
   Users,
@@ -898,6 +899,11 @@ export const faqs: Record<"apex" | "earlyLearners" | "tutoring" | "homeschool", 
     {
       question: "How much does APEX cost?",
       answer: `The full program is ${apex.tuition.monthly} (${apex.tuition.annual}) over a ${apex.tuition.term}. Academics only is ${apex.tiers[1].price}, and workshops only is ${apex.tiers[2].price}. There is also a registration fee of ${newFee} for a new student or ${returningFee} for a returning one.`,
+    },
+    {
+      question: "When does the school year start, and when are the breaks?",
+      answer: `School starts ${formatRange(findEvent("First day of APEX and homeschool"))} and the last day is ${formatRange(findEvent("Last day of school"))}. Winter break is ${formatRange(findEvent("Winter break"))} and spring break is ${formatRange(findEvent("Spring break"))}. We're also closed for a few holidays, which are all on the school calendar.`,
+      link: { label: "See the school calendar", href: "/contact#school-calendar" },
     },
     {
       question: "Does AI teach my child?",

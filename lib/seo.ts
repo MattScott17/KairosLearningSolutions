@@ -124,7 +124,12 @@ export function serviceJsonLd(input: { name: string; description: string; path: 
   };
 }
 
-export type FaqItem = { question: string; answer: string };
+export type FaqItem = {
+  question: string;
+  answer: string;
+  /** Optional link shown under the answer on the page (not sent to search engines). */
+  link?: { label: string; href: string };
+};
 
 export function faqJsonLd(items: FaqItem[]) {
   return {

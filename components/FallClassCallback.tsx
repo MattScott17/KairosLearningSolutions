@@ -9,8 +9,19 @@ import { useFormSubmit } from "@/lib/useFormSubmit";
 const inputBase =
   "w-full rounded-lg border bg-cream scroll-mt-24 px-4 py-3 text-base text-ink outline-none sm:text-sm transition-colors focus:border-forest-500 focus:ring-2 focus:ring-forest-500/30";
 
-/** Short "call us back" form for /fall-classes. Goes to the same inbox as the ad landing pages. */
-export function FallClassCallback({ classTitles }: { classTitles: string[] }) {
+/**
+ * Short "call us back" form for /fall-classes. Goes to the same inbox as the ad landing pages.
+ * With no class titles (between seasons) the class picker is hidden.
+ */
+export function FallClassCallback({
+  classTitles,
+  program = "Fall Classes",
+  intro = "Leave your name and number and we will reach out to find the right class.",
+}: {
+  classTitles: string[];
+  program?: "Fall Classes" | "Spring Classes";
+  intro?: string;
+}) {
   const pathname = usePathname();
   const { status, errorMsg, fieldErrors, submit } = useFormSubmit(landingSchema, "/api/lp-callback");
 
@@ -18,7 +29,7 @@ export function FallClassCallback({ classTitles }: { classTitles: string[] }) {
     e.preventDefault();
     const form = e.currentTarget;
     const formData = new FormData(form);
-    await submit({ ...Object.fromEntries(formData.entries()), program: "Fall Classes", page: pathname }, form);
+    await submit({ ...Object.fromEntries(formData.entries()), program, page: pathname }, form);
   }
 
   if (status === "success") {
@@ -44,7 +55,7 @@ export function FallClassCallback({ classTitles }: { classTitles: string[] }) {
       <div>
         <h2 className="text-2xl font-semibold">Interest form</h2>
         <p className="mt-1 text-sm text-ink/80">
-          Leave your name and number and we will reach out to find the right class.
+          {intro}
         </p>
       </div>
 
@@ -72,13 +83,14 @@ export function FallClassCallback({ classTitles }: { classTitles: string[] }) {
         {fieldErrors.phone && <p className="mt-1 text-xs text-red-600">{fieldErrors.phone}</p>}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className={classTitles.length ? "grid gap-4 sm:grid-cols-2" : ""}>
         <div>
           <label htmlFor="cb-grade" className="mb-1.5 block text-sm font-medium text-ink/80">
             Student&apos;s grade
           </label>
           <input id="cb-grade" name="grade" type="text" placeholder="e.g. 3rd" className={`${inputBase} border-forest-200`} />
         </div>
+        {classTitles.length > 0 && (
         <div>
           <label htmlFor="cb-class" className="mb-1.5 block text-sm font-medium text-ink/80">
             Class
@@ -92,6 +104,7 @@ export function FallClassCallback({ classTitles }: { classTitles: string[] }) {
             ))}
           </select>
         </div>
+        )}
       </div>
 
       {status === "error" && errorMsg && (
