@@ -15,7 +15,15 @@ const pages = [
   { path: "/fall-classes/register", heading: /Fall 2026 registration/i, title: /Registration/ },
   { path: "/summer", heading: /Summer 2027 at Kairos/i, title: /Summer/ },
   { path: "/contact", heading: /Call, email or visit/i, title: /Contact/ },
+  { path: "/monterey", heading: /coming to Monterey/i, title: /Monterey/ },
 ];
+
+test("homepage links to the Monterey page", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: /coming to Monterey/i }).first().click();
+  await expect(page).toHaveURL(/\/monterey$/);
+  await expect(page.locator("#enroll select#interest")).toHaveValue("Monterey enrollment");
+});
 
 for (const p of pages) {
   test(`page ${p.path} loads with heading, title, nav and footer`, async ({ page }) => {

@@ -18,7 +18,8 @@ export type BannerSettings = z.infer<typeof bannerSchema>;
 
 /** Used until the store has been set up, or if it can't be reached. */
 export const defaultBanner: BannerSettings = {
-  enabled: true,
+  // Off since fall 2026 classes ended; the homepage leads with the Monterey strip instead.
+  enabled: false,
   headline: "Fall 2026 classes are here",
   buttonText: "See the classes",
   href: "/fall-classes",

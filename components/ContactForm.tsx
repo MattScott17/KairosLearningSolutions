@@ -5,7 +5,14 @@ import { contactSchema, interestOptions } from "@/lib/contact-schema";
 import { site } from "@/lib/site";
 import { useFormSubmit } from "@/lib/useFormSubmit";
 
-export function ContactForm() {
+type ContactFormProps = {
+  /** Preselects "I'm interested in", e.g. "Monterey enrollment" on /monterey. */
+  defaultInterest?: (typeof interestOptions)[number];
+  /** Placeholder for the message box. */
+  messagePlaceholder?: string;
+};
+
+export function ContactForm({ defaultInterest, messagePlaceholder }: ContactFormProps = {}) {
   const { status, errorMsg, fieldErrors, submit } = useFormSubmit(contactSchema, "/api/contact");
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -99,7 +106,7 @@ export function ContactForm() {
           <label htmlFor="interest" className="mb-1.5 block text-sm font-medium text-ink/80">
             I'm interested in
           </label>
-          <select id="interest" name="interest" defaultValue="" className={`${inputBase} border-forest-200`}>
+          <select id="interest" name="interest" defaultValue={defaultInterest ?? ""} className={`${inputBase} border-forest-200`}>
             <option value="" disabled>
               Choose one…
             </option>
@@ -178,7 +185,9 @@ export function ContactForm() {
           name="message"
           rows={5}
           className={`${inputBase} ${errClass("message")} resize-y`}
-          placeholder="Your student's age, what they need help with, and any questions you have."
+          placeholder={
+            messagePlaceholder ?? "Your student's age, what they need help with, and any questions you have."
+          }
         />
         {fieldErrors.message && <p className="mt-1 text-xs text-red-600">{fieldErrors.message}</p>}
       </div>
