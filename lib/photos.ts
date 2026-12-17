@@ -2,6 +2,8 @@
 // library in public/images/library (see docs/redesign/photo-library.md for the full list).
 // Pages reference photos by role, so swapping a picture is a one-line change here.
 
+import { montereyPartner } from "@/lib/monterey";
+
 export type Photo = { src: string; alt: string; /** CSS object-position, to keep faces in the crop. */ position?: string };
 
 const p = (src: string, alt: string): Photo => ({ src, alt });
@@ -33,6 +35,12 @@ export const photos = {
   smallTable: lib("img-0304.jpg", "A teacher with a small group of young students at a low table"),
   movement: lib("img-0215.jpg", "Students taking a movement break at the walking desk"),
   candles: lib("img-5443.jpg", "A student holding the candles he dipped himself"),
+};
+
+/** Jackie and Venessa, the Monterey location's owners. */
+export const montereyOwners: Photo = {
+  src: "/images/monterey/jackie-and-venessa.jpg",
+  alt: `Jackie Scott and ${montereyPartner.full}, owners of Kairos Monterey, standing together in a glass doorway`,
 };
 
 export const heroPhotos = {

@@ -10,9 +10,9 @@ import { ContactForm } from "@/components/ContactForm";
 import { StatsBar } from "@/components/StatsBar";
 import { Faq } from "@/components/Faq";
 import { PhotosFromKairos } from "@/components/home/HomeSections";
-import { leadership, getTestimonials } from "@/lib/content";
-import { monterey, montereyFaqs } from "@/lib/monterey";
-import { photos } from "@/lib/photos";
+import { getTestimonials } from "@/lib/content";
+import { monterey, montereyFaqs, montereyPartner } from "@/lib/monterey";
+import { montereyOwners, photos } from "@/lib/photos";
 import { site } from "@/lib/site";
 
 const heroPhoto = { ...photos.readingTogether, position: "50% 30%" };
@@ -25,7 +25,6 @@ export const metadata: Metadata = pageMetadata({
   image: heroPhoto,
 });
 
-const jackie = leadership[0];
 // A tutoring family's public Google review, since Monterey starts with tutoring.
 const [review] = getTestimonials(["jamie-s"]);
 
@@ -78,12 +77,16 @@ export default function MontereyPage() {
 
       {/* A welcome from the owners */}
       <Section container="narrow">
-        <Reveal className="grid items-start gap-8 sm:grid-cols-[9rem_1fr] sm:gap-10">
-          {jackie.image && (
-            <div className="relative mx-auto aspect-square w-36 overflow-hidden rounded-lg sm:mx-0">
-              <Image src={jackie.image} alt={`${jackie.name}, founder of Kairos`} fill sizes="9rem" className="object-cover" />
-            </div>
-          )}
+        <Reveal className="grid items-center gap-8 sm:grid-cols-[15rem_1fr] sm:gap-12">
+          <div className="relative mx-auto aspect-[603/892] w-full max-w-[17rem] overflow-hidden rounded-lg sm:mx-0 sm:max-w-none">
+            <Image
+              src={montereyOwners.src}
+              alt={montereyOwners.alt}
+              fill
+              sizes="(max-width: 640px) 17rem, 15rem"
+              className="object-cover"
+            />
+          </div>
           <div>
             <h2 className="text-3xl font-semibold sm:text-4xl">Hello, Monterey</h2>
             <div className="prose-kairos mt-4 space-y-4 text-base sm:text-lg">
@@ -93,7 +96,7 @@ export default function MontereyPage() {
                 community.
               </p>
               <p>
-                My partner Vanessa and I are working through the city&apos;s use permit now and hope to
+                My partner {montereyPartner.first} and I are working through the city&apos;s use permit now and hope to
                 open in early 2027. You don&apos;t have to wait for the doors to open to talk with us.
               </p>
               <p className="font-display text-forest-800">{monterey.owners}</p>
