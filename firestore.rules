@@ -109,21 +109,16 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Students - readable by all. Client writes are limited to exactly
-    // what studentsService does: addStudent (create a new active doc with
-    // the name fields), renameStudent (name fields) and archive/reactivate
-    // (isActive). hasSignedWaiver, dob and the other lead-derived fields are
-    // written only by Cloud Functions (signWaiverByToken /
-    // findOrCreateStudentForLead, via the Admin SDK, which bypasses rules)
-    // — an open write let anyone flip the waiver badge or delete students.
+    // Students - Cloud-Functions-only in both directions. This app has no
+    // Firebase Auth, so a public read here exposed every child's name to
+    // anyone with the app's public web config, and the old name/isActive
+    // client writes let an anonymous browser rename or archive a student
+    // (and that name is copied onto enrollments and QuickBooks invoice
+    // lines). All reads and writes now go through the staff/owner-gated
+    // callables listStudents/addStudent/renameStudent/archiveStudent/
+    // reactivateStudent, plus the existing lead/waiver functions.
     match /students/{studentId} {
-      allow read: if true;
-      allow create: if request.resource.data.keys().hasOnly(['name', 'firstName', 'lastName', 'addedBy', 'isActive', 'createdAt'])
-        && request.resource.data.name is string
-        && request.resource.data.isActive == true;
-      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'firstName', 'lastName', 'isActive'])
-        && (!('isActive' in request.resource.data) || request.resource.data.isActive is bool);
-      allow delete: if false;
+      allow read, write: if false;
     }
 
     // Leads - phone-intake pipeline records. This app has no Firebase Auth

@@ -65,6 +65,7 @@ cd .. && npm run test:e2e   # Playwright against the Firestore + Functions emula
 | (calendar rules) | Calendar events mirroring lead data | `coreRules.security` |
 | (settings rules) | Anyone could redirect where waivers and leads are emailed | `coreRules.security` |
 | (students rules) | Clients could flip the waiver badge or delete students | `coreRules.security` |
+| (lock-down-students) | Anyone could read every child's name, and rename or archive a student (that name lands on QuickBooks invoices) | `coreRules.security`, `firestoreRules.security`, `moneySafety.security`, `students.callables` |
 | 120ce76 | Families / QuickBooks references | `firestoreRules.security` (existing) |
 
 ## Classes, billing and registration
@@ -76,16 +77,21 @@ written alongside the fix rounds from fe449f8 to 3faa734. No new tests added.
 ## Known open issues (tracked as `todo` tests)
 
 These are real problems the security suite already found and marks as `todo`.
+The student rename finding was fixed by the student lock-down and is now a normal test.
 They pass the suite today but should be fixed:
 
-1. Anyone can rename or deactivate a student, and that name ends up on QuickBooks invoices. **Next PR.**
-2. A 200,000 character student name is copied onto enrollments without a limit.
-3. The server approves an unknown-email request even though the UI hides Approve.
-4. Hostile admin PIN / owner id strings cause a 500 instead of a clean error.
-5. Six requests can lock a family's email out of registering for an hour.
-6. If the platform ever drops `request.ip`, the spoofable `x-forwarded-for` becomes the rate limit key.
-7. Objects and arrays in public form fields are stored as "[object Object]".
-8. An email like `__a@b.co__` crashes `submitRegistration`.
+1. A 200,000 character student name is copied onto enrollments without a limit. (New and renamed students are now capped at 60 characters per name part; names from leads and public sign-ups are not yet.)
+2. The server approves an unknown-email request even though the UI hides Approve.
+3. Hostile admin PIN / owner id strings cause a 500 instead of a clean error.
+4. Six requests can lock a family's email out of registering for an hour.
+5. If the platform ever drops `request.ip`, the spoofable `x-forwarded-for` becomes the rate limit key.
+6. Objects and arrays in public form fields are stored as "[object Object]".
+7. An email like `__a@b.co__` crashes `submitRegistration`.
+
+## Known flaky or broken e2e tests
+
+- `classes-exploratory.spec.js` "preview and run billing" fails on the base branch too (as of 2026-12-17): the preview shows the $75 registration fee where the test expects a $25 tuition line. Looks date dependent. Not caused by the student lock-down.
+- `admin-panel.spec.js` first test can time out once on a cold start and pass on retry (documented in `playwright.config.js`).
 
 ## Not automated yet
 

@@ -170,9 +170,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   // one-shot fetch here used to keep a since-archived student selectable
   // (and submittable on a clock-in) until the page remounted.
   useEffect(() => {
-    const unsubscribe = subscribeToActiveStudents((list) => setStudents(list));
+    const unsubscribe = subscribeToActiveStudents(user, (list) => setStudents(list));
     return unsubscribe;
-  }, []);
+  }, [user]);
 
   // Live settings subscription — this kiosk can stay open across a pay-period
   // boundary change or timezone edit, and a stale one-shot fetch here used to
@@ -632,7 +632,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setAddingStudent(true);
     setAddStudentError('');
     try {
-      const student = await addStudent(newStudentFirstName, newStudentLastName, user.id);
+      const student = await addStudent(newStudentFirstName, newStudentLastName, user);
       setStudents([...students, student]);
       setNewStudentFirstName('');
       setNewStudentLastName('');

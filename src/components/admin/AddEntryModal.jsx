@@ -45,14 +45,14 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
 
   useEffect(() => {
     let cancelled = false;
-    getActiveStudents()
+    getActiveStudents(user)
       .then((students) => { if (!cancelled) setActiveStudents(students); })
       .catch((err) => {
         console.error('Failed to load active students:', err);
         if (!cancelled) setError('Failed to load the student list. Please close this form and try again.');
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [user]);
 
   const handleChange = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
 

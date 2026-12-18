@@ -81,7 +81,7 @@ export const useStudentsData = ({ user, onError }) => {
 
   const reload = useCallback(async () => {
     try {
-      const students = await getAllStudents();
+      const students = await getAllStudents(user);
       setAllStudents(students);
 
       // photoVideoConsent lives in the Cloud-Functions-only studentWaivers

@@ -61,7 +61,7 @@ const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, 
       return;
     }
     try {
-      await archiveStudent(studentId);
+      await archiveStudent(studentId, user);
       await reloadStudents();
       onSuccess('Student archived successfully!');
     } catch {
@@ -71,7 +71,7 @@ const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, 
 
   const handleReactivateStudent = async (studentId) => {
     try {
-      await reactivateStudent(studentId);
+      await reactivateStudent(studentId, user);
       await reloadStudents();
       onSuccess('Student reactivated successfully!');
     } catch {
@@ -87,7 +87,7 @@ const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, 
       return;
     }
     try {
-      await renameStudent(studentId, firstName, lastName);
+      await renameStudent(studentId, firstName, lastName, user);
       setEditingStudentId(null);
       await reloadStudents();
       onSuccess('Student name updated.');

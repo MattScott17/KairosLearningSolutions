@@ -115,7 +115,8 @@ if (!S.EMULATOR) {
   // Documents the one place a client CAN write that the invoicing feature then
   // trusts: students/{id}.name is copied into enrollments and onto invoice
   // line descriptions. (See moneySafety.security.test.js for the end-to-end.)
-  test('2: FINDING — an unauthenticated client can rename and deactivate students (rules allow name/isActive writes)', { todo: 'IMPORTANT: students.name feeds invoice line text; see report' }, async () => {
+  // Was a FINDING (todo) until students became Cloud-Functions-only.
+  test('2: an unauthenticated client cannot rename or deactivate a student', async () => {
     await S.clearDatabase();
     await db.doc('students/ava-lee').set({ name: 'Ava Lee', firstName: 'Ava', lastName: 'Lee', isActive: true });
     const res = await rest('unauthenticated', 'PATCH', '/students/ava-lee?updateMask.fieldPaths=name',
