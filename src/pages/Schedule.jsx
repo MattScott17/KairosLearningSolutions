@@ -119,8 +119,21 @@ const EMPTY_FORM = {
   durationMinutes: 60,
   recurrenceType: '',
   recurrenceDays: [],
-  endDate: ''
+  endDate: '',
+  showToParents: false
 };
+
+// Ticked events show on the parent portal's calendar. Everything else on
+// this calendar stays staff-only.
+const ShowToParentsField = ({ id, checked, onChange }) => (
+  <label htmlFor={id} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', fontSize: '14px', color: '#374151', cursor: 'pointer' }}>
+    <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ marginTop: '3px', width: '18px', height: '18px' }} />
+    <span>
+      <strong>Show to parents</strong>
+      <span style={{ display: 'block', color: '#4b5563', fontSize: '13px' }}>Families see this on their portal calendar. Leave it off for staff-only events.</span>
+    </span>
+  </label>
+);
 
 // Builds an RFC5545 rrule string (with DTSTART embedded) from the create
 // form's fields — the server only ever reads calendar DATES out of this
@@ -267,7 +280,8 @@ const Schedule = ({ user, onBack }) => {
       const isDirty = editForm.title.trim() !== editBaseline.title
         || editForm.color !== editBaseline.color
         || String(editForm.startHour) !== String(editBaseline.startHour)
-        || String(editForm.durationMinutes) !== String(editBaseline.durationMinutes);
+        || String(editForm.durationMinutes) !== String(editBaseline.durationMinutes)
+        || Boolean(editForm.showToParents) !== Boolean(editBaseline.showToParents);
       if (isDirty && !(await confirm({
         title: 'Discard event changes?',
         message: 'Discard your changes to this event?',
@@ -427,7 +441,8 @@ const Schedule = ({ user, onBack }) => {
         startDate: createForm.startDate,
         startHour: Number(createForm.startHour),
         durationMinutes: Number(createForm.durationMinutes),
-        rrule: rruleString || undefined
+        rrule: rruleString || undefined,
+        showToParents: createForm.showToParents === true
       }, user);
       setShowCreateModal(false);
       setCreateForm(EMPTY_FORM);
@@ -447,7 +462,8 @@ const Schedule = ({ user, onBack }) => {
       title: selectedEvent.title,
       color: selectedEvent.color,
       startHour: DateTime.fromJSDate(selectedEvent.start).setZone(timezone).hour,
-      durationMinutes: Math.round((selectedEvent.end - selectedEvent.start) / 60000)
+      durationMinutes: Math.round((selectedEvent.end - selectedEvent.start) / 60000),
+      showToParents: selectedEvent.parentVisible === true
     };
     setEditForm({ ...EMPTY_FORM, ...baseline });
     // Snapshot of what this editor loaded — `events` is only refreshed on
@@ -488,7 +504,8 @@ const Schedule = ({ user, onBack }) => {
             title: latest.title,
             color: latest.color,
             startHour: DateTime.fromJSDate(latestStart).setZone(timezone).hour,
-            durationMinutes: Math.round((latestEnd - latestStart) / 60000)
+            durationMinutes: Math.round((latestEnd - latestStart) / 60000),
+            showToParents: latest.parentVisible === true
           };
           const changedElsewhere = Object.keys(editBaseline).some((key) => (
             String(latestFields[key]) !== String(editBaseline[key])
@@ -510,7 +527,8 @@ const Schedule = ({ user, onBack }) => {
         title: editForm.title.trim(),
         color: editForm.color,
         startHour: Number(editForm.startHour),
-        durationMinutes: Number(editForm.durationMinutes)
+        durationMinutes: Number(editForm.durationMinutes),
+        showToParents: editForm.showToParents === true
       }, user);
       // A time change releases the (hour-specific) room hold — say so, so
       // the room gets re-reserved for the new time.
@@ -763,6 +781,7 @@ const Schedule = ({ user, onBack }) => {
                   <input id="edit-event-duration" type="number" min="15" step="15" style={inputStyle} value={editForm.durationMinutes} onChange={(e) => setEditForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
                 </div>
               </div>
+              <ShowToParentsField id="edit-event-parents" checked={Boolean(editForm.showToParents)} onChange={(value) => setEditForm((p) => ({ ...p, showToParents: value }))} />
             </div>
 
             {pendingSeriesAction?.action === 'edit' && (
@@ -786,6 +805,7 @@ const Schedule = ({ user, onBack }) => {
                     || editForm.color !== editBaseline.color
                     || String(editForm.startHour) !== String(editBaseline.startHour)
                     || String(editForm.durationMinutes) !== String(editBaseline.durationMinutes)
+                    || Boolean(editForm.showToParents) !== Boolean(editBaseline.showToParents)
                   );
                   if (isDirty && !(await confirm({
                     title: 'Discard event changes?',
@@ -839,6 +859,7 @@ const Schedule = ({ user, onBack }) => {
                 <input id="create-event-duration" type="number" min="15" step="15" style={inputStyle} value={createForm.durationMinutes} onChange={(e) => setCreateForm((p) => ({ ...p, durationMinutes: e.target.value }))} />
               </div>
             </div>
+            <ShowToParentsField id="create-event-parents" checked={createForm.showToParents} onChange={(value) => setCreateForm((p) => ({ ...p, showToParents: value }))} />
             <div>
               <label style={labelStyle} htmlFor="create-event-recurrence">Repeats</label>
               <select id="create-event-recurrence" style={inputStyle} value={createForm.recurrenceType} onChange={(e) => setCreateForm((p) => ({ ...p, recurrenceType: e.target.value, recurrenceDays: [] }))}>

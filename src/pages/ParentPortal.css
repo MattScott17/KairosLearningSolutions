@@ -170,3 +170,64 @@
 .pp-foot a { font-weight: 600; white-space: nowrap; }
 .pp-foot-links { margin-top: 6px; display: flex; justify-content: center; gap: 16px; }
 .pp-foot-links a { font-weight: 400; color: var(--ink2); }
+
+/* Schedule */
+.pp-section-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pp-segment { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(66, 62, 54, 0.08); }
+.pp-segment button {
+  border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--ink2);
+  min-height: 36px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+}
+.pp-segment button[aria-pressed='true'] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(66, 62, 54, 0.16); }
+.pp-segment button:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+
+.pp-sched-days { display: flex; flex-direction: column; gap: 18px; }
+.pp-sched-day-head { font-size: 15px; line-height: 20px; font-weight: 700; color: var(--ink) !important; margin-bottom: 6px !important; }
+.pp-sched-item { display: flex; gap: 14px; padding: 10px 0; border-top: 1px solid var(--hair); }
+.pp-sched-day-head + ul .pp-sched-item:first-child { border-top: 0; padding-top: 4px; }
+.pp-sched-time { width: 72px; flex: none; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--ink2); }
+.pp-sched-what { flex: 1; min-width: 0; }
+.pp-sched-title { font-weight: 600; }
+.pp-sched-what .pp-small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 2px; }
+.pp-sched-what .pp-chip { height: 22px; font-size: 12px; padding: 0 8px; }
+.pp-chip-event { background: #e0e7eb; color: #3d5b70; }
+.pp-sched-event .pp-sched-time { color: #3d5b70; }
+.pp-sched-no_class .pp-sched-title { color: var(--ink2); font-weight: 500; }
+.pp-sched-empty { padding: 4px 0; }
+.pp-sched-loading { min-height: 120px; }
+.pp-skeleton { height: 120px; border-radius: 16px; background: rgba(66, 62, 54, 0.06); animation: pp-pulse 1.6s ease-in-out infinite; }
+@keyframes pp-pulse { 50% { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .pp-skeleton { animation: none; } }
+
+.pp-month-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.pp-month-title { font-size: 17px; line-height: 22px; font-weight: 650; }
+.pp-round {
+  width: 44px; height: 44px; border-radius: 999px; border: 0; background: var(--well); color: var(--ink);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.pp-round:hover { background: #e7e4de; }
+.pp-round:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.pp-month { display: flex; flex-direction: column; gap: 2px; }
+.pp-month-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.pp-month-head { text-align: center; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink3); padding-bottom: 6px; }
+.pp-month-head-rest { display: none; }
+@media (min-width: 640px) { .pp-month-head-rest { display: inline; } }
+.pp-month-cell {
+  width: 100%; aspect-ratio: 1 / 1; max-height: 64px; border: 0; background: transparent; border-radius: 14px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: inherit; color: var(--ink);
+}
+.pp-month-cell:hover { background: var(--well); }
+.pp-month-cell:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.pp-month-blank { cursor: default; }
+.pp-month-num { font-size: 15px; line-height: 18px; font-weight: 500; }
+.pp-month-today .pp-month-num { color: var(--green-ink); font-weight: 800; }
+.pp-month-selected { background: var(--green) !important; color: #fff; }
+.pp-month-selected .pp-month-num { color: #fff; }
+.pp-month-dots { display: flex; gap: 3px; height: 6px; }
+.pp-dot { display: inline-block; width: 6px; height: 6px; border-radius: 999px; }
+.pp-dot-class { background: var(--green); }
+.pp-dot-event { background: #4f7a99; }
+.pp-dot-off { background: #c9b77a; }
+.pp-month-selected .pp-dot { box-shadow: 0 0 0 1.5px #fff; }
+.pp-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink2); margin: 12px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--hair); }
+.pp-legend > span { display: inline-flex; align-items: center; gap: 6px; }
