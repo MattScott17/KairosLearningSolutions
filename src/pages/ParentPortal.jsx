@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { OFFICE_EMAIL, OFFICE_PHONE } from '../components/PublicShell';
 import kairosLogo from '../assets/kairos-logo.png';
 import './ParentPortal.css';
-import { WEEKDAY_ABBREVIATIONS } from '../constants/schedule';
+import ParentPortalSchedule from './ParentPortalSchedule';
 import { getCallableErrorInfo } from '../services/callableErrors';
 import {
   completePortalSignIn,
@@ -32,10 +32,12 @@ const formatTime = (hhmm, withSuffix = true) => {
   const suffix = h >= 12 ? 'PM' : 'AM';
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${withSuffix ? ` ${suffix}` : ''}`;
 };
+// Class schedules store ISO weekdays: 1 is Monday, 7 is Sunday.
+const ISO_WEEKDAYS = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const joinDays = (days) => (days.length <= 1 ? days.join('') : `${days.slice(0, -1).join(', ')} and ${days[days.length - 1]}`);
 const formatSchedule = (schedule) => {
   if (!schedule) return '';
-  const days = joinDays((schedule.weekdays || []).map((d) => WEEKDAY_ABBREVIATIONS[d]).filter(Boolean));
+  const days = joinDays((schedule.weekdays || []).map((d) => ISO_WEEKDAYS[d]).filter(Boolean));
   let time = '';
   if (schedule.startTime && schedule.endTime) {
     const sameHalf = (Number(schedule.startTime.split(':')[0]) >= 12) === (Number(schedule.endTime.split(':')[0]) >= 12);
@@ -268,6 +270,8 @@ const Overview = ({ data, onSignOut }) => {
             : <p className="pp-clear"><CheckIcon /> You're all paid up.</p>}
         </div>
       </section>
+
+      <ParentPortalSchedule />
 
       <section className="pp-section" aria-labelledby="pp-kids">
         <h2 id="pp-kids" className="pp-heading">Your kids</h2>

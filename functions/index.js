@@ -4080,6 +4080,7 @@ const buildCalendarEventInstancesForSeries = (series, timezone) => {
       occurrenceDate: occurrenceDateStr,
       title: series.title,
       color: series.color,
+      parentVisible: series.parentVisible === true,
       startIso: startDt.toUTC().toISO(),
       endIso: endDt.toUTC().toISO()
     };
@@ -4098,6 +4099,9 @@ const buildOccurrenceDocData = (instance, { createdBy, createdAt, roomId = null,
   end: instance.endIso,
   color: instance.color,
   visibility: 'company',
+  // Shown on the parent portal's calendar only when the owner ticked
+  // "Show to parents". Everything else on the staff calendar stays private.
+  parentVisible: instance.parentVisible === true,
   assignedUserId: null,
   sourceLeadId: null,
   seriesId: instance.seriesId,
@@ -4191,9 +4195,10 @@ exports.listCalendarEvents = onCall(async (request) => {
 // up on the calendar right away rather than waiting for the next 5am sync.
 exports.createCalendarEvent = onCall(async (request) => {
   const {
-    title, color, startDate, startHour, durationMinutes, rrule: rruleString,
+    title, color, startDate, startHour, durationMinutes, rrule: rruleString, showToParents,
     adminPin, ownerUserId, deviceId
   } = request.data || {};
+  const parentVisible = showToParents === true;
 
   assertValidCalendarEventTemplate({ title, startHour, durationMinutes });
   const trimmedStartDate = String(startDate || '').trim();
@@ -4222,6 +4227,7 @@ exports.createCalendarEvent = onCall(async (request) => {
       end: endDt.toUTC().toISO(),
       color: trimmedColor,
       visibility: 'company',
+      parentVisible,
       assignedUserId: null,
       sourceLeadId: null,
       seriesId: null,
@@ -4271,6 +4277,7 @@ exports.createCalendarEvent = onCall(async (request) => {
     startHour,
     durationMinutes,
     rrule: rruleString,
+    parentVisible,
     startDate: trimmedStartDate,
     endDate: null,
     isActive: true,
@@ -4279,7 +4286,7 @@ exports.createCalendarEvent = onCall(async (request) => {
   });
 
   const created = await (async () => {
-    const series = { id: seriesRef.id, title: String(title).trim(), color: trimmedColor, startHour, durationMinutes, rrule: rruleString };
+    const series = { id: seriesRef.id, title: String(title).trim(), color: trimmedColor, startHour, durationMinutes, rrule: rruleString, parentVisible };
     const instances = buildCalendarEventInstancesForSeries(series, timezone);
     for (const instance of instances) {
       await getCalendarEventRef(instance.id).set(buildOccurrenceDocData(instance, {
@@ -4308,7 +4315,7 @@ const isTimeChange = (event, startIso, endIso) => (
 // is never silently clobbered by a series-wide edit.
 exports.updateCalendarEvent = onCall(async (request) => {
   const {
-    eventId, scope, title, color, startHour, durationMinutes,
+    eventId, scope, title, color, startHour, durationMinutes, showToParents,
     adminPin, ownerUserId, deviceId
   } = request.data || {};
 
@@ -4335,6 +4342,7 @@ exports.updateCalendarEvent = onCall(async (request) => {
     const update = { updatedAt: now, isOverride: true };
     if (title !== undefined) update.title = String(title).trim();
     if (color !== undefined) update.color = String(color).trim();
+    if (showToParents !== undefined) update.parentVisible = showToParents === true;
     if (startHour !== undefined || durationMinutes !== undefined) {
       const timezone = await getAppTimezone();
       const currentStart = DateTime.fromISO(event.start, { zone: timezone });
@@ -4384,6 +4392,7 @@ exports.updateCalendarEvent = onCall(async (request) => {
   const seriesUpdate = { };
   if (title !== undefined) seriesUpdate.title = String(title).trim();
   if (color !== undefined) seriesUpdate.color = String(color).trim();
+  if (showToParents !== undefined) seriesUpdate.parentVisible = showToParents === true;
   if (startHour !== undefined) seriesUpdate.startHour = startHour;
   if (durationMinutes !== undefined) seriesUpdate.durationMinutes = durationMinutes;
   await seriesRef.update(seriesUpdate);
@@ -6408,6 +6417,95 @@ exports.getParentOverview = onCall(async (request) => {
     card: { status: toParentCardStatus(familyData) },
     office: { phone: EMAIL_FOOTER_PHONE }
   };
+});
+
+// The family's calendar for a date range (at most PARENT_CALENDAR_MAX_DAYS):
+// each kid's class meetings from their active enrollments, "no class" days
+// the office cancelled, and only the Kairos events the owner marked
+// "Show to parents". Staff-only events, tours and lead sessions never appear.
+const PARENT_CALENDAR_MAX_DAYS = 62;
+const PARENT_CALENDAR_MAX_ITEMS = 400;
+
+exports.getParentCalendar = onCall(async (request) => {
+  const parent = await getAuthorizedParent(request);
+  const { familyEmail } = parent;
+  const { start, end } = request.data || {};
+  if (!classBilling.isDateString(start) || !classBilling.isDateString(end) || end < start) {
+    throw new HttpsError('invalid-argument', 'start and end must be dates (YYYY-MM-DD), with end on or after start.');
+  }
+  const timezone = await getAppTimezone();
+  const rangeStart = DateTime.fromISO(start, { zone: timezone }).startOf('day');
+  const rangeEnd = DateTime.fromISO(end, { zone: timezone }).endOf('day');
+  if (rangeEnd.diff(rangeStart, 'days').days > PARENT_CALENDAR_MAX_DAYS) {
+    throw new HttpsError('invalid-argument', `Ask for at most ${PARENT_CALENDAR_MAX_DAYS} days at a time.`);
+  }
+
+  const [enrollmentsSnap, eventsSnap] = await Promise.all([
+    db.collection('enrollments').where('familyEmail', '==', familyEmail).limit(200).get(),
+    db.collection(CALENDAR_EVENTS_COLLECTION)
+      .where('start', '>=', rangeStart.toUTC().toISO())
+      .where('start', '<=', rangeEnd.toUTC().toISO())
+      .get()
+  ]);
+
+  const enrollments = enrollmentsSnap.docs
+    .map((docSnap) => docSnap.data())
+    .filter((enrollment) => normalizeFamilyEmail(enrollment.familyEmail) === familyEmail)
+    .filter((enrollment) => enrollment.status === 'active' && enrollment.studentId && enrollment.classId);
+
+  const studentIds = Array.from(new Set(enrollments.map((enrollment) => enrollment.studentId))).slice(0, 50);
+  const classIds = Array.from(new Set(enrollments.map((enrollment) => enrollment.classId))).slice(0, 100);
+  const [studentSnaps, classSnaps] = await Promise.all([
+    Promise.all(studentIds.map((id) => db.collection(STUDENTS_COLLECTION).doc(id).get())),
+    Promise.all(classIds.map((id) => db.collection('classes').doc(id).get()))
+  ]);
+  const studentNames = new Map(studentSnaps
+    .filter((snap) => snap.exists && snap.data().isActive !== false && snap.data().name)
+    .map((snap) => [snap.id, snap.data().name]));
+  const classesById = new Map(classSnaps.filter((snap) => snap.exists).map((snap) => [snap.id, snap.data()]));
+
+  const classItems = [];
+  enrollments.forEach((enrollment) => {
+    const cls = classesById.get(enrollment.classId);
+    const childName = studentNames.get(enrollment.studentId);
+    if (!cls || !childName || !cls.schedule || !classBilling.isDateString(cls.startDate) || !classBilling.isDateString(cls.endDate)) return;
+    const from = enrollment.startDate && enrollment.startDate > start ? enrollment.startDate : start;
+    const base = {
+      title: String(cls.name || 'Class'),
+      childName,
+      startTime: cls.schedule.startTime || null,
+      endTime: cls.schedule.endTime || null
+    };
+    classBilling.getScheduledSessions(cls, { start: from, end }).forEach((date) => {
+      classItems.push({ kind: 'class', date, ...base });
+    });
+    const weekdays = new Set(cls.schedule.weekdays || []);
+    (cls.cancelledDates || [])
+      .filter((date) => classBilling.isDateString(date) && date >= from && date <= end && date >= cls.startDate && date <= cls.endDate)
+      .filter((date) => weekdays.has(classBilling.isoWeekday(date)))
+      .forEach((date) => classItems.push({ kind: 'no_class', date, ...base }));
+  });
+
+  const eventItems = eventsSnap.docs
+    .map((docSnap) => docSnap.data())
+    .filter((event) => event.parentVisible === true && event.type === 'freeform' && !event.isCanceled)
+    .map((event) => {
+      const startDt = DateTime.fromISO(event.start).setZone(timezone);
+      const endDt = DateTime.fromISO(event.end).setZone(timezone);
+      return {
+        kind: 'event',
+        date: startDt.toISODate(),
+        title: String(event.title || 'Kairos event'),
+        startTime: startDt.isValid ? startDt.toFormat('HH:mm') : null,
+        endTime: endDt.isValid ? endDt.toFormat('HH:mm') : null
+      };
+    });
+
+  const items = [...classItems, ...eventItems]
+    .sort((a, b) => a.date.localeCompare(b.date) || String(a.startTime || '').localeCompare(String(b.startTime || '')) || a.title.localeCompare(b.title))
+    .slice(0, PARENT_CALENDAR_MAX_ITEMS);
+
+  return { start, end, today: DateTime.now().setZone(timezone).toISODate(), items };
 });
 
 // onCall wrapper: authenticated-owner callables share one error mapping.

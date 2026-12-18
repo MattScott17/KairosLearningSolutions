@@ -15,6 +15,7 @@ import { parentAuth } from '../firebase/parentAuth';
 const EMAIL_STORAGE_KEY = 'parentPortalEmailForSignIn';
 
 const getParentOverviewCallable = httpsCallable(functions, 'getParentOverview');
+const getParentCalendarCallable = httpsCallable(functions, 'getParentCalendar');
 
 export const portalUrl = () => `${window.location.origin}/portal`;
 
@@ -40,3 +41,6 @@ export const watchParent = (callback) => onAuthStateChanged(parentAuth, callback
 export const signOutParent = () => signOut(parentAuth);
 
 export const getParentOverview = async () => (await getParentOverviewCallable({})).data;
+
+// start and end are 'YYYY-MM-DD' (at most about two months apart).
+export const getParentCalendar = async (start, end) => (await getParentCalendarCallable({ start, end })).data;

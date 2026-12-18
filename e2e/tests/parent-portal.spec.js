@@ -97,3 +97,37 @@ test('a used sign-in link does not sign anyone in again', async ({ page, browser
   await expect(replay.getByText('Ava Portal')).toHaveCount(0);
   await other.close();
 });
+
+test('the schedule shows the family classes and parent events, never staff-only events', async ({ page }) => {
+  const day = (offset) => {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+  const isoWeekday = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.getDay() || 7; };
+  const at = (offset, hour) => { const d = new Date(); d.setDate(d.getDate() + offset); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
+  await db.doc('classes/portal-class').set({
+    name: 'Robotics Club', status: 'open', schedule: { weekdays: [isoWeekday(2)], startTime: '15:30', endTime: '16:30' },
+    startDate: day(-20), endDate: day(40), cancelledDates: [day(9)]
+  });
+  await db.doc('enrollments/portal-class__portal-ava').set({ classId: 'portal-class', studentId: 'portal-ava', familyEmail: 'portal-mom@example.com', status: 'active' });
+  await db.doc('enrollments/portal-class__portal-other').set({ classId: 'portal-class', studentId: 'portal-other', familyEmail: 'portal-other@example.com', status: 'active' });
+  const event = (id, title, fields) => db.doc(`calendarEvents/${id}`).set({
+    type: 'freeform', title, visibility: 'company', isCanceled: false, start: at(4, 17), end: at(4, 18), ...fields
+  });
+  await event('portal-ev-1', 'Winter family night', { parentVisible: true });
+  await event('portal-ev-2', 'Staff planning day', {});
+
+  await signInAs(page, 'portal-mom@example.com');
+  await expect(page.getByRole('heading', { name: 'Hi, Pat' })).toBeVisible({ timeout: 15000 });
+  const schedule = page.getByRole('region', { name: 'Schedule' });
+  await expect(schedule.getByText('Robotics Club').first()).toBeVisible({ timeout: 15000 });
+  await expect(schedule.getByText('Winter family night')).toBeVisible();
+  await expect(schedule.getByText('No class')).toBeVisible();
+  await expect(page.getByText('Staff planning day')).toHaveCount(0);
+  await expect(page.getByText('Zed Otherfamily')).toHaveCount(0);
+
+  await schedule.getByRole('button', { name: 'Month' }).click();
+  await expect(schedule.getByRole('grid')).toBeVisible();
+  await expect(page.getByText('Staff planning day')).toHaveCount(0);
+});
