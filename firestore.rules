@@ -162,6 +162,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Parent login index: extra parent email -> family email, for families
+    // with more than one parent login. Cloud-Functions-only, like families.
+    match /parentLogins/{email} {
+      allow read, write: if false;
+    }
+
     // Calendar events mirror leads data (student names, tutor assignments)
     // plus owner-created freeform events, and staff-level visibility
     // (a tutor's own sessions vs. every other tutor's) is enforced by

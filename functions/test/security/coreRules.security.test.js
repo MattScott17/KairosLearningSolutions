@@ -59,6 +59,7 @@ if (!S.EMULATOR) {
     { collection: 'studentWaivers', doc: 'ava-lee', data: { insurance: 'ACME 123', photoConsent: false }, why: '2aa3890: minor health info' },
     { collection: 'calendarEvents', doc: 'ev1', data: { title: 'Tour: Pat Parent', assignedUserId: 'sam_tutor' }, why: 'mirrors lead data' },
     { collection: 'calendarEventSeries', doc: 'se1', data: { title: 'Weekly', assignedUserId: 'sam_tutor' }, why: 'mirrors lead data' },
+    { collection: 'parentLogins', doc: 'dad@example.com', data: { familyEmail: 'mom@example.com' }, why: 'which emails can sign in as a family' },
     { collection: 'students', doc: 'ava-lee', data: { name: 'Ava Lee', isActive: true, dob: '2016-04-01' }, why: 'children\'s names; name feeds invoices' }
   ];
 
