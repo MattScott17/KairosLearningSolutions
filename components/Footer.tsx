@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { ChevronDown, Facebook, Instagram, Mail, MapPin, Phone } from "lucide-react";
-import { site } from "@/lib/site";
+import { parentLoginLabel, site } from "@/lib/site";
+
+// Only listed once the portal URL is set (see parentPortalUrl in lib/site.ts).
+const portalNav = site.parentPortalUrl ? [{ label: parentLoginLabel, href: site.parentPortalUrl }] : [];
 
 const footerNav = [
   { label: "All programs", href: "/services" },
@@ -8,6 +11,7 @@ const footerNav = [
   { label: "Reviews", href: "/about#reviews" },
   { label: "Contact", href: "/contact" },
   { label: "Monterey, opening 2027", href: "/monterey" },
+  ...portalNav,
 ];
 
 const programNav = [
@@ -69,6 +73,7 @@ const phoneNav = [
   { label: "Reviews", href: "/about#reviews" },
   { label: "Contact", href: "/contact" },
   { label: "Monterey", href: "/monterey" },
+  ...portalNav,
 ];
 
 /** Phones: name and socials, three ways to reach us, and the page links folded into one row. */

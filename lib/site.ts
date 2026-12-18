@@ -45,7 +45,13 @@ export const site = {
   // Midnight Pacific after the last fall class. From then on /fall-classes shows a
   // "spring classes are on the way" interest form instead of the fall schedule.
   fallClassesOverAt: "2026-12-19T08:00:00Z",
+  // Where families sign in to see their kids, schedule and invoices. The portal lives in the
+  // TimeKiosk app, not this site. Set NEXT_PUBLIC_PARENT_PORTAL_URL in Vercel and redeploy to
+  // show the "Parent login" links and turn on /portal. Leave it unset and every link stays hidden.
+  parentPortalUrl: process.env.NEXT_PUBLIC_PARENT_PORTAL_URL?.trim() || "",
 } as const;
+
+export const parentLoginLabel = "Parent login";
 
 /** True once the fall session has ended. Pages that use it revalidate hourly so they flip on their own. */
 export function fallClassesAreOver(now: Date = new Date()) {
