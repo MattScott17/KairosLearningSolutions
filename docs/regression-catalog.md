@@ -68,6 +68,7 @@ cd .. && npm run test:e2e   # Playwright against the Firestore + Functions emula
 | (lock-down-students) | Anyone could read every child's name, and rename or archive a student (that name lands on QuickBooks invoices) | `coreRules.security`, `firestoreRules.security`, `moneySafety.security`, `students.callables` |
 | 120ce76 | Families / QuickBooks references | `firestoreRules.security` (existing) |
 | (parent logins) | Parent login index must stay private; a parent must only ever reach their own family | `coreRules.security`, `parentLogins` |
+| (parent portal screen) | Sign-in link must work once; unknown emails get no family data; Pay opens the QuickBooks link in a new tab | `e2e/tests/parent-portal.spec.js` |
 | (parent overview) | Portal overview must never show another family or internal fields, and only https pay links on unpaid invoices | `parentOverview` |
 
 ## Classes, billing and registration
@@ -93,6 +94,7 @@ They pass the suite today but should be fixed:
 ## Known flaky or broken e2e tests
 
 - `classes-exploratory.spec.js` "preview and run billing" fails on the base branch too (as of 2026-12-17): the preview shows the $75 registration fee where the test expects a $25 tuition line. Looks date dependent. Not caused by the student lock-down.
+- `classes-exploratory.spec.js` "fee levels: add, validate, save..." failed once in a full run on 2026-12-17 and passed on retry when run alone. Not investigated yet.
 - `admin-panel.spec.js` first test can time out once on a cold start and pass on retry (documented in `playwright.config.js`).
 
 ## Not automated yet

@@ -62,7 +62,7 @@ export default defineConfig({
       // stress test in /tmp/fbtools-bisect (recreate test-version.sh if
       // it's gone — see the "proper fix" investigation in session history)
       // rather than assuming a newer version is safe.
-      command: 'npx -y firebase-tools@14.27.0 emulators:start --only functions,firestore --project kairostimetracker',
+      command: 'npx -y firebase-tools@14.27.0 emulators:start --only functions,firestore,auth --project kairostimetracker',
       port: 8080,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
@@ -78,7 +78,7 @@ export default defineConfig({
       port: TEST_PORT,
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
-      env: { VITE_USE_FIREBASE_EMULATOR: 'true' }
+      env: { VITE_USE_FIREBASE_EMULATOR: 'true', VITE_PARENT_PORTAL_ENABLED: 'true' }
     }
   ]
 });

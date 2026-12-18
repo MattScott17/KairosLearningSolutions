@@ -15,9 +15,13 @@ if (!EMULATOR) {
   process.env.QUICKBOOKS_TOKEN_ENCRYPTION_KEY = 'test-secret-key';
   const fns = require('../../index.js');
 
+  const { getAuth } = require('firebase-admin/auth');
   let n = 0;
-  const overview = (email, data = {}) => {
+  const overview = async (email, data = {}) => {
     n += 1;
+    const uid = `uid-${email}`;
+    try { await getAuth().deleteUser(uid); } catch { /* not there yet */ }
+    await getAuth().createUser({ uid, email, emailVerified: true });
     return fns.getParentOverview.run({
       data, rawRequest: { ip: `10.99.0.${n % 250}`, headers: {} },
       auth: { uid: `uid-${email}`, token: { email, email_verified: true } }
@@ -113,7 +117,7 @@ if (!EMULATOR) {
     await assert.rejects(overview('stranger@example.com'), (e) => e.code === 'permission-denied');
     await assert.rejects(fns.getParentOverview.run({ data: {}, rawRequest: { ip: '10.99.1.1', headers: {} } }), (e) => e.code === 'unauthenticated');
     await assert.rejects(fns.getParentOverview.run({
-      data: {}, rawRequest: { ip: '10.99.1.2', headers: {} }, auth: { uid: 'x', token: { email: 'mom@example.com', email_verified: false } }
+      data: {}, rawRequest: { ip: '10.99.1.2', headers: {} }, auth: { uid: 'uid-mom@example.com', token: { email: 'mom@example.com', email_verified: false } }
     }), (e) => e.code === 'permission-denied');
   });
 }

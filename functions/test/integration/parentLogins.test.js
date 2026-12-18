@@ -22,9 +22,17 @@ if (!EMULATOR) {
   let ipCounter = 0;
   const raw = () => { ipCounter += 1; return { ip: `10.88.${Math.floor(ipCounter / 250)}.${ipCounter % 250}`, headers: {} }; };
 
-  const asParent = (email, { verified = true, uid = `uid-${email}` } = {}) => fns.getParentAccess.run({
-    data: {}, rawRequest: raw(), auth: { uid, token: { email, email_verified: verified } }
-  });
+  const { getAuth } = require('firebase-admin/auth');
+  // A real (emulated) Auth user must exist: getAuthorizedParent looks the
+  // account up to refuse password accounts.
+  const ensureUser = async (uid, email, { password } = {}) => {
+    try { await getAuth().deleteUser(uid); } catch { /* not there yet */ }
+    await getAuth().createUser({ uid, email, emailVerified: true, ...(password ? { password } : {}) });
+  };
+  const asParent = async (email, { verified = true, uid = `uid-${email.toLowerCase()}`, password } = {}) => {
+    await ensureUser(uid, email.toLowerCase(), { password });
+    return fns.getParentAccess.run({ data: {}, rawRequest: raw(), auth: { uid, token: { email, email_verified: verified } } });
+  };
   const owner = (name, data, pin = OWNER_PIN) => fns[name].run({ data: { adminPin: pin, ...data }, rawRequest: raw() });
 
   const expectCode = async (promise, code) => {
@@ -49,6 +57,22 @@ if (!EMULATOR) {
     assert.deepEqual(await asParent('Mom@Example.com'), { linked: true, signedInAs: 'mom@example.com', isPrimary: true });
   });
 
+  test('an account with a password is refused, even for the right email (email links only)', async () => {
+    await seed();
+    await assert.rejects(asParent('mom@example.com', { password: 'secret123' }), (error) => {
+      assert.equal(error.code, 'permission-denied');
+      assert.match(error.message, /emailed link/);
+      return true;
+    });
+  });
+
+  test('an Auth account that does not exist is refused', async () => {
+    await seed();
+    await assert.rejects(fns.getParentAccess.run({
+      data: {}, rawRequest: raw(), auth: { uid: 'ghost', token: { email: 'mom@example.com', email_verified: true } }
+    }), (error) => error.code === 'unavailable');
+  });
+
   test('no sign-in, an unverified email, or an unknown email gets nothing', async () => {
     await seed();
     await expectCode(fns.getParentAccess.run({ data: {}, rawRequest: raw() }), 'unauthenticated');
@@ -57,7 +81,7 @@ if (!EMULATOR) {
     // A family email sent in the request body is ignored.
     await expectCode(fns.getParentAccess.run({
       data: { familyEmail: 'mom@example.com' }, rawRequest: raw(),
-      auth: { uid: 'x', token: { email: 'stranger@example.com', email_verified: true } }
+      auth: { uid: 'uid-stranger@example.com', token: { email: 'stranger@example.com', email_verified: true } }
     }), 'permission-denied');
   });
 
