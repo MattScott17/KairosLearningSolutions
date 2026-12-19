@@ -1,0 +1,266 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Per-account private data (staff email addresses) — kept off the
+    // public users doc below. Cloud-Functions-only; owners read it through
+    // the owner-gated listAccountEmails callable.
+    match /userPrivate/{userId} {
+      allow read, write: if false;
+    }
+
+    // Users collection - name/role/isActive are publicly readable (shown
+    // throughout the app: employee pickers, admin account list, live
+    // forced-sign-out subscriptions). PINs are never stored on this
+    // document (see pins/{pin} below), so a public read here can't leak
+    // them. All writes (account creation, deactivate/reactivate) go through
+    // Cloud Functions (createAccount/deactivateAccount/reactivateAccount),
+    // which apply PIN-uniqueness, format validation, and owner authorization
+    // server-side — a direct client write could otherwise self-promote to
+    // owner or reactivate/deactivate any account with no authorization.
+    match /users/{userId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // PIN reservations - a pin -> userId index used by loginWithPin/
+    // createAccount to atomically prevent two accounts from claiming the
+    // same PIN. Cloud-Functions-only: a client read here would let anyone
+    // enumerate every valid PIN in the building.
+    match /pins/{pin} {
+      allow read, write: if false;
+    }
+
+    // Time entries - this is the app's payroll data. Reads stay public (the
+    // whole app displays hours), but writes are Cloud-Functions-only
+    // (clockIn/clockOut/createManualEntry/editTimeEntry/deleteTimeEntry) —
+    // an open write here previously let anyone fabricate or alter any
+    // employee's paid hours with no authorization and no audit trail.
+    match /timeEntries/{entryId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Audit trail written by the deleteTimeEntry Cloud Function before it
+    // removes a timeEntries document. Client never writes here directly.
+    match /deletedTimeEntries/{entryId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Tutor availability/subjects - one doc per employee. Reads are public
+    // (same trust level as rates/students), but writes are Cloud-Functions-
+    // only (updateTutorAvailability), which verifies the caller is either
+    // the tutor themself (assertActiveEmployeeSession, same self-identity
+    // check clockIn/clockOut use) or an owner. An open `allow write: if
+    // true` here would let any browser overwrite or spoof any tutor's
+    // schedule with no identity check at all.
+    match /tutorAvailability/{employeeId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Session records - sync sign in/sign out and active clock state across
+    // devices. `status`/`activeDeviceId`/`forcedReason`/`signedInAt`/
+    // `signedOutAt` are what subscribeToAuthState/restoreSession trust to
+    // decide whether a given browser is an authenticated session for a
+    // user. Because this doc is publicly readable, the device id itself is
+    // never stored here — only activeDeviceIdHash (SHA-256 of it); the raw
+    // id would be a bearer credential anyone could read and replay. The
+    // client and Cloud Functions hash the presented id and compare, to
+    // user, with NO other check (no PIN re-verification, no Firebase Auth
+    // token). An open write here previously let anyone write
+    // status:'active' plus a self-chosen activeDeviceId onto any account
+    // and be accepted as that employee with zero PIN entry — a full
+    // authentication bypass, not just session-hijacking noise. Those fields
+    // are now Cloud-Functions-only (loginWithPin/createAccount write them
+    // only after verifying a PIN; endSession is the only other writer).
+    // clockIn/clockOut also moved server-side (see timeEntries below), so
+    // activeEntryId/activeEntryStartedAt/sessionVersion/lastClockActionAt
+    // are Cloud-Functions-only too now — the only remaining client write is
+    // restoreSession's lastSeenAt heartbeat, which doesn't affect the
+    // authentication decision above.
+    match /sessions/{userId} {
+      allow read: if true;
+      allow create: if false;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['lastSeenAt']);
+      allow delete: if false;
+    }
+
+    // Settings - readable by all. Only non-secret fields belong here
+    // (timezone, ownerEmail, payPeriodStartDate/Length, hasResendApiKey).
+    // The actual Resend API key lives in secureSettings below. Writes are
+    // Cloud-Functions-only (the owner-gated updateSettings callable, which
+    // whitelists and validates each field): Cloud Functions trust this doc
+    // for where signed waivers and lead PII are emailed and how payroll
+    // periods are cut, so an open write let anyone redirect that data.
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Resend API key. Cloud-Functions-only in both directions: a public
+    // read here would leak the real key to anyone with the app's public
+    // Firebase config (this happened — see updateResendApiKey and the
+    // one-time migration function that moved the key out of the old
+    // publicly-readable settings doc).
+    match /secureSettings/{settingId} {
+      allow read, write: if false;
+    }
+
+    // Students - Cloud-Functions-only in both directions. This app has no
+    // Firebase Auth, so a public read here exposed every child's name to
+    // anyone with the app's public web config, and the old name/isActive
+    // client writes let an anonymous browser rename or archive a student
+    // (and that name is copied onto enrollments and QuickBooks invoice
+    // lines). All reads and writes now go through the staff/owner-gated
+    // callables listStudents/addStudent/renameStudent/archiveStudent/
+    // reactivateStudent, plus the existing lead/waiver functions.
+    match /students/{studentId} {
+      allow read, write: if false;
+    }
+
+    // Leads - phone-intake pipeline records. This app has no Firebase Auth
+    // (PIN-based custom sessions verified only inside Cloud Functions), so
+    // rules here can't check request.auth at all — a read:true collection
+    // means literally anyone with the app's public web config can read it
+    // with zero authentication. Every other read:true collection in this
+    // file holds only employee-operational data; leads holds a family's
+    // contact info and a child's age/grade, the first real third-party PII
+    // this app stores. So unlike students/rates above, this collection is
+    // fully locked down in both directions — every read and write goes
+    // through an owner-gated Cloud Function (listLeads/createLead/
+    // sendWaiverEmail/markLeadScheduled/markLeadTourScheduled/markLeadLost/
+    // sendLeadWaiverReminders).
+    match /leads/{leadId} {
+      allow read, write: if false;
+    }
+
+    // Signed-waiver data — health insurance info, the photo/video consent
+    // answer, and Storage paths to the two signed PDFs. Real PII for a
+    // minor, so this is locked down exactly like leads above, even though
+    // the (non-sensitive) `students` doc it's linked to stays fully open —
+    // that split is deliberate: students/{studentId} keeps working for
+    // every existing direct-client-read caller unchanged, while everything
+    // sensitive this feature adds lives only here, reachable only through
+    // getWaiverDownloadUrl/getStudentWaiverFlags (owner/staff-gated) and
+    // signWaiverByToken (public, token-gated) — never a direct read.
+    match /studentWaivers/{studentId} {
+      allow read, write: if false;
+    }
+
+    // QuickBooks customer + payment-method-on-file status, one doc per
+    // family (keyed by the lead's normalized contact email, not by
+    // student) — a family with multiple children shares one QuickBooks
+    // customer and one payment method, so this can't live per-student.
+    // Real financial-account references, locked down like studentWaivers
+    // above — reachable only through the owner/staff-gated and
+    // token-gated Cloud Functions in the payment-on-file feature, never a
+    // direct read.
+    match /families/{email} {
+      allow read, write: if false;
+    }
+
+    // Parent login index: extra parent email -> family email, for families
+    // with more than one parent login. Cloud-Functions-only, like families.
+    match /parentLogins/{email} {
+      allow read, write: if false;
+    }
+
+    // Calendar events mirror leads data (student names, tutor assignments)
+    // plus owner-created freeform events, and staff-level visibility
+    // (a tutor's own sessions vs. every other tutor's) is enforced by
+    // filtering server-side in listCalendarEvents — not by a Firestore
+    // rule, since this app has no Firebase Auth to key a rule off of.
+    // Locked down the same way leads is, for the same reason: reads and
+    // writes go only through Cloud Functions (listCalendarEvents/
+    // createCalendarEvent/updateCalendarEvent/deleteCalendarEvent/
+    // reserveEventRoomSlot), never a direct client read like
+    // roomReservations below.
+    match /calendarEvents/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /calendarEventSeries/{seriesId} {
+      allow read, write: if false;
+    }
+
+    // Employee pay rates - reads stay public (same trust level as the rest
+    // of the payroll data in this app), but writes are Cloud-Functions-only
+    // (updateEmployeeRate), which requires an authorized owner. This used
+    // to be `allow write: if true` — since this app has no Firebase Auth,
+    // that meant literally anyone with the app's public web config could
+    // set any employee's pay rate to anything with no authorization at all.
+    match /rates/{rateId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Customer billing rates - same reasoning as employee rates above.
+    // Writes go only through the owner-gated updateCustomerRate Cloud
+    // Function; a direct client write here could silently corrupt the
+    // customer billing report (and anything downstream of it, like the
+    // emailed/PDF billing summary) with no authorization or audit trail.
+    match /customerRates/{rateId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Room reservations - reads are public to power the kiosk map. Writes
+    // always go through Cloud Functions (reserveRoomSlot/cancelRoomReservation),
+    // which verify a PIN or an active owner session server-side, so direct
+    // client writes are denied here.
+    match /roomReservations/{bookingId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Room block rules - writes always go through Cloud Functions
+    // (createRoomBlockRule/deleteRoomBlockRule), which require admin PIN or
+    // an active owner session server-side.
+    match /roomBlockRules/{ruleId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Concrete room block instances for fast kiosk reads. Writes always go
+    // through Cloud Functions (createRoomBlockRule/syncRoomBlockInstances).
+    match /roomBlockInstances/{instanceId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Class enrollment and invoicing. These hold family contact details,
+    // what each family was billed, and the audit trail, so — like families
+    // and leads above — they are reachable only through the owner-gated and
+    // rate-limited Cloud Functions (createClass, enrollStudent,
+    // runClassBillingNow, submitRegistration, ...), never a direct client
+    // read or write. Deploy these rules BEFORE the functions that write the
+    // collections.
+    match /classes/{classId} {
+      allow read, write: if false;
+    }
+
+    // Includes the billedPeriods subcollection (idempotency markers).
+    match /enrollments/{enrollmentId}/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /registrationFees/{feeKey} {
+      allow read, write: if false;
+    }
+
+    match /invoices/{invoiceId} {
+      allow read, write: if false;
+    }
+
+    match /classAuditEvents/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /registrationRequests/{requestId} {
+      allow read, write: if false;
+    }
+  }
+}
