@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, CalendarDays, Check, CheckCircle2, Clock, GraduationCap, Loader2 } from "lucide-react";
+import { AlertCircle, CalendarDays, Check, CheckCircle2, ChevronDown, Clock, GraduationCap, Loader2 } from "lucide-react";
 import { CallableError, callKiosk } from "@/lib/kiosk-functions";
 import { site } from "@/lib/site";
 
@@ -50,6 +50,7 @@ export function ClassSignupForm() {
   const [contactPhone, setContactPhone] = useState("");
   const [studentName, setStudentName] = useState("");
   const [classIds, setClassIds] = useState<string[]>([]);
+  const [openCards, setOpenCards] = useState<string[]>([]);
   const [website, setWebsite] = useState("");
 
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
@@ -348,10 +349,11 @@ export function ClassSignupForm() {
             {list.classes.map((cls, i) => {
               const on = classIds.includes(cls.id);
               const disabled = !on && atLimit;
+              const open = openCards.includes(cls.id);
               return (
                 <label
                   key={cls.id}
-                  className={`group relative flex flex-col rounded-lg border-2 bg-cream p-5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-forest-600 has-[:focus-visible]:ring-offset-2 ${
+                  className={`group relative flex flex-col rounded-lg border-2 bg-cream p-4 md:p-5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-forest-600 has-[:focus-visible]:ring-offset-2 ${
                     on ? "border-forest-700 bg-forest-50" : errors.classIds ? "border-red-600" : "border-forest-100"
                   } ${disabled ? "cursor-not-allowed opacity-55" : "cursor-pointer hover:border-forest-500"}`}
                 >
@@ -364,7 +366,7 @@ export function ClassSignupForm() {
                     className="absolute inset-0 z-10 h-full w-full cursor-pointer appearance-none rounded-lg opacity-0 disabled:cursor-not-allowed"
                   />
                   <span className="flex items-start justify-between gap-3">
-                    <span className="font-display text-xl font-semibold leading-snug text-forest-900">{cls.name}</span>
+                    <span className="font-display text-lg font-semibold leading-snug text-forest-900 md:text-xl">{cls.name}</span>
                     <span
                       aria-hidden="true"
                       className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
@@ -374,19 +376,37 @@ export function ClassSignupForm() {
                       <Check className="h-4 w-4" strokeWidth={3} />
                     </span>
                   </span>
-                  {cls.description && <span className="mt-1.5 block text-sm leading-relaxed text-ink/75">{cls.description}</span>}
-                  <span className="mb-4 mt-4 space-y-1.5 text-sm text-ink/85">
+                  {/* On a phone a card starts folded to its name, days and price; "Details" opens the rest. */}
+                  <span id={`reg-class-${i}-more`} className={open ? "contents" : "hidden md:contents"}>
+                    {cls.description && <span className="mt-1.5 block text-sm leading-relaxed text-ink/75">{cls.description}</span>}
+                  </span>
+                  <span className="mb-4 mt-3 space-y-1.5 text-sm text-ink/85 md:mt-4">
                     {cls.grades && <Meta icon={GraduationCap}>{cls.grades}</Meta>}
                     {cls.schedule && <Meta icon={Clock}>{cls.schedule}</Meta>}
-                    {cls.dates && <Meta icon={CalendarDays}>{cls.dates}</Meta>}
+                    {cls.dates && (
+                      <span className={open ? "block" : "hidden md:block"}>
+                        <Meta icon={CalendarDays}>{cls.dates}</Meta>
+                      </span>
+                    )}
                   </span>
-                  <span className="mt-auto flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-forest-100 pt-3">
+                  <span className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-forest-100 pt-3">
                     <span className="font-semibold text-forest-800">{cls.price || "Price on request"}</span>
                     {cls.isFull ? (
                       <span className="text-sm font-semibold text-gold-600">Full, so you&apos;ll join the waitlist</span>
                     ) : cls.billing ? (
-                      <span className="text-sm text-ink/65">{cls.billing}</span>
+                      <span className={`text-sm text-ink/65 ${open ? "" : "hidden md:inline"}`}>{cls.billing}</span>
                     ) : null}
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-controls={`reg-class-${i}-more`}
+                      onClick={() => setOpenCards((prev) => (prev.includes(cls.id) ? prev.filter((x) => x !== cls.id) : [...prev, cls.id]))}
+                      className="relative z-20 -my-2 ml-auto inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-sm font-semibold text-forest-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest-700 md:hidden"
+                    >
+                      {open ? "Less" : "Details"}
+                      <span className="sr-only"> about {cls.name}</span>
+                      <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+                    </button>
                   </span>
                 </label>
               );

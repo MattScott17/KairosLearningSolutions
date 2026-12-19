@@ -145,3 +145,16 @@ test("a failed class list can be retried", async ({ page }) => {
   await expect(page.getByLabel(/Art Studio/)).toBeVisible();
   await expect(page.getByText("We'll reach you here about your spot.")).toBeVisible();
 });
+
+test("on a phone a card opens for details without picking the class", async ({ page }) => {
+  test.skip(page.viewportSize()!.width >= 768, "cards are always open on wider screens");
+  await classes(page, [art]);
+  await page.goto("/register");
+  await expect(page.getByText("Painting and drawing.")).toBeHidden();
+  const details = page.getByRole("button", { name: "Details about Art Studio" });
+  await expect(details).toHaveAttribute("aria-expanded", "false");
+  await details.click();
+  await expect(page.getByText("Painting and drawing.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Less about Art Studio" })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByLabel(/Art Studio/)).not.toBeChecked();
+});
