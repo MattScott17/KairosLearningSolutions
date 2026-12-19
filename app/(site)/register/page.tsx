@@ -3,7 +3,6 @@ import Link from "next/link";
 import { pageMetadata } from "@/lib/seo";
 import { PageHero } from "@/components/ui/PageHero";
 import { ClassSignupForm } from "@/components/ClassSignupForm";
-import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
   ...pageMetadata({
@@ -24,20 +23,16 @@ export default function RegisterPage() {
         variant="plain"
         intro={
           <>
-            About two minutes, one child at a time. Looking for APEX, tutoring or homeschool support instead?{" "}
+            Pick your classes, tell me who&apos;s coming, and I&apos;ll confirm your spot. Looking for APEX, tutoring or homeschool support?{" "}
             <Link href="/services" className="link-underline inline-block py-2 -my-2">
               See all programs
-            </Link>{" "}
-            or call{" "}
-            <a href={site.phoneHref} className="link-underline inline-block py-2 -my-2">
-              {site.phone}
-            </a>
+            </Link>
             .
           </>
         }
       />
       <section className="py-10 sm:py-14">
-        <div className="container-narrow">
+        <div className="container-page">
           <ClassSignupForm />
         </div>
       </section>

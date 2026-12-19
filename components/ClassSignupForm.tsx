@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertCircle, CalendarDays, Check, CheckCircle2, Clock, GraduationCap, Loader2 } from "lucide-react";
 import { CallableError, callKiosk } from "@/lib/kiosk-functions";
 import { site } from "@/lib/site";
 
@@ -200,7 +200,7 @@ export function ClassSignupForm() {
 
   if (loadStatus !== "ok" || !list) {
     return (
-      <div className="rounded-lg border border-gold-400 bg-sand p-8 sm:p-10">
+      <div className="max-w-2xl rounded-lg border border-gold-400 bg-sand p-8 sm:p-10">
         <h2 className="text-2xl font-semibold">Something went wrong</h2>
         <p className="prose-kairos mt-3 max-w-xl text-base">
           {loadStatus === "rate_limited"
@@ -219,7 +219,7 @@ export function ClassSignupForm() {
 
   if (submitted) {
     return (
-      <div role="status" className="rounded-lg border border-forest-200 bg-forest-50 p-8 sm:p-10">
+      <div role="status" className="max-w-2xl rounded-lg border border-forest-200 bg-forest-50 p-8 sm:p-10">
         <CheckCircle2 className="h-10 w-10 text-forest-600" aria-hidden="true" />
         <h2 ref={doneRef} tabIndex={-1} className="mt-4 text-3xl font-semibold outline-none">
           We got your sign-up. Thank you!
@@ -237,7 +237,7 @@ export function ClassSignupForm() {
 
   if (list.classes.length === 0) {
     return (
-      <div className="rounded-lg border border-forest-200 p-8 sm:p-10">
+      <div className="max-w-2xl rounded-lg border border-forest-200 p-8 sm:p-10">
         <h2 className="text-2xl font-semibold">No classes are open for sign-up right now</h2>
         <p className="prose-kairos mt-3 max-w-xl text-base">
           New classes go up here as soon as they&apos;re ready. In the meantime, call or email me and I&apos;ll tell you what&apos;s coming.
@@ -256,6 +256,9 @@ export function ClassSignupForm() {
   }
 
   const atLimit = classIds.length >= MAX_CLASSES;
+  const picked = list.classes.filter((c) => classIds.includes(c.id));
+  const fee = picked.find((c) => c.registrationFee)?.registrationFee ?? null;
+
   const errorText = (key: FieldKey, id: string) =>
     errors[key] ? (
       <p id={id} className="mt-1.5 flex items-start gap-1.5 text-sm font-medium text-red-700">
@@ -302,7 +305,7 @@ export function ClassSignupForm() {
             set(e.target.value);
             clear(key);
           }}
-          className={`${inputBase} ${errors[key] ? "border-red-600" : "border-forest-600"}`}
+          className={`${inputBase} ${errors[key] ? "border-red-600" : "border-forest-300 hover:border-forest-600"}`}
         />
         {opts.hint && (
           <p id={`${id}-hint`} className="mt-1 text-sm text-ink/70">
@@ -315,120 +318,190 @@ export function ClassSignupForm() {
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="relative space-y-10">
-      <div ref={bannerRef} tabIndex={-1} className="scroll-mt-28 outline-none">
-        {banner && (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>
-              {banner.text}
-              {banner.call && (
-                <>
-                  {" "}
-                  <a href={site.phoneHref} className="underline">
-                    {site.phone}
-                  </a>
-                </>
-              )}
-            </span>
-          </div>
-        )}
-      </div>
-
-      <fieldset aria-describedby={["reg-classes-help", errors.classIds ? "reg-classes-error" : null].filter(Boolean).join(" ")}>
-        <legend className="text-2xl font-semibold">Choose classes</legend>
-        <p id="reg-classes-help" className="mt-1 text-base text-ink/75">
-          Pick up to {MAX_CLASSES}. You don&apos;t pay anything on this page.
-        </p>
-        <div className="mt-4 grid gap-3">
-          {list.classes.map((cls, i) => {
-            const picked = classIds.includes(cls.id);
-            const disabled = !picked && atLimit;
-            const when = [cls.schedule, cls.dates].filter(Boolean).join(", ");
-            return (
-              <label
-                key={cls.id}
-                className={`flex min-h-11 items-start gap-3 rounded-lg border p-4 transition-colors has-[:checked]:border-forest-700 has-[:checked]:bg-forest-50 ${
-                  disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:border-forest-600"
-                } ${errors.classIds ? "border-red-600" : "border-forest-300"}`}
-              >
-                <input
-                  id={`reg-class-${i}`}
-                  type="checkbox"
-                  checked={picked}
-                  disabled={disabled}
-                  onChange={() => toggleClass(cls.id)}
-                  className="mt-1 h-5 w-5 shrink-0 accent-forest-700"
-                />
-                <span className="min-w-0 space-y-0.5">
-                  <span className="block font-semibold text-ink">{cls.name}</span>
-                  {cls.grades && <span className="block text-sm text-ink/80">{cls.grades}</span>}
-                  {when && <span className="block text-sm text-ink/80">{when}</span>}
-                  {cls.description && <span className="block text-sm text-ink/70">{cls.description}</span>}
-                  {cls.price && <span className="block text-sm font-semibold text-forest-800">{cls.price}</span>}
-                  {cls.registrationFee && (
-                    <span className="block text-sm text-ink/70">Registration fee: {cls.registrationFee}, once per school year</span>
-                  )}
-                  {cls.isFull && <span className="block text-sm font-semibold text-gold-600">Full, so you&apos;ll join the waitlist</span>}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-        {atLimit && (
-          <p className="mt-3 text-sm text-ink/75">
-            That&apos;s {MAX_CLASSES} classes, the most for one sign-up. Untick one to pick another.
-          </p>
-        )}
-        {errorText("classIds", "reg-classes-error")}
-      </fieldset>
-
-      <fieldset className="space-y-5">
-        <legend className="text-2xl font-semibold">About you</legend>
-        {field("contactName", "reg-contact-name", "Your full name", contactName, setContactName, { autoComplete: "name" })}
-        {field("email", "reg-email", "Email", email, setEmail, {
-          type: "email",
-          inputMode: "email",
-          autoComplete: "email",
-          hint: list.invoicing ? "The registration fee invoice comes here." : "We'll reach you here about your spot.",
-        })}
-        {field("contactPhone", "reg-phone", "Phone", contactPhone, setContactPhone, {
-          type: "tel",
-          inputMode: "tel",
-          autoComplete: "tel",
-          optional: true,
-        })}
-      </fieldset>
-
-      <fieldset className="space-y-5">
-        <legend className="text-2xl font-semibold">About your child</legend>
-        {field("studentName", "reg-student-name", "Your child's full name", studentName, setStudentName, {
-          autoComplete: "off",
-          hint: "Signing up more than one child? Send this one, then tap Sign up another child.",
-        })}
-      </fieldset>
-
-      {/* Honeypot: off screen, hidden from screen readers and the tab order. */}
-      <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
-        <input type="text" name="contact_pref_ref" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
-      </div>
-
-      <div>
-        <p aria-live="polite" className="mb-3 text-sm font-medium text-ink/80">
-          {classIds.length} {classIds.length === 1 ? "class" : "classes"} picked
-        </p>
-        <button type="submit" disabled={submitting} className="btn-primary w-full px-8 py-4 text-base sm:w-auto">
-          {submitting ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Sending…
-            </>
-          ) : (
-            "Send sign-up"
+    <form onSubmit={handleSubmit} noValidate className="relative grid gap-10 pb-28 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-14 lg:pb-0">
+      <div className="min-w-0 space-y-12">
+        <div ref={bannerRef} tabIndex={-1} className="scroll-mt-28 outline-none empty:hidden">
+          {banner && (
+            <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-base text-red-800">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>
+                {banner.text}
+                {banner.call && (
+                  <>
+                    {" "}
+                    <a href={site.phoneHref} className="underline">
+                      {site.phone}
+                    </a>
+                  </>
+                )}
+              </span>
+            </div>
           )}
-        </button>
-        <p className="mt-3 text-sm text-ink/70">I review every sign-up and get back to you within 1 to 2 business days.</p>
+        </div>
+
+        <fieldset aria-describedby={["reg-classes-help", errors.classIds ? "reg-classes-error" : null].filter(Boolean).join(" ")}>
+          <StepTitle n={1} title="Pick classes" />
+          <p id="reg-classes-help" className="mt-2 text-base text-ink/75">
+            Up to {MAX_CLASSES} for one child.
+          </p>
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
+            {list.classes.map((cls, i) => {
+              const on = classIds.includes(cls.id);
+              const disabled = !on && atLimit;
+              return (
+                <label
+                  key={cls.id}
+                  className={`group relative flex flex-col rounded-lg border-2 bg-cream p-5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-forest-600 has-[:focus-visible]:ring-offset-2 ${
+                    on ? "border-forest-700 bg-forest-50" : errors.classIds ? "border-red-600" : "border-forest-100"
+                  } ${disabled ? "cursor-not-allowed opacity-55" : "cursor-pointer hover:border-forest-500"}`}
+                >
+                  <input
+                    id={`reg-class-${i}`}
+                    type="checkbox"
+                    checked={on}
+                    disabled={disabled}
+                    onChange={() => toggleClass(cls.id)}
+                    className="absolute inset-0 z-10 h-full w-full cursor-pointer appearance-none rounded-lg opacity-0 disabled:cursor-not-allowed"
+                  />
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="font-display text-xl font-semibold leading-snug text-forest-900">{cls.name}</span>
+                    <span
+                      aria-hidden="true"
+                      className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+                        on ? "border-forest-700 bg-forest-700 text-cream" : "border-forest-300 text-transparent"
+                      }`}
+                    >
+                      <Check className="h-4 w-4" strokeWidth={3} />
+                    </span>
+                  </span>
+                  {cls.description && <span className="mt-1.5 block text-sm leading-relaxed text-ink/75">{cls.description}</span>}
+                  <span className="mb-4 mt-4 space-y-1.5 text-sm text-ink/85">
+                    {cls.grades && <Meta icon={GraduationCap}>{cls.grades}</Meta>}
+                    {cls.schedule && <Meta icon={Clock}>{cls.schedule}</Meta>}
+                    {cls.dates && <Meta icon={CalendarDays}>{cls.dates}</Meta>}
+                  </span>
+                  <span className="mt-auto flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-forest-100 pt-3">
+                    <span className="font-semibold text-forest-800">{cls.price || "Price on request"}</span>
+                    {cls.isFull ? (
+                      <span className="text-sm font-semibold text-gold-600">Full, so you&apos;ll join the waitlist</span>
+                    ) : cls.billing ? (
+                      <span className="text-sm text-ink/65">{cls.billing}</span>
+                    ) : null}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          {atLimit && <p className="mt-3 text-sm text-ink/75">That&apos;s {MAX_CLASSES} classes, the most for one sign-up. Untick one to pick another.</p>}
+          {errorText("classIds", "reg-classes-error")}
+        </fieldset>
+
+        <div className="border-t border-forest-100 pt-10">
+        <fieldset>
+          <StepTitle n={2} title="About you" />
+          <div className="mt-5 grid gap-5 sm:grid-cols-2">
+            {field("contactName", "reg-contact-name", "Your full name", contactName, setContactName, { autoComplete: "name" })}
+            {field("contactPhone", "reg-phone", "Phone", contactPhone, setContactPhone, {
+              type: "tel",
+              inputMode: "tel",
+              autoComplete: "tel",
+              optional: true,
+            })}
+            <div className="sm:col-span-2">
+              {field("email", "reg-email", "Email", email, setEmail, {
+                type: "email",
+                inputMode: "email",
+                autoComplete: "email",
+                hint: list.invoicing ? "The registration fee invoice comes here." : "We'll reach you here about your spot.",
+              })}
+            </div>
+          </div>
+        </fieldset>
+        </div>
+
+        <div className="border-t border-forest-100 pt-10">
+        <fieldset>
+          <StepTitle n={3} title="About your child" />
+          <div className="mt-5">
+            {field("studentName", "reg-student-name", "Your child's full name", studentName, setStudentName, {
+              autoComplete: "off",
+              hint: "More than one child? Send this one first, then you can sign up the next.",
+            })}
+          </div>
+        </fieldset>
+        </div>
+
+        {/* Honeypot: off screen, hidden from screen readers and the tab order. */}
+        <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+          <input type="text" name="contact_pref_ref" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
+        </div>
       </div>
+
+      {/* One summary: a sticky card beside the form on a computer, a bar along the bottom on a phone. */}
+      <aside aria-label="Your sign-up" className="lg:relative">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-forest-100 bg-cream px-4 py-3 lg:sticky lg:top-28 lg:rounded-lg lg:border-0 lg:bg-sand lg:p-6">
+          <div className="hidden lg:block">
+            <h2 className="text-xl font-semibold">Your sign-up</h2>
+            {picked.length === 0 ? (
+              <p className="mt-3 text-sm text-ink/70">No classes picked yet.</p>
+            ) : (
+              <ul className="mt-3 divide-y divide-forest-200/70">
+                {picked.map((c) => (
+                  <li key={c.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
+                    <span className="font-medium text-ink">{c.name}</span>
+                    <span className="shrink-0 text-ink/75">{c.price}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {fee && <p className="mt-3 text-sm text-ink/75">Plus a {fee} registration fee, once per school year.</p>}
+          </div>
+          <div className="mx-auto flex max-w-xl items-center gap-4 lg:mt-5 lg:block">
+            <p aria-live="polite" className="min-w-0 flex-1 text-sm font-medium text-ink/80 lg:hidden">
+              {classIds.length} {classIds.length === 1 ? "class" : "classes"} picked
+            </p>
+            <button type="submit" disabled={submitting} className="btn-primary shrink-0 px-6 py-3 text-base lg:w-full lg:py-4">
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Sending…
+                </>
+              ) : (
+                "Send sign-up"
+              )}
+            </button>
+          </div>
+          <p className="mt-3 hidden text-sm text-ink/70 lg:block">
+            Nothing to pay today. I review every sign-up and get back to you within 1 to 2 business days.
+          </p>
+          <p className="mt-4 hidden border-t border-forest-200/70 pt-4 text-sm lg:block">
+            Questions?{" "}
+            <a href={site.phoneHref} className="link-underline">
+              Call {site.phone}
+            </a>
+          </p>
+        </div>
+      </aside>
     </form>
+  );
+}
+
+function StepTitle({ n, title }: { n: number; title: string }) {
+  return (
+    <legend className="flex items-center gap-3">
+      <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-forest-800 font-display text-lg font-semibold text-cream">
+        {n}
+      </span>
+      <span className="text-2xl font-semibold sm:text-3xl">{title}</span>
+    </legend>
+  );
+}
+
+function Meta({ icon: Icon, children }: { icon: typeof Clock; children: React.ReactNode }) {
+  return (
+    <span className="flex items-start gap-2">
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-forest-600" aria-hidden="true" />
+      <span>{children}</span>
+    </span>
   );
 }

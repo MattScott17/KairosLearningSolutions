@@ -44,11 +44,17 @@ test("signs up for two classes and can sign up a second child", async ({ page })
   });
 
   await page.goto("/register");
-  await expect(page.getByText("Registration fee: $50.00, once per school year")).toBeVisible();
   await expect(page.getByText("Full, so you'll join the waitlist")).toBeVisible();
 
   await page.getByLabel(/Art Studio/).check();
   await page.getByLabel(/Lego Robotics/).check();
+  // The summary lists the picks; on a phone only the count shows.
+  if (page.viewportSize()!.width >= 1024) {
+    await expect(page.getByRole("complementary", { name: "Your sign-up" })).toContainText("Lego Robotics");
+    await expect(page.getByText("Plus a $50.00 registration fee, once per school year.")).toBeVisible();
+  } else {
+    await expect(page.getByText("2 classes picked")).toBeVisible();
+  }
   await fillParent(page);
   await page.getByLabel("Your child's full name").fill("Maya Lopez");
   await page.getByRole("button", { name: "Send sign-up" }).click();
@@ -91,7 +97,7 @@ test("no more than five classes can be picked", async ({ page }) => {
   await page.goto("/register");
   for (let i = 0; i < 5; i++) await page.getByLabel(new RegExp(`Class ${i}`)).check();
   await expect(page.getByLabel(/Class 5/)).toBeDisabled();
-  await expect(page.getByText("5 classes picked")).toBeVisible();
+  await expect(page.getByText(/the most for one sign-up/)).toBeVisible();
 });
 
 test("the server's field messages show next to the field", async ({ page }) => {
