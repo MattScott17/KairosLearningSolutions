@@ -19,10 +19,19 @@ export function kioskFunctionsBase() {
 export class CallableError extends Error {
   constructor(
     public code: string,
-    message: string
+    message: string,
+    /** Extra data the server attached, e.g. `{ fields: { email: "..." } }` for a form refusal. */
+    public details: unknown = undefined
   ) {
     super(message);
     this.name = "CallableError";
+  }
+
+  /** Per-field messages a callable sent with an invalid-argument refusal. */
+  get fields(): Record<string, string> {
+    const fields = (this.details as { fields?: unknown } | undefined)?.fields;
+    if (!fields || typeof fields !== "object") return {};
+    return Object.fromEntries(Object.entries(fields).filter(([, v]) => typeof v === "string")) as Record<string, string>;
   }
 }
 
@@ -40,11 +49,11 @@ export async function callKiosk<T>(name: string, data: unknown): Promise<T> {
 
   const body = (await res.json().catch(() => null)) as {
     result?: T;
-    error?: { status?: string; message?: string };
+    error?: { status?: string; message?: string; details?: unknown };
   } | null;
 
   if (res.ok && body && "result" in body) return body.result as T;
 
   const status = body?.error?.status || (res.status === 429 ? "RESOURCE_EXHAUSTED" : "INTERNAL");
-  throw new CallableError(status.toLowerCase().replace(/_/g, "-"), body?.error?.message || "");
+  throw new CallableError(status.toLowerCase().replace(/_/g, "-"), body?.error?.message || "", body?.error?.details);
 }
