@@ -2,6 +2,22 @@
 
 Marketing site for a Salinas, CA tutoring / homeschool / full-time-learning center.
 
+## Two apps in this repo
+
+- **The marketing site** is the repo root (Next.js, below).
+- **`kiosk/` is TimeKiosk**, the staff app (time clock, payroll, billing, QuickBooks, rooms,
+  schedule) plus its Firebase backend (`kiosk/functions`, Firestore rules). It is a separate
+  Vite + React app with its own `package.json`, lint, tests and Vercel project. Work on it from
+  `kiosk/` and follow `kiosk/README.md` and `kiosk/docs/regression-catalog.md`.
+- Each app deploys on its own: the root `vercel.json` skips site builds when only `kiosk/`
+  changed, and `kiosk/vercel.json` skips kiosk builds when nothing in `kiosk/` changed.
+- Deploy order for kiosk backend changes: Firebase functions first, then the app (Vercel deploys
+  on merge), then Firestore rules. Test only against the emulators, never production.
+- Plan (Dec 2026): parent-facing kiosk pages (`/register`, `/sign-waiver`, `/add-payment-method`,
+  `/portal`) move onto this site one at a time, calling the same Firebase functions. The kiosk
+  keeps those paths as redirects so links in old emails keep working. The staff screens stay in
+  `kiosk/`.
+
 ## Stack
 
 - Next.js 16 (App Router) · React 19 · TypeScript
