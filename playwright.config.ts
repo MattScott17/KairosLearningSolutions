@@ -22,5 +22,7 @@ export default defineConfig({
     url: baseURL,
     timeout: 120_000,
     reuseExistingServer: !process.env.CI,
+    // The parent portal is off in production until Firebase allows the domain; tests turn it on.
+    env: { NEXT_PUBLIC_PARENT_PORTAL_ENABLED: "true" },
   },
 });
