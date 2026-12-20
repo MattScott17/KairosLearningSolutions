@@ -220,16 +220,14 @@ test("fall class finder shows only the classes that fit the chosen grade", async
   await expect(page.getByText("3 classes fit Kindergarten or 7th grade")).toBeVisible();
 });
 
-// The parent portal links stay hidden until NEXT_PUBLIC_PARENT_PORTAL_URL is set, so families
+// The parent portal links stay hidden until NEXT_PUBLIC_PARENT_PORTAL_ENABLED=true, so families
 // never land on a portal that isn't open yet.
 test("parent login links match the portal setting", async ({ page }) => {
   await page.goto("/");
   // Plain locator, not getByRole: on phones the footer copy sits inside a closed <details>.
   const links = page.locator("a", { hasText: "Parent login" });
   if (site.parentPortalUrl) {
-    await expect(links.first()).toHaveAttribute("href", site.parentPortalUrl);
-    const res = await page.request.get("/portal", { maxRedirects: 0 });
-    expect(res.headers()["location"]).toBe(site.parentPortalUrl);
+    await expect(links.first()).toHaveAttribute("href", "/portal");
   } else {
     await expect(links).toHaveCount(0);
     const res = await page.goto("/portal");

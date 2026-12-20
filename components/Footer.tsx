@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ChevronDown, Facebook, Instagram, Mail, MapPin, Phone } from "lucide-react";
 import { parentLoginLabel, site } from "@/lib/site";
 
-// Only listed once the portal URL is set (see parentPortalUrl in lib/site.ts).
+// Only listed once the portal is turned on (see parentPortalUrl in lib/site.ts).
 const portalNav = site.parentPortalUrl ? [{ label: parentLoginLabel, href: site.parentPortalUrl }] : [];
 
 const footerNav = [

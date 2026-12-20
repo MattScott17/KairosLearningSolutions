@@ -106,12 +106,12 @@ export function Navigation() {
 
         <div className="hidden items-center gap-3 lg:flex">
           {site.parentPortalUrl && (
-            <a
+            <Link
               href={site.parentPortalUrl}
               className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-2 text-sm font-medium text-ink/75 transition-colors hover:text-forest-800"
             >
               {parentLoginLabel}
-            </a>
+            </Link>
           )}
           <a href={site.phoneHref} className="btn-ghost shrink-0 whitespace-nowrap text-sm">
             <Phone className="h-4 w-4" />
@@ -199,12 +199,13 @@ export function Navigation() {
                 Interest form
               </Link>
               {site.parentPortalUrl && (
-                <a
+                <Link
                   href={site.parentPortalUrl}
+                  onClick={closeMobile}
                   className="flex min-h-11 items-center justify-center text-sm font-medium text-forest-800 underline underline-offset-4"
                 >
                   {parentLoginLabel}
-                </a>
+                </Link>
               )}
             </div>
           </div>

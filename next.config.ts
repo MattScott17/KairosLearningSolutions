@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
-const parentPortalUrl = process.env.NEXT_PUBLIC_PARENT_PORTAL_URL?.trim() || "";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -40,11 +39,6 @@ const nextConfig: NextConfig = {
         destination: "/services/homeschool-support",
         permanent: true,
       },
-      // Short link for families (kairoslearningsolutions.com/portal) that forwards to the
-      // parent portal. Only exists once NEXT_PUBLIC_PARENT_PORTAL_URL is set.
-      ...(parentPortalUrl
-        ? [{ source: "/portal", destination: parentPortalUrl, permanent: false }]
-        : []),
     ];
   },
 };
