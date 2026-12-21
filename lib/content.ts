@@ -417,14 +417,13 @@ export const apex = {
     shares: [
       {
         percent: 83,
-        label: "grew at least twice as much as projected",
+        label: "of results grew at least twice as much as projected",
       },
       {
         percent: 57,
-        label: "ranked in the top 10% for growth among students nationwide who started at the same level",
+        label: "of results ranked in the top 10% for growth among students nationwide who started at the same level",
       },
     ],
-    sharesNote: "Out of every valid reading and math result.",
     spectrum:
       "APEX helped students across the academic spectrum. Students who began below grade level made real progress, and students who began ahead kept accelerating.",
   },
