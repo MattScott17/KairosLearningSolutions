@@ -71,7 +71,7 @@ const paths: Path[] = [
   {
     id: "early",
     need: "a strong start (TK–2nd)",
-    needShort: "early learning (TK–2nd)",
+    needShort: "early learning (TK\u20112nd)",
     program: earlyLearners.name,
     summary: earlyLearners.intro,
     summaryShort: earlyLearners.introShort,
