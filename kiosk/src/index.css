@@ -1,0 +1,63 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand: #4e6b35;
+  --brand-hover: #3d5429;
+  --brand-tint: #f0f5e8;
+  --text: #111827;
+  --text-body: #374151;
+  --text-muted: #4b5563;
+  --border: #d1d5db;
+  --danger: #b91c1c;
+  --danger-tint: #fef2f2;
+  --success: #166534;
+  --success-tint: #f0fdf4;
+  --warning: #92400e;
+  --warning-tint: #fffbeb;
+  --info: #1d4ed8;
+  --info-tint: #eff6ff;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+}
+
+/* Inline styles can't express :focus-visible, and inputStyle used to set
+   outline: none, so keyboard users had no visible focus anywhere. */
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline-offset: 0;
+  border-color: var(--brand);
+}
+
+.ui-btn:not(:disabled):hover {
+  filter: brightness(0.95);
+}
+
+/* Legal pages (privacy/terms). Plain CSS: most Tailwind utilities used here
+   before (py-10, max-w-3xl, bg-white, ...) are not emitted by this build's
+   Tailwind setup, which left these pages edge-to-edge and unstyled. */
+.legal-page { min-height: 100vh; background: #f3f4f6; padding: 24px 16px; box-sizing: border-box; color: #1f2937; line-height: 1.6; }
+.legal-card { max-width: 768px; margin: 0 auto; background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); border-top: 4px solid var(--brand); padding: 20px; box-sizing: border-box; }
+@media (min-width: 640px) { .legal-card { padding: 32px; } }
+.legal-card > * + * { margin-top: 24px; }
+.legal-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.legal-title { margin: 0; font-size: 30px; font-weight: 700; color: var(--brand); }
+.legal-meta { margin: 4px 0 0; font-size: 14px; color: #4b5563; }
+.legal-h2 { margin: 0 0 8px; font-size: 20px; font-weight: 600; color: var(--brand); }
+.legal-section > p, .legal-card p { margin: 0 0 8px; }
+.legal-list { margin: 0; padding-left: 24px; list-style: disc outside; }
+.legal-list li + li { margin-top: 4px; }
+.legal-strong { font-weight: 600; }
+.legal-link { color: var(--brand); text-decoration: underline; }
+.legal-back { font-weight: 600; display: inline-flex; align-items: center; min-height: 44px; }
+.legal-contact { font-size: 14px; color: #4b5563; border-top: 1px solid #e5e7eb; padding-top: 16px; }

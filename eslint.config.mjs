@@ -15,6 +15,8 @@ const config = [
       ".next/**",
       "node_modules/**",
       "e2e/**",
+      // The staff app has its own lint setup (kiosk/eslint.config.js).
+      "kiosk/**",
       "playwright-report/**",
       "test-results/**",
     ],

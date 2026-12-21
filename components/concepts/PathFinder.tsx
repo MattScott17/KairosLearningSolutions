@@ -63,17 +63,13 @@ export function PathFinder({ paths }: { paths: Path[] }) {
           <HandUnderline className="absolute -bottom-3 left-0 h-3.5 w-full text-gold-500" />
         </span>
       </p>
-      <p className="mx-auto mt-5 hidden max-w-xl text-center text-base text-ink/75 sm:block">
-        Four ways to learn here: private tutoring, homeschool support, Early Learners (TK to 2nd grade) and APEX,
-        our full-time school.
-      </p>
       <TabBar
         tabs={paths.map((p) => ({ id: p.id, label: p.need, shortLabel: p.needShort }))}
         active={active}
         onChange={choose}
         panelId={panelId}
         label="What does your student need?"
-        className="mt-6"
+        className="mt-10 sm:mt-12"
       />
 
       <div

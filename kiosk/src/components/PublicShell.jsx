@@ -1,0 +1,78 @@
+import KairosLogo from './KairosLogo';
+import useBreakpoint from '../hooks/useBreakpoint';
+
+// Shared wrapper for the parent-facing public pages (SignWaiver,
+// AddPaymentMethod). Office contact values mirror EMAIL_FOOTER_* in
+// functions/index.js — keep the two in sync.
+export const OFFICE_PHONE = '(831) 500-2520';
+export const OFFICE_EMAIL = 'operations@kairoslearningsolutions.com';
+
+const SMALL_SCREEN = 480;
+
+const TONES = {
+  default: { backgroundColor: 'white', border: '1px solid transparent' },
+  amber: { backgroundColor: '#fffbeb', border: '1px solid #fde68a' }
+};
+
+export const PublicCard = ({ tone = 'default', maxWidth = 680, style, children, ...rest }) => {
+  const { width } = useBreakpoint();
+  const small = width < SMALL_SCREEN;
+  return (
+    <div
+      style={{
+        ...TONES[tone],
+        borderRadius: '12px',
+        padding: small ? '16px' : '24px',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+        maxWidth: `${maxWidth}px`,
+        width: '100%',
+        boxSizing: 'border-box',
+        margin: '0 auto',
+        ...style
+      }}
+      {...rest}
+    >
+      {children}
+    </div>
+  );
+};
+
+const linkStyle = { color: '#4e6b35', fontWeight: 600 };
+
+export const OfficeContact = () => (
+  <>
+    <a href={`tel:${OFFICE_PHONE.replace(/\D/g, '')}`} style={linkStyle}>{OFFICE_PHONE}</a>
+    {' · '}
+    <a href={`mailto:${OFFICE_EMAIL}`} style={linkStyle}>{OFFICE_EMAIL}</a>
+  </>
+);
+
+// card={false} lets a page render several PublicCards itself.
+const PublicShell = ({ children, card = true, tone = 'default', maxWidth = 680, showLegalLinks = false }) => {
+  const { width } = useBreakpoint();
+  const small = width < SMALL_SCREEN;
+  return (
+    <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', padding: small ? '16px' : '24px', boxSizing: 'border-box' }}>
+      <div style={{ maxWidth: `${maxWidth}px`, margin: '0 auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+          <KairosLogo size="sm" />
+        </div>
+        <main style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {card ? <PublicCard tone={tone} maxWidth={maxWidth}>{children}</PublicCard> : children}
+        </main>
+        <footer style={{ textAlign: 'center', fontSize: '13px', color: '#4b5563', lineHeight: 1.6, marginTop: '24px' }}>
+          <div>Questions? Contact the office: <OfficeContact /></div>
+          {showLegalLinks && (
+            <div style={{ marginTop: '6px' }}>
+              <a href="/privacy-policy" style={linkStyle}>Privacy Policy</a>
+              {' · '}
+              <a href="/terms" style={linkStyle}>Terms of Service</a>
+            </div>
+          )}
+        </footer>
+      </div>
+    </div>
+  );
+};
+
+export default PublicShell;

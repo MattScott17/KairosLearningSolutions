@@ -1,0 +1,21 @@
+{
+  "name": "functions",
+  "private": true,
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "@react-pdf/renderer": "^4.9.0",
+    "firebase-admin": "^14.4.0",
+    "firebase-functions": "^7.3.2",
+    "luxon": "^3.7.0",
+    "react": "^19.3.0",
+    "rrule": "^2.8.1"
+  },
+  "scripts": {
+    "test": "node --test test/unit/*.test.js",
+    "test:integration": "firebase emulators:exec --config test/firebase.integration.json --only firestore,auth --project demo-kairos \"node --test --test-concurrency=1 test/integration/*.test.js\"",
+    "test:security": "firebase emulators:exec --config test/security/firebase.security.json --only firestore --project demo-kairos \"node --test --test-concurrency=1 test/security/*.test.js\""
+  }
+}

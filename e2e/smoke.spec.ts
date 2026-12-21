@@ -1,5 +1,9 @@
 import { test, expect } from "@playwright/test";
-import { site } from "../lib/site";
+import { fallClassesAreOver, site } from "../lib/site";
+
+// The fall session ended Dec 18, 2026. From then on /fall-classes shows the spring interest form
+// and the registration form drops the fall classes, so these checks follow the same switch.
+const fallOver = fallClassesAreOver();
 
 // Last 4+ digits of the business phone, e.g. "500-2520".
 const phoneDigits = site.phone.slice(-8);
@@ -11,8 +15,12 @@ const pages = [
   { path: "/services", heading: /programs and prices/i, title: /Tutoring and Homeschool/ },
   { path: "/services/private-tutoring", heading: /Private Tutoring/, title: /Private Tutoring/ },
   { path: "/services/homeschool-support", heading: /Homeschool Support/, title: /Homeschool Support/ },
-  { path: "/fall-classes", heading: /Fall 2026 classes/i, title: /Classes/ },
-  { path: "/fall-classes/register", heading: /Fall 2026 registration/i, title: /Registration/ },
+  { path: "/fall-classes", heading: fallOver ? /Spring classes are on the way/i : /Fall 2026 classes/i, title: /Classes/ },
+  {
+    path: "/fall-classes/register",
+    heading: fallOver ? /Student registration/i : /Fall 2026 registration/i,
+    title: /Registration/,
+  },
   { path: "/summer", heading: /Summer 2027 at Kairos/i, title: /Summer/ },
   { path: "/contact", heading: /Call, email or visit/i, title: /Contact/ },
   { path: "/monterey", heading: /coming to Monterey/i, title: /Monterey/ },
@@ -161,7 +169,7 @@ test("path-finder tabs switch the recommended program", async ({ page }) => {
   await expect(page.getByRole("tabpanel").getByRole("heading", { name: "APEX" })).toBeVisible();
   // Arrow keys move between tabs
   await tab.press("ArrowLeft");
-  await expect(page.getByRole("tab", { name: /TK–2nd/i })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: /TK.2nd/i })).toHaveAttribute("aria-selected", "true");
 });
 
 test("landing pages hub has the banner editor behind a PIN", async ({ page }) => {
@@ -172,8 +180,10 @@ test("landing pages hub has the banner editor behind a PIN", async ({ page }) =>
 });
 
 test("fall registration form flags missing answers and supports more students", async ({ page }) => {
-  await page.goto("/fall-classes/register?class=writing-lab-a");
-  await expect(page.getByRole("checkbox", { name: /Writing Lab A/ })).toBeChecked();
+  const preset = fallOver ? { id: "homeschool-support", name: /Homeschool Support/ } : { id: "writing-lab-a", name: /Writing Lab A/ };
+  await page.goto(`/fall-classes/register?class=${preset.id}`);
+  await expect(page.getByRole("checkbox", { name: preset.name })).toBeChecked();
+  if (fallOver) await expect(page.getByRole("checkbox", { name: /Writing Lab A/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Add another child" }).click();
   await expect(page.getByRole("heading", { name: "Student 2" })).toBeVisible();
   await page.getByRole("button", { name: "Submit registration" }).click();
@@ -209,6 +219,12 @@ test("retired homepage drafts redirect to the live homepage", async ({ page }) =
 
 test("fall class finder shows only the classes that fit the chosen grade", async ({ page }) => {
   await page.goto("/fall-classes");
+  if (fallOver) {
+    // The finder is gone with the fall schedule; the page asks families about spring instead.
+    await expect(page.getByLabel("My student is in")).toHaveCount(0);
+    await expect(page.locator("h1")).toContainText(/Spring classes are on the way/i);
+    return;
+  }
   await page.getByLabel("My student is in").selectOption({ label: "4th grade" });
   await expect(page.getByText("4 classes fit 4th grade")).toBeVisible();
   await expect(page.getByRole("link", { name: /Writing Lab A/ }).first()).toBeVisible();
