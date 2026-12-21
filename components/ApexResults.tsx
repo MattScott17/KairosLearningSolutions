@@ -1,6 +1,6 @@
 import { apex } from "@/lib/content";
 
-const { growthMultiple, percentile, shares, spectrum } = apex.results;
+const { growthMultiple, percentile, twiceProjected, topTenPercent, spectrum } = apex.results;
 
 function ordinal(n: number) {
   const tail = n % 100;
@@ -130,6 +130,36 @@ function DotGrid({ percent }: { percent: number }) {
   );
 }
 
+/** A ring filled to `percent`, with a tick where the national share would be. */
+function ShareRing({ percent, expected }: { percent: number; expected: number }) {
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  // Tick at `expected`%, measured clockwise from 12 o'clock.
+  const angle = (expected / 100) * 2 * Math.PI - Math.PI / 2;
+  const tick = (d: number) => [60 + d * Math.cos(angle), 60 + d * Math.sin(angle)];
+  const [x1, y1] = tick(r - 16);
+  const [x2, y2] = tick(r + 16);
+  return (
+    <svg viewBox="0 0 120 120" className="h-32 w-32 shrink-0 sm:h-40 sm:w-40" aria-hidden="true">
+      <circle cx="60" cy="60" r={r} fill="none" strokeWidth="14" className="stroke-forest-200" />
+      <circle
+        cx="60"
+        cy="60"
+        r={r}
+        fill="none"
+        strokeWidth="14"
+        strokeDasharray={`${(percent / 100) * c} ${c}`}
+        transform="rotate(-90 60 60)"
+        className="stroke-forest-700"
+      />
+      <line x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth="3" className="stroke-gold-500" />
+      <text x="60" y="60" textAnchor="middle" dominantBaseline="central" className="fill-forest-800 font-display text-[30px] font-semibold">
+        {percent}%
+      </text>
+    </svg>
+  );
+}
+
 /**
  * APEX pilot-year results, each number drawn as its own small chart. Charts are aria-hidden;
  * the visible and sr-only text carry every number.
@@ -168,20 +198,29 @@ export function ApexResults() {
             </p>
           </div>
 
-          {shares.map((s) => (
-            <div
-              key={s.percent}
-              className="flex flex-col-reverse gap-5 border-t border-forest-300 py-8 sm:flex-row sm:items-center sm:gap-8 sm:py-10"
-            >
-              <DotGrid percent={s.percent} />
-              <div>
-                <p className="font-display text-5xl font-semibold leading-none text-forest-800 sm:text-6xl">
-                  {s.percent}%
-                </p>
-                <p className="mt-2 text-base leading-snug text-forest-900 sm:text-lg">{s.label}</p>
-              </div>
+          <div className="flex flex-col-reverse gap-5 border-t border-forest-300 py-8 sm:flex-row sm:items-center sm:gap-8 sm:py-10">
+            <DotGrid percent={twiceProjected.percent} />
+            <div>
+              <p className="font-display text-5xl font-semibold leading-none text-forest-800 sm:text-6xl">
+                {twiceProjected.percent}%
+              </p>
+              <p className="mt-2 text-base leading-snug text-forest-900 sm:text-lg">{twiceProjected.label}</p>
             </div>
-          ))}
+          </div>
+
+          <div className="flex items-center gap-5 border-t border-forest-300 py-8 sm:gap-8 sm:py-10">
+            <ShareRing percent={topTenPercent.percent} expected={topTenPercent.expected} />
+            <div>
+              <p className="text-base leading-snug text-forest-900 sm:text-lg">
+                <span className="sr-only">{topTenPercent.percent}% </span>
+                {topTenPercent.label}.
+              </p>
+              <p className="mt-3 flex items-center gap-2 text-sm text-ink/75">
+                <span className="inline-block h-3.5 w-1 rounded-sm bg-gold-500" aria-hidden="true" />
+                Nationwide, only {topTenPercent.expected}% do.
+              </p>
+            </div>
+          </div>
         </div>
 
         <p className="prose-kairos mt-4 max-w-3xl text-lg">{spectrum}</p>

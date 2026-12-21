@@ -414,16 +414,13 @@ export const apex = {
     // Shown as charts on /apex (components/ApexResults.tsx). Numbers from Jackie's MAP Growth report.
     growthMultiple: 3.6,
     percentile: { fall: 43, spring: 78 },
-    shares: [
-      {
-        percent: 83,
-        label: "of results grew at least twice as much as projected",
-      },
-      {
-        percent: 57,
-        label: "of results ranked in the top 10% for growth among students nationwide who started at the same level",
-      },
-    ],
+    twiceProjected: { percent: 83, label: "of results grew at least twice as much as projected" },
+    topTenPercent: {
+      percent: 57,
+      label: "of results ranked in the top 10% for growth among students nationwide who started at the same level",
+      // By definition, 10% of students nationwide land in the top 10%.
+      expected: 10,
+    },
     spectrum:
       "APEX helped students across the academic spectrum. Students who began below grade level made real progress, and students who began ahead kept accelerating.",
   },
