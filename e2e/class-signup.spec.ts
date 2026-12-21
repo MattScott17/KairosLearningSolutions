@@ -158,3 +158,16 @@ test("on a phone a card opens for details without picking the class", async ({ p
   await expect(page.getByRole("button", { name: "Less about Art Studio" })).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByLabel(/Art Studio/)).not.toBeChecked();
 });
+
+test("a class link from the Classes page starts with that class picked", async ({ page }) => {
+  await classes(page, [art, lego]);
+  await page.goto("/register?class=lego2");
+  await expect(page.getByLabel(/Lego Robotics/)).toBeChecked();
+  await expect(page.getByLabel(/Art Studio/)).not.toBeChecked();
+});
+
+test("an unknown class in the link picks nothing", async ({ page }) => {
+  await classes(page, [art]);
+  await page.goto("/register?class=gone");
+  await expect(page.getByLabel(/Art Studio/)).not.toBeChecked();
+});
