@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { fallClassesAreOver, site } from "../lib/site";
 
-// The fall session ended Dec 18, 2026. From then on /fall-classes shows the spring interest form
-// and the registration form drops the fall classes, so these checks follow the same switch.
+// The fall session ended Dec 18, 2026. From then on the program registration form
+// (/fall-classes/register) drops the fall classes, so these checks follow the same switch.
 const fallOver = fallClassesAreOver();
 
 // Last 4+ digits of the business phone, e.g. "500-2520".
@@ -15,7 +15,8 @@ const pages = [
   { path: "/services", heading: /programs and prices/i, title: /Tutoring and Homeschool/ },
   { path: "/services/private-tutoring", heading: /Private Tutoring/, title: /Private Tutoring/ },
   { path: "/services/homeschool-support", heading: /Homeschool Support/, title: /Homeschool Support/ },
-  { path: "/fall-classes", heading: fallOver ? /Spring classes are on the way/i : /Fall 2026 classes/i, title: /Classes/ },
+  // Lists the classes from the kiosk test double (e2e/kiosk-double.mjs).
+  { path: "/fall-classes", heading: /Small weekly classes/i, title: /Classes/ },
   {
     path: "/fall-classes/register",
     heading: fallOver ? /Student registration/i : /Fall 2026 registration/i,
@@ -217,21 +218,19 @@ test("retired homepage drafts redirect to the live homepage", async ({ page }) =
   }
 });
 
-test("fall class finder shows only the classes that fit the chosen grade", async ({ page }) => {
+test("the Classes page lists the kiosk's open classes and links each to sign-up", async ({ page }) => {
+  // Classes come from the kiosk test double: Writing Lab (open) and Art Studio (full).
   await page.goto("/fall-classes");
-  if (fallOver) {
-    // The finder is gone with the fall schedule; the page asks families about spring instead.
-    await expect(page.getByLabel("My student is in")).toHaveCount(0);
-    await expect(page.locator("h1")).toContainText(/Spring classes are on the way/i);
-    return;
-  }
-  await page.getByLabel("My student is in").selectOption({ label: "4th grade" });
-  await expect(page.getByText("4 classes fit 4th grade")).toBeVisible();
-  await expect(page.getByRole("link", { name: /Writing Lab A/ }).first()).toBeVisible();
-  await page.getByLabel("My student is in").selectOption({ label: "Kindergarten" });
-  await expect(page.getByText("2 classes fit Kindergarten")).toBeVisible();
-  // Two students: the classes that fit either grade.
-  await page.getByRole("button", { name: "Add a second student" }).click();
-  await page.getByLabel("My other student is in").selectOption({ label: "7th grade" });
-  await expect(page.getByText("3 classes fit Kindergarten or 7th grade")).toBeVisible();
+  const writing = page.locator("article#writing-lab");
+  await expect(writing.getByRole("heading", { name: "Writing Lab" })).toBeVisible();
+  await expect(writing).toContainText("Mondays 1:00 to 2:30 PM");
+  await expect(writing).toContainText("$160 a month");
+  await expect(page.getByText("plus a $75.00 registration fee").first()).toBeVisible();
+  const art = page.locator("article#art-studio");
+  await expect(art).toContainText("This class is full");
+  await expect(art.getByRole("link", { name: "Sign up for Art Studio" })).toHaveText(/Join the waitlist/);
+  await expect(writing.getByRole("link", { name: "Sign up for Writing Lab" })).toHaveAttribute(
+    "href",
+    "/register?class=writing-lab"
+  );
 });
