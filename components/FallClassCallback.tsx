@@ -10,16 +10,16 @@ const inputBase =
   "w-full rounded-lg border bg-cream scroll-mt-24 px-4 py-3 text-base text-ink outline-none sm:text-sm transition-colors focus:border-forest-500 focus:ring-2 focus:ring-forest-500/30";
 
 /**
- * Short "call us back" form for /fall-classes. Goes to the same inbox as the ad landing pages.
+ * Short "call us back" form for the Classes page (/fall-classes). Goes to the same inbox as the ad landing pages.
  * With no class titles (between seasons) the class picker is hidden.
  */
 export function FallClassCallback({
   classTitles,
-  program = "Fall Classes",
+  program = "Classes",
   intro = "Leave your name and number and we will reach out to find the right class.",
 }: {
   classTitles: string[];
-  program?: "Fall Classes" | "Spring Classes";
+  program?: "Classes" | "Fall Classes" | "Spring Classes";
   intro?: string;
 }) {
   const pathname = usePathname();

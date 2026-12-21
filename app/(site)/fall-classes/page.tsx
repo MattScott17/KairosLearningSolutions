@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { ExpandableText } from "@/components/ExpandableText";
-import { FallClassFinder } from "@/components/FallClassFinder";
 import { CollapsibleOnMobile } from "@/components/CollapsibleOnMobile";
 import { Reveal } from "@/components/ui/Reveal";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
@@ -13,86 +12,63 @@ import { Section } from "@/components/ui/Section";
 import { CTASection } from "@/components/CTASection";
 import { FallClassCallback } from "@/components/FallClassCallback";
 import { pagePhotos } from "@/lib/photos";
-import { site, fallClassesAreOver } from "@/lib/site";
-import { fallClasses, getTestimonials, registrationFees, type FallClass } from "@/lib/content";
-import { registrationOptions } from "@/lib/registration";
+import { site } from "@/lib/site";
+import { getTestimonials } from "@/lib/content";
+import { fetchOpenClasses, type OpenClass } from "@/lib/kiosk-classes";
 
-// Re-check hourly so the page switches to "spring is on the way" by itself when fall ends.
-export const revalidate = 3600;
+// The classes come live from the kiosk, where Jackie sets them up (the same list as /register).
+// The page is rebuilt at most every five minutes, so a class added, filled or closed in the kiosk
+// shows here within about five minutes. Must be a literal for Next; matches CLASS_LIST_REVALIDATE.
+export const revalidate = 300;
 
-export function generateMetadata(): Metadata {
-  return fallClassesAreOver()
-    ? pageMetadata({
-        title: "Spring 2027 Classes, Grades K to 7",
-        description:
-          "Spring 2027 enrichment classes for grades K to 7 at Kairos in Salinas, CA are on the way. Leave your number and we'll call you when the schedule is ready, or call (831) 500-2520.",
-        path: "/fall-classes",
-        image: pagePhotos.fallClasses,
-      })
-    : pageMetadata({
-        title: "Fall 2026 Classes, Grades K to 7",
-        description:
-          "Fall 2026 classes for grades K to 7 at Kairos in Salinas, CA: writing labs, a speaking lab, art, nature journaling and a K to 2 learning lab. From $160 a month. Call (831) 500-2520 to save a spot.",
-        path: "/fall-classes",
-        image: pagePhotos.fallClasses,
-      });
-}
+export const metadata: Metadata = pageMetadata({
+  title: "Classes for Kids, Grades K to 7",
+  description:
+    "Small weekly enrichment classes for kids at Kairos in Salinas, CA: writing, speaking, art, reading and more. See what's open and sign up online, or call (831) 500-2520.",
+  path: "/fall-classes",
+  image: pagePhotos.fallClasses,
+});
 
-const classFee = registrationFees.find((f) => f.label.includes("enrichment"))?.value.replace(" / ", " a ");
-const endDate = site.fallClassesDateRange.split(" – ")[1];
 const [review] = getTestimonials(["angelina-d"]);
 
-const groups = [
-  { title: "Kindergarten to 3rd grade", classes: fallClasses.filter((c) => c.group === "younger") },
-  { title: "3rd to 7th grade", classes: fallClasses.filter((c) => c.group === "older") },
-];
-
-function registerHref(c: FallClass) {
-  return registrationOptions.some((o) => o.id === c.slug)
-    ? `/fall-classes/register?class=${c.slug}`
-    : "/fall-classes/register";
-}
-
-function ClassCard({ c }: { c: FallClass }) {
+function ClassCard({ c }: { c: OpenClass }) {
   return (
-    <article id={c.slug} className="flex h-full scroll-mt-28 flex-col rounded-lg border border-forest-100 bg-cream p-6 sm:p-7">
+    <article id={c.id} className="flex h-full scroll-mt-28 flex-col rounded-lg border border-forest-100 bg-cream p-6 sm:p-7">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-2xl font-semibold">{c.title}</h3>
-        <p className="text-sm font-semibold text-forest-700">{c.grades}</p>
+        <h3 className="text-2xl font-semibold">{c.name}</h3>
+        {c.grades && <p className="text-sm font-semibold text-forest-700">{c.grades}</p>}
       </div>
-      {c.partner && <p className="mt-1 text-sm text-ink/75">Taught by {c.partner}</p>}
 
       <dl className="mt-4 grid gap-x-6 gap-y-1 border-y border-forest-100 py-3 text-sm sm:grid-cols-[auto_1fr]">
-        <dt className="font-medium text-ink/75">When</dt>
-        <dd className="text-ink">
-          {c.day}s, {c.time}
-        </dd>
+        {c.schedule && (
+          <>
+            <dt className="font-medium text-ink/75">When</dt>
+            <dd className="text-ink">{c.schedule}</dd>
+          </>
+        )}
         {c.dates && (
           <>
             <dt className="font-medium text-ink/75">Dates</dt>
             <dd className="text-ink">{c.dates}</dd>
           </>
         )}
-        <dt className="font-medium text-ink/75">Price</dt>
-        <dd className="font-semibold text-forest-800">{c.price}</dd>
+        {c.price && (
+          <>
+            <dt className="font-medium text-ink/75">Price</dt>
+            <dd className="font-semibold text-forest-800">
+              {c.price}
+              {c.billing && <span className="block font-normal text-ink/70">{c.billing}</span>}
+            </dd>
+          </>
+        )}
       </dl>
 
-      <ExpandableText text={c.description} lines={3} className="mt-4 text-base" />
+      {c.description && <ExpandableText text={c.description} lines={3} className="mt-4 text-base" />}
 
-      {c.blocks && (
-        <ul className="mt-4 space-y-1.5 text-sm">
-          {c.blocks.map((b) => (
-            <li key={b.label} className="flex justify-between gap-4 rounded-md bg-sand px-3 py-2">
-              <span className="font-medium text-ink">{b.label}</span>
-              <span className="text-ink/70">{b.time}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-3 pt-6">
-        <Link href={registerHref(c)} className="btn-primary">
-          Register
+      <div className="mt-auto pt-6">
+        {c.isFull && <p className="mb-3 text-sm font-medium text-ink/80">This class is full. Sign up to join the waitlist.</p>}
+        <Link href={`/register?class=${encodeURIComponent(c.id)}`} className="btn-primary" aria-label={`Sign up for ${c.name}`}>
+          {c.isFull ? "Join the waitlist" : "Sign up"}
           <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
@@ -100,54 +76,43 @@ function ClassCard({ c }: { c: FallClass }) {
   );
 }
 
-/** Shown between seasons, once fall is over and before the spring schedule is in. */
-function SpringComingSoon() {
+function CallButton() {
+  return (
+    <a href={site.phoneHref} className="btn-accent px-6 py-4 text-base">
+      <Phone className="h-5 w-5" />
+      Call {site.phone}
+    </a>
+  );
+}
+
+/** No open classes in the kiosk right now: between sessions. */
+function ClassesComingSoon() {
   return (
     <>
-      <JsonLd data={breadcrumbJsonLd([{ name: "Classes", path: "/fall-classes" }])} />
       <PageHero
-        title="Spring classes are on the way"
+        title="New classes are on the way"
         mark="on the way"
-        intro={`Our fall classes wrapped up on ${endDate}. I'm putting the spring schedule together now. Leave your name and number and we'll call you as soon as it's ready, before it goes up here.`}
+        intro="I'm putting the next class schedule together now. Leave your name and number and we'll call you as soon as it's ready, before it goes up here."
         tone="forest"
         aside={
-          <FallClassCallback
-            classTitles={[]}
-            program="Spring Classes"
-            intro="We'll call you when the spring schedule is ready."
-          />
+          <FallClassCallback classTitles={[]} intro="We'll call you when the new class schedule is ready." />
         }
       >
         <div className="flex flex-col gap-3 sm:flex-row">
-          <a href={site.phoneHref} className="btn-accent px-6 py-4 text-base">
-            <Phone className="h-5 w-5" />
-            Call {site.phone}
-          </a>
+          <CallButton />
         </div>
       </PageHero>
-
       <Section>
-        <div className="max-w-2xl">
-          <h2 className="text-3xl font-semibold sm:text-4xl">What ran this fall</h2>
-          <p className="prose-kairos mt-4 text-base sm:text-lg">
-            To give you an idea of what spring may look like, these were our fall classes. Each met once a
-            week in a small group.
-          </p>
-        </div>
-        <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {fallClasses.map((c) => (
-            <li key={c.slug} className="rounded-lg border border-forest-100 bg-cream px-5 py-4">
-              <p className="font-semibold text-ink">{c.title}</p>
-              <p className="mt-1 text-sm text-ink/70">{c.grades}</p>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-12 text-ink/70">
-          Need something before spring? Our{" "}
+        <p className="max-w-2xl text-ink/70">
+          Need something sooner? Our{" "}
           <Link href="/services/private-tutoring" className="link-underline">
             tutoring
           </Link>{" "}
-          runs all year, and{" "}
+          runs all year,{" "}
+          <Link href="/early-learners" className="link-underline">
+            Early Learners
+          </Link>{" "}
+          is our TK to 2nd grade morning program, and{" "}
           <Link href="/apex" className="link-underline">
             APEX
           </Link>{" "}
@@ -158,95 +123,88 @@ function SpringComingSoon() {
   );
 }
 
-export default function FallClassesPage() {
-  if (fallClassesAreOver()) return <SpringComingSoon />;
+/** The kiosk didn't answer. Never a dead end: the phone and the sign-up page still work. */
+function ClassesUnavailable() {
+  return (
+    <PageHero
+      title="Weekly classes for kids"
+      mark="for kids"
+      intro="The class list didn't load just now. Call and we'll tell you what's open, or check the sign-up page."
+      tone="forest"
+      aside={<FallClassCallback classTitles={[]} />}
+    >
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <CallButton />
+        <Link href="/register" className="btn-outline px-6 py-4 text-base">
+          See what&apos;s open
+        </Link>
+      </div>
+    </PageHero>
+  );
+}
+
+export default async function ClassesPage() {
+  const list = await fetchOpenClasses();
+  const classes = list?.classes ?? [];
+  const fee = classes.find((c) => c.registrationFee)?.registrationFee ?? null;
+
   return (
     <>
-      <JsonLd data={breadcrumbJsonLd([{ name: "Fall Classes", path: "/fall-classes" }])} />
-      <PageHero
-        title="Fall 2026 classes for kids in K to 7th grade"
-        mark="K to 7th grade"
-        intro={`Small weekly enrichment classes in writing, speaking, art and reading, running through ${endDate}. Call and we'll sign your student up on the phone.`}
-        tone="forest"
-        aside={
-          <CollapsibleOnMobile label="Not ready to register? Send the interest form">
-            <FallClassCallback classTitles={fallClasses.map((c) => c.title)} />
-          </CollapsibleOnMobile>
-        }
-      >
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <a href={site.phoneHref} className="btn-accent px-6 py-4 text-base">
-            <Phone className="h-5 w-5" />
-            Call {site.phone}
-          </a>
-          <a href="#classes" className="btn-outline px-6 py-4 text-base">
-            See the classes
-          </a>
-        </div>
-        <dl className="mt-10 grid grid-cols-3 gap-4 border-t border-cream/25 pt-6 text-sm">
-          <div>
-            <dt className="text-cream/80">Days</dt>
-            <dd className="mt-1 font-semibold text-cream">Mondays and Wednesdays</dd>
-          </div>
-          <div>
-            <dt className="text-cream/80">Price</dt>
-            <dd className="mt-1 font-semibold text-cream">From $160 a month</dd>
-          </div>
-          <div>
-            <dt className="text-cream/80">Spots</dt>
-            <dd className="mt-1 font-semibold text-cream">First come, first served</dd>
-          </div>
-        </dl>
-      </PageHero>
+      <JsonLd data={breadcrumbJsonLd([{ name: "Classes", path: "/fall-classes" }])} />
+      {list === null ? (
+        <ClassesUnavailable />
+      ) : classes.length === 0 ? (
+        <ClassesComingSoon />
+      ) : (
+        <>
+          <PageHero
+            title="Small weekly classes for kids"
+            mark="weekly classes"
+            intro="Writing, speaking, art, reading and more, in small groups. Pick a class and sign up online, or call and we'll sign your student up on the phone."
+            tone="forest"
+            aside={
+              <CollapsibleOnMobile label="Not ready to sign up? Send the interest form">
+                <FallClassCallback classTitles={classes.map((c) => c.name)} />
+              </CollapsibleOnMobile>
+            }
+          >
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <CallButton />
+              <a href="#classes" className="btn-outline px-6 py-4 text-base">
+                See the classes
+              </a>
+            </div>
+          </PageHero>
 
-      <Section id="classes" className="scroll-mt-20">
-        <div className="max-w-2xl">
-          <h2 className="text-3xl font-semibold sm:text-4xl">This fall&apos;s classes</h2>
-          <p className="prose-kairos mt-4 text-base sm:text-lg">
-            Each class meets once a week in a small group, plus a {classFee} registration fee.
-          </p>
-        </div>
-
-        <FallClassFinder
-          classes={fallClasses.map((c) => ({
-            slug: c.slug,
-            title: c.title,
-            grades: c.grades,
-            gradeRange: c.gradeRange,
-            day: c.day,
-            time: c.time,
-            dates: c.dates,
-            href: registerHref(c),
-          }))}
-        />
-
-        {groups.map((g) => (
-          <div key={g.title} className="mt-14">
-            <h3 className="rounded-md bg-forest-800 px-4 py-2 font-display text-lg font-semibold text-cream">
-              {g.title}
-            </h3>
-            <div className="mt-6 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {g.classes.map((c, i) => (
-                <Reveal key={c.slug} delay={(i % 2) * 0.08} className="h-full">
+          <Section id="classes" className="scroll-mt-20">
+            <div className="max-w-2xl">
+              <h2 className="text-3xl font-semibold sm:text-4xl">Classes open now</h2>
+              <p className="prose-kairos mt-4 text-base sm:text-lg">
+                Each class meets in a small group{fee ? `, plus a ${fee} registration fee` : ""}. Spots go first come,
+                first served.
+              </p>
+            </div>
+            <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {classes.map((c, i) => (
+                <Reveal key={c.id} delay={(i % 2) * 0.08} className="h-full">
                   <ClassCard c={c} />
                 </Reveal>
               ))}
             </div>
-          </div>
-        ))}
-
-        <p className="mt-12 text-ink/70">
-          Looking for something bigger? See{" "}
-          <Link href="/early-learners" className="link-underline">
-            Early Learners
-          </Link>{" "}
-          for TK to 2nd grade mornings, or{" "}
-          <Link href="/apex" className="link-underline">
-            APEX
-          </Link>
-          , our full-time program.
-        </p>
-      </Section>
+            <p className="mt-12 text-ink/70">
+              Looking for something bigger? See{" "}
+              <Link href="/early-learners" className="link-underline">
+                Early Learners
+              </Link>{" "}
+              for TK to 2nd grade mornings, or{" "}
+              <Link href="/apex" className="link-underline">
+                APEX
+              </Link>
+              , our full-time program.
+            </p>
+          </Section>
+        </>
+      )}
 
       <section className="bg-sand py-16 sm:py-24">
         <div className="container-page grid gap-12 lg:grid-cols-2 lg:gap-16">
@@ -276,16 +234,16 @@ export default function FallClassesPage() {
               <div className="border-b border-forest-200 py-5">
                 <dt className="font-semibold text-forest-900">How do I sign up, and what does it cost?</dt>
                 <dd className="prose-kairos mt-1">
-                  Call{" "}
+                  Pick your classes on the{" "}
+                  <Link href="/register" className="link-underline">
+                    sign-up page
+                  </Link>{" "}
+                  and I&apos;ll confirm your spot, or call{" "}
                   <a href={site.phoneHref} className="link-underline">
                     {site.phone}
                   </a>{" "}
-                  and we&apos;ll do it over the phone, or fill out the{" "}
-                  <Link href="/fall-classes/register" className="link-underline">
-                    registration form
-                  </Link>
-                  . The class price is listed with each class, plus a {classFee} registration fee that covers
-                  materials and saves your student&apos;s place.
+                  and we&apos;ll do it over the phone. The price is listed with each class
+                  {fee ? `, plus a ${fee} registration fee that covers materials and saves your student's place` : ""}.
                 </dd>
               </div>
               <div className="border-b border-forest-200 py-5">
@@ -297,8 +255,8 @@ export default function FallClassesPage() {
               <div className="border-b border-forest-200 py-5">
                 <dt className="font-semibold text-forest-900">Will the class definitely run?</dt>
                 <dd className="prose-kairos mt-1">
-                  Each class needs a minimum number of students, and spots go first come, first
-                  served.
+                  Each class needs a minimum number of students, and spots go first come, first served. If a class
+                  is full, sign up anyway and you&apos;ll be on the waitlist.
                 </dd>
               </div>
               <div className="border-b border-forest-200 py-5">
@@ -306,7 +264,7 @@ export default function FallClassesPage() {
                 <dd className="prose-kairos mt-1">
                   Holidays and breaks are on our{" "}
                   <Link href="/contact#school-calendar" className="link-underline">
-                    2026 to 2027 school calendar
+                    school calendar
                   </Link>
                   .
                 </dd>
@@ -319,10 +277,9 @@ export default function FallClassesPage() {
       <CTASection
         title="Call to save a spot"
         intro="Tell us your student's age and what they're into, and we'll tell you which classes have room."
-        primaryLabel="Or register online"
-        primaryHref="/fall-classes/register"
+        primaryLabel="Or sign up online"
+        primaryHref="/register"
       />
-
     </>
   );
 }

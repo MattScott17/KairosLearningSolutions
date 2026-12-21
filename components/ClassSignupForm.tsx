@@ -5,26 +5,15 @@ import Link from "next/link";
 import { AlertCircle, CalendarDays, Check, CheckCircle2, ChevronDown, Clock, GraduationCap, Loader2 } from "lucide-react";
 import { CallableError, callKiosk } from "@/lib/kiosk-functions";
 import { site } from "@/lib/site";
+import type { OpenClass, OpenClassList } from "@/lib/kiosk-classes";
 
 // Class sign-up. The classes come live from the kiosk (listOpenClasses), where Jackie sets them
 // up, and a sign-up lands in the kiosk's registration inbox (submitRegistration) for the office to
 // approve. Nothing is enrolled, charged or emailed from this page. The server checks everything
 // again; the checks here only save a round trip.
 
-export type OpenClass = {
-  id: string;
-  name: string;
-  description: string;
-  subject: string;
-  grades: string;
-  schedule: string;
-  dates: string;
-  price: string;
-  billing: string;
-  registrationFee: string | null;
-  isFull: boolean;
-};
-type ClassList = { classes: OpenClass[]; invoicing: boolean };
+export type { OpenClass };
+type ClassList = OpenClassList;
 type FieldKey = "classIds" | "contactName" | "email" | "contactPhone" | "studentName";
 
 export const MAX_CLASSES = 5;
@@ -65,8 +54,15 @@ export function ClassSignupForm() {
     setLoadStatus("loading");
     try {
       const result = await callKiosk<ClassList>("listOpenClasses", {});
-      setList({ classes: Array.isArray(result?.classes) ? result.classes : [], invoicing: Boolean(result?.invoicing) });
+      const classes = Array.isArray(result?.classes) ? result.classes : [];
+      setList({ classes, invoicing: Boolean(result?.invoicing) });
       setLoadStatus("ok");
+      // The Classes page links here as /register?class=<id>: start with that class picked.
+      const preset = new URLSearchParams(window.location.search).get("class");
+      if (preset && classes.some((c) => c.id === preset)) {
+        setClassIds((prev) => (prev.length > 0 ? prev : [preset]));
+        setOpenCards((prev) => (prev.includes(preset) ? prev : [...prev, preset]));
+      }
     } catch (err) {
       setLoadStatus(err instanceof CallableError && err.code === "resource-exhausted" ? "rate_limited" : "load_failed");
     }
