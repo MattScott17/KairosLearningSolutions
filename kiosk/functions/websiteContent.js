@@ -187,10 +187,82 @@ const validatePrices = (input) => {
   return prices;
 };
 
+// Summer programs on the website's /summer page. Free text (the camps differ
+// every year), but short and with a fixed shape: a name, dates, a sentence or
+// two, and label/value rows for times and prices. No programs means the site
+// shows its own "details coming soon" page.
+const MAX_SUMMER_PROGRAMS = 6;
+const MAX_SUMMER_ROWS = 12;
+
+const text = (value, max) => {
+  const t = String(value ?? '').trim();
+  return t.length <= max ? t : null;
+};
+
+/** Label/value rows: fully blank rows are dropped; returns null if any row is half filled or too long. */
+const summerRows = (rows) => {
+  if (rows === undefined || rows === null) return [];
+  if (!Array.isArray(rows) || rows.length > MAX_SUMMER_ROWS) return null;
+  const kept = [];
+  for (const raw of rows) {
+    const label = text(raw?.label, 60);
+    const value = text(raw?.value, 60);
+    if (label === null || value === null) return null;
+    if (!label && !value) continue;
+    if (!label || !value) return null;
+    kept.push({ label, value });
+  }
+  return kept;
+};
+
+/**
+ * { year, intro, programs: [{ title, dates, description, times, prices, note }] }.
+ * Field errors: "year", "intro", and "programs.<index>" (first problem per program).
+ */
+const validateSummer = (input) => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new WebsiteContentError('The summer programs are missing.');
+  }
+  const fields = {};
+  const year = Number(input.year);
+  if (!Number.isInteger(year) || year < 2024 || year > 2100) fields.year = 'Enter the summer\'s year, like 2027.';
+  const intro = text(input.intro, 400);
+  if (intro === null) fields.intro = 'Keep the intro under 400 characters.';
+  if (!Array.isArray(input.programs)) {
+    throw new WebsiteContentError('The summer programs need a list.', fields);
+  }
+  if (input.programs.length > MAX_SUMMER_PROGRAMS) {
+    throw new WebsiteContentError(`The summer page can show up to ${MAX_SUMMER_PROGRAMS} programs.`);
+  }
+  const programs = input.programs.map((raw, index) => {
+    const key = `programs.${index}`;
+    const row = raw && typeof raw === 'object' ? raw : {};
+    const title = text(row.title, 80);
+    const dates = text(row.dates, 120);
+    const description = text(row.description, 600);
+    const note = text(row.note, 300);
+    const times = summerRows(row.times);
+    const prices = summerRows(row.prices);
+    const name = title ? `"${title}"` : 'This program';
+    if (!title) fields[key] = 'Give this program a name (up to 80 characters).';
+    else if (!dates) fields[key] = `Add the dates for ${name} (up to 120 characters).`;
+    else if (description === null) fields[key] = `Keep the description for ${name} under 600 characters.`;
+    else if (times === null) fields[key] = `Each time for ${name} needs a label and a time (up to 60 characters each).`;
+    else if (prices === null) fields[key] = `Each price for ${name} needs a label and a price (up to 60 characters each).`;
+    else if (note === null) fields[key] = `Keep the note for ${name} under 300 characters.`;
+    return { title, dates, description, times, prices, note };
+  });
+  if (Object.keys(fields).length > 0) {
+    throw new WebsiteContentError('Check the summer programs.', fields);
+  }
+  return { year, intro, programs };
+};
+
 const VALIDATORS = {
   hours: validateHours,
   calendar: validateCalendar,
-  prices: validatePrices
+  prices: validatePrices,
+  summer: validateSummer
 };
 
 /** Validates a partial update. Only known sections; at least one. */
@@ -220,5 +292,7 @@ module.exports = {
   PRICE_FIELDS,
   HOMESCHOOL_LEVELS,
   HOMESCHOOL_HOURS,
+  validateSummer,
+  MAX_SUMMER_PROGRAMS,
   validateWebsiteUpdate
 };

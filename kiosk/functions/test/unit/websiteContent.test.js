@@ -164,3 +164,54 @@ test('a missing homeschool cell is reported by level and column', () => {
 test('the tutoring range must go low to high', () => {
   rejects(() => validatePrices(prices({ tutoringHourlyLow: '130' })), (e) => assert.ok(e.fields.tutoringHourlyHigh));
 });
+
+const { validateSummer, MAX_SUMMER_PROGRAMS } = require('../../websiteContent');
+
+const bootCamp = (overrides = {}) => ({
+  title: ' Back-to-School Boot Camp ',
+  dates: 'July 19 to 23 and July 26 to 30',
+  description: 'Reading, math and language arts.',
+  times: [{ label: 'Morning session', value: '9:30 AM to 12:00 PM' }, { label: '', value: '' }],
+  prices: [{ label: 'One week', value: '$185' }],
+  note: '',
+  ...overrides
+});
+
+test('summer programs save trimmed, and blank time or price rows are dropped', () => {
+  const saved = validateSummer({ year: 2027, intro: '', programs: [bootCamp()] });
+  assert.equal(saved.year, 2027);
+  assert.equal(saved.intro, '');
+  assert.equal(saved.programs[0].title, 'Back-to-School Boot Camp');
+  assert.deepEqual(saved.programs[0].times, [{ label: 'Morning session', value: '9:30 AM to 12:00 PM' }]);
+  assert.deepEqual(saved.programs[0].prices, [{ label: 'One week', value: '$185' }]);
+  assert.equal(saved.programs[0].note, '');
+});
+
+test('no summer programs is allowed (the site shows its own "coming soon")', () => {
+  assert.deepEqual(validateSummer({ year: '2027', intro: ' ', programs: [] }), { year: 2027, intro: '', programs: [] });
+});
+
+test('a program needs a name and dates, and half-filled rows are pointed out', () => {
+  rejects(
+    () => validateSummer({
+      year: 2027,
+      intro: '',
+      programs: [bootCamp({ title: '' }), bootCamp({ dates: ' ' }), bootCamp({ prices: [{ label: 'One week', value: '' }] })]
+    }),
+    (e) => {
+      assert.deepEqual(Object.keys(e.fields).sort(), ['programs.0', 'programs.1', 'programs.2']);
+      assert.match(e.fields['programs.2'], /price/i);
+    }
+  );
+});
+
+test('the summer needs a real year and a short list', () => {
+  rejects(() => validateSummer({ year: 'next', intro: '', programs: [] }), (e) => assert.ok(e.fields.year));
+  rejects(
+    () => validateSummer({ year: 2027, intro: '', programs: Array.from({ length: MAX_SUMMER_PROGRAMS + 1 }, () => bootCamp()) })
+  );
+});
+
+test('an update can save summer on its own', () => {
+  assert.deepEqual(Object.keys(validateWebsiteUpdate({ summer: { year: 2027, intro: '', programs: [] } })), ['summer']);
+});

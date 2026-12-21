@@ -186,6 +186,27 @@ if (!EMULATOR) {
     assert.equal((await db.collection('settings').doc('website').get()).data().prices.apexMonthly, 180000);
   });
 
+  test('updateWebsiteContent saves summer programs and can clear them', async () => {
+    await seed();
+    const camp = {
+      title: 'Back-to-School Boot Camp', dates: 'July 19 to 23', description: 'Reading and math.',
+      times: [{ label: 'Morning', value: '9:30 AM to noon' }], prices: [{ label: 'One week', value: '$185' }], note: ''
+    };
+    await call('updateWebsiteContent', { content: { summer: { year: 2027, intro: '', programs: [camp, { ...camp, title: 'Music Camp' }] } } });
+    let saved = (await db.collection('settings').doc('website').get()).data();
+    assert.deepEqual(saved.summer.programs.map((p) => p.title), ['Back-to-School Boot Camp', 'Music Camp']);
+    await call('updateWebsiteContent', { content: { summer: { year: 2027, intro: '', programs: [] } } });
+    saved = (await db.collection('settings').doc('website').get()).data();
+    assert.deepEqual(saved.summer.programs, []);
+    try {
+      await call('updateWebsiteContent', { content: { summer: { year: 2027, intro: '', programs: [{ ...camp, dates: '' }] } } });
+      assert.fail('expected invalid-argument');
+    } catch (error) {
+      assert.equal(error.code, 'invalid-argument');
+      assert.ok(error.details.fields['programs.0']);
+    }
+  });
+
   test('previewClassBilling is read-only and describes the first invoice', async () => {
     await seed();
     const before = (await db.collection('classes').get()).size;

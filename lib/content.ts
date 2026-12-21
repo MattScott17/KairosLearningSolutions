@@ -560,58 +560,6 @@ export const stats: Stat[] = [
   { icon: GraduationCap, value: "30+ yrs", count: 30, suffix: "+ yrs", label: "Lead teacher experience" },
 ];
 
-export type SummerProgram = {
-  slug: string;
-  title: string;
-  dates: string;
-  description: string;
-  schedule: { label: string; value: string }[];
-  pricing: { label: string; value: string }[];
-  note?: string;
-  hostedBy?: string;
-  contactEmail?: string;
-  contactPhone?: string;
-};
-
-export const summerPrograms: SummerProgram[] = [
-  {
-    slug: "back-to-school-boot-camp",
-    title: "Back-to-School Boot Camp",
-    dates: "July 20 to 23 and July 27 to 30, 2026",
-    description:
-      "Reading, math and language arts sessions, with some enrichment activities, so students don't lose ground over the summer and start the school year ready.",
-    schedule: [
-      { label: "Morning session", value: "9:30 AM – 12:00 PM" },
-      { label: "Afternoon session", value: "1:00 – 3:30 PM" },
-    ],
-    pricing: [
-      { label: "1 session (one week, 4 sessions)", value: "$185" },
-      { label: "Full day, one week (8 sessions)", value: "$340" },
-      { label: "1 session, both weeks (8 sessions)", value: "$350" },
-      { label: "Full day, both weeks (16 sessions)", value: "$650" },
-      { label: "Individual sessions", value: "$50 each" },
-    ],
-    note: "Spots are limited. Call or send a message to reserve one.",
-  },
-  {
-    slug: "love-note-music-camp",
-    title: "Love Note Music Camp",
-    dates: "June 22 to 25 and June 29 to July 2, 2026",
-    description:
-      "A music camp with instructor Jenny Cogswell: violin, ukulele, guitar and voice. All skill levels are welcome, and students can borrow an instrument.",
-    schedule: [
-      { label: "Violin, Jun 22–25", value: "9:00 AM – 12:00 PM" },
-      { label: "Ukulele, Jun 22–25", value: "1:00 – 4:00 PM" },
-      { label: "Guitar, Jun 29–Jul 2", value: "9:00 AM – 12:00 PM" },
-      { label: "Voice, Jun 29–Jul 2", value: "1:00 – 4:00 PM" },
-    ],
-    pricing: [{ label: "Earlybird (register by May 31)", value: "$240" }],
-    hostedBy: "Love Note Music Studio",
-    contactEmail: "lovenotemusicstudio@gmail.com",
-    contactPhone: "(831) 288-8221",
-  },
-];
-
 function buildEarlyLearnersPricing(p: Prices) {
   return [
     { label: "Core program", value: `${usd(p.earlyLearnersCore)} / month` },

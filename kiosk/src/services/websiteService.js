@@ -128,8 +128,19 @@ const defaultPricesForForm = () => ({
   homeschool: Object.fromEntries(HOMESCHOOL_LEVELS.map((level) => [level, DEFAULT_PRICES.homeschool[level].map(String)]))
 });
 
+// Summer programs on the website's /summer page. With none, the site shows its
+// own "details coming soon" page. Limits match functions/websiteContent.js.
+export const MAX_SUMMER_PROGRAMS = 6;
+export const EMPTY_SUMMER_PROGRAM = { title: '', dates: '', description: '', times: [], prices: [], note: '' };
+export const defaultSummer = (today = new Date()) => ({
+  // After August, plan for next summer.
+  year: today.getMonth() >= 8 ? today.getFullYear() + 1 : today.getFullYear(),
+  intro: '',
+  programs: []
+});
+
 /**
- * { hours, hoursSaved, calendar, calendarSaved, prices, pricesSaved }. A section that was never
+ * { hours, hoursSaved, calendar, calendarSaved, prices, pricesSaved, summer }. A section that was never
  * saved comes back as the website's built-in version, flagged unsaved.
  */
 export const getWebsiteContent = async () => {
@@ -144,7 +155,8 @@ export const getWebsiteContent = async () => {
     calendar: calendarSaved ? data.calendar : DEFAULT_CALENDAR,
     calendarSaved,
     prices: data.prices ? pricesForForm(data.prices) : defaultPricesForForm(),
-    pricesSaved: Boolean(data.prices)
+    pricesSaved: Boolean(data.prices),
+    summer: data.summer && Array.isArray(data.summer.programs) ? data.summer : defaultSummer()
   };
 };
 

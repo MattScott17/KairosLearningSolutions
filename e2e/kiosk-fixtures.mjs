@@ -50,6 +50,15 @@ const calendarEvent = (start, end, label, kind) => ({
   mapValue: { fields: { start: str(start), end: str(end), label: str(label), kind: str(kind) } },
 });
 
+const pairs = (rows) => ({
+  arrayValue: { values: rows.map(([label, value]) => ({ mapValue: { fields: { label: str(label), value: str(value) } } })) },
+});
+const summerProgram = ({ title, dates, description, times, prices, note }) => ({
+  mapValue: {
+    fields: { title: str(title), dates: str(dates), description: str(description), times: pairs(times), prices: pairs(prices), note: str(note) },
+  },
+});
+
 export const kioskPricesInCents = {
   tutoringHourlyLow: 7500,
   tutoringHourlyHigh: 12000,
@@ -100,6 +109,30 @@ export const websiteDoc = {
                 calendarEvent("2027-11-11", null, "Veterans Day", "holiday"),
                 calendarEvent("2027-12-20", "2028-01-03", "Winter break", "break"),
                 calendarEvent("2028-05-26", null, "Last day of school", "last"),
+              ],
+            },
+          },
+        },
+      },
+    },
+    // Two summer programs Jackie listed in the kiosk; the second has no prices yet.
+    summer: {
+      mapValue: {
+        fields: {
+          year: { integerValue: "2027" },
+          intro: str(""),
+          programs: {
+            arrayValue: {
+              values: [
+                summerProgram({
+                  title: "Back-to-School Boot Camp",
+                  dates: "July 19 to 23 and July 26 to 30",
+                  description: "Reading, math and language arts, so students start the year ready.",
+                  times: [["Morning session", "9:30 AM to noon"]],
+                  prices: [["One week", "$195"], ["Both weeks", "$360"]],
+                  note: "Spots are limited.",
+                }),
+                summerProgram({ title: "Robotics Week", dates: "June 21 to 25", description: "", times: [], prices: [], note: "" }),
               ],
             },
           },
