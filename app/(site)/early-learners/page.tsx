@@ -9,21 +9,29 @@ import { ArrowRight, Check, Clock, Phone } from "lucide-react";
 import { PageHero } from "@/components/ui/PageHero";
 import { Section } from "@/components/ui/Section";
 import { CTASection } from "@/components/CTASection";
-import { earlyLearners, faqs } from "@/lib/content";
+import { earlyLearners, faqs, priced } from "@/lib/content";
+import { getPrices, usd, type Prices } from "@/lib/prices";
 import { pagePhotos, photos } from "@/lib/photos";
 import { site } from "@/lib/site";
 
-export const metadata: Metadata = pageMetadata({
-  title: "TK to 2nd Grade Half-Day Program",
-  description:
-    "A half-day program for TK through 2nd grade in Salinas, CA. Children are grouped by skill instead of grade. Tuesday to Thursday, 9 AM to noon, $600 a month.",
-  path: "/early-learners",
-  image: pagePhotos.earlyLearners,
-});
+function describe(p: Prices) {
+  return `A half-day program for TK through 2nd grade in Salinas, CA. Children are grouped by skill instead of grade. Tuesday to Thursday, 9 AM to noon, ${usd(p.earlyLearnersCore)} a month.`;
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  return pageMetadata({
+    title: "TK to 2nd Grade Half-Day Program",
+    description: describe(await getPrices()),
+    path: "/early-learners",
+    image: pagePhotos.earlyLearners,
+  });
+}
 
 const groupPhotos = [photos.blockPlay, photos.circleTime, photos.craftProject];
 
-export default function EarlyLearnersPage() {
+export default async function EarlyLearnersPage() {
+  const prices = await getPrices();
+  const { earlyLearnersPricing: pricing } = priced(prices);
   return (
     <>
       <JsonLd
@@ -31,7 +39,7 @@ export default function EarlyLearnersPage() {
           breadcrumbJsonLd([{ name: "Early Learners", path: "/early-learners" }]),
           serviceJsonLd({
             name: "Early Learners half-day program in Salinas",
-            description: metadata.description as string,
+            description: describe(prices),
             path: "/early-learners",
           }),
         ]}
@@ -53,7 +61,7 @@ export default function EarlyLearnersPage() {
           </Link>
         </div>
         <p className="mt-4 text-lg font-semibold text-forest-900">
-          {earlyLearners.pricing[0].value.replace(" / ", " a ")}, {earlyLearners.schedule[0].value.replace(/ (AM|PM)/g, "\u00a0$1")}.
+          {pricing[0].value.replace(" / ", " a ")}, {earlyLearners.schedule[0].value.replace(/ (AM|PM)/g, "\u00a0$1")}.
         </p>
       </PageHero>
 
@@ -113,7 +121,7 @@ export default function EarlyLearnersPage() {
                 </p>
               </div>
               <p className="bg-forest-900 px-5 py-3 font-display text-2xl font-semibold text-cream">
-                {earlyLearners.pricing.find((p) => p.label === s.label)?.value.replace(" / ", " a ")}
+                {pricing.find((p) => p.label === s.label)?.value.replace(" / ", " a ")}
               </p>
             </li>
           ))}

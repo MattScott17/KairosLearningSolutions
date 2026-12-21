@@ -6,10 +6,11 @@ import { helpTextStyle } from './adminStyles';
 import { WEEK_DAYS, getWebsiteContent, updateWebsiteContent } from '../../services/websiteService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import WebsiteCalendarSection from './WebsiteCalendarSection';
+import WebsitePricesSection from './WebsitePricesSection';
 
 // Admin > Website: what kairoslearningsolutions.com shows from the kiosk.
 // Business hours (footer, contact page, Google listing data) and the school
-// calendar (contact page, APEX breaks answer).
+// calendar (contact page, APEX breaks answer) and program prices.
 // Classes need nothing here: the site already lists every open class from
 // the Classes tab.
 
@@ -160,6 +161,15 @@ const WebsiteTab = ({ user, onSuccess }) => {
           user={user}
           initialCalendar={calendar.calendar}
           initiallySaved={calendar.calendarSaved}
+          onSuccess={onSuccess}
+        />
+      )}
+
+      {calendar && (
+        <WebsitePricesSection
+          user={user}
+          initialPrices={calendar.prices}
+          initiallySaved={calendar.pricesSaved}
           onSuccess={onSuccess}
         />
       )}

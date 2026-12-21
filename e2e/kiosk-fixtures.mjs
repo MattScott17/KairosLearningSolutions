@@ -50,6 +50,27 @@ const calendarEvent = (start, end, label, kind) => ({
   mapValue: { fields: { start: str(start), end: str(end), label: str(label), kind: str(kind) } },
 });
 
+export const kioskPricesInCents = {
+  tutoringHourlyLow: 7500,
+  tutoringHourlyHigh: 12000,
+  tutoringWeeklyMonthly: 36000,
+  apexMonthly: 190000,
+  apexAnnual: 1900000,
+  apexAcademics: 145000,
+  apexWorkshops: 65000,
+  earlyLearnersCore: 62500,
+  earlyLearnersMonday: 25000,
+  registrationNew: 16000,
+  registrationReturning: 7500,
+  registrationEnrichment: 7500,
+  homeschool: {
+    A: [54000, 69000, 99900, 128000, 159900, 189900],
+    B: [81600, 105000, 139900, 172800, 199900, 255000],
+    C: [132000, 176000, 240000, 299000, 368000, 450000],
+    D: [196800, 256000, 380000, 499000, 616000, 760000],
+  },
+};
+
 export const websiteDoc = {
   name: "projects/demo/databases/(default)/documents/settings/website",
   fields: {
@@ -83,6 +104,30 @@ export const websiteDoc = {
             },
           },
         },
+      },
+    },
+    // Prices Jackie saved in the kiosk, in cents. A few differ from the built-in ones so tests can
+    // tell which are showing: APEX $1,900, tutoring from $75, Early Learners $625, Level A 24 hours
+    // $540, new-student registration $160.
+    prices: {
+      mapValue: {
+        fields: Object.fromEntries(
+          Object.entries(kioskPricesInCents).map(([k, v]) => [
+            k,
+            k === "homeschool"
+              ? {
+                  mapValue: {
+                    fields: Object.fromEntries(
+                      Object.entries(v).map(([level, row]) => [
+                        level,
+                        { arrayValue: { values: row.map((c) => ({ integerValue: String(c) })) } },
+                      ])
+                    ),
+                  },
+                }
+              : { integerValue: String(v) },
+          ])
+        ),
       },
     },
   },

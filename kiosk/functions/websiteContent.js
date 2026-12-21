@@ -122,9 +122,75 @@ const validateCalendar = (input) => {
   return { label, firstMonth, events };
 };
 
+// Program prices on the website, in whole dollars or dollars and cents.
+// A fixed set of named prices (no free text), so an edit can never break a
+// page layout. Stored as cents. Homeschool Support is a table: four levels
+// (A to D) by six monthly hour packages.
+const PRICE_FIELDS = {
+  tutoringHourlyLow: 'Tutoring, lowest hourly rate',
+  tutoringHourlyHigh: 'Tutoring, highest hourly rate',
+  tutoringWeeklyMonthly: 'Tutoring, one session a week (monthly)',
+  apexMonthly: 'APEX full program (monthly)',
+  apexAnnual: 'APEX full program (yearly)',
+  apexAcademics: 'APEX academics only (monthly)',
+  apexWorkshops: 'APEX workshops only (monthly)',
+  earlyLearnersCore: 'Early Learners core program (monthly)',
+  earlyLearnersMonday: 'Early Learners Monday enrichment (monthly)',
+  registrationNew: 'Registration fee, new Homeschool Support or APEX student (yearly)',
+  registrationReturning: 'Registration fee, returning Homeschool Support or APEX student (yearly)',
+  registrationEnrichment: 'Registration fee, tutoring or enrichment (per semester)'
+};
+const HOMESCHOOL_LEVELS = ['A', 'B', 'C', 'D'];
+const HOMESCHOOL_HOURS = [24, 32, 48, 64, 80, 100];
+const MAX_PRICE_CENTS = 100000 * 100;
+
+/** "1,800" / "1800.5" / 1800 -> 180000 cents, or null if it isn't a price. */
+const toCents = (value) => {
+  const text = String(value ?? '').trim().replace(/^\$/, '').replace(/,/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
+  const cents = Math.round(Number(text) * 100);
+  return cents > 0 && cents <= MAX_PRICE_CENTS ? cents : null;
+};
+
+/**
+ * Every price, all at once: { tutoringHourlyLow: "70", ..., homeschool: { A: [6 prices], ... } }.
+ * Returns the same shape in cents. Field errors are keyed by price name, or
+ * "homeschool.A.0" for a table cell.
+ */
+const validatePrices = (input) => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new WebsiteContentError('The prices are missing.');
+  }
+  const fields = {};
+  const prices = {};
+  for (const [key, name] of Object.entries(PRICE_FIELDS)) {
+    const cents = toCents(input[key]);
+    if (cents === null) fields[key] = `Enter a price for ${name}, like 75 or 75.00.`;
+    prices[key] = cents;
+  }
+  const table = input.homeschool && typeof input.homeschool === 'object' ? input.homeschool : {};
+  prices.homeschool = {};
+  for (const level of HOMESCHOOL_LEVELS) {
+    const row = Array.isArray(table[level]) ? table[level] : [];
+    prices.homeschool[level] = HOMESCHOOL_HOURS.map((hours, i) => {
+      const cents = toCents(row[i]);
+      if (cents === null) fields[`homeschool.${level}.${i}`] = `Enter a price for Level ${level}, ${hours} hours.`;
+      return cents;
+    });
+  }
+  if (!fields.tutoringHourlyLow && !fields.tutoringHourlyHigh && prices.tutoringHourlyHigh < prices.tutoringHourlyLow) {
+    fields.tutoringHourlyHigh = 'The highest tutoring rate can\'t be below the lowest.';
+  }
+  if (Object.keys(fields).length > 0) {
+    throw new WebsiteContentError('Check the prices.', fields);
+  }
+  return prices;
+};
+
 const VALIDATORS = {
   hours: validateHours,
-  calendar: validateCalendar
+  calendar: validateCalendar,
+  prices: validatePrices
 };
 
 /** Validates a partial update. Only known sections; at least one. */
@@ -150,5 +216,9 @@ module.exports = {
   validateHours,
   validateCalendar,
   CALENDAR_KINDS,
+  validatePrices,
+  PRICE_FIELDS,
+  HOMESCHOOL_LEVELS,
+  HOMESCHOOL_HOURS,
   validateWebsiteUpdate
 };

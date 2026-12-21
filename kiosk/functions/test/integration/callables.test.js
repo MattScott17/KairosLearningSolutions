@@ -167,6 +167,25 @@ if (!EMULATOR) {
     assert.equal((await db.collection('settings').doc('website').get()).data().calendar.label, '2027 to 2028');
   });
 
+  test('updateWebsiteContent saves prices as cents and keeps the other sections', async () => {
+    await seed();
+    await call('updateWebsiteContent', { content: { hours: websiteWeek() } });
+    const priceInput = {
+      tutoringHourlyLow: '70', tutoringHourlyHigh: '120', tutoringWeeklyMonthly: '360',
+      apexMonthly: '1,800', apexAnnual: '18000', apexAcademics: '1450', apexWorkshops: '650',
+      earlyLearnersCore: '600', earlyLearnersMonday: '250',
+      registrationNew: '150', registrationReturning: '75', registrationEnrichment: '75',
+      homeschool: { A: [1, 2, 3, 4, 5, 6], B: [1, 2, 3, 4, 5, 6], C: [1, 2, 3, 4, 5, 6], D: [1, 2, 3, 4, 5, 6] }
+    };
+    await call('updateWebsiteContent', { content: { prices: priceInput } });
+    const saved = (await db.collection('settings').doc('website').get()).data();
+    assert.equal(saved.prices.apexMonthly, 180000);
+    assert.equal(saved.prices.homeschool.C[2], 300);
+    assert.equal(saved.hours.length, 7);
+    await expectCode(call('updateWebsiteContent', { content: { prices: { ...priceInput, apexMonthly: '' } } }), 'invalid-argument');
+    assert.equal((await db.collection('settings').doc('website').get()).data().prices.apexMonthly, 180000);
+  });
+
   test('previewClassBilling is read-only and describes the first invoice', async () => {
     await seed();
     const before = (await db.collection('classes').get()).size;

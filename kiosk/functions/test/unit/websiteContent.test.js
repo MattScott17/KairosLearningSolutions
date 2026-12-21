@@ -110,3 +110,57 @@ test('the school year needs a name and a first month', () => {
 test('an update can save the calendar on its own', () => {
   assert.deepEqual(Object.keys(validateWebsiteUpdate({ calendar: calendar([ev()]) })), ['calendar']);
 });
+
+const { validatePrices, PRICE_FIELDS } = require('../../websiteContent');
+
+const prices = (overrides = {}) => ({
+  tutoringHourlyLow: '70',
+  tutoringHourlyHigh: '120',
+  tutoringWeeklyMonthly: '360',
+  apexMonthly: '$1,800',
+  apexAnnual: '18000',
+  apexAcademics: 1450,
+  apexWorkshops: '650.00',
+  earlyLearnersCore: '600',
+  earlyLearnersMonday: '250',
+  registrationNew: '150',
+  registrationReturning: '75',
+  registrationEnrichment: '75',
+  homeschool: {
+    A: [528, 690, 999, 1280, 1599, 1899],
+    B: [816, 1050, 1399, 1728, 1999, 2550],
+    C: [1320, 1760, 2400, 2990, 3680, 4500],
+    D: [1968, 2560, 3800, 4990, 6160, 7600]
+  },
+  ...overrides
+});
+
+test('prices save as cents, accepting $, commas and cents', () => {
+  const saved = validatePrices(prices());
+  assert.equal(saved.apexMonthly, 180000);
+  assert.equal(saved.apexAcademics, 145000);
+  assert.equal(saved.apexWorkshops, 65000);
+  assert.equal(saved.homeschool.D[5], 760000);
+  assert.deepEqual(Object.keys(saved).sort(), [...Object.keys(PRICE_FIELDS), 'homeschool'].sort());
+});
+
+test('every price is required and must be a real amount', () => {
+  rejects(() => validatePrices(prices({ apexMonthly: '', registrationNew: 'free', tutoringWeeklyMonthly: '0' })), (e) => {
+    assert.deepEqual(Object.keys(e.fields).sort(), ['apexMonthly', 'registrationNew', 'tutoringWeeklyMonthly']);
+  });
+  rejects(() => validatePrices(prices({ apexAnnual: '12.345' })), (e) => assert.ok(e.fields.apexAnnual));
+  rejects(() => validatePrices(prices({ apexAnnual: '-5' })), (e) => assert.ok(e.fields.apexAnnual));
+});
+
+test('a missing homeschool cell is reported by level and column', () => {
+  const p = prices();
+  p.homeschool.B = [816, 1050, '', 1728, 1999];
+  rejects(() => validatePrices(p), (e) => {
+    assert.deepEqual(Object.keys(e.fields).sort(), ['homeschool.B.2', 'homeschool.B.5']);
+    assert.match(e.fields['homeschool.B.2'], /Level B, 48 hours/);
+  });
+});
+
+test('the tutoring range must go low to high', () => {
+  rejects(() => validatePrices(prices({ tutoringHourlyLow: '130' })), (e) => assert.ok(e.fields.tutoringHourlyHigh));
+});

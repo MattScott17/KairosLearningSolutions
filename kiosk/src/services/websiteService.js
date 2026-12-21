@@ -60,8 +60,76 @@ export const DEFAULT_CALENDAR = {
   ]
 };
 
+// Prices, grouped the way the website shows them. Keys match
+// functions/websiteContent.js PRICE_FIELDS.
+export const PRICE_GROUPS = [
+  { title: 'Private tutoring', fields: [
+    { key: 'tutoringHourlyLow', label: 'Lowest hourly rate' },
+    { key: 'tutoringHourlyHigh', label: 'Highest hourly rate' },
+    { key: 'tutoringWeeklyMonthly', label: 'One session a week, per month' }
+  ] },
+  { title: 'APEX', fields: [
+    { key: 'apexMonthly', label: 'Full program, per month' },
+    { key: 'apexAnnual', label: 'Full program, per year' },
+    { key: 'apexAcademics', label: 'Academics only, per month' },
+    { key: 'apexWorkshops', label: 'Workshops only, per month' }
+  ] },
+  { title: 'Early Learners', fields: [
+    { key: 'earlyLearnersCore', label: 'Core program, per month' },
+    { key: 'earlyLearnersMonday', label: 'Monday enrichment, per month' }
+  ] },
+  { title: 'Registration fees', fields: [
+    { key: 'registrationNew', label: 'New Homeschool Support or APEX student, per year' },
+    { key: 'registrationReturning', label: 'Returning Homeschool Support or APEX student, per year' },
+    { key: 'registrationEnrichment', label: 'Tutoring or enrichment, per semester' }
+  ] }
+];
+export const HOMESCHOOL_LEVELS = ['A', 'B', 'C', 'D'];
+export const HOMESCHOOL_HOURS = [24, 32, 48, 64, 80, 100];
+
+// In dollars. What the website shows until the owner saves prices here.
+// Keep in step with the site's fallback (lib/prices.ts defaultPrices).
+export const DEFAULT_PRICES = {
+  tutoringHourlyLow: 70,
+  tutoringHourlyHigh: 120,
+  tutoringWeeklyMonthly: 360,
+  apexMonthly: 1800,
+  apexAnnual: 18000,
+  apexAcademics: 1450,
+  apexWorkshops: 650,
+  earlyLearnersCore: 600,
+  earlyLearnersMonday: 250,
+  registrationNew: 150,
+  registrationReturning: 75,
+  registrationEnrichment: 75,
+  homeschool: {
+    A: [528, 690, 999, 1280, 1599, 1899],
+    B: [816, 1050, 1399, 1728, 1999, 2550],
+    C: [1320, 1760, 2400, 2990, 3680, 4500],
+    D: [1968, 2560, 3800, 4990, 6160, 7600]
+  }
+};
+
+const centsToDollars = (cents) => (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2));
+
+/** Saved prices (stored in cents) as dollar strings for the form. */
+const pricesForForm = (saved) => {
+  const out = {};
+  for (const [key, value] of Object.entries(saved)) {
+    if (key === 'homeschool') continue;
+    out[key] = centsToDollars(value);
+  }
+  out.homeschool = Object.fromEntries(HOMESCHOOL_LEVELS.map((level) => [level, (saved.homeschool?.[level] || []).map(centsToDollars)]));
+  return out;
+};
+
+const defaultPricesForForm = () => ({
+  ...Object.fromEntries(Object.entries(DEFAULT_PRICES).filter(([k]) => k !== 'homeschool').map(([k, v]) => [k, String(v)])),
+  homeschool: Object.fromEntries(HOMESCHOOL_LEVELS.map((level) => [level, DEFAULT_PRICES.homeschool[level].map(String)]))
+});
+
 /**
- * { hours, hoursSaved, calendar, calendarSaved }. A section that was never
+ * { hours, hoursSaved, calendar, calendarSaved, prices, pricesSaved }. A section that was never
  * saved comes back as the website's built-in version, flagged unsaved.
  */
 export const getWebsiteContent = async () => {
@@ -69,11 +137,14 @@ export const getWebsiteContent = async () => {
   const data = snap.exists() ? snap.data() : {};
   const hoursSaved = Array.isArray(data.hours) && data.hours.length === 7;
   const calendarSaved = Boolean(data.calendar && Array.isArray(data.calendar.events));
+  // Prices come back from the server in cents; the form works in dollars.
   return {
     hours: hoursSaved ? data.hours : DEFAULT_HOURS,
     hoursSaved,
     calendar: calendarSaved ? data.calendar : DEFAULT_CALENDAR,
-    calendarSaved
+    calendarSaved,
+    prices: data.prices ? pricesForForm(data.prices) : defaultPricesForForm(),
+    pricesSaved: Boolean(data.prices)
   };
 };
 

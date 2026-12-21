@@ -7,15 +7,18 @@ import { ProgramList } from "@/components/ProgramList";
 import { CTASection } from "@/components/CTASection";
 import { site } from "@/lib/site";
 import { photos } from "@/lib/photos";
+import { getPrices, usd } from "@/lib/prices";
 import Link from "next/link";
 import { Phone } from "lucide-react";
 
-export const metadata: Metadata = pageMetadata({
-  title: "Tutoring and Homeschool Support",
-  description:
-    "Private tutoring from $70 an hour, homeschool support, Early Learners for TK to 2nd grade, APEX for grades 3 to 9, and enrichment classes in Salinas, CA.",
-  path: "/services",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const { tutoringHourlyLow } = await getPrices();
+  return pageMetadata({
+    title: "Tutoring and Homeschool Support",
+    description: `Private tutoring from ${usd(tutoringHourlyLow)} an hour, homeschool support, Early Learners for TK to 2nd grade, APEX for grades 3 to 9, and enrichment classes in Salinas, CA.`,
+    path: "/services",
+  });
+}
 
 export default function ServicesPage() {
   return (

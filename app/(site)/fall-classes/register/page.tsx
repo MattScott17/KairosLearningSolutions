@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/seo";
 import { PageHero } from "@/components/ui/PageHero";
 import { RegistrationForm } from "@/components/RegistrationForm";
-import { registrationFees } from "@/lib/content";
+import { priced } from "@/lib/content";
+import { getPrices } from "@/lib/prices";
 import { charterNote, registrationGroups } from "@/lib/registration";
 import { fallClassesAreOver, site } from "@/lib/site";
 
@@ -29,6 +30,7 @@ export default async function RegisterPage({ searchParams }: Props) {
   const over = fallClassesAreOver();
   const groups = over ? registrationGroups.filter((g) => g.title !== "Fall classes") : registrationGroups;
   const initialClass = groups.some((g) => g.options.some((o) => o.id === requested)) ? requested : undefined;
+  const { registrationFees } = priced(await getPrices());
 
   return (
     <>

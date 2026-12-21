@@ -77,3 +77,32 @@ test('a calendar date that ends before it starts is not saved', async ({ page })
   await calendar.getByRole('button', { name: 'Save calendar' }).click();
   await expect(winter.getByText('"Winter break" has to end on or after it starts.')).toBeVisible();
 });
+
+test('the owner can change a price and it stays saved', async ({ page }) => {
+  const prices = page.getByRole('region', { name: 'Prices' });
+  await prices.getByLabel('Full program, per month').fill('1,850');
+  await prices.getByLabel('Level B, 48 hours').fill('1425');
+  await prices.getByRole('button', { name: 'Save prices' }).click();
+  await expect(prices.getByText('Prices saved', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Hours', exact: true }).click();
+  await page.getByRole('button', { name: 'Website', exact: true }).click();
+  const again = page.getByRole('region', { name: 'Prices' });
+  await expect(again.getByLabel('Full program, per month')).toHaveValue('1850');
+  await expect(again.getByLabel('Level B, 48 hours')).toHaveValue('1425');
+
+  // Put them back for other runs.
+  await again.getByLabel('Full program, per month').fill('1800');
+  await again.getByLabel('Level B, 48 hours').fill('1399');
+  await again.getByRole('button', { name: 'Save prices' }).click();
+  await expect(again.getByText('Prices saved', { exact: true })).toBeVisible();
+});
+
+test('an empty price is not saved and is pointed out', async ({ page }) => {
+  const prices = page.getByRole('region', { name: 'Prices' });
+  await prices.getByLabel('Core program, per month').fill('');
+  await prices.getByLabel('Level D, 100 hours').fill('lots');
+  await prices.getByRole('button', { name: 'Save prices' }).click();
+  await expect(prices.getByText(/Enter a price for Early Learners core program/)).toBeVisible();
+  await expect(prices.getByText('Enter a price for Level D, 100 hours.')).toBeVisible();
+});
