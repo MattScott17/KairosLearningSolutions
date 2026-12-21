@@ -12,6 +12,7 @@ import RatesTab from '../components/admin/RatesTab';
 import StudentsTab from '../components/admin/StudentsTab';
 import AccountsTab from '../components/admin/AccountsTab';
 import SettingsTab from '../components/admin/SettingsTab';
+import WebsiteTab from '../components/admin/WebsiteTab';
 import { ADMIN_SECTIONS } from '../components/admin/adminSections';
 import { primaryButtonStyle, secondaryButtonStyle } from '../components/admin/adminStyles';
 import { useEmployeesAndRates, useStudentsData, useAccountsData, getChangedRateEntries } from '../components/admin/useAdminData';
@@ -294,6 +295,10 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
                 onSuccess={setSuccess}
               />
             </Suspense>
+          )}
+
+          {activeTab === 'website' && (
+            <WebsiteTab user={user} onSuccess={setSuccess} />
           )}
 
           {activeTab === 'settings' && settingsLoadFailed && (

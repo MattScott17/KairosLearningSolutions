@@ -1,0 +1,157 @@
+import { useEffect, useState } from 'react';
+import Button from '../ui/Button';
+import Notice from '../ui/Notice';
+import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common';
+import { helpTextStyle } from './adminStyles';
+import { WEEK_DAYS, getWebsiteContent, updateWebsiteContent } from '../../services/websiteService';
+import { getCallableErrorInfo } from '../../services/callableErrors';
+
+// Admin > Website: what kairoslearningsolutions.com shows from the kiosk.
+// Starts with business hours (footer, contact page, Google listing data).
+// Classes need nothing here: the site already lists every open class from
+// the Classes tab.
+
+const STATUS_OPTIONS = [
+  { value: 'open', label: 'Open' },
+  { value: 'appointment', label: 'By appointment' },
+  { value: 'closed', label: 'Closed' }
+];
+
+const rowStyle = {
+  display: 'grid',
+  gridTemplateColumns: 'minmax(96px, 120px) minmax(150px, 180px) 1fr',
+  alignItems: 'center',
+  gap: '12px',
+  padding: '12px 0',
+  borderTop: '1px solid #f3f4f6',
+  margin: 0,
+  minWidth: 0
+};
+
+const WebsiteTab = ({ user, onSuccess }) => {
+  const [hours, setHours] = useState(null);
+  const [saved, setSaved] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  const load = async () => {
+    setLoadError('');
+    try {
+      const content = await getWebsiteContent();
+      setHours(content.hours.map((h) => ({ ...h, opens: h.opens || '09:00', closes: h.closes || '18:00' })));
+      setSaved(content.saved);
+    } catch (error) {
+      console.error('Error loading website content:', error);
+      setLoadError('The website settings could not be loaded.');
+    }
+  };
+
+  useEffect(() => {
+    // Reads Firestore once on open; load() only sets state after the read.
+    void load();
+  }, []);
+
+  const change = (day, patch) => {
+    setJustSaved(false);
+    setHours((prev) => prev.map((h) => (h.day === day ? { ...h, ...patch } : h)));
+    setFieldErrors((prev) => {
+      if (!prev[day]) return prev;
+      const next = { ...prev };
+      delete next[day];
+      return next;
+    });
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setSaveError('');
+    setFieldErrors({});
+    try {
+      await updateWebsiteContent({ hours }, user);
+      setSaved(true);
+      setJustSaved(true);
+      onSuccess?.('Hours saved. The website shows them within a few minutes.');
+    } catch (error) {
+      const info = getCallableErrorInfo(error);
+      setFieldErrors(info.fields);
+      setSaveError(Object.keys(info.fields).length > 0 ? 'Fix the days marked below, then save again.' : info.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loadError) {
+    return <Notice tone="error" onRetry={load}>{loadError}</Notice>;
+  }
+  if (!hours) {
+    return <p role="status" style={{ color: '#4b5563' }}>Loading…</p>;
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '760px' }}>
+      <section style={cardStyle} aria-labelledby="website-hours-title">
+        <h2 id="website-hours-title" style={{ ...cardHeaderTitleStyle, margin: 0 }}>Business hours</h2>
+        <p style={{ ...helpTextStyle, fontSize: '14px', marginTop: '6px' }}>
+          Shown on the website footer and contact page, and to Google. Changes show on the website within a few minutes.
+          {!saved && ' The website is using its built-in hours until you save here.'}
+        </p>
+
+        {saveError && <Notice tone="error" style={{ marginTop: '12px' }}>{saveError}</Notice>}
+
+        <div style={{ marginTop: '12px' }}>
+          {WEEK_DAYS.map(({ day, name }) => {
+            const h = hours.find((row) => row.day === day);
+            const error = fieldErrors[day];
+            return (
+              <fieldset key={day} aria-label={name} style={{ ...rowStyle, border: 'none', borderTop: rowStyle.borderTop }}>
+                <span style={{ fontWeight: 600 }}>{name}</span>
+                <select
+                  aria-label={`${name} status`}
+                  value={h.status}
+                  onChange={(e) => change(day, { status: e.target.value })}
+                  style={inputStyle}
+                >
+                  {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {h.status === 'open' && (
+                    <>
+                      <input
+                        type="time"
+                        aria-label={`${name} opens`}
+                        value={h.opens || ''}
+                        onChange={(e) => change(day, { opens: e.target.value })}
+                        style={{ ...inputStyle, width: 'auto' }}
+                      />
+                      <span aria-hidden="true">to</span>
+                      <input
+                        type="time"
+                        aria-label={`${name} closes`}
+                        value={h.closes || ''}
+                        onChange={(e) => change(day, { closes: e.target.value })}
+                        style={{ ...inputStyle, width: 'auto' }}
+                      />
+                    </>
+                  )}
+                </span>
+                {error && (
+                  <span role="alert" style={{ gridColumn: '1 / -1', color: '#b91c1c', fontSize: '13px' }}>{error}</span>
+                )}
+              </fieldset>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '16px' }}>
+          <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save hours'}</Button>
+          {justSaved && <span role="status" style={{ color: '#166534', fontSize: '14px' }}>Hours saved</span>}
+        </div>
+      </section>
+    </div>
+  );
+};
+
+export default WebsiteTab;

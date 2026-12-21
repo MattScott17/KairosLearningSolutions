@@ -49,10 +49,8 @@ const lead = leadership[0];
 const tutoringHighlights = services.find((s) => s.slug === "private-tutoring")!.highlights;
 const tutoringPrice = tutoringHighlights.find((h) => h.label === "Pricing")!.value;
 const money = (v: string) => v.replace(" / ", " a ");
-const hoursLine = site.hours
-  .filter((h) => h.time !== "Closed")
-  .map((h) => `${h.day}: ${h.time}`)
-  .join(" · ");
+/** Stands in for the live business hours in an FAQ answer; FaqList swaps it in. */
+export const HOURS_TOKEN = "{{hours}}";
 
 export const tutoringOffer: ProgramOffer = {
   slug: "tutoring",
@@ -124,7 +122,7 @@ export const tutoringOffer: ProgramOffer = {
     },
     {
       q: "When are you open?",
-      a: `${hoursLine}.`,
+      a: `${HOURS_TOKEN}.`,
     },
   ],
   priceSentence: `Sessions are ${tutoringPrice}, depending on the subject and tutor.`,

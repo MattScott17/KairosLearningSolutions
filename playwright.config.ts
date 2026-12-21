@@ -20,8 +20,8 @@ export default defineConfig({
   ],
   webServer: [
     {
-      // Stands in for the kiosk's callables on the server side (the Classes page reads the
-      // class list while it renders). Must start before the site builds.
+      // Stands in for the kiosk on the server side: the class list (Classes page) and the
+      // hours doc (every page). Must start before the site builds.
       command: "node e2e/kiosk-double.mjs",
       url: `http://127.0.0.1:${KIOSK_DOUBLE_PORT}/`,
       timeout: 10_000,
@@ -37,6 +37,7 @@ export default defineConfig({
         // The parent portal is off in production until Firebase allows the domain; tests turn it on.
         NEXT_PUBLIC_PARENT_PORTAL_ENABLED: "true",
         KIOSK_FUNCTIONS_URL: `http://127.0.0.1:${KIOSK_DOUBLE_PORT}`,
+        KIOSK_FIRESTORE_URL: `http://127.0.0.1:${KIOSK_DOUBLE_PORT}/documents`,
       },
     },
   ],

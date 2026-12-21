@@ -95,6 +95,48 @@ if (!EMULATOR) {
     await expectCode(call('createClass', { class: classInput({ subject: 'Underwater Basket Weaving' }) }), 'invalid-argument');
   });
 
+  const websiteWeek = (overrides = {}) => ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({
+    day,
+    status: ['mon', 'tue', 'wed', 'thu'].includes(day) ? 'open' : 'closed',
+    opens: '09:00',
+    closes: '18:00',
+    ...(overrides[day] || {})
+  }));
+
+  test('updateWebsiteContent: only an owner saves hours, to settings/website, without touching app settings', async () => {
+    await seed();
+    const appBefore = (await db.collection('settings').doc('appSettings').get()).data();
+
+    await expectCode(call('updateWebsiteContent', { content: { hours: websiteWeek() } }, { owner: false }), 'invalid-argument');
+    await expectCode(call('updateWebsiteContent', { adminPin: '0000', content: { hours: websiteWeek() } }, { owner: false }), 'permission-denied');
+    await db.collection('pins').doc('1111').set({ userId: 'tutor1' });
+    await expectCode(call('updateWebsiteContent', { adminPin: '1111', content: { hours: websiteWeek() } }, { owner: false }), 'permission-denied');
+    assert.equal((await db.collection('settings').doc('website').get()).exists, false);
+
+    await call('updateWebsiteContent', { content: { hours: websiteWeek({ fri: { status: 'appointment' } }) } });
+    const saved = (await db.collection('settings').doc('website').get()).data();
+    assert.equal(saved.hours.length, 7);
+    assert.deepEqual(saved.hours[0], { day: 'mon', status: 'open', opens: '09:00', closes: '18:00' });
+    assert.deepEqual(saved.hours[4], { day: 'fri', status: 'appointment', opens: null, closes: null });
+    assert.equal(saved.updatedBy, 'owner1');
+    assert.ok(saved.updatedAt);
+    assert.deepEqual((await db.collection('settings').doc('appSettings').get()).data(), appBefore);
+  });
+
+  test('updateWebsiteContent refuses bad hours with a message per day and unknown sections', async () => {
+    await seed();
+    try {
+      await call('updateWebsiteContent', { content: { hours: websiteWeek({ tue: { opens: '18:00', closes: '09:00' } }) } });
+      assert.fail('should have thrown');
+    } catch (error) {
+      assert.equal(error.code, 'invalid-argument');
+      assert.match(error.details.fields.tue, /close after/);
+    }
+    await expectCode(call('updateWebsiteContent', { content: { ownerEmail: 'attacker@example.com' } }), 'invalid-argument');
+    await expectCode(call('updateWebsiteContent', { content: {} }), 'invalid-argument');
+    assert.equal((await db.collection('settings').doc('website').get()).exists, false);
+  });
+
   test('previewClassBilling is read-only and describes the first invoice', async () => {
     await seed();
     const before = (await db.collection('classes').get()).size;
