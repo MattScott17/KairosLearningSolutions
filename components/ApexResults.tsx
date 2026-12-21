@@ -28,6 +28,29 @@ function GrowthBars() {
   );
 }
 
+/** Phone version: the number up top, then two short horizontal bars. */
+function GrowthBarsCompact() {
+  return (
+    <div>
+      <p className="font-display text-6xl font-semibold leading-none text-forest-800" aria-hidden="true">
+        {growthMultiple}x
+      </p>
+      <div className="mt-5 space-y-2.5" aria-hidden="true">
+        <div className="flex items-center gap-3">
+          <span className="w-20 shrink-0 text-sm text-ink/70">Projected</span>
+          <div className="h-5 flex-1">
+            <div className="h-full rounded-r-lg bg-forest-200" style={{ width: `${100 / growthMultiple}%` }} />
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="w-20 shrink-0 text-sm font-semibold text-forest-900">APEX</span>
+          <div className="h-5 flex-1 rounded-r-lg bg-forest-700" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function GrowthLegend() {
   return (
     <div className="mt-2 flex gap-5 text-sm sm:gap-6" aria-hidden="true">
@@ -93,7 +116,10 @@ function PercentileRuler() {
 /** 100 dots, one per result, with `percent` of them filled. */
 function DotGrid({ percent }: { percent: number }) {
   return (
-    <div className="grid w-[124px] shrink-0 grid-cols-10 gap-1 sm:w-[150px]" aria-hidden="true">
+    <div
+      className="grid w-full grid-cols-[repeat(20,minmax(0,1fr))] gap-1 sm:w-[150px] sm:shrink-0 sm:grid-cols-10"
+      aria-hidden="true"
+    >
       {Array.from({ length: 100 }, (_, i) => (
         <span
           key={i}
@@ -118,18 +144,21 @@ export function ApexResults() {
         </p>
 
         <div className="mt-10 grid gap-x-16 lg:grid-cols-2">
-          <div className="border-t border-forest-300 py-10 sm:flex sm:items-end sm:gap-10">
-            <div className="shrink-0">
+          <div className="border-t border-forest-300 py-8 sm:flex sm:items-end sm:gap-10 sm:py-10">
+            <div className="sm:hidden">
+              <GrowthBarsCompact />
+            </div>
+            <div className="hidden shrink-0 sm:block">
               <GrowthBars />
               <GrowthLegend />
             </div>
-            <p className="mt-5 max-w-xs text-lg leading-snug text-forest-900 sm:mb-9 sm:mt-0">
+            <p className="mt-4 max-w-xs text-lg leading-snug text-forest-900 sm:mb-9 sm:mt-0">
               <span className="sr-only">{growthMultiple}x. </span>
               Students grew {growthMultiple} times as much as their projected growth.
             </p>
           </div>
 
-          <div className="border-t border-forest-300 py-10">
+          <div className="border-t border-forest-300 py-8 sm:py-10">
             <PercentileRuler />
             <p className="mt-3 max-w-md text-lg leading-snug text-forest-900">
               <span className="sr-only">
@@ -140,7 +169,10 @@ export function ApexResults() {
           </div>
 
           {shares.map((s) => (
-            <div key={s.percent} className="flex items-center gap-6 border-t border-forest-300 py-10 sm:gap-8">
+            <div
+              key={s.percent}
+              className="flex flex-col-reverse gap-5 border-t border-forest-300 py-8 sm:flex-row sm:items-center sm:gap-8 sm:py-10"
+            >
               <DotGrid percent={s.percent} />
               <div>
                 <p className="font-display text-5xl font-semibold leading-none text-forest-800 sm:text-6xl">
