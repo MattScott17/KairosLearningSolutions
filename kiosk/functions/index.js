@@ -6312,6 +6312,53 @@ exports.setFamilyParentEmails = onCall(async (request) => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// One-time QuickBooks import (owner only). Brings existing QuickBooks
+// customers in as families (with any extra emails as parent logins) and
+// their open invoices in as sent kiosk invoices, so the parent portal has
+// something to show before the kiosk ever billed them. Read only on the
+// QuickBooks side; safe to run again (nothing already imported is touched).
+// Preview first: the screen shows exactly what an import would do.
+// ---------------------------------------------------------------------------
+
+const { createQuickbooksImporter } = require('./quickbooksImport');
+
+const buildQuickbooksImporter = () => {
+  const quickbooks = createQuickbooksInvoiceClient({
+    getAccessToken: getValidQuickbooksAccessToken,
+    baseUrl: getQuickbooksApiBaseUrl()
+  });
+  return createQuickbooksImporter({
+    db,
+    quickbooks,
+    getRealmId: async () => (await getValidQuickbooksAccessToken()).realmId,
+    normalizeEmail: normalizeFamilyEmail,
+    isValidEmail: isValidEmailFormat,
+    appendAudit: (event) => classStore.appendAuditEvent(event),
+    log: (...args) => console.warn('[quickbooks import]', ...args)
+  });
+};
+
+exports.previewQuickbooksImport = onCall({ timeoutSeconds: 300 }, async (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  try {
+    return await buildQuickbooksImporter().preview();
+  } catch (error) {
+    throw classToHttpsError(error);
+  }
+});
+
+exports.runQuickbooksImport = onCall({ timeoutSeconds: 540 }, async (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  try {
+    return await buildQuickbooksImporter().run({ actorId: owner.id });
+  } catch (error) {
+    throw classToHttpsError(error);
+  }
+});
+
 // Parent portal overview: everything the first portal page shows, for the
 // signed-in parent's own family only. Every query is keyed by the
 // familyEmail getAuthorizedParent resolved from the verified sign-in, never
