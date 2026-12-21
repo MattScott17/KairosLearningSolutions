@@ -411,22 +411,20 @@ export const apex = {
   },
   results: {
     basis: "Based on fall-to-spring NWEA MAP Growth assessments in reading and math, 2025-26 pilot year.",
-    stats: [
-      { value: "3.6x", label: "Students achieved 3.6 times their projected academic growth." },
+    // Shown as charts on /apex (components/ApexResults.tsx). Numbers from Jackie's MAP Growth report.
+    growthMultiple: 3.6,
+    percentile: { fall: 43, spring: 78 },
+    shares: [
       {
-        value: "83%",
-        label: "Of valid reading and math results met or exceeded twice the students' projected growth.",
+        percent: 83,
+        label: "grew at least twice as much as projected",
       },
       {
-        value: "43rd to 78th",
-        label: "Increase in the class's average national achievement ranking, in percentile.",
-      },
-      {
-        value: "57%",
-        label:
-          "Of valid results ranked at or above the 90th percentile for growth among academically similar students nationwide.",
+        percent: 57,
+        label: "ranked in the top 10% for growth among students nationwide who started at the same level",
       },
     ],
+    sharesNote: "Out of every valid reading and math result.",
     spectrum:
       "APEX helped students across the academic spectrum. Students who began below grade level made real progress, and students who began ahead kept accelerating.",
   },
