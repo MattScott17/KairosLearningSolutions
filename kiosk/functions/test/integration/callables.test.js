@@ -137,6 +137,36 @@ if (!EMULATOR) {
     assert.equal((await db.collection('settings').doc('website').get()).exists, false);
   });
 
+  test('updateWebsiteContent saves the school calendar without touching saved hours', async () => {
+    await seed();
+    await call('updateWebsiteContent', { content: { hours: websiteWeek() } });
+    await call('updateWebsiteContent', {
+      content: {
+        calendar: {
+          label: '2027 to 2028',
+          firstMonth: '2027-08',
+          events: [
+            { start: '2027-12-20', end: '2028-01-03', label: 'Winter break', kind: 'break' },
+            { start: '2027-08-04', end: null, label: 'First day', kind: 'first' }
+          ]
+        }
+      }
+    });
+    const saved = (await db.collection('settings').doc('website').get()).data();
+    assert.equal(saved.hours.length, 7);
+    assert.equal(saved.calendar.label, '2027 to 2028');
+    assert.deepEqual(saved.calendar.events.map((e) => e.label), ['First day', 'Winter break']);
+
+    try {
+      await call('updateWebsiteContent', { content: { calendar: { label: 'x', firstMonth: '2027-08', events: [{ start: '2027-02-30', label: 'Oops', kind: 'holiday' }] } } });
+      assert.fail('should have thrown');
+    } catch (error) {
+      assert.equal(error.code, 'invalid-argument');
+      assert.ok(error.details.fields['events.0']);
+    }
+    assert.equal((await db.collection('settings').doc('website').get()).data().calendar.label, '2027 to 2028');
+  });
+
   test('previewClassBilling is read-only and describes the first invoice', async () => {
     await seed();
     const before = (await db.collection('classes').get()).size;

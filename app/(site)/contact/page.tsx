@@ -6,7 +6,7 @@ import { ContactForm } from "@/components/ContactForm";
 import { site } from "@/lib/site";
 import { getWeek, hoursRows, openSummary } from "@/lib/hours";
 import { SchoolCalendar } from "@/components/SchoolCalendar";
-import { schoolYear } from "@/lib/calendar";
+import { getSchoolCalendar } from "@/lib/calendar";
 
 export const metadata: Metadata = pageMetadata({
   title: "Contact and Directions",
@@ -16,7 +16,7 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default async function ContactPage() {
-  const week = await getWeek();
+  const [week, calendar] = await Promise.all([getWeek(), getSchoolCalendar()]);
   return (
     <>
       <JsonLd data={breadcrumbJsonLd([{ name: "Contact", path: "/contact" }])} />
@@ -93,13 +93,13 @@ export default async function ContactPage() {
       <section id="school-calendar" className="scroll-mt-24 bg-sand py-16 sm:py-24">
         <div className="container-page">
           <div className="max-w-2xl">
-            <h2 className="text-3xl font-semibold sm:text-4xl">{schoolYear.label} school calendar</h2>
+            <h2 className="text-3xl font-semibold sm:text-4xl">{calendar.label} school calendar</h2>
             <p className="prose-kairos mt-4 text-base sm:text-lg">
               The days we&apos;re closed, our breaks, and the first and last days of school.
             </p>
           </div>
           <div className="mt-8">
-            <SchoolCalendar />
+            <SchoolCalendar calendar={calendar} />
           </div>
         </div>
       </section>

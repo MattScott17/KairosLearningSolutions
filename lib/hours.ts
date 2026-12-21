@@ -1,10 +1,10 @@
 import { cache } from "react";
+import { getWebsiteDoc } from "@/lib/website-doc";
 import { z } from "zod";
 
 // Business hours. Jackie edits them in the kiosk (Admin > Website), which saves them to the
-// public settings/website doc in the kiosk's Firestore. The site reads that doc on the server,
-// cached five minutes, and falls back to `defaultWeek` (today's hours) if the kiosk has never
-// saved hours or can't be reached, so the hours are never blank.
+// public settings/website doc (read in lib/website-doc.ts). The site falls back to `defaultWeek`
+// (today's hours) if the kiosk has never saved hours or can't be reached, so they're never blank.
 
 export type DayStatus = "open" | "appointment" | "closed";
 export type DayHours = {
@@ -53,49 +53,10 @@ const weekSchema = z
   .refine((days) => days.every((d, i) => d.day === DAY_KEYS[i]))
   .refine((days) => days.every((d) => d.status !== "open" || (d.opens && d.closes && d.closes > d.opens)));
 
-const PROJECT = "kairostimetracker";
-const DEFAULT_DOCS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
-
-/** Turns a Firestore REST value into plain JSON. Only the types the website doc uses. */
-type FsValue = {
-  stringValue?: string;
-  nullValue?: null;
-  booleanValue?: boolean;
-  integerValue?: string;
-  doubleValue?: number;
-  arrayValue?: { values?: FsValue[] };
-  mapValue?: { fields?: Record<string, FsValue> };
-};
-export function fromFirestore(v: FsValue | undefined): unknown {
-  if (!v) return undefined;
-  if ("stringValue" in v) return v.stringValue;
-  if ("nullValue" in v) return null;
-  if ("booleanValue" in v) return v.booleanValue;
-  if ("integerValue" in v) return Number(v.integerValue);
-  if ("doubleValue" in v) return v.doubleValue;
-  if (v.arrayValue) return (v.arrayValue.values ?? []).map(fromFirestore);
-  if (v.mapValue) {
-    return Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, x]) => [k, fromFirestore(x)]));
-  }
-  return undefined;
-}
-
 /** The week as saved in the kiosk, or null when there's none or it can't be read. */
 export async function fetchKioskWeek(): Promise<DayHours[] | null> {
-  const base = (process.env.KIOSK_FIRESTORE_URL || DEFAULT_DOCS).replace(/\/+$/, "");
-  try {
-    const res = await fetch(`${base}/settings/website`, {
-      cache: "force-cache",
-      next: { revalidate: 300, tags: ["kiosk-website"] },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { fields?: Record<string, FsValue> };
-    const parsed = weekSchema.safeParse(fromFirestore(body.fields?.hours));
-    return parsed.success ? (parsed.data as DayHours[]) : null;
-  } catch {
-    return null;
-  }
+  const parsed = weekSchema.safeParse((await getWebsiteDoc())?.hours);
+  return parsed.success ? (parsed.data as DayHours[]) : null;
 }
 
 /** This week's hours, from the kiosk or the default. Once per render. */

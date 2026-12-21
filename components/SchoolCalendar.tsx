@@ -1,14 +1,14 @@
 import { Download } from "lucide-react";
 import {
-  calendarEvents,
   calendarLegend,
   eventMonth,
   eventsOn,
   formatRange,
   kindOn,
   monthGrids,
-  schoolYear,
+  type CalendarEvent,
   type CalendarKind,
+  type SchoolCalendar as SchoolCalendarData,
 } from "@/lib/calendar";
 
 const cellStyle: Record<CalendarKind, string> = {
@@ -29,9 +29,9 @@ function Swatch({ kind }: { kind: CalendarKind }) {
  * The school year at a glance. Wider screens get Monday-to-Friday month grids; phones get
  * the same dates as a short list, since twelve grids are hard to read at that width.
  */
-export function SchoolCalendar() {
-  const months = monthGrids();
-  const byMonth = calendarEvents.reduce<Record<string, typeof calendarEvents>>((acc, e) => {
+export function SchoolCalendar({ calendar }: { calendar: SchoolCalendarData }) {
+  const months = monthGrids(calendar);
+  const byMonth = calendar.events.reduce<Record<string, CalendarEvent[]>>((acc, e) => {
     (acc[eventMonth(e)] ||= []).push(e);
     return acc;
   }, {});
@@ -62,8 +62,8 @@ export function SchoolCalendar() {
               ))}
               {m.days.map((d, i) => {
                 if (!d) return <div key={`pad-${i}`} />;
-                const kind = kindOn(d.date);
-                const labels = eventsOn(d.date).map((e) => e.label).join(", ");
+                const kind = kindOn(calendar, d.date);
+                const labels = eventsOn(calendar, d.date).map((e) => e.label).join(", ");
                 return (
                   <div
                     key={d.day}
@@ -100,15 +100,17 @@ export function SchoolCalendar() {
         ))}
       </div>
 
-      <a
-        href={schoolYear.pdf}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mt-8 inline-flex items-center gap-2 py-2 text-sm font-semibold text-forest-700 hover:underline"
-      >
-        <Download className="h-4 w-4" aria-hidden />
-        Download the printable calendar (PDF)
-      </a>
+      {calendar.pdf && (
+        <a
+          href={calendar.pdf}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-8 inline-flex items-center gap-2 py-2 text-sm font-semibold text-forest-700 hover:underline"
+        >
+          <Download className="h-4 w-4" aria-hidden />
+          Download the printable calendar (PDF)
+        </a>
+      )}
     </div>
   );
 }

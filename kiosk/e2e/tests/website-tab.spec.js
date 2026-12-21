@@ -47,3 +47,33 @@ test('a day that closes before it opens is not saved', async ({ page }) => {
   await page.getByRole('button', { name: 'Save hours' }).click();
   await expect(monday.getByText('Monday has to close after it opens.')).toBeVisible();
 });
+
+test('the owner can add a date to the school calendar and it stays saved', async ({ page }) => {
+  const calendar = page.getByRole('region', { name: 'School calendar' });
+  await calendar.getByRole('button', { name: 'Add a date' }).click();
+  const row = calendar.getByRole('listitem', { name: /^Date \d+$/ });
+  await row.getByPlaceholder('Name, like Winter break').fill('Teacher training day');
+  const added = calendar.getByRole('listitem', { name: 'Teacher training day' });
+  await added.getByLabel('Start of Teacher training day').fill('2027-02-12');
+  await calendar.getByRole('button', { name: 'Save calendar' }).click();
+  await expect(calendar.getByText('Calendar saved', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Hours', exact: true }).click();
+  await page.getByRole('button', { name: 'Website', exact: true }).click();
+  const again = page.getByRole('region', { name: 'School calendar' }).getByRole('listitem', { name: 'Teacher training day' });
+  await expect(again.getByLabel('Start of Teacher training day')).toHaveValue('2027-02-12');
+  await expect(again.getByLabel('Type of Teacher training day')).toHaveValue('holiday');
+
+  // Put it back so other runs start from the same list.
+  await again.getByRole('button', { name: 'Remove Teacher training day' }).click();
+  await page.getByRole('region', { name: 'School calendar' }).getByRole('button', { name: 'Save calendar' }).click();
+  await expect(page.getByText('Calendar saved', { exact: true })).toBeVisible();
+});
+
+test('a calendar date that ends before it starts is not saved', async ({ page }) => {
+  const calendar = page.getByRole('region', { name: 'School calendar' });
+  const winter = calendar.getByRole('listitem', { name: 'Winter break' });
+  await winter.getByLabel('End of Winter break').fill('2026-12-01');
+  await calendar.getByRole('button', { name: 'Save calendar' }).click();
+  await expect(winter.getByText('"Winter break" has to end on or after it starts.')).toBeVisible();
+});

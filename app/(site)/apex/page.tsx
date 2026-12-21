@@ -9,7 +9,8 @@ import { PageHero } from "@/components/ui/PageHero";
 import { Section, SectionHeading } from "@/components/ui/Section";
 import { CTASection } from "@/components/CTASection";
 import { ApexResults } from "@/components/ApexResults";
-import { apex, faqs, getTeamMembers, registrationFees } from "@/lib/content";
+import { apex, BREAKS_QUESTION, faqs, getTeamMembers, registrationFees } from "@/lib/content";
+import { breaksAnswer, getSchoolCalendar } from "@/lib/calendar";
 import { pagePhotos, photos } from "@/lib/photos";
 import { site } from "@/lib/site";
 
@@ -43,7 +44,10 @@ const people = [
   },
 ];
 
-export default function ApexPage() {
+export default async function ApexPage() {
+  // The breaks answer follows the school calendar Jackie keeps in the kiosk.
+  const calendar = await getSchoolCalendar();
+  const apexFaqs = faqs.apex.map((f) => (f.question === BREAKS_QUESTION ? { ...f, answer: breaksAnswer(calendar) } : f));
   return (
     <>
       <JsonLd
@@ -270,7 +274,7 @@ export default function ApexPage() {
         </div>
       </Section>
 
-      <Faq items={faqs.apex} />
+      <Faq items={apexFaqs} />
       <CTASection
         title="Come see APEX"
         intro="Give us a call to set up a tour. You and your student can meet the teachers and see the space before you decide."

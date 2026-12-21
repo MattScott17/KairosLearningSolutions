@@ -5,9 +5,11 @@ import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common
 import { helpTextStyle } from './adminStyles';
 import { WEEK_DAYS, getWebsiteContent, updateWebsiteContent } from '../../services/websiteService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
+import WebsiteCalendarSection from './WebsiteCalendarSection';
 
 // Admin > Website: what kairoslearningsolutions.com shows from the kiosk.
-// Starts with business hours (footer, contact page, Google listing data).
+// Business hours (footer, contact page, Google listing data) and the school
+// calendar (contact page, APEX breaks answer).
 // Classes need nothing here: the site already lists every open class from
 // the Classes tab.
 
@@ -30,6 +32,7 @@ const rowStyle = {
 
 const WebsiteTab = ({ user, onSuccess }) => {
   const [hours, setHours] = useState(null);
+  const [calendar, setCalendar] = useState(null);
   const [saved, setSaved] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -42,7 +45,8 @@ const WebsiteTab = ({ user, onSuccess }) => {
     try {
       const content = await getWebsiteContent();
       setHours(content.hours.map((h) => ({ ...h, opens: h.opens || '09:00', closes: h.closes || '18:00' })));
-      setSaved(content.saved);
+      setSaved(content.hoursSaved);
+      setCalendar(content);
     } catch (error) {
       console.error('Error loading website content:', error);
       setLoadError('The website settings could not be loaded.');
@@ -91,7 +95,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '760px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '960px' }}>
       <section style={cardStyle} aria-labelledby="website-hours-title">
         <h2 id="website-hours-title" style={{ ...cardHeaderTitleStyle, margin: 0 }}>Business hours</h2>
         <p style={{ ...helpTextStyle, fontSize: '14px', marginTop: '6px' }}>
@@ -150,6 +154,15 @@ const WebsiteTab = ({ user, onSuccess }) => {
           {justSaved && <span role="status" style={{ color: '#166534', fontSize: '14px' }}>Hours saved</span>}
         </div>
       </section>
+
+      {calendar && (
+        <WebsiteCalendarSection
+          user={user}
+          initialCalendar={calendar.calendar}
+          initiallySaved={calendar.calendarSaved}
+          onSuccess={onSuccess}
+        />
+      )}
     </div>
   );
 };

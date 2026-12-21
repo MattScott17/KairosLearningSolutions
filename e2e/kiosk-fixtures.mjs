@@ -45,6 +45,11 @@ const day = (d, status, opens = null, closes = null) => ({
     },
   },
 });
+const str = (v) => (v === null ? { nullValue: null } : { stringValue: v });
+const calendarEvent = (start, end, label, kind) => ({
+  mapValue: { fields: { start: str(start), end: str(end), label: str(label), kind: str(kind) } },
+});
+
 export const websiteDoc = {
   name: "projects/demo/databases/(default)/documents/settings/website",
   fields: {
@@ -59,6 +64,25 @@ export const websiteDoc = {
           day("sat", "closed"),
           day("sun", "closed"),
         ],
+      },
+    },
+    // A school year Jackie typed into the kiosk, so tests can tell it from the built-in one.
+    calendar: {
+      mapValue: {
+        fields: {
+          label: str("2027 to 2028"),
+          firstMonth: str("2027-08"),
+          events: {
+            arrayValue: {
+              values: [
+                calendarEvent("2027-08-04", null, "First day of school", "first"),
+                calendarEvent("2027-11-11", null, "Veterans Day", "holiday"),
+                calendarEvent("2027-12-20", "2028-01-03", "Winter break", "break"),
+                calendarEvent("2028-05-26", null, "Last day of school", "last"),
+              ],
+            },
+          },
+        },
       },
     },
   },

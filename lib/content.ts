@@ -4,7 +4,7 @@
 import type { LucideIcon } from "lucide-react";
 import { site } from "@/lib/site";
 import type { FaqItem } from "@/lib/seo";
-import { findEvent, formatRange } from "@/lib/calendar";
+import { breaksAnswer, defaultCalendar } from "@/lib/calendar";
 import {
   BookOpen,
   Users,
@@ -751,6 +751,9 @@ export const pathways: Pathway[] = [
 const newFee = registrationFees[0].value.replace(" / ", " a ");
 const returningFee = registrationFees[1].value.replace(" / ", " a ");
 
+/** The APEX FAQ whose answer comes from the school calendar. */
+export const BREAKS_QUESTION = "When does the school year start, and when are the breaks?";
+
 export const faqs: Record<"apex" | "earlyLearners" | "tutoring" | "homeschool", FaqItem[]> = {
   apex: [
     {
@@ -762,8 +765,9 @@ export const faqs: Record<"apex" | "earlyLearners" | "tutoring" | "homeschool", 
       answer: `The full program is ${apex.tuition.monthly} (${apex.tuition.annual}) over a ${apex.tuition.term}. Academics only is ${apex.tiers[1].price}, and workshops only is ${apex.tiers[2].price}. There is also a registration fee of ${newFee} for a new student or ${returningFee} for a returning one.`,
     },
     {
-      question: "When does the school year start, and when are the breaks?",
-      answer: `School starts ${formatRange(findEvent("First day of APEX and homeschool"))} and the last day is ${formatRange(findEvent("Last day of school"))}. Winter break is ${formatRange(findEvent("Winter break"))} and spring break is ${formatRange(findEvent("Spring break"))}. We're also closed for a few holidays, which are all on the school calendar.`,
+      question: BREAKS_QUESTION,
+      // The APEX page swaps in the live calendar from the kiosk (lib/calendar.ts getSchoolCalendar).
+      answer: breaksAnswer(defaultCalendar),
       link: { label: "See the school calendar", href: "/contact#school-calendar" },
     },
     {

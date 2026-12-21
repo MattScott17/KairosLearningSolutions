@@ -67,8 +67,64 @@ const validateHours = (input) => {
   return hours;
 };
 
+// The public school calendar (website contact page, APEX "breaks" answer).
+// Kinds match the site's colors: first day, last day, holiday, break, and
+// special programming (August programming, bootcamp).
+const CALENDAR_KINDS = ['first', 'last', 'holiday', 'break', 'program'];
+const MAX_CALENDAR_EVENTS = 60;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+const isRealDate = (value) => {
+  if (!DATE.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+};
+
+/**
+ * { label: "2026 to 2027", firstMonth: "2026-08", events: [{ start, end, label, kind }] }.
+ * The site shows twelve months from firstMonth. end is null for a single day.
+ * Events come back sorted by start date. Field errors are keyed "label",
+ * "firstMonth" and "events.<index>" (the index as sent).
+ */
+const validateCalendar = (input) => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new WebsiteContentError('The school calendar is missing.');
+  }
+  const fields = {};
+  const label = String(input.label || '').trim();
+  if (!label || label.length > 40) fields.label = 'Name the school year, like "2026 to 2027".';
+  const firstMonth = String(input.firstMonth || '').trim();
+  if (!MONTH.test(firstMonth)) fields.firstMonth = 'Choose the first month to show.';
+  if (!Array.isArray(input.events)) {
+    throw new WebsiteContentError('The school calendar needs a list of dates.', fields);
+  }
+  if (input.events.length > MAX_CALENDAR_EVENTS) {
+    throw new WebsiteContentError(`The school calendar can hold up to ${MAX_CALENDAR_EVENTS} dates.`);
+  }
+  const events = input.events.map((raw, index) => {
+    const key = `events.${index}`;
+    const row = raw && typeof raw === 'object' ? raw : {};
+    const start = String(row.start || '').trim();
+    const end = row.end === null || row.end === undefined || String(row.end).trim() === '' ? null : String(row.end).trim();
+    const eventLabel = String(row.label || '').trim();
+    if (!eventLabel || eventLabel.length > 80) fields[key] = 'Give this date a name (up to 80 characters).';
+    else if (!isRealDate(start)) fields[key] = `Pick a date for "${eventLabel}".`;
+    else if (end !== null && (!isRealDate(end) || end < start)) fields[key] = `"${eventLabel}" has to end on or after it starts.`;
+    else if (!CALENDAR_KINDS.includes(row.kind)) fields[key] = `Choose a type for "${eventLabel}".`;
+    return { start, end: end === start ? null : end, label: eventLabel, kind: row.kind };
+  });
+  if (Object.keys(fields).length > 0) {
+    throw new WebsiteContentError('Check the school calendar.', fields);
+  }
+  events.sort((a, b) => (a.start === b.start ? a.label.localeCompare(b.label) : (a.start < b.start ? -1 : 1)));
+  return { label, firstMonth, events };
+};
+
 const VALIDATORS = {
-  hours: validateHours
+  hours: validateHours,
+  calendar: validateCalendar
 };
 
 /** Validates a partial update. Only known sections; at least one. */
@@ -92,5 +148,7 @@ module.exports = {
   DAYS,
   WebsiteContentError,
   validateHours,
+  validateCalendar,
+  CALENDAR_KINDS,
   validateWebsiteUpdate
 };

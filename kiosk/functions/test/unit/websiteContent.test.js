@@ -61,3 +61,52 @@ test('an update only takes known sections', () => {
   rejects(() => validateWebsiteUpdate([]));
   rejects(() => validateWebsiteUpdate({ hours: week(), ownerEmail: 'x@example.com' }), (e) => assert.match(e.message, /ownerEmail/));
 });
+
+const { validateCalendar } = require('../../websiteContent');
+
+const calendar = (events, overrides = {}) => ({ label: '2027 to 2028', firstMonth: '2027-08', events, ...overrides });
+const ev = (overrides = {}) => ({ start: '2027-12-20', end: '2028-01-03', label: 'Winter break', kind: 'break', ...overrides });
+
+test('a school calendar saves sorted by date, and a one-day range becomes a single day', () => {
+  const saved = validateCalendar(calendar([
+    ev(),
+    ev({ start: '2027-08-04', end: '', label: 'First day', kind: 'first' }),
+    ev({ start: '2027-11-11', end: '2027-11-11', label: 'Veterans Day', kind: 'holiday' })
+  ]));
+  assert.deepEqual(saved.events.map((e) => e.label), ['First day', 'Veterans Day', 'Winter break']);
+  assert.equal(saved.events[0].end, null);
+  assert.equal(saved.events[1].end, null);
+  assert.equal(saved.events[2].end, '2028-01-03');
+  assert.equal(saved.label, '2027 to 2028');
+});
+
+test('an empty list of dates is allowed', () => {
+  assert.deepEqual(validateCalendar(calendar([])).events, []);
+});
+
+test('bad calendar rows are reported by their position', () => {
+  rejects(() => validateCalendar(calendar([
+    ev(),
+    ev({ label: '' }),
+    ev({ start: '2027-02-30' }),
+    ev({ end: '2027-12-01' }),
+    ev({ kind: 'party' })
+  ])), (e) => {
+    assert.deepEqual(Object.keys(e.fields).sort(), ['events.1', 'events.2', 'events.3', 'events.4']);
+    assert.match(e.fields['events.3'], /end on or after/);
+  });
+});
+
+test('the school year needs a name and a first month', () => {
+  rejects(() => validateCalendar(calendar([], { label: ' ', firstMonth: '2027-13' })), (e) => {
+    assert.ok(e.fields.label);
+    assert.ok(e.fields.firstMonth);
+  });
+  rejects(() => validateCalendar(null));
+  rejects(() => validateCalendar(calendar('lots')));
+  rejects(() => validateCalendar(calendar(Array.from({ length: 61 }, () => ev()))));
+});
+
+test('an update can save the calendar on its own', () => {
+  assert.deepEqual(Object.keys(validateWebsiteUpdate({ calendar: calendar([ev()]) })), ['calendar']);
+});

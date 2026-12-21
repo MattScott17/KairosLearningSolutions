@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { defaultWeek, fromFirestore, hoursLine, hoursRows, openSummary, openingHoursSpecification, shortHoursRows } from "../lib/hours";
+import { fromFirestore } from "../lib/website-doc";
+import { defaultWeek, hoursLine, hoursRows, openSummary, openingHoursSpecification, shortHoursRows } from "../lib/hours";
 import { websiteDoc } from "./kiosk-fixtures.mjs";
 
 // Hours come from the kiosk (Admin > Website, settings/website). The test double saves
