@@ -20,7 +20,7 @@ import {
 // events the owner ticked "Show to parents". A list of the next two weeks answers "what's coming
 // up?"; the month view shows the bigger picture.
 
-type Item = {
+export type Item = {
   kind: "class" | "no_class" | "event";
   date: string;
   title: string;
@@ -87,11 +87,21 @@ const dot = {
 } as const;
 
 function ItemRow({ item }: { item: Item }) {
+  const who =
+    item.kind === "event"
+      ? "Kairos event"
+      : item.kind === "no_class"
+        ? `No class${item.childName ? ` for ${item.childName}` : ""}`
+        : item.childName;
   return (
-    <li className="flex gap-4 py-3">
-      <span className="w-20 shrink-0 text-sm font-medium text-ink/70">
+    <li className="flex gap-3 py-3 sm:gap-4">
+      <span className="w-[4.5rem] shrink-0 pt-0.5 text-sm font-medium tabular-nums text-ink/70">
         {item.startTime ? timeText(item.startTime) : "All day"}
       </span>
+      <span
+        aria-hidden="true"
+        className={`w-1 shrink-0 self-stretch rounded-full ${dot[item.kind]}`}
+      />
       <span className="min-w-0">
         <span
           className={`block font-medium ${item.kind === "no_class" ? "text-ink/60 line-through" : "text-ink"}`}
@@ -99,22 +109,11 @@ function ItemRow({ item }: { item: Item }) {
           {item.title}
         </span>
         <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-ink/70">
-          <span className="inline-flex items-center gap-1.5">
-            <span
-              aria-hidden="true"
-              className={`h-2 w-2 rounded-full ${dot[item.kind]}`}
-            />
-            {item.kind === "event"
-              ? "Kairos event"
-              : item.kind === "no_class"
-                ? "No class"
-                : item.childName}
-          </span>
-          {item.kind === "no_class" && item.childName && (
-            <span>{item.childName}</span>
-          )}
-          {item.kind !== "no_class" && item.endTime && (
-            <span>Until {timeText(item.endTime)}</span>
+          <span>{who}</span>
+          {item.kind !== "no_class" && item.startTime && item.endTime && (
+            <span>
+              {timeText(item.startTime)} to {timeText(item.endTime)}
+            </span>
           )}
         </span>
       </span>
@@ -126,18 +125,25 @@ function DayList({
   days,
   today,
   empty,
+  limit,
 }: {
   days: Map<string, Item[]>;
   today: string;
   empty: string;
+  limit?: number;
 }) {
+  const [all, setAll] = useState(false);
   if (days.size === 0)
     return <p className="py-4 text-base text-ink/70">{empty}</p>;
+  const entries = Array.from(days.entries());
+  const shown = limit && !all ? entries.slice(0, limit) : entries;
   return (
     <div className="space-y-5">
-      {Array.from(days.entries()).map(([date, items]) => (
+      {shown.map(([date, items]) => (
         <section key={date} aria-label={dayHeading(date, today)}>
-          <h4 className="border-b border-forest-100 pb-1.5 text-sm font-semibold text-forest-800">
+          <h4
+            className={`border-b border-forest-100 pb-1.5 text-sm font-semibold ${date === today ? "text-forest-700" : "text-forest-900"}`}
+          >
             {dayHeading(date, today)}
           </h4>
           <ul className="divide-y divide-forest-100/70">
@@ -147,6 +153,18 @@ function DayList({
           </ul>
         </section>
       ))}
+      {limit && entries.length > limit && (
+        <button
+          type="button"
+          onClick={() => setAll((v) => !v)}
+          aria-expanded={all}
+          className="btn-outline w-full"
+        >
+          {all
+            ? "Show less"
+            : `Show ${entries.length - limit} more ${entries.length - limit === 1 ? "day" : "days"}`}
+        </button>
+      )}
     </div>
   );
 }
@@ -232,7 +250,31 @@ function MonthGrid({
   );
 }
 
-export function PortalSchedule() {
+/** The first class or event from now on, for the "Next up" summary. False means it failed to load. */
+function nextUpOf(items: Item[], today: string) {
+  const now = new Date();
+  const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  return (
+    items
+      .filter((it) => it.kind !== "no_class")
+      .filter(
+        (it) =>
+          it.date > today ||
+          (it.date === today && (!it.endTime || it.endTime > hhmm)),
+      )
+      .sort((a, b) =>
+        (a.date + (a.startTime ?? "")).localeCompare(
+          b.date + (b.startTime ?? ""),
+        ),
+      )[0] ?? null
+  );
+}
+
+export function PortalSchedule({
+  onNextUp,
+}: {
+  onNextUp?: (item: Item | null | false) => void;
+}) {
   const [today] = useState(() => toIso(new Date()));
   const [view, setView] = useState<"list" | "month">("list");
   const [month, setMonth] = useState(() => monthStart(toIso(new Date())));
@@ -244,6 +286,12 @@ export function PortalSchedule() {
       : { start: monthStart(month), end: monthEnd(month) };
   const { loading, items, error } = useCalendar(range.start, range.end);
   const days = useMemo(() => byDay(items), [items]);
+
+  // The first load is the two-week list; tell the summary what's next.
+  const listReady = view === "list" && !loading;
+  useEffect(() => {
+    if (listReady && onNextUp) onNextUp(error ? false : nextUpOf(items, today));
+  }, [listReady, error, items, today, onNextUp]);
 
   const changeMonth = (by: number) => {
     const next = shiftMonth(month, by);
@@ -322,6 +370,7 @@ export function PortalSchedule() {
                 days={days}
                 today={today}
                 empty="Nothing on the schedule for the next two weeks."
+                limit={4}
               />
             ))}
           {view === "month" && (
