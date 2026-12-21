@@ -1,14 +1,17 @@
 import type { FaqItem } from "@/lib/seo";
 
 // Everything about the Monterey location that is likely to change lives here, so the
-// /monterey page and the homepage strip stay in step. Update `opening` when the permit clears.
+// /monterey page and the homepage strip stay in step. Update `opening` once there is a firm date.
 
 /** Jackie's partner and part owner of the Monterey location. Change the spelling here only. */
 export const montereyPartner = { first: "Venessa", full: "Venessa Gilbride" } as const;
 
 export const monterey = {
-  /** Shown in the hero and the homepage strip. Keep it honest: the date depends on the city permit. */
-  opening: "Opening early 2027, pending city approval",
+  /** Shown in the hero and the homepage strip. */
+  opening: "Opening early 2027",
+  /** Street address of the Monterey location. */
+  address: "850 Munras Avenue, Monterey",
+  mapHref: "https://www.google.com/maps/search/?api=1&query=850+Munras+Avenue+Monterey+CA",
   /** Who runs the Monterey location. */
   owners: `Jackie Scott and ${montereyPartner.full}`,
   ctaLabel: "Ask About Monterey Enrollment",
@@ -33,11 +36,12 @@ export const montereyFaqs: FaqItem[] = [
   {
     question: "When will the Monterey location open?",
     answer:
-      "We hope to open in early 2027. We are working through the city's use permit now, so the exact date depends on that approval. We'll post it on this page as soon as we know.",
+      "We're opening in early 2027. We'll post the exact date on this page as soon as we have it.",
   },
   {
     question: "Where in Monterey will you be?",
-    answer: "We'll share the address once the city approves our permit. Ask us and we'll tell you where things stand.",
+    answer:
+      "We'll be at 850 Munras Avenue in Monterey. The doors open in early 2027, so please call or text us before stopping by.",
   },
   {
     question: "How much will tutoring cost in Monterey?",
