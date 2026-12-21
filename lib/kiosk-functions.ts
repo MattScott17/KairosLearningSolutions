@@ -35,12 +35,15 @@ export class CallableError extends Error {
   }
 }
 
-export async function callKiosk<T>(name: string, data: unknown): Promise<T> {
+/** `idToken` signs the call in as a Firebase Auth user (the parent portal); public pages leave it out. */
+export async function callKiosk<T>(name: string, data: unknown, idToken?: string | null): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (idToken) headers.Authorization = `Bearer ${idToken}`;
   let res: Response;
   try {
     res = await fetch(`${kioskFunctionsBase()}/${name}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ data }),
     });
   } catch {

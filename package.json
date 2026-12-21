@@ -13,6 +13,7 @@
   "dependencies": {
     "@vercel/global-config": "^1.5.1",
     "clsx": "^2.1.1",
+    "firebase": "^13.5.1",
     "framer-motion": "^12.34.3",
     "lucide-react": "^0.577.0",
     "next": "^16.1.6",
