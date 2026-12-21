@@ -130,33 +130,67 @@ function DotGrid({ percent }: { percent: number }) {
   );
 }
 
-/** A ring filled to `percent`, with a tick where the national share would be. */
-function ShareRing({ percent, expected }: { percent: number; expected: number }) {
-  const r = 52;
-  const c = 2 * Math.PI * r;
-  // Tick at `expected`%, measured clockwise from 12 o'clock.
-  const angle = (expected / 100) * 2 * Math.PI - Math.PI / 2;
-  const tick = (d: number) => [60 + d * Math.cos(angle), 60 + d * Math.sin(angle)];
-  const [x1, y1] = tick(r - 16);
-  const [x2, y2] = tick(r + 16);
+// Bell curve geometry, in a 600 x 220 box: z from -3 to 3 across, baseline at y 200, peak at y 70.
+const BELL = { w: 600, base: 200, peak: 70 };
+const bellX = (z: number) => ((z + 3) / 6) * BELL.w;
+const bellY = (z: number) => BELL.base - (BELL.base - BELL.peak) * Math.exp((-z * z) / 2);
+function bellPath(from: number, to: number) {
+  const pts: string[] = [];
+  for (let z = from; z <= to + 1e-9; z += 0.05) pts.push(`${bellX(z).toFixed(1)},${bellY(z).toFixed(1)}`);
+  return `M${bellX(from).toFixed(1)},${BELL.base} L${pts.join(" L")} L${bellX(to).toFixed(1)},${BELL.base} Z`;
+}
+// The 90th percentile of a normal curve.
+const Z90 = 1.2816;
+const BELL_ALL = bellPath(-3, 3);
+const BELL_TOP = bellPath(Z90, 3);
+
+/** Growth of students nationwide as a bell curve, with the top 10% shaded and our share called out. */
+function TopTenBell({ percent, label }: { percent: number; label: string }) {
+  const markX = (bellX(Z90) / BELL.w) * 100;
+  const arrowX = bellX(1.9);
   return (
-    <svg viewBox="0 0 120 120" className="h-32 w-32 shrink-0 sm:h-40 sm:w-40" aria-hidden="true">
-      <circle cx="60" cy="60" r={r} fill="none" strokeWidth="14" className="stroke-forest-200" />
-      <circle
-        cx="60"
-        cy="60"
-        r={r}
-        fill="none"
-        strokeWidth="14"
-        strokeDasharray={`${(percent / 100) * c} ${c}`}
-        transform="rotate(-90 60 60)"
-        className="stroke-forest-700"
-      />
-      <line x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth="3" className="stroke-gold-500" />
-      <text x="60" y="60" textAnchor="middle" dominantBaseline="central" className="fill-forest-800 font-display text-[30px] font-semibold">
-        {percent}%
-      </text>
-    </svg>
+    <div aria-hidden="true">
+      <div className="relative h-[200px] sm:h-[220px]">
+        <svg viewBox={`0 0 ${BELL.w} 220`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
+          <path d={BELL_ALL} className="fill-forest-200" />
+          <path d={BELL_TOP} className="fill-forest-700" />
+          <line
+            x1={arrowX}
+            x2={arrowX}
+            y1={92}
+            y2={bellY(1.9) - 8}
+            strokeWidth="2"
+            vectorEffect="non-scaling-stroke"
+            className="stroke-forest-800"
+          />
+          <line
+            x1="0"
+            x2={BELL.w}
+            y1={BELL.base}
+            y2={BELL.base}
+            strokeWidth="1"
+            vectorEffect="non-scaling-stroke"
+            className="stroke-forest-300"
+          />
+        </svg>
+        <div className="absolute right-0 top-0 text-right">
+          <span className="block font-display text-4xl font-semibold leading-none text-forest-800 sm:text-5xl">
+            {percent}%
+          </span>
+          <span className="mt-1 block text-sm font-semibold text-forest-900">{label}</span>
+        </div>
+      </div>
+      <div className="relative mt-1.5 h-5 text-sm text-ink/60">
+        <span className="absolute left-0">Less growth</span>
+        <span
+          className="absolute -translate-x-1/2 whitespace-nowrap font-semibold text-forest-900"
+          style={{ left: `${markX}%` }}
+        >
+          90th percentile
+        </span>
+        <span className="absolute right-0 hidden sm:inline">More growth</span>
+      </div>
+    </div>
   );
 }
 
@@ -208,18 +242,14 @@ export function ApexResults() {
             </div>
           </div>
 
-          <div className="flex items-center gap-5 border-t border-forest-300 py-8 sm:gap-8 sm:py-10">
-            <ShareRing percent={topTenPercent.percent} expected={topTenPercent.expected} />
-            <div>
-              <p className="text-base leading-snug text-forest-900 sm:text-lg">
-                <span className="sr-only">{topTenPercent.percent}% </span>
-                {topTenPercent.label}.
-              </p>
-              <p className="mt-3 flex items-center gap-2 text-sm text-ink/75">
-                <span className="inline-block h-3.5 w-1 rounded-sm bg-gold-500" aria-hidden="true" />
-                Nationwide, only {topTenPercent.expected}% do.
-              </p>
-            </div>
+          <div className="border-t border-forest-300 py-8 sm:py-10">
+            <TopTenBell percent={topTenPercent.percent} label={topTenPercent.label} />
+            <p className="mt-4 text-base leading-snug text-forest-900 sm:text-lg">
+              <span className="sr-only">
+                {topTenPercent.percent}% {topTenPercent.label}.{" "}
+              </span>
+              {topTenPercent.caption}
+            </p>
           </div>
         </div>
 
