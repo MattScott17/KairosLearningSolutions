@@ -58,6 +58,12 @@ export default function MontereyPage() {
             <span className="mt-3 block font-semibold text-cream">
               {monterey.opening}. Enrollment is open now.
             </span>
+            <span className="mt-2 block text-cream/85">
+              Our new home:{" "}
+              <a href={monterey.mapHref} className="link-underline text-cream underline hover:text-cream" target="_blank" rel="noopener noreferrer">
+                {monterey.address}
+              </a>
+            </span>
           </>
         }
       >
@@ -96,8 +102,7 @@ export default function MontereyPage() {
                 community.
               </p>
               <p>
-                My partner {montereyPartner.first} and I are working through the city&apos;s use permit now and hope to
-                open in early 2027. You don&apos;t have to wait for the doors to open to talk with us.
+                My partner {montereyPartner.first} and I are opening in early 2027. You don&apos;t have to wait for the doors to open to talk with us.
               </p>
               <p className="font-display text-forest-800">{monterey.owners}</p>
             </div>
