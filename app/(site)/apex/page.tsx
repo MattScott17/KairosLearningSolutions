@@ -8,6 +8,7 @@ import { ArrowRight, Phone } from "lucide-react";
 import { PageHero } from "@/components/ui/PageHero";
 import { Section, SectionHeading } from "@/components/ui/Section";
 import { CTASection } from "@/components/CTASection";
+import { ApexResults } from "@/components/ApexResults";
 import { apex, faqs, getTeamMembers, registrationFees } from "@/lib/content";
 import { pagePhotos, photos } from "@/lib/photos";
 import { site } from "@/lib/site";
@@ -25,11 +26,6 @@ const facts = [
   { label: "Schedule", value: "9 a.m. to 2 p.m.", note: "Monday through Thursday, Fridays off" },
   { label: "First step", value: "Call or interest form", note: "Then a free tour" },
 ];
-
-const resultCaptions: Record<string, string> = {
-  "83%": "of reading and math results met or beat twice the expected growth",
-  "43rd to 78th": "the class's average national percentile, fall to spring",
-};
 
 const [jackie, alissa] = getTeamMembers(["Jackie Scott", "Alissa Scott"]);
 const people = [
@@ -93,28 +89,7 @@ export default function ApexPage() {
       </section>
 
       {/* Pilot-year results: the strongest proof, right under the facts */}
-      <section className="bg-sand py-14 sm:py-20">
-        <div className="container-page">
-          <h2 className="text-3xl font-semibold sm:text-4xl">Our first year of results</h2>
-          <p className="prose-kairos mt-3 max-w-2xl">NWEA MAP Growth, reading and math, 2025-26 pilot year.</p>
-          <div className="mt-10 grid gap-10 lg:grid-cols-[1.1fr_1fr] lg:items-center lg:gap-16">
-            <div>
-              <p className="font-display text-7xl font-semibold leading-none text-forest-800 sm:text-8xl">
-                {apex.results.stats[0].value}
-              </p>
-              <p className="mt-4 max-w-md text-xl leading-snug text-forest-900">Students achieved 3.6 times their projected growth.</p>
-            </div>
-            <dl className="space-y-6">
-              {apex.results.stats.slice(1).map((st) => (
-                <div key={st.value} className="border-t border-forest-300 pt-4">
-                  <dt className="font-display text-3xl font-semibold text-forest-800">{st.value}</dt>
-                  <dd className="mt-1 text-base text-ink">{resultCaptions[st.value] ?? st.label}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </div>
-      </section>
+      <ApexResults />
 
       {/* The model */}
       <Section>
