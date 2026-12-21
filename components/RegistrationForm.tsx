@@ -71,9 +71,12 @@ function clearDraft() {
 export function RegistrationForm({
   initialClass,
   fees,
+  groups = registrationGroups,
 }: {
   initialClass?: string;
   fees: { label: string; value: string }[];
+  /** The choices to offer. The page drops the fall classes once the fall session is over. */
+  groups?: RegistrationGroup[];
 }) {
   const [childKeys, setChildKeys] = useState([0]);
   const nextKey = useRef(1);
@@ -658,7 +661,7 @@ export function RegistrationForm({
         const fits = (o: RegistrationOption) =>
           gradeNo === null || !o.grades || (gradeNo >= o.grades[0] && gradeNo <= o.grades[1]);
         const split = (keep: boolean) =>
-          registrationGroups
+          groups
             .map((g) => ({ ...g, options: g.options.filter((o) => fits(o) === keep) }))
             .filter((g) => g.options.length > 0);
         const fitting = split(true);

@@ -3,29 +3,37 @@ import { pageMetadata } from "@/lib/seo";
 import { PageHero } from "@/components/ui/PageHero";
 import { RegistrationForm } from "@/components/RegistrationForm";
 import { registrationFees } from "@/lib/content";
-import { charterNote, registrationOptions } from "@/lib/registration";
-import { site } from "@/lib/site";
+import { charterNote, registrationGroups } from "@/lib/registration";
+import { fallClassesAreOver, site } from "@/lib/site";
 
-export const metadata: Metadata = {
-  ...pageMetadata({
-    title: "Fall 2026 Registration",
-    description:
-      "Register for Fall 2026 at Kairos in Salinas, CA: APEX, homeschool support, tutoring, early learners and fall classes. Spots are first come, first served.",
-    path: "/fall-classes/register",
-  }),
-  robots: { index: false, follow: true },
-};
+// Once the fall session ends, this stays the registration form for APEX, homeschool support,
+// tutoring and early learners, without the fall classes or the "Fall 2026" title.
+export async function generateMetadata(): Promise<Metadata> {
+  const over = fallClassesAreOver();
+  return {
+    ...pageMetadata({
+      title: over ? "Student Registration" : "Fall 2026 Registration",
+      description: over
+        ? "Register with Kairos in Salinas, CA: APEX, homeschool support, tutoring and early learners. Spots are first come, first served."
+        : "Register for Fall 2026 at Kairos in Salinas, CA: APEX, homeschool support, tutoring, early learners and fall classes. Spots are first come, first served.",
+      path: "/fall-classes/register",
+    }),
+    robots: { index: false, follow: true },
+  };
+}
 
 type Props = { searchParams: Promise<{ class?: string }> };
 
 export default async function RegisterPage({ searchParams }: Props) {
   const requested = (await searchParams).class;
-  const initialClass = registrationOptions.some((o) => o.id === requested) ? requested : undefined;
+  const over = fallClassesAreOver();
+  const groups = over ? registrationGroups.filter((g) => g.title !== "Fall classes") : registrationGroups;
+  const initialClass = groups.some((g) => g.options.some((o) => o.id === requested)) ? requested : undefined;
 
   return (
     <>
       <PageHero
-        title="Fall 2026 registration"
+        title={over ? "Student registration" : "Fall 2026 registration"}
         mark="registration"
         intro={
           <>
@@ -41,7 +49,7 @@ export default async function RegisterPage({ searchParams }: Props) {
       <section className="py-10 sm:py-14">
         <div className="container-page grid gap-12 lg:grid-cols-[1fr_300px] lg:gap-16">
           <div>
-            <RegistrationForm initialClass={initialClass} fees={registrationFees} />
+            <RegistrationForm initialClass={initialClass} fees={registrationFees} groups={groups} />
           </div>
 
           <aside className="hidden lg:block">
