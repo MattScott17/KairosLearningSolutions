@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { landingSchema } from "@/lib/landing-schema";
 import { grades, needs } from "@/lib/look";
 import { site } from "@/lib/site";
@@ -9,12 +9,12 @@ import { useLook, type Answers } from "./LookProvider";
 import styles from "./look.module.css";
 
 const tones = {
-  dark: { chip: "bg-paper-sun text-forest-950", button: styles.onDark, ring: styles.ringSun, error: "text-paper-sun" },
-  sun: { chip: "bg-cream text-forest-950", button: styles.onLight, ring: styles.ringDark, error: "text-forest-950" },
+  dark: { button: styles.onDark, error: "text-paper-sun" },
+  sun: { button: styles.onLight, error: "text-forest-950" },
 };
 
-/** The interest form, written as one sentence a parent finishes. Both copies on the page share answers. */
-export function InterestForm({ id, tone }: { id: string; tone: keyof typeof tones }) {
+/** The short interest form. Both copies on the page share the same answers. */
+export function InterestForm({ id, tone, title }: { id: string; tone: keyof typeof tones; title?: string }) {
   const { answers, setAnswer, match, activeForm, send, status, errorMsg, fieldErrors } = useLook();
   const t = tones[tone];
   const showErrors = status === "error" && activeForm === id;
@@ -29,8 +29,8 @@ export function InterestForm({ id, tone }: { id: string; tone: keyof typeof tone
           Got it{answers.name ? `, ${answers.name.trim().split(" ")[0]}` : ""}. Talk soon.
         </p>
         <p className="mt-5 max-w-xl text-lg">
-          Jackie or someone from our team will call you at {answers.phone}. Need us sooner? Call{" "}
-          <a href={site.phoneHref} className="font-semibold underline underline-offset-4">
+          Someone from our team will call you at {answers.phone}. Need us sooner? Call{" "}
+          <a href={site.phoneHref} className="whitespace-nowrap font-semibold underline underline-offset-4">
             {site.phone}
           </a>
           .
@@ -39,66 +39,50 @@ export function InterestForm({ id, tone }: { id: string; tone: keyof typeof tone
     );
   }
 
-  // Each blank sizes itself to its text: an invisible copy of the text sets the width and the
-  // real control sits on top of it.
-  const chip = (field: keyof Answers, placeholder: string, control: React.ReactNode, pad: string) => (
-    <span
-      className={`relative inline-grid max-w-full rounded-lg align-baseline leading-[1.2] ${t.chip} ${
-        errorFor(field) ? "outline outline-[3px] outline-offset-2 outline-paper-orange" : ""
-      }`}
-    >
-      <span aria-hidden="true" className={`invisible overflow-hidden whitespace-pre py-[0.15em] ${pad}`}>
-        {answers[field] || placeholder}
-      </span>
-      {control}
-    </span>
-  );
+  // White fields on both backgrounds. 16px text or larger keeps iPhones from zooming in.
+  const field = (name: keyof Answers) =>
+    `${styles.field} ${tone === "dark" ? styles.fieldOnDark : styles.fieldOnLight} ${errorFor(name) ? styles.fieldError : ""}`;
 
-  const control = `absolute inset-0 w-full appearance-none rounded-lg border-0 bg-transparent font-bold tracking-[inherit] text-inherit outline-none ${t.ring}`;
-
-  const select = (field: "grade" | "need", label: string, placeholder: string, options: readonly string[]) =>
-    chip(
-      field,
-      placeholder,
-      <>
+  const select = (name: "grade" | "need", label: string, options: readonly string[]) => (
+    <label className="grid min-w-0 gap-1.5 text-[0.9375rem] font-semibold">
+      {label}
+      <span className="relative block">
         <select
-          name={field}
-          aria-label={label}
-          value={answers[field]}
-          onChange={(e) => setAnswer(field, e.target.value)}
-          className={`${control} cursor-pointer pl-[0.4em] pr-[1.15em]`}
+          name={name}
+          value={answers[name]}
+          onChange={(e) => setAnswer(name, e.target.value)}
+          className={`${field(name)} cursor-pointer appearance-none pr-9`}
         >
-          <option value="">{placeholder}</option>
+          <option value="">Choose</option>
           {options.map((o) => (
             <option key={o}>{o}</option>
           ))}
         </select>
-        <svg aria-hidden="true" viewBox="0 0 12 8" className="pointer-events-none absolute right-[0.4em] top-1/2 w-[0.42em] -translate-y-1/2" fill="none" stroke="currentColor" strokeWidth="2.6">
-          <path d="M1 1.5 6 6.5 11 1.5" />
-        </svg>
-      </>,
-      "pl-[0.4em] pr-[1.15em]"
-    );
+        <ChevronDown
+          aria-hidden="true"
+          strokeWidth={2.75}
+          className="pointer-events-none absolute right-3 top-1/2 h-[1.15rem] w-[1.15rem] -translate-y-1/2 text-forest-950 lg:right-4"
+        />
+      </span>
+    </label>
+  );
 
-  const input = (field: "name" | "phone", label: string, placeholder: string, type: string, autoComplete: string) =>
-    chip(
-      field,
-      placeholder,
+  const input = (name: "name" | "phone", label: string, type: string, autoComplete: string) => (
+    <label className="grid min-w-0 gap-1.5 text-[0.9375rem] font-semibold">
+      {label}
       <input
-        name={field}
+        name={name}
         type={type}
         autoComplete={autoComplete}
-        aria-label={label}
         aria-required="true"
-        aria-invalid={Boolean(errorFor(field))}
-        aria-describedby={errorFor(field) ? `${id}-error` : undefined}
-        placeholder={placeholder}
-        value={answers[field]}
-        onChange={(e) => setAnswer(field, e.target.value)}
-        className={`${control} px-[0.4em] placeholder:text-forest-950/75`}
-      />,
-      "px-[0.4em]"
-    );
+        aria-invalid={Boolean(errorFor(name))}
+        aria-describedby={errorFor(name) ? `${id}-error` : undefined}
+        value={answers[name]}
+        onChange={(e) => setAnswer(name, e.target.value)}
+        className={field(name)}
+      />
+    </label>
+  );
 
   const errors = [errorFor("name"), errorFor("phone")].filter(Boolean);
   // Without field errors the problem was sending it, so show the server's message.
@@ -128,11 +112,30 @@ export function InterestForm({ id, tone }: { id: string; tone: keyof typeof tone
         </label>
       </div>
 
-      <div className={styles.sentence}>
-        <span>My child is in {select("grade", "Your child's grade", "pick a grade", grades)}</span>{" "}
-        <span>and needs {select("need", "What your child needs", "pick what fits", needs)}.</span>{" "}
-        <span>I&apos;m {input("name", "Your name", "your name", "text", "name")},</span>{" "}
-        <span>call me at {input("phone", "Your phone number", "phone number", "tel", "tel")}.</span>
+      {title && (
+        <h2 className="mb-4 font-poster text-[2rem] font-black leading-none tracking-[-0.03em] text-inherit lg:mb-5 lg:text-[2.75rem]">
+          {title}
+        </h2>
+      )}
+
+      {/* Phones: two short rows. `oneLine` puts everything on one line on big screens. */}
+      <div className={`grid gap-3 ${tone === "dark" ? styles.oneLine : ""}`}>
+        <div className={`grid grid-cols-[0.86fr_1.14fr] gap-3 ${tone === "dark" ? "lg:contents" : ""}`}>
+          {select("grade", "Child's grade", grades)}
+          {select("need", "What they need", needs)}
+        </div>
+        <div className={`grid grid-cols-2 gap-3 ${tone === "dark" ? "lg:contents" : ""}`}>
+          {input("name", "Your name", "text", "name")}
+          {input("phone", "Phone number", "tel", "tel")}
+        </div>
+        <button
+          type="submit"
+          disabled={status === "submitting"}
+          className={`${styles.button} ${t.button} mt-1 min-h-[3.75rem] w-full px-8 text-[1.1875rem]`}
+        >
+          {status === "submitting" && <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />}
+          {status === "submitting" ? "Sending" : "Call me back"}
+        </button>
       </div>
 
       {errorText && (
@@ -141,17 +144,7 @@ export function InterestForm({ id, tone }: { id: string; tone: keyof typeof tone
         </p>
       )}
 
-      <div className="mt-5 flex flex-col gap-4 lg:mt-6 lg:flex-row lg:items-center lg:gap-8">
-        <button
-          type="submit"
-          disabled={status === "submitting"}
-          className={`${styles.button} ${t.button} min-h-[60px] w-full shrink-0 px-8 text-[1.1875rem] lg:w-auto`}
-        >
-          {status === "submitting" && <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />}
-          {status === "submitting" ? "Sending" : "Have Jackie call me"}
-        </button>
-
-        <p aria-live="polite" className="max-w-2xl text-base sm:text-[1.0625rem]">
+        <p aria-live="polite" className="mt-4 text-base sm:text-[1.0625rem]">
           {match?.program ? (
             <>
               {match.note ? `${match.note} We'd start with ` : "Sounds like "}
@@ -164,14 +157,13 @@ export function InterestForm({ id, tone }: { id: string; tone: keyof typeof tone
             "That's fine. We'll figure it out together on the phone."
           ) : (
             <>
-              Tutoring, homeschool support and full-time school in Salinas. Rather talk now?{" "}
+              Tutoring, homeschool support and full-time school in Salinas. Rather talk now? Call{" "}
               <a href={site.phoneHref} className="whitespace-nowrap font-bold underline underline-offset-4">
                 {site.phone}
               </a>
             </>
           )}
         </p>
-      </div>
     </form>
   );
 }

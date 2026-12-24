@@ -24,8 +24,8 @@ const alsoMade = [
 ];
 
 const steps = [
-  { title: "Tell us about your child", body: "Finish the sentence on this page, or call. It takes less than a minute." },
-  { title: "Jackie calls you", body: "She has taught for more than 30 years, from 3rd grade to high school, and opened Kairos in 2020." },
+  { title: "Tell us about your child", body: "Fill out the short form on this page, or call. It takes less than a minute." },
+  { title: "We call you back", body: "We ask what your child is good at and what feels hard, then tell you where we'd start." },
   { title: "Come see it", body: `Visit us at ${site.address.street} in ${site.address.city}, meet the teachers and see if it feels right.` },
 ];
 
@@ -39,8 +39,8 @@ export function LookHome() {
         </h1>
         <MadeStage />
         <div className="bg-forest-950 text-cream">
-          <div className={`${wrap} pb-8 pt-4 sm:pt-8 lg:pb-9`}>
-            <InterestForm id="interest" tone="dark" />
+          <div className={`${wrap} pb-8 pt-5 sm:pt-12 lg:pb-9`}>
+            <InterestForm id="interest" tone="dark" title="Tell us about your child." />
           </div>
         </div>
       </div>
@@ -109,22 +109,16 @@ export function LookHome() {
 
       <section className="overflow-hidden bg-paper-sky">
         <div className="mx-auto grid max-w-[90rem] lg:grid-cols-[1fr_1.1fr]">
-          <div className="order-last flex items-end lg:order-none">
-            <figure className="relative w-full max-w-[26rem] sm:max-w-[34rem] lg:max-w-none">
-              <Image
-                src={cutouts.jackie.src}
-                alt={cutouts.jackie.alt}
-                width={cutouts.jackie.width}
-                height={cutouts.jackie.height}
-                sizes="(max-width: 1024px) 90vw, 48vw"
-                className="h-auto w-full lg:w-[84%]"
-              />
-              <figcaption className="absolute bottom-4 left-5 rounded-md bg-cream px-3 py-1.5 text-[0.9375rem] font-semibold sm:left-8 lg:left-12">
-                Jackie Scott, owner and teacher
-              </figcaption>
-            </figure>
+          <div className="relative order-last aspect-square overflow-hidden sm:aspect-[5/4] lg:order-none lg:aspect-auto">
+            <Image
+              src={photos.teacherGirl.src}
+              alt={photos.teacherGirl.alt}
+              fill
+              sizes="(max-width: 1024px) 100vw, 48vw"
+              className="origin-[35%_30%] scale-[1.22] object-cover object-[50%_30%]"
+            />
           </div>
-          <div className="px-5 pt-16 sm:px-8 lg:px-12 lg:py-28">
+          <div className="px-5 py-16 sm:px-8 lg:px-12 lg:py-28">
             <h2 className={`${poster} text-[clamp(3.25rem,7.4vw,6.75rem)]`}>How it starts</h2>
             <ol className="mt-8 lg:mt-12">
               {steps.map((s, i) => (
