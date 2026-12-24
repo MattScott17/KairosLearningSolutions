@@ -17,6 +17,8 @@ const config = [
       "e2e/**",
       // The staff app has its own lint setup (kiosk/eslint.config.js).
       "kiosk/**",
+      // Third-party Claude skills, copied in as is.
+      ".claude/**",
       "playwright-report/**",
       "test-results/**",
     ],
