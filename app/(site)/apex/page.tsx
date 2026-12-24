@@ -14,9 +14,9 @@ import { pagePhotos, photos } from "@/lib/photos";
 import { site } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
-  title: "APEX Full-Time School, Grades 3 to 9",
+  title: "APEX Full-Time School in Salinas",
   description:
-    "APEX is a full-time program for grades 3 to 9 in Salinas, CA, using the Human Programming model: personalized, mastery-based academics, then projects and life skills.",
+    "A full-time alternative to traditional school in Salinas, CA for grades 3 to 9. Small groups, personalized academics first, then projects and life skills.",
   path: "/apex",
   image: pagePhotos.apex,
 });

@@ -6,9 +6,11 @@ import { ContactForm } from "@/components/ContactForm";
 import { site } from "@/lib/site";
 import { SchoolCalendar } from "@/components/SchoolCalendar";
 import { schoolYear } from "@/lib/calendar";
+import { monterey } from "@/lib/monterey";
+import Link from "next/link";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Contact and Directions",
+  title: "Contact and Directions, Salinas CA",
   description:
     "Contact Kairos Learning Solutions at 836 South Main Street, Salinas, CA. Call (831) 500-2520, email jackie@kairoslearningsolutions.com, or send a message.",
   path: "/contact",
@@ -56,6 +58,12 @@ export default function ContactPage() {
                 <a href={site.emailHref} className="link-underline break-all font-semibold">
                   {site.email}
                 </a>
+              </p>
+              <p>
+                <Link href="/monterey" className="link-underline font-semibold">
+                  {monterey.address}, {monterey.postal.state} {monterey.postal.zip}
+                </Link>
+                <span className="block text-sm text-ink/75">Our second center. {monterey.opening}.</span>
               </p>
             </div>
 

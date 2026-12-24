@@ -11,7 +11,7 @@ import Link from "next/link";
 import { Phone } from "lucide-react";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Tutoring and Homeschool Support",
+  title: "Tutoring and Homeschool in Salinas",
   description:
     "Private tutoring from $70 an hour, homeschool support, Early Learners for TK to 2nd grade, APEX for grades 3 to 9, and enrichment classes in Salinas, CA.",
   path: "/services",

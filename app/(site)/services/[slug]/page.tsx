@@ -19,6 +19,14 @@ const servicePhotos: Record<string, Photo> = {
   "homeschool-support": photos.studentsLearning,
 };
 
+/** Search result blurbs: where it is and how it works, short enough not to get cut off. */
+const searchDescriptions: Record<string, string> = {
+  "private-tutoring":
+    "One-on-one tutoring in Salinas, CA for every age and subject, from early reading to AP science. In person at 836 South Main Street or online.",
+  "homeschool-support":
+    "Homeschool help in Salinas, CA: a place to work, teachers who plan and teach, and tutoring. Four levels, 24 to 100 hours a month, month to month.",
+};
+
 export function generateStaticParams(): Params[] {
   return services.map((s) => ({ slug: s.slug }));
 }
@@ -33,7 +41,7 @@ export async function generateMetadata({
   if (!service) return {};
   return pageMetadata({
     title: `${service.title} in Salinas`,
-    description: service.summary,
+    description: searchDescriptions[slug] ?? service.summary,
     path: `/services/${service.slug}`,
   });
 }
@@ -71,7 +79,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<Pa
         ]}
       />
       <PageHero
-        title={service.title}
+        title={`${service.title} in ${site.address.city}`}
         mark={service.title.split(" ").pop()}
         intro={
           service.summaryShort ? (
