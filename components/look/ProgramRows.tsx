@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { lookPrograms, type PaperColor } from "@/lib/look";
+import { InView } from "./InView";
 import { useLook } from "./LookProvider";
 import styles from "./look.module.css";
 
@@ -16,11 +17,11 @@ const rowColor: Record<PaperColor, string> = {
 export function ProgramRows() {
   const { match } = useLook();
   return (
-    <ul className="mt-10 border-b-[3px] border-forest-950 lg:mt-14">
-      {lookPrograms.map((p) => {
+    <InView as="ul" className="mt-10 border-b-[3px] border-forest-950 lg:mt-14">
+      {lookPrograms.map((p, i) => {
         const fits = match?.program?.key === p.key;
         return (
-          <li key={p.key} className="border-t-[3px] border-forest-950">
+          <li key={p.key} className={`${styles.rule} pt-[3px]`} style={{ "--i": i } as React.CSSProperties}>
             <Link
               href={p.href}
               data-match={fits}
@@ -35,12 +36,12 @@ export function ProgramRows() {
               </span>
               <span className="flex items-center justify-between gap-4 text-xl font-bold lg:min-w-[15rem] lg:justify-end">
                 {p.price}
-                <ArrowRight className="h-6 w-6 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+                <ArrowRight className={`${styles.arrow} h-6 w-6 shrink-0`} strokeWidth={2.5} aria-hidden="true" />
               </span>
             </Link>
           </li>
         );
       })}
-    </ul>
+    </InView>
   );
 }

@@ -5,7 +5,7 @@ import { test, expect, type Page } from "@playwright/test";
 // opacity (element × every ancestor) directly.
 test.use({ reducedMotion: "reduce" });
 
-const paths = ["/", "/about", "/concepts/c"];
+const paths = ["/", "/about", "/concepts/c", "/new-home"];
 
 async function hiddenCount(page: Page) {
   return page.evaluate(() => {
