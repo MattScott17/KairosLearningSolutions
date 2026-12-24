@@ -31,7 +31,7 @@ const config: Config = {
           500: "#e0a23c",
           600: "#c4842a",
         },
-        // Bright paper colors for the "Look what I made" homepage (/new-home) only.
+        // Bright paper colors for the new homepage preview (/new-home) only.
         paper: {
           sun: "#ffc73a",
           pink: "#f7a8c4",

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { matchProgram, lookPrograms } from "../lib/look";
 import { site } from "../lib/site";
 
-// The "Look what I made" homepage preview: live at its own address, hidden from everyone else.
+// The new homepage preview: live at its own address, hidden from everyone else.
 
 test("/new-home is hidden from search and from the public site", async ({ page, request }) => {
   await page.goto("/new-home");
@@ -19,9 +19,17 @@ test("Jackie is not named in the page copy", async ({ page }) => {
   await expect(page.locator('main img[alt*="Jackie"]')).toHaveCount(0);
 });
 
+test("the footer shows the operations email", async ({ page }) => {
+  for (const path of ["/new-home", "/"]) {
+    await page.goto(path);
+    await expect(page.locator(`footer a[href="mailto:${site.footerEmail}"]:visible`)).toHaveCount(1);
+    await expect(page.locator('footer a[href*="jackie@"]')).toHaveCount(0);
+  }
+});
+
 test("the interest form is on the first screen", async ({ page }) => {
   await page.goto("/new-home");
-  await expect(page.locator("h1")).toHaveText("Look what I made.");
+  await expect(page.locator("h1")).toHaveText("Catch up. Get ahead.");
   await expect(page.getByRole("form", { name: "Interest form" })).toHaveCount(2);
   await expect(page.locator("#interest").getByLabel("Phone number")).toBeInViewport();
   await expect(page.getByRole("link", { name: new RegExp(site.phone.slice(-8)) }).first()).toBeVisible();
@@ -36,6 +44,13 @@ test("picking a grade and a need shows the program that fits", async ({ page }) 
   await expect(page.locator('#programs [data-match="true"]')).toHaveAttribute("href", "/apex");
   // The form at the bottom carries the same answers.
   await expect(page.locator("#interest-end").getByLabel("Child's grade")).toHaveValue("4th grade");
+});
+
+test("a reason to come opens the form with that answer picked", async ({ page }) => {
+  await page.goto("/new-home");
+  await page.getByRole("link", { name: "Help my child catch up" }).click();
+  await expect(page.locator("#interest").getByLabel("What they need")).toHaveValue("Help catching up");
+  await expect(page.locator("#interest").getByLabel("Child's grade")).toBeFocused();
 });
 
 test("the form asks for a name and phone, then sends every answer", async ({ page }) => {

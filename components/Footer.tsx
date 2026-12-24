@@ -97,7 +97,7 @@ function PhoneFooter({ year }: { year: number }) {
           <MapPin className="h-4 w-4" aria-hidden="true" />
           Map
         </a>
-        <a href={site.emailHref} className={`${action} border border-cream/50`}>
+        <a href={`mailto:${site.footerEmail}`} className={`${action} border border-cream/50`}>
           <Mail className="h-4 w-4" aria-hidden="true" />
           Email
         </a>
@@ -169,11 +169,11 @@ export function Footer() {
                 </a>
               </li>
               <li>
-                <a href={site.emailHref} className={contactLink}>
+                <a href={`mailto:${site.footerEmail}`} className={contactLink}>
                   <Mail className="h-4 w-4 shrink-0 text-forest-300" />
                   <span className="min-w-0 break-words">
-                    {site.email.split("@")[0]}
-                    <wbr />@{site.email.split("@")[1]}
+                    {site.footerEmail.split("@")[0]}
+                    <wbr />@{site.footerEmail.split("@")[1]}
                   </span>
                 </a>
               </li>
