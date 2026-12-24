@@ -157,7 +157,7 @@ export function InterestForm({ id, tone, title }: { id: string; tone: keyof type
             "That's fine. We'll figure it out together on the phone."
           ) : (
             <>
-              Tutoring, homeschool support and full-time school in Salinas. Rather talk now? Call{" "}
+              Rather talk now? Call{" "}
               <a href={site.phoneHref} className="whitespace-nowrap font-bold underline underline-offset-4">
                 {site.phone}
               </a>

@@ -1,5 +1,5 @@
-/* "Look what I made" (/new-home). One motion idea: things pop up from below, the way a kid
-   holds something up. Reduced motion is handled globally in globals.css (everything snaps to
+/* The new homepage preview (/new-home). One motion idea: things pop up from below, the way a
+   hand goes up in class. Reduced motion is handled globally in globals.css (everything snaps to
    its end state); the hover states below keep a color change so they still read without movement. */
 
 /* ---------- Buttons: the fill pops up from the bottom edge ---------- */
@@ -120,38 +120,32 @@
 
 /* ---------- Hero ---------- */
 .title {
-  font-size: calc((100vw - 2.5rem) * 0.2265); /* "Look what" fills the phone width */
+  font-size: calc((100vw - 2.5rem) * 0.217); /* two lines, edge to edge on phones */
+  white-space: nowrap;
   line-height: 0.84;
-}
-.title span {
-  display: block;
 }
 .stage {
   display: grid;
-  grid-template-columns: 0.74fr 1.1fr 1.24fr 0.96fr;
+  grid-template-columns: 0.72fr 1fr;
   height: clamp(9rem, 45vw, 19rem);
 }
 @media (min-width: 640px) {
   .title {
-    font-size: 12.3vw;
-    white-space: nowrap;
-  }
-  .title span {
-    display: inline;
+    font-size: calc((100vw - 4rem) * 0.215);
   }
   .stage {
-    height: 46vw;
+    grid-template-columns: 0.85fr 1.2fr 1.25fr;
+    height: 28vw;
   }
 }
 @media (min-width: 1024px) {
   .title {
-    font-size: min(12.3vw, 20svh, 13rem);
+    font-size: min(10.3vw, 17.5svh, 9.3rem);
   }
   .stage {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
     height: auto;
     flex: 1 1 auto;
-    min-height: 15rem;
+    min-height: 12rem;
     max-height: 40rem;
   }
 }
@@ -168,7 +162,7 @@
 }
 .floor > span {
   position: absolute;
-  inset: -14% -7% var(--sink, 0%);
+  inset: -14% 0 -4%; /* tucked under the floor so a hop never shows the photo's cut edge */
   animation: pop-up 0.9s cubic-bezier(0.2, 1.15, 0.35, 1) both;
   animation-delay: var(--delay);
 }
@@ -188,8 +182,14 @@
   height: 100%;
   object-fit: contain;
   object-position: 50% 100%;
-  animation: hop 10s cubic-bezier(0.3, 0, 0.3, 1) infinite;
+  animation: hop 7.5s cubic-bezier(0.3, 0, 0.3, 1) infinite;
   animation-delay: calc(2.5s + var(--turn) * 2.5s);
+}
+.flushLeft .floor > span {
+  left: 0;
+}
+.flushLeft img {
+  object-position: 0 100%;
 }
 @media (hover: hover) {
   .kid:hover .floor > span > span {
@@ -201,19 +201,20 @@
   animation: cheer 0.55s cubic-bezier(0.3, 0, 0.3, 1) 3;
   animation-delay: calc(var(--turn) * 0.09s);
 }
+/* Starts half way up, so the kids are on screen from the first paint. */
 @keyframes pop-up {
   from {
-    transform: translateY(115%);
+    transform: translateY(45%);
   }
 }
-/* One kid at a time does a small hop, then waits for the other three. */
+/* One kid at a time does a small hop, then waits for the others. */
 @keyframes hop {
   0%,
-  9%,
+  12%,
   100% {
     transform: none;
   }
-  4% {
+  5.5% {
     transform: translateY(-3.5%);
   }
 }

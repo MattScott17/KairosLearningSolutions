@@ -13,6 +13,8 @@ export const site = {
   phoneHref: "tel:+18315002520",
   email: "jackie@kairoslearningsolutions.com",
   emailHref: "mailto:jackie@kairoslearningsolutions.com",
+  // Shown in the footer on every page. Forms and the contact page still use `email` above.
+  footerEmail: "operations@kairoslearningsolutions.com",
   address: {
     street: "836 South Main Street",
     city: "Salinas",

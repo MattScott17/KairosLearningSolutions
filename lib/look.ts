@@ -1,7 +1,8 @@
-// Content and logic for the "Look what I made" homepage preview at /new-home.
+// Content and logic for the new homepage preview at /new-home.
 
 import { apex, getProgramList } from "@/lib/content";
 import type { LandingInput } from "@/lib/landing-schema";
+import { photos, type Photo } from "@/lib/photos";
 
 export const grades = [
   "TK",
@@ -28,6 +29,37 @@ export const needs = [
   "A weekly class",
   "Not sure yet",
 ] as const;
+
+/** The three reasons families come. `need` is the form answer each one picks. */
+export const whoWeHelp: {
+  title: string;
+  body: string;
+  need: (typeof needs)[number];
+  action: string;
+  photo: Photo;
+}[] = [
+  {
+    title: "Catching up",
+    body: "When school feels hard, we find what got missed and work on it one-on-one until it makes sense. Reading, writing, math or any other subject.",
+    need: "Help catching up",
+    action: "Help my child catch up",
+    photo: { ...photos.worksheets, position: "50% 75%" },
+  },
+  {
+    title: "Getting ahead",
+    body: "If class moves too slowly, your child doesn't have to wait. Our tutoring goes up to AP science, and APEX students move ahead when they're ready.",
+    need: "A bigger challenge",
+    action: "Give my child a challenge",
+    photo: { ...photos.whiteboard, position: "40% 45%" },
+  },
+  {
+    title: "A different kind of school",
+    body: "When regular school isn't working, a smaller room and a different pace can help. We support homeschool families, and we run our own full-time school for grades 3 to 9.",
+    need: "Full-time school",
+    action: "Ask about full-time school",
+    photo: { ...photos.homework, position: "50% 60%" },
+  },
+];
 
 export type PaperColor = "sun" | "pink" | "sky" | "orange";
 type ProgramKey = "tutoring" | "homeschool" | "early" | "apex" | "classes";

@@ -70,7 +70,7 @@ npm run typecheck && npm run lint && npm run build && npm run test:e2e
 - `/landingpages` is the one team hub: every ad landing page, every homepage option (`/` and
   `/classic`) and the banner editor. `/concepts` redirects there; the retired drafts `/concepts/a`, `b` and `d`
   redirect to `/`.
-- `/new-home` is the "Look what I made" homepage preview: noindex, not in the sitemap, linked only
+- `/new-home` is the new homepage preview (first called "Look what I made"): noindex, not in the sitemap, linked only
   from `/landingpages`. It has its own header, font (Gabarito, `font-poster`) and bright `paper`
   colors, which are for this page only. Copy and the program matcher are in `lib/look.ts`, UI in
   `components/look/`. Its form posts to `/api/lp-callback`. Don't name Jackie in this page's copy.

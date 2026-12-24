@@ -71,7 +71,7 @@ export const landingPageGroups: LandingPageGroup[] = [
       },
       {
         href: "/new-home",
-        label: "Look what I made (preview)",
+        label: "New homepage (preview)",
         description: "The new homepage design. Kids holding what they made, with the interest form on the first screen. Hidden from search and not linked from the public site.",
         tags: ["Homepage preview", "Own nav", "Mobile-first"],
       },

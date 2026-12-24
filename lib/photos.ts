@@ -34,6 +34,7 @@ export const photos = {
   teacherGirl: lib("img-9251.jpg", "A teacher helping a young student write at a desk"),
   smallTable: lib("img-0304.jpg", "A teacher with a small group of young students at a low table"),
   movement: lib("img-0215.jpg", "Students taking a movement break at the walking desk"),
+  whiteboard: lib("pxl-20251001-204425880-b.jpg", "A student presenting at the whiteboard while two classmates work"),
   candles: lib("img-5443.jpg", "A student holding the candles he dipped himself"),
 };
 
@@ -45,10 +46,10 @@ const cutout = (file: string, alt: string, width: number, height: number) => ({
 
 /** People cut out of their photo background, for the bright blocks on /new-home. */
 export const cutouts = {
-  blockTower: cutout("block-tower", "A student holding his drawing behind the block tower he built", 362, 1300),
-  rollerCoaster: cutout("roller-coaster", "A student holding up the paper roller coaster she built", 685, 1071),
-  robot: cutout("robot", "A student smiling behind the wooden robot he built", 815, 1000),
-  candles: cutout("candles", "A young student holding the candles he dipped himself", 535, 1000),
+  laptop: cutout("laptop", "A student smiling and holding up a laptop that says Outstanding", 875, 1000),
+  workbook: cutout("workbook", "A teacher sitting beside a young student who is writing numbers in a workbook", 1140, 790),
+  storyTime: cutout("story-time", "A teacher reading a picture book to two young students", 1170, 800),
+  smilingGirl: cutout("smiling-girl", "A young student smiling at the table", 482, 653),
 };
 
 /** Jackie and Venessa, the Monterey location's owners. */
