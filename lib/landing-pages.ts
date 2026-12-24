@@ -55,7 +55,7 @@ export const landingPageGroups: LandingPageGroup[] = [
   },
   {
     program: "Homepage options",
-    intro: "The live homepage and the original one, kept as a backup.",
+    intro: "The live homepage, the original one kept as a backup, and the new design we're trying out.",
     pages: [
       {
         href: "/",
@@ -68,6 +68,12 @@ export const landingPageGroups: LandingPageGroup[] = [
         label: "Original homepage",
         description: "The first homepage, kept as an alternate. Same content, laid out with the full program list and APEX up front.",
         tags: ["Homepage alternate", "Site nav"],
+      },
+      {
+        href: "/new-home",
+        label: "Look what I made (preview)",
+        description: "The new homepage design. Kids holding what they made, with the interest form on the first screen. Hidden from search and not linked from the public site.",
+        tags: ["Homepage preview", "Own nav", "Mobile-first"],
       },
     ],
   },

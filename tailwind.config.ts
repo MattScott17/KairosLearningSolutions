@@ -31,10 +31,18 @@ const config: Config = {
           500: "#e0a23c",
           600: "#c4842a",
         },
+        // Bright paper colors for the "Look what I made" homepage (/new-home) only.
+        paper: {
+          sun: "#ffc73a",
+          pink: "#f7a8c4",
+          sky: "#7cc8ec",
+          orange: "#f26a2e",
+        },
       },
       fontFamily: {
         sans: ["var(--font-body)", "ui-sans-serif", "system-ui", "sans-serif"],
         display: ["var(--font-display)", "ui-serif", "Georgia", "serif"],
+        poster: ["var(--font-poster)", "var(--font-body)", "sans-serif"], // /new-home only
       },
       boxShadow: {
         soft: "0 10px 40px -12px rgba(61, 83, 16, 0.18)",
