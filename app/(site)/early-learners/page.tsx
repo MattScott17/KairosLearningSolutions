@@ -14,7 +14,7 @@ import { pagePhotos, photos } from "@/lib/photos";
 import { site } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
-  title: "TK to 2nd Grade Half-Day Program",
+  title: "TK to 2nd Grade Program in Salinas",
   description:
     "A half-day program for TK through 2nd grade in Salinas, CA. Children are grouped by skill instead of grade. Tuesday to Thursday, 9 AM to noon, $600 a month.",
   path: "/early-learners",

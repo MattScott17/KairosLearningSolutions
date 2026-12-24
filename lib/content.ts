@@ -771,6 +771,10 @@ export const faqs: Record<"apex" | "earlyLearners" | "tutoring" | "homeschool", 
       answer: "No. AI checks what each student already knows. The lessons are already written, and any gaps get retaught. Adults are in the room with the students.",
     },
     {
+      question: "Is APEX in Salinas or Monterey?",
+      answer: `APEX is at our Salinas center at ${site.address.full}. Our Monterey center opens in early 2027 and starts with tutoring.`,
+    },
+    {
       question: "How do we get started?",
       answer: `Call us at ${site.phone} or fill out the interest form at kairoslearningsolutions.com/contact, and we will set up a free tour. We're at ${site.address.full}.`,
     },
@@ -791,6 +795,23 @@ export const faqs: Record<"apex" | "earlyLearners" | "tutoring" | "homeschool", 
       answer: `At our center at ${site.address.full}, or online.`,
     },
     {
+      question: "What subjects and grades do you tutor?",
+      answer:
+        "All ages, from early reading to AP science. Subjects include early literacy, math, writing, world languages, test prep and AP coursework.",
+    },
+    {
+      question: "Who are the tutors?",
+      answer:
+        "Our tutors include retired classroom teachers, a certified bilingual teacher who teaches Spanish, and math and science tutors who studied at Cal Poly, UC San Diego and CSU Monterey Bay.",
+      link: { label: "Meet our teachers and tutors", href: "/about" },
+    },
+    {
+      question: "Do you tutor students who live outside Salinas?",
+      answer:
+        "Yes. Families drive in from around Monterey County, including Marina, Seaside, Castroville, Prunedale and Gonzales, and we also tutor online. We're opening a second center in Monterey in early 2027.",
+      link: { label: "Tutoring in Monterey", href: "/monterey" },
+    },
+    {
       question: "How do I get started?",
       answer: `Call ${site.phone} or fill out the interest form. We'll match your student with a tutor by subject, learning style and personality.`,
     },
@@ -800,6 +821,16 @@ export const faqs: Record<"apex" | "earlyLearners" | "tutoring" | "homeschool", 
       question: "How does Homeschool Support work?",
       answer:
         "There are four levels. Level A is a place to work alongside other students with occasional help. Level B adds assessment, planning and teaching from our teachers. Level C adds private tutoring. Level D is a custom program built from every Kairos service.",
+    },
+    {
+      question: "Where is it, and how many hours can we sign up for?",
+      answer: `At our center at ${site.address.full}. Packages run from ${homeschoolPricing.hoursPerMonth[0]} to ${homeschoolPricing.hoursPerMonth.at(-1)} hours a month.`,
+    },
+    {
+      question: "Can my homeschooler take just one class?",
+      answer:
+        "Yes. We run small weekly enrichment classes for grades K to 7 in writing, speaking, art and reading. The classes page shows what's open.",
+      link: { label: "See our classes", href: "/fall-classes" },
     },
     {
       question: "Is there a contract?",

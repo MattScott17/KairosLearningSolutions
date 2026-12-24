@@ -13,7 +13,7 @@ import { Phone } from "lucide-react";
 import { pagePhotos, photos } from "@/lib/photos";
 
 export const metadata: Metadata = pageMetadata({
-  title: "About Our Teachers",
+  title: "About Our Teachers in Salinas",
   description:
     "Meet the teachers behind Kairos Learning Solutions in Salinas, CA, and read Google reviews from Kairos families quoted in full.",
   path: "/about",

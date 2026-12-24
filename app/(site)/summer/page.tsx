@@ -14,7 +14,7 @@ import { site } from "@/lib/site";
 // (see this file's history) in place of the "coming soon" section below.
 
 export const metadata: Metadata = pageMetadata({
-  title: "Summer Programs",
+  title: "Summer Programs in Salinas",
   description:
     "Summer 2027 at Kairos in Salinas, CA: a Back-to-School Boot Camp runs July 19 to 23 and July 26 to 30. Call or fill out the interest form for details.",
   path: "/summer",

@@ -6,7 +6,7 @@ export const site = {
   // Old slogan. No longer shown anywhere on the site; kept in case the owner wants it back.
   tagline: "Raising Future World Changers",
   description:
-    "Tutoring, homeschool support, classes, district partnerships and APEX, a full-time program for grades 3 to 9, at 836 South Main Street in Salinas, CA. Open since 2020.",
+    "Tutoring, homeschool support, classes and APEX, a full-time program for grades 3 to 9, at 836 South Main Street in Salinas, CA. Monterey opens in early 2027.",
   url: "https://www.kairoslearningsolutions.com",
   foundedYear: 2020,
   phone: "(831) 500-2520",
@@ -22,8 +22,10 @@ export const site = {
     mapUrl:
       "https://www.google.com/maps/search/?api=1&query=836+South+Main+Street+Salinas+CA+93901",
   },
-  // Used for schema.org markup only. Double-check against the pin on Google Maps.
-  geo: { latitude: 36.6694, longitude: -121.6553 },
+  // Used for schema.org markup only. Matches the pin on the Google Maps listing (checked Dec 2026).
+  geo: { latitude: 36.6647, longitude: -121.6575 },
+  /** The Salinas center's own Google Maps listing, with its reviews. schema.org markup only. */
+  googleProfileUrl: "https://www.google.com/maps?cid=8649713707358858901",
   // Towns families drive in from. Used for schema.org areaServed only.
   areasServed: ["Salinas", "Monterey", "Seaside", "Marina", "Castroville", "Prunedale", "Gonzales"],
   // Same hours as below, in the shape schema.org wants. Keep the two in step.
