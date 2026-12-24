@@ -5,7 +5,7 @@ import type { LandingInput } from "@/lib/landing-schema";
 
 export const grades = [
   "TK",
-  "kindergarten",
+  "Kindergarten",
   "1st grade",
   "2nd grade",
   "3rd grade",
@@ -21,12 +21,12 @@ export const grades = [
 ] as const;
 
 export const needs = [
-  "help catching up",
-  "a bigger challenge",
-  "a homeschool partner",
-  "a different kind of school",
-  "a weekly class",
-  "help, not sure what kind",
+  "Help catching up",
+  "A bigger challenge",
+  "Homeschool help",
+  "Full-time school",
+  "A weekly class",
+  "Not sure yet",
 ] as const;
 
 export type PaperColor = "sun" | "pink" | "sky" | "orange";
@@ -73,19 +73,19 @@ export type Match = { program: LookProgram | null; note?: string };
 export function matchProgram(grade: string, need: string): Match | null {
   const g = grades.indexOf(grade as (typeof grades)[number]); // TK = 0, K = 1, 1st = 2 ...
   switch (need) {
-    case "help catching up":
-    case "a bigger challenge":
+    case "Help catching up":
+    case "A bigger challenge":
       return { program: byKey("tutoring") };
-    case "a homeschool partner":
+    case "Homeschool help":
       return { program: byKey("homeschool") };
-    case "a different kind of school":
+    case "Full-time school":
       if (g >= 0 && g <= 3) return { program: byKey("early") };
       if (g > 10) return { program: byKey("homeschool"), note: "APEX, our full-time school, stops at 9th grade." };
       return { program: byKey("apex") };
-    case "a weekly class":
+    case "A weekly class":
       if (g === 0 || g > 8) return { program: byKey("tutoring"), note: "Our weekly classes are for grades K to 7." };
       return { program: byKey("classes") };
-    case "help, not sure what kind":
+    case "Not sure yet":
       return { program: null };
     default:
       return null;

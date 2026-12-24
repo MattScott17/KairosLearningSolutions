@@ -73,7 +73,7 @@ npm run typecheck && npm run lint && npm run build && npm run test:e2e
 - `/new-home` is the "Look what I made" homepage preview: noindex, not in the sitemap, linked only
   from `/landingpages`. It has its own header, font (Gabarito, `font-poster`) and bright `paper`
   colors, which are for this page only. Copy and the program matcher are in `lib/look.ts`, UI in
-  `components/look/`. Its form posts to `/api/lp-callback`.
+  `components/look/`. Its form posts to `/api/lp-callback`. Don't name Jackie in this page's copy.
 - The announcement banner (homepage and `/classic`) is edited from `/landingpages` with a 4-digit
   PIN. Settings live in the `kairos-site` Vercel Global Config store (`lib/banner.ts`, save action
   in `app/(site)/landingpages/banner-actions.ts`). Needs `GLOBAL_CONFIG`, `BANNER_PIN`,

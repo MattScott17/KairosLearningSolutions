@@ -13,23 +13,29 @@ test("/new-home is hidden from search and from the public site", async ({ page, 
   }
 });
 
+test("Jackie is not named in the page copy", async ({ page }) => {
+  await page.goto("/new-home");
+  await expect(page.locator("main")).not.toContainText("Jackie");
+  await expect(page.locator('main img[alt*="Jackie"]')).toHaveCount(0);
+});
+
 test("the interest form is on the first screen", async ({ page }) => {
   await page.goto("/new-home");
   await expect(page.locator("h1")).toHaveText("Look what I made.");
   await expect(page.getByRole("form", { name: "Interest form" })).toHaveCount(2);
-  await expect(page.locator("#interest").getByLabel("Your phone number")).toBeInViewport();
+  await expect(page.locator("#interest").getByLabel("Phone number")).toBeInViewport();
   await expect(page.getByRole("link", { name: new RegExp(site.phone.slice(-8)) }).first()).toBeVisible();
 });
 
 test("picking a grade and a need shows the program that fits", async ({ page }) => {
   await page.goto("/new-home");
   const form = page.locator("#interest");
-  await form.getByLabel("Your child's grade").selectOption("4th grade");
-  await form.getByLabel("What your child needs").selectOption("a different kind of school");
+  await form.getByLabel("Child's grade").selectOption("4th grade");
+  await form.getByLabel("What they need").selectOption("Full-time school");
   await expect(form.getByText(/Sounds like APEX/)).toBeVisible();
   await expect(page.locator('#programs [data-match="true"]')).toHaveAttribute("href", "/apex");
   // The form at the bottom carries the same answers.
-  await expect(page.locator("#interest-end").getByLabel("Your child's grade")).toHaveValue("4th grade");
+  await expect(page.locator("#interest-end").getByLabel("Child's grade")).toHaveValue("4th grade");
 });
 
 test("the form asks for a name and phone, then sends every answer", async ({ page }) => {
@@ -40,24 +46,24 @@ test("the form asks for a name and phone, then sends every answer", async ({ pag
   });
   await page.goto("/new-home");
   const form = page.locator("#interest");
-  await form.getByRole("button", { name: "Have Jackie call me" }).click();
+  await form.getByRole("button", { name: "Call me back" }).click();
   await expect(form.getByRole("alert")).toContainText("enter your name");
   await expect(form.getByLabel("Your name")).toBeFocused();
   expect(sent).toBeUndefined();
 
-  await form.getByLabel("Your child's grade").selectOption("2nd grade");
-  await form.getByLabel("What your child needs").selectOption("a homeschool partner");
+  await form.getByLabel("Child's grade").selectOption("2nd grade");
+  await form.getByLabel("What they need").selectOption("Homeschool help");
   await form.getByLabel("Your name").fill("Test Parent");
-  await form.getByLabel("Your phone number").fill("831 555 0100");
+  await form.getByLabel("Phone number").fill("831 555 0100");
   await expect(form.getByRole("alert")).toHaveCount(0);
-  await form.getByRole("button", { name: "Have Jackie call me" }).click();
+  await form.getByRole("button", { name: "Call me back" }).click();
 
   await expect(page.locator("#interest")).toContainText("Got it, Test");
   expect(sent).toMatchObject({
     name: "Test Parent",
     phone: "831 555 0100",
     grade: "2nd grade",
-    need: "a homeschool partner",
+    need: "Homeschool help",
     program: "Homeschool Support",
     page: "/new-home",
   });
@@ -70,8 +76,8 @@ test("a failed send tells the parent to call", async ({ page }) => {
   await page.goto("/new-home");
   const form = page.locator("#interest");
   await form.getByLabel("Your name").fill("Test Parent");
-  await form.getByLabel("Your phone number").fill("831 555 0100");
-  await form.getByRole("button", { name: "Have Jackie call me" }).click();
+  await form.getByLabel("Phone number").fill("831 555 0100");
+  await form.getByRole("button", { name: "Call me back" }).click();
   await expect(form.getByRole("alert")).toContainText("Please call us directly");
 });
 
@@ -83,7 +89,7 @@ test("phones get a call and form bar once the form is off screen", async ({ page
   await page.locator("#programs li").nth(3).scrollIntoViewIfNeeded();
   await expect(bar).toBeVisible();
   await bar.getByRole("link", { name: "Interest form" }).click();
-  await expect(page.locator("#interest").getByLabel("Your child's grade")).toBeFocused();
+  await expect(page.locator("#interest").getByLabel("Child's grade")).toBeFocused();
   await expect(bar).toBeHidden();
 });
 
@@ -98,8 +104,8 @@ test("the phone menu opens and closes with Escape", async ({ page, isMobile }) =
 
 test("never scrolls sideways", async ({ page }) => {
   await page.goto("/new-home");
-  // The longest answer makes the widest blank.
-  await page.locator("#interest").getByLabel("What your child needs").selectOption("a different kind of school");
+  // The longest answer is the widest.
+  await page.locator("#interest").getByLabel("What they need").selectOption("Full-time school");
   for (const width of [320, 360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     const overflow = await page.evaluate(
@@ -112,14 +118,14 @@ test("never scrolls sideways", async ({ page }) => {
 test("the matcher respects each program's grades", () => {
   const name = (grade: string, need: string) => matchProgram(grade, need)?.program?.name;
   const [tutoring, homeschool, early, apex, classes] = lookPrograms.map((p) => p.name);
-  expect(name("2nd grade", "a different kind of school")).toBe(early);
-  expect(name("3rd grade", "a different kind of school")).toBe(apex);
-  expect(name("9th grade", "a different kind of school")).toBe(apex);
-  expect(name("10th grade", "a different kind of school")).toBe(homeschool);
-  expect(name("7th grade", "a weekly class")).toBe(classes);
-  expect(name("8th grade", "a weekly class")).toBe(tutoring);
-  expect(name("TK", "a weekly class")).toBe(tutoring);
-  expect(name("", "help catching up")).toBe(tutoring);
-  expect(matchProgram("4th grade", "help, not sure what kind")?.program).toBeNull();
+  expect(name("2nd grade", "Full-time school")).toBe(early);
+  expect(name("3rd grade", "Full-time school")).toBe(apex);
+  expect(name("9th grade", "Full-time school")).toBe(apex);
+  expect(name("10th grade", "Full-time school")).toBe(homeschool);
+  expect(name("7th grade", "A weekly class")).toBe(classes);
+  expect(name("8th grade", "A weekly class")).toBe(tutoring);
+  expect(name("TK", "A weekly class")).toBe(tutoring);
+  expect(name("", "Help catching up")).toBe(tutoring);
+  expect(matchProgram("4th grade", "Not sure yet")?.program).toBeNull();
   expect(matchProgram("4th grade", "")).toBeNull();
 });
