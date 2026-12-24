@@ -95,6 +95,118 @@ if (!EMULATOR) {
     await expectCode(call('createClass', { class: classInput({ subject: 'Underwater Basket Weaving' }) }), 'invalid-argument');
   });
 
+  const websiteWeek = (overrides = {}) => ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({
+    day,
+    status: ['mon', 'tue', 'wed', 'thu'].includes(day) ? 'open' : 'closed',
+    opens: '09:00',
+    closes: '18:00',
+    ...(overrides[day] || {})
+  }));
+
+  test('updateWebsiteContent: only an owner saves hours, to settings/website, without touching app settings', async () => {
+    await seed();
+    const appBefore = (await db.collection('settings').doc('appSettings').get()).data();
+
+    await expectCode(call('updateWebsiteContent', { content: { hours: websiteWeek() } }, { owner: false }), 'invalid-argument');
+    await expectCode(call('updateWebsiteContent', { adminPin: '0000', content: { hours: websiteWeek() } }, { owner: false }), 'permission-denied');
+    await db.collection('pins').doc('1111').set({ userId: 'tutor1' });
+    await expectCode(call('updateWebsiteContent', { adminPin: '1111', content: { hours: websiteWeek() } }, { owner: false }), 'permission-denied');
+    assert.equal((await db.collection('settings').doc('website').get()).exists, false);
+
+    await call('updateWebsiteContent', { content: { hours: websiteWeek({ fri: { status: 'appointment' } }) } });
+    const saved = (await db.collection('settings').doc('website').get()).data();
+    assert.equal(saved.hours.length, 7);
+    assert.deepEqual(saved.hours[0], { day: 'mon', status: 'open', opens: '09:00', closes: '18:00' });
+    assert.deepEqual(saved.hours[4], { day: 'fri', status: 'appointment', opens: null, closes: null });
+    assert.equal(saved.updatedBy, 'owner1');
+    assert.ok(saved.updatedAt);
+    assert.deepEqual((await db.collection('settings').doc('appSettings').get()).data(), appBefore);
+  });
+
+  test('updateWebsiteContent refuses bad hours with a message per day and unknown sections', async () => {
+    await seed();
+    try {
+      await call('updateWebsiteContent', { content: { hours: websiteWeek({ tue: { opens: '18:00', closes: '09:00' } }) } });
+      assert.fail('should have thrown');
+    } catch (error) {
+      assert.equal(error.code, 'invalid-argument');
+      assert.match(error.details.fields.tue, /close after/);
+    }
+    await expectCode(call('updateWebsiteContent', { content: { ownerEmail: 'attacker@example.com' } }), 'invalid-argument');
+    await expectCode(call('updateWebsiteContent', { content: {} }), 'invalid-argument');
+    assert.equal((await db.collection('settings').doc('website').get()).exists, false);
+  });
+
+  test('updateWebsiteContent saves the school calendar without touching saved hours', async () => {
+    await seed();
+    await call('updateWebsiteContent', { content: { hours: websiteWeek() } });
+    await call('updateWebsiteContent', {
+      content: {
+        calendar: {
+          label: '2027 to 2028',
+          firstMonth: '2027-08',
+          events: [
+            { start: '2027-12-20', end: '2028-01-03', label: 'Winter break', kind: 'break' },
+            { start: '2027-08-04', end: null, label: 'First day', kind: 'first' }
+          ]
+        }
+      }
+    });
+    const saved = (await db.collection('settings').doc('website').get()).data();
+    assert.equal(saved.hours.length, 7);
+    assert.equal(saved.calendar.label, '2027 to 2028');
+    assert.deepEqual(saved.calendar.events.map((e) => e.label), ['First day', 'Winter break']);
+
+    try {
+      await call('updateWebsiteContent', { content: { calendar: { label: 'x', firstMonth: '2027-08', events: [{ start: '2027-02-30', label: 'Oops', kind: 'holiday' }] } } });
+      assert.fail('should have thrown');
+    } catch (error) {
+      assert.equal(error.code, 'invalid-argument');
+      assert.ok(error.details.fields['events.0']);
+    }
+    assert.equal((await db.collection('settings').doc('website').get()).data().calendar.label, '2027 to 2028');
+  });
+
+  test('updateWebsiteContent saves prices as cents and keeps the other sections', async () => {
+    await seed();
+    await call('updateWebsiteContent', { content: { hours: websiteWeek() } });
+    const priceInput = {
+      tutoringHourlyLow: '70', tutoringHourlyHigh: '120', tutoringWeeklyMonthly: '360',
+      apexMonthly: '1,800', apexAnnual: '18000', apexAcademics: '1450', apexWorkshops: '650',
+      earlyLearnersCore: '600', earlyLearnersMonday: '250',
+      registrationNew: '150', registrationReturning: '75', registrationEnrichment: '75',
+      homeschool: { A: [1, 2, 3, 4, 5, 6], B: [1, 2, 3, 4, 5, 6], C: [1, 2, 3, 4, 5, 6], D: [1, 2, 3, 4, 5, 6] }
+    };
+    await call('updateWebsiteContent', { content: { prices: priceInput } });
+    const saved = (await db.collection('settings').doc('website').get()).data();
+    assert.equal(saved.prices.apexMonthly, 180000);
+    assert.equal(saved.prices.homeschool.C[2], 300);
+    assert.equal(saved.hours.length, 7);
+    await expectCode(call('updateWebsiteContent', { content: { prices: { ...priceInput, apexMonthly: '' } } }), 'invalid-argument');
+    assert.equal((await db.collection('settings').doc('website').get()).data().prices.apexMonthly, 180000);
+  });
+
+  test('updateWebsiteContent saves summer programs and can clear them', async () => {
+    await seed();
+    const camp = {
+      title: 'Back-to-School Boot Camp', dates: 'July 19 to 23', description: 'Reading and math.',
+      times: [{ label: 'Morning', value: '9:30 AM to noon' }], prices: [{ label: 'One week', value: '$185' }], note: ''
+    };
+    await call('updateWebsiteContent', { content: { summer: { year: 2027, intro: '', programs: [camp, { ...camp, title: 'Music Camp' }] } } });
+    let saved = (await db.collection('settings').doc('website').get()).data();
+    assert.deepEqual(saved.summer.programs.map((p) => p.title), ['Back-to-School Boot Camp', 'Music Camp']);
+    await call('updateWebsiteContent', { content: { summer: { year: 2027, intro: '', programs: [] } } });
+    saved = (await db.collection('settings').doc('website').get()).data();
+    assert.deepEqual(saved.summer.programs, []);
+    try {
+      await call('updateWebsiteContent', { content: { summer: { year: 2027, intro: '', programs: [{ ...camp, dates: '' }] } } });
+      assert.fail('expected invalid-argument');
+    } catch (error) {
+      assert.equal(error.code, 'invalid-argument');
+      assert.ok(error.details.fields['programs.0']);
+    }
+  });
+
   test('previewClassBilling is read-only and describes the first invoice', async () => {
     await seed();
     const before = (await db.collection('classes').get()).size;

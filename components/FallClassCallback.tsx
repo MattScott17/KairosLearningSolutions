@@ -38,7 +38,7 @@ export function FallClassCallback({
         <CheckCircle2 className="h-10 w-10 text-forest-600" />
         <h2 className="mt-3 text-2xl font-semibold">Thanks, we got your interest form</h2>
         <p className="prose-kairos mt-2">
-          We will reach out during our hours, Monday to Thursday. Can&apos;t wait? Call{" "}
+          We will reach out during our hours. Can&apos;t wait? Call{" "}
           <a href={site.phoneHref} className="link-underline">
             {site.phone}
           </a>

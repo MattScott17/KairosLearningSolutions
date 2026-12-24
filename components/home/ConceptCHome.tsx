@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { getWeek, openSummary } from "@/lib/hours";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Phone } from "lucide-react";
@@ -111,17 +112,18 @@ const headlineTail = markAt >= 0 ? conceptC.heroHeadline.slice(markAt + headline
 
 const jackie = leadership[0];
 const [featuredReview] = getTestimonials(["melissa-d"]);
-const weekdayHours = site.hours[0].time.replace(" – ", " to ").replace(/:00 AM/, " AM");
 
 // `short` is the phone version; facts without one are desktop only.
-const quickFacts: { full: string; short?: string; wide?: boolean }[] = [
+// `hours` comes from the kiosk, e.g. "Mon to Thu, 9 AM to 6 PM" (lib/hours.ts).
+const quickFactsFor = (hours: string | null): { full: string; short?: string; wide?: boolean }[] => [
   { full: "TK to 9th grade", short: "TK to 9th grade" },
   { full: `${site.address.street}, ${site.address.city}`, short: site.address.city },
-  { full: `Mon to Thu, ${weekdayHours}`, short: `Mon to Thu, ${weekdayHours}`, wide: true },
+  ...(hours ? [{ full: hours, short: hours, wide: true }] : []),
   { full: `Open since ${site.foundedYear}`, short: `Since ${site.foundedYear}` },
 ];
 
-export function ConceptCHome() {
+export async function ConceptCHome() {
+  const quickFacts = quickFactsFor(openSummary(await getWeek(), { abbreviate: true }));
   return (
     <>
       {/* Hero: the decision framing, split with an arched photo */}

@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 test('every admin tab renders without erroring', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Manage Employee Hours' })).toBeVisible();
 
-  for (const tabName of ['Rates', 'Billing', 'Students', 'Accounts', 'Tutors']) {
+  for (const tabName of ['Rates', 'Billing', 'Students', 'Accounts', 'Tutors', 'Website']) {
     await page.getByRole('button', { name: tabName, exact: true }).click();
     // Each tab's content differs, but none of them should show a raw error
     // boundary or leave the page blank — the tab bar itself staying

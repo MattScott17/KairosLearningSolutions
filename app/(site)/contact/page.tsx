@@ -4,8 +4,9 @@ import { JsonLd } from "@/components/JsonLd";
 import { PageHero } from "@/components/ui/PageHero";
 import { ContactForm } from "@/components/ContactForm";
 import { site } from "@/lib/site";
+import { getWeek, hoursRows, openSummary } from "@/lib/hours";
 import { SchoolCalendar } from "@/components/SchoolCalendar";
-import { schoolYear } from "@/lib/calendar";
+import { getSchoolCalendar } from "@/lib/calendar";
 
 export const metadata: Metadata = pageMetadata({
   title: "Contact and Directions",
@@ -14,7 +15,8 @@ export const metadata: Metadata = pageMetadata({
   path: "/contact",
 });
 
-export default function ContactPage() {
+export default async function ContactPage() {
+  const [week, calendar] = await Promise.all([getWeek(), getSchoolCalendar()]);
   return (
     <>
       <JsonLd data={breadcrumbJsonLd([{ name: "Contact", path: "/contact" }])} />
@@ -32,7 +34,7 @@ export default function ContactPage() {
             </span>
           </a>
         }
-        intro={`Calling is the fastest way to reach me. I'm at ${site.address.street}, Monday to Thursday, 9 AM to 6 PM. You can also fill out the interest form below.`}
+        intro={`Calling is the fastest way to reach me. I'm at ${site.address.street}, ${openSummary(week) ?? "by appointment"}. You can also fill out the interest form below.`}
       />
 
       <section className="py-16 sm:py-24">
@@ -63,7 +65,7 @@ export default function ContactPage() {
             <div className="mt-8 rounded-lg border border-forest-100 bg-sand/50 p-5">
               <h3 className="font-semibold text-forest-800">Hours</h3>
               <dl className="mt-3 space-y-1.5 text-sm">
-                {site.hours.map((h) => (
+                {hoursRows(week).map((h) => (
                   <div key={h.day} className="flex justify-between gap-4">
                     <dt className="text-ink/70">{h.day.replace(" – ", " to ")}</dt>
                     <dd className="font-medium text-ink">{h.time.replace(" – ", " to ")}</dd>
@@ -91,13 +93,13 @@ export default function ContactPage() {
       <section id="school-calendar" className="scroll-mt-24 bg-sand py-16 sm:py-24">
         <div className="container-page">
           <div className="max-w-2xl">
-            <h2 className="text-3xl font-semibold sm:text-4xl">{schoolYear.label} school calendar</h2>
+            <h2 className="text-3xl font-semibold sm:text-4xl">{calendar.label} school calendar</h2>
             <p className="prose-kairos mt-4 text-base sm:text-lg">
               The days we&apos;re closed, our breaks, and the first and last days of school.
             </p>
           </div>
           <div className="mt-8">
-            <SchoolCalendar />
+            <SchoolCalendar calendar={calendar} />
           </div>
         </div>
       </section>

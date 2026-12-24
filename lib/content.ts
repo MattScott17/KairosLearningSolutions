@@ -3,8 +3,9 @@
 
 import type { LucideIcon } from "lucide-react";
 import { site } from "@/lib/site";
+import { defaultPrices, homeschoolHours, usd, type Prices } from "@/lib/prices";
 import type { FaqItem } from "@/lib/seo";
-import { findEvent, formatRange } from "@/lib/calendar";
+import { breaksAnswer, defaultCalendar } from "@/lib/calendar";
 import {
   BookOpen,
   Users,
@@ -29,7 +30,8 @@ export type Service = {
   cta: string;
 };
 
-export const services: Service[] = [
+function buildServices(p: Prices): Service[] {
+  return [
   {
     slug: "private-tutoring",
     title: "Private Tutoring",
@@ -41,12 +43,12 @@ export const services: Service[] = [
     details: [
       "Subjects include early literacy, math, writing, world languages, test prep and AP coursework.",
       "We match each student with a tutor by subject, learning style and personality.",
-      "Jackie sets the hourly rate. For a standing weekly session, the monthly plan is $360 for one session a week.",
+      `Jackie sets the hourly rate. For a standing weekly session, the monthly plan is ${usd(p.tutoringWeeklyMonthly)} for one session a week.`,
     ],
     highlights: [
       { label: "Format", value: "In person or online" },
       { label: "Ages", value: "All ages" },
-      { label: "Pricing", value: "$70 to $120 an hour" },
+      { label: "Pricing", value: tutoringRange(p) },
     ],
     cta: "See private tutoring",
   },
@@ -72,24 +74,31 @@ export const services: Service[] = [
     ],
     cta: "Ask about packages",
   },
-];
+  ];
+}
+
+/** "$70 to $120 an hour" */
+export function tutoringRange(p: Prices) {
+  return `${usd(p.tutoringHourlyLow)} to ${usd(p.tutoringHourlyHigh)} an hour`;
+}
+
+/** Built-in prices. Pages that show prices use priced(await getPrices()).services instead. */
+export const services: Service[] = buildServices(defaultPrices);
 
 // Homeschool Support membership pricing — hours per month x Level A-D.
-export const homeschoolPricing = {
-  hoursPerMonth: [24, 32, 48, 64, 80, 100],
-  levels: {
-    A: [528, 690, 999, 1280, 1599, 1899],
-    B: [816, 1050, 1399, 1728, 1999, 2550],
-    C: [1320, 1760, 2400, 2990, 3680, 4500],
-    D: [1968, 2560, 3800, 4990, 6160, 7600],
-  },
-};
+function buildHomeschoolPricing(p: Prices) {
+  return { hoursPerMonth: homeschoolHours, levels: p.homeschool };
+}
+export const homeschoolPricing = buildHomeschoolPricing(defaultPrices);
 
-export const registrationFees = [
-  { label: "New Homeschool Support / APEX student", value: "$150 / year" },
-  { label: "Returning Homeschool Support / APEX student", value: "$75 / year" },
-  { label: "Tutor / enrichment registration", value: "$75 / semester" },
-];
+function buildRegistrationFees(p: Prices) {
+  return [
+    { label: "New Homeschool Support / APEX student", value: `${usd(p.registrationNew)} / year` },
+    { label: "Returning Homeschool Support / APEX student", value: `${usd(p.registrationReturning)} / year` },
+    { label: "Tutor / enrichment registration", value: `${usd(p.registrationEnrichment)} / semester` },
+  ];
+}
+export const registrationFees = buildRegistrationFees(defaultPrices);
 
 export type EnrichmentNote = {
   title: string;
@@ -124,6 +133,33 @@ export const values = [
   },
 ];
 
+function buildApexPricing(p: Prices) {
+  return {
+    tuition: {
+      monthly: `${usd(p.apexMonthly)} / month`,
+      annual: `${usd(p.apexAnnual)} / year`,
+      term: "10-month program",
+    },
+    tiers: [
+      {
+        name: "APEX (full program)",
+        price: `${usd(p.apexMonthly)} / month`,
+        description: "Academics and workshops.",
+      },
+      {
+        name: "APEX Academics only",
+        price: `${usd(p.apexAcademics)} / month`,
+        description: "The personalized, mastery-based academic block only.",
+      },
+      {
+        name: "APEX Workshops only",
+        price: `${usd(p.apexWorkshops)} / month`,
+        description: "The hands-on project and life-skills workshops only.",
+      },
+    ],
+  };
+}
+
 export const apex = {
   name: "APEX",
   tagline: "Full-time school for grades 3 to 9",
@@ -131,28 +167,8 @@ export const apex = {
   intro:
     "APEX is our full-time program for grades 3 to 9, run in small groups as an alternative to traditional school. Students do personalized, mastery-based academics first, then spend the rest of the day on projects and life skills.",
   gradeRange: "Grades 3 to 9",
-  tuition: {
-    monthly: "$1,800 / month",
-    annual: "$18,000 / year",
-    term: "10-month program",
-  },
-  tiers: [
-    {
-      name: "APEX (full program)",
-      price: "$1,800 / month",
-      description: "Academics and workshops.",
-    },
-    {
-      name: "APEX Academics only",
-      price: "$1,450 / month",
-      description: "The personalized, mastery-based academic block only.",
-    },
-    {
-      name: "APEX Workshops only",
-      price: "$650 / month",
-      description: "The hands-on project and life-skills workshops only.",
-    },
-  ],
+  ...buildApexPricing(defaultPrices),
+
   model:
     "APEX uses the Human Programming model. Students do two hours of focused core academics each day, then spend the rest of the day on workshops and real-world skills.",
   pillars: [
@@ -544,57 +560,12 @@ export const stats: Stat[] = [
   { icon: GraduationCap, value: "30+ yrs", count: 30, suffix: "+ yrs", label: "Lead teacher experience" },
 ];
 
-export type SummerProgram = {
-  slug: string;
-  title: string;
-  dates: string;
-  description: string;
-  schedule: { label: string; value: string }[];
-  pricing: { label: string; value: string }[];
-  note?: string;
-  hostedBy?: string;
-  contactEmail?: string;
-  contactPhone?: string;
-};
-
-export const summerPrograms: SummerProgram[] = [
-  {
-    slug: "back-to-school-boot-camp",
-    title: "Back-to-School Boot Camp",
-    dates: "July 20 to 23 and July 27 to 30, 2026",
-    description:
-      "Reading, math and language arts sessions, with some enrichment activities, so students don't lose ground over the summer and start the school year ready.",
-    schedule: [
-      { label: "Morning session", value: "9:30 AM – 12:00 PM" },
-      { label: "Afternoon session", value: "1:00 – 3:30 PM" },
-    ],
-    pricing: [
-      { label: "1 session (one week, 4 sessions)", value: "$185" },
-      { label: "Full day, one week (8 sessions)", value: "$340" },
-      { label: "1 session, both weeks (8 sessions)", value: "$350" },
-      { label: "Full day, both weeks (16 sessions)", value: "$650" },
-      { label: "Individual sessions", value: "$50 each" },
-    ],
-    note: "Spots are limited. Call or send a message to reserve one.",
-  },
-  {
-    slug: "love-note-music-camp",
-    title: "Love Note Music Camp",
-    dates: "June 22 to 25 and June 29 to July 2, 2026",
-    description:
-      "A music camp with instructor Jenny Cogswell: violin, ukulele, guitar and voice. All skill levels are welcome, and students can borrow an instrument.",
-    schedule: [
-      { label: "Violin, Jun 22–25", value: "9:00 AM – 12:00 PM" },
-      { label: "Ukulele, Jun 22–25", value: "1:00 – 4:00 PM" },
-      { label: "Guitar, Jun 29–Jul 2", value: "9:00 AM – 12:00 PM" },
-      { label: "Voice, Jun 29–Jul 2", value: "1:00 – 4:00 PM" },
-    ],
-    pricing: [{ label: "Earlybird (register by May 31)", value: "$240" }],
-    hostedBy: "Love Note Music Studio",
-    contactEmail: "lovenotemusicstudio@gmail.com",
-    contactPhone: "(831) 288-8221",
-  },
-];
+function buildEarlyLearnersPricing(p: Prices) {
+  return [
+    { label: "Core program", value: `${usd(p.earlyLearnersCore)} / month` },
+    { label: "Monday enrichment (optional)", value: `${usd(p.earlyLearnersMonday)} / month` },
+  ];
+}
 
 export const earlyLearners = {
   name: "Early Learners",
@@ -627,10 +598,8 @@ export const earlyLearners = {
     { label: "Core program", value: "Tuesday to Thursday, 9:00 AM to 12:00 PM" },
     { label: "Monday enrichment (optional)", value: "An extra day, priced separately" },
   ],
-  pricing: [
-    { label: "Core program", value: "$600 / month" },
-    { label: "Monday enrichment (optional)", value: "$250 / month" },
-  ],
+  pricing: buildEarlyLearnersPricing(defaultPrices),
+
 };
 
 // One line per program, for the at-a-glance price list on the homepage and /services.
@@ -647,15 +616,16 @@ export type ProgramRow = {
 };
 
 
-export function getProgramList(): ProgramRow[] {
-  const [tutoring, homeschool] = services;
+export function getProgramList(p: Prices = defaultPrices): ProgramRow[] {
+  const [tutoring, homeschool] = buildServices(p);
+  const homeschoolPricing = buildHomeschoolPricing(p);
   return [
     {
       name: tutoring.title,
       href: `/services/${tutoring.slug}`,
       who: "Any age, any subject",
       when: "Weekly or as needed, in person or online",
-      price: "$70 to $120 an hour",
+      price: tutoringRange(p),
       blurb: "One-on-one, from early reading to AP science. In person or online.",
       facts: ["Any age, any subject", "Weekly or as needed"],
     },
@@ -664,7 +634,7 @@ export function getProgramList(): ProgramRow[] {
       href: `/services/${homeschool.slug}`,
       who: "Homeschool families",
       when: `Month to month, ${homeschoolPricing.hoursPerMonth[0]} to ${homeschoolPricing.hoursPerMonth[homeschoolPricing.hoursPerMonth.length - 1]} hours`,
-      price: `From $${homeschoolPricing.levels.A[0]} a month`,
+      price: `From ${usd(Math.min(...homeschoolPricing.levels.A))} a month`,
       blurb: "A place to work with help when you need it, up to a custom program. Month to month.",
       facts: ["For homeschool families", "Month to month"],
     },
@@ -673,7 +643,7 @@ export function getProgramList(): ProgramRow[] {
       href: "/early-learners",
       who: "TK to 2nd grade",
       when: "Tuesday to Thursday, 9 AM to noon",
-      price: earlyLearners.pricing[0].value.replace(" / ", " a "),
+      price: buildEarlyLearnersPricing(p)[0].value.replace(" / ", " a "),
       blurb: "Half-day for TK to 2nd grade, Tuesday to Thursday, 9 AM to noon.",
       facts: ["TK to 2nd grade", "Tue to Thu, 9 AM to noon"],
     },
@@ -748,8 +718,17 @@ export const pathways: Pathway[] = [
 
 // Questions families ask before calling. Shown on each page and sent to search engines as
 // FAQPage markup, so every answer must stay true to the data above.
-const newFee = registrationFees[0].value.replace(" / ", " a ");
-const returningFee = registrationFees[1].value.replace(" / ", " a ");
+/** The APEX FAQ whose answer comes from the prices. */
+export const COST_QUESTION = "How much does APEX cost?";
+
+function apexCostAnswer(p: Prices) {
+  const { tuition, tiers } = buildApexPricing(p);
+  const [newFee, returningFee] = buildRegistrationFees(p).map((f) => f.value.replace(" / ", " a "));
+  return `The full program is ${tuition.monthly} (${tuition.annual}) over a ${tuition.term}. Academics only is ${tiers[1].price}, and workshops only is ${tiers[2].price}. There is also a registration fee of ${newFee} for a new student or ${returningFee} for a returning one.`;
+}
+
+/** The APEX FAQ whose answer comes from the school calendar. */
+export const BREAKS_QUESTION = "When does the school year start, and when are the breaks?";
 
 export const faqs: Record<"apex" | "earlyLearners" | "tutoring" | "homeschool", FaqItem[]> = {
   apex: [
@@ -758,12 +737,14 @@ export const faqs: Record<"apex" | "earlyLearners" | "tutoring" | "homeschool", 
       answer: "Academics run from 9:20 to 10:20 and 11:05 to 12:05, with a launch activity, a physical challenge, a life skills discussion, journaling, lunch and silent reading around them. Workshops start at 12:45 and dismissal is at 2:00, Monday through Thursday.",
     },
     {
-      question: "How much does APEX cost?",
-      answer: `The full program is ${apex.tuition.monthly} (${apex.tuition.annual}) over a ${apex.tuition.term}. Academics only is ${apex.tiers[1].price}, and workshops only is ${apex.tiers[2].price}. There is also a registration fee of ${newFee} for a new student or ${returningFee} for a returning one.`,
+      question: COST_QUESTION,
+      // The APEX page swaps in the kiosk prices (priced(await getPrices()).apexFaqs).
+      answer: apexCostAnswer(defaultPrices),
     },
     {
-      question: "When does the school year start, and when are the breaks?",
-      answer: `School starts ${formatRange(findEvent("First day of APEX and homeschool"))} and the last day is ${formatRange(findEvent("Last day of school"))}. Winter break is ${formatRange(findEvent("Winter break"))} and spring break is ${formatRange(findEvent("Spring break"))}. We're also closed for a few holidays, which are all on the school calendar.`,
+      question: BREAKS_QUESTION,
+      // The APEX page swaps in the live calendar from the kiosk (lib/calendar.ts getSchoolCalendar).
+      answer: breaksAnswer(defaultCalendar),
       link: { label: "See the school calendar", href: "/contact#school-calendar" },
     },
     {
@@ -808,3 +789,21 @@ export const faqs: Record<"apex" | "earlyLearners" | "tutoring" | "homeschool", 
     },
   ],
 };
+
+/**
+ * Everything on the site that shows a program price, built from one set of prices. Pages call
+ * priced(await getPrices()) so the numbers come from the kiosk (lib/prices.ts).
+ */
+export function priced(p: Prices) {
+  return {
+    services: buildServices(p),
+    tutoringRange: tutoringRange(p),
+    homeschoolPricing: buildHomeschoolPricing(p),
+    registrationFees: buildRegistrationFees(p),
+    apex: { ...apex, ...buildApexPricing(p) },
+    earlyLearnersPricing: buildEarlyLearnersPricing(p),
+    programList: getProgramList(p),
+    /** APEX FAQs with the cost answer priced. The APEX page still swaps the breaks answer. */
+    apexFaqs: faqs.apex.map((f) => (f.question === COST_QUESTION ? { ...f, answer: apexCostAnswer(p) } : f)),
+  };
+}
