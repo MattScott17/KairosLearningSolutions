@@ -37,6 +37,21 @@ export const photos = {
   candles: lib("img-5443.jpg", "A student holding the candles he dipped himself"),
 };
 
+const cutout = (file: string, alt: string, width: number, height: number) => ({
+  ...p(`/images/cutouts/${file}.webp`, alt),
+  width,
+  height,
+});
+
+/** People cut out of their photo background, for the bright blocks on /new-home. */
+export const cutouts = {
+  blockTower: cutout("block-tower", "A student holding his drawing behind the block tower he built", 362, 1300),
+  rollerCoaster: cutout("roller-coaster", "A student holding up the paper roller coaster she built", 685, 1071),
+  robot: cutout("robot", "A student smiling behind the wooden robot he built", 815, 1000),
+  candles: cutout("candles", "A young student holding the candles he dipped himself", 535, 1000),
+  jackie: cutout("jackie", "Jackie Scott, owner of Kairos, with a huge open smile", 781, 940),
+};
+
 /** Jackie and Venessa, the Monterey location's owners. */
 export const montereyOwners: Photo = {
   src: "/images/monterey/jackie-and-venessa.jpg",

@@ -1,0 +1,279 @@
+/* "Look what I made" (/new-home). One motion idea: things pop up from below, the way a kid
+   holds something up. Reduced motion is handled globally in globals.css (everything snaps to
+   its end state); the hover states below keep a color change so they still read without movement. */
+
+/* ---------- Buttons: the fill pops up from the bottom edge ---------- */
+.button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border-radius: 0.5rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: theme("colors.paper.sky");
+  transform: translateY(101%);
+  transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+.button:active::before,
+.button:focus-visible::before {
+  transform: none;
+}
+.button:disabled {
+  cursor: wait;
+}
+.onDark {
+  background: theme("colors.cream");
+  color: theme("colors.forest.950");
+}
+.onLight {
+  background: theme("colors.forest.950");
+  color: theme("colors.cream");
+  transition: color 0.2s;
+}
+.onLight:active,
+.onLight:focus-visible {
+  color: theme("colors.forest.950");
+}
+.onLight::before {
+  background: theme("colors.paper.sky");
+}
+.button:focus-visible {
+  outline: 3px solid theme("colors.paper.orange");
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  .button:hover::before {
+    transform: none;
+  }
+  .onLight:hover {
+    color: theme("colors.forest.950");
+  }
+}
+
+.ringSun:focus-visible {
+  box-shadow: 0 0 0 3px theme("colors.forest.950"), 0 0 0 6px theme("colors.cream");
+}
+.ringDark:focus-visible {
+  box-shadow: 0 0 0 4px theme("colors.forest.950");
+}
+
+/* ---------- Links in the header: the underline pops up ---------- */
+.navLink {
+  position: relative;
+}
+.navLink::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0.35rem;
+  height: 4px;
+  border-radius: 2px;
+  background: theme("colors.paper.orange");
+  transform: translateY(6px) scaleY(0);
+  transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+.navLink:focus-visible::after {
+  transform: none;
+}
+@media (hover: hover) {
+  .navLink:hover::after {
+    transform: none;
+  }
+}
+
+/* ---------- The form sentence ---------- */
+.sentence {
+  font-family: var(--font-poster), sans-serif;
+  font-weight: 700;
+  font-size: clamp(1.25rem, 6.95vw, 2.5rem);
+  line-height: 1.7;
+  letter-spacing: -0.02em;
+}
+/* Phones: one thought per line. From tablets up it runs on like a real sentence. */
+.sentence > span {
+  display: block;
+}
+@media (min-width: 640px) {
+  .sentence {
+    font-size: clamp(2rem, 3.15vw, 3.25rem);
+    line-height: 1.66;
+  }
+  .sentence > span {
+    display: inline;
+  }
+}
+
+/* ---------- Hero ---------- */
+.title {
+  font-size: calc((100vw - 2.5rem) * 0.2265); /* "Look what" fills the phone width */
+  line-height: 0.84;
+}
+.title span {
+  display: block;
+}
+.stage {
+  display: grid;
+  grid-template-columns: 0.74fr 1.1fr 1.24fr 0.96fr;
+  height: clamp(9rem, 45vw, 19rem);
+}
+@media (min-width: 640px) {
+  .title {
+    font-size: 12.3vw;
+    white-space: nowrap;
+  }
+  .title span {
+    display: inline;
+  }
+  .stage {
+    height: 46vw;
+  }
+}
+@media (min-width: 1024px) {
+  .title {
+    font-size: min(12.3vw, 20svh, 13rem);
+  }
+  .stage {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    height: auto;
+    flex: 1 1 auto;
+    min-height: 15rem;
+    max-height: 40rem;
+  }
+}
+
+/* The color block hides whatever is below its floor but lets heads poke out of the top. */
+.kid {
+  position: relative;
+  min-width: 0;
+}
+.floor {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(-40% -15% 0);
+}
+.floor > span {
+  position: absolute;
+  inset: -14% -7% var(--sink, 0%);
+  animation: pop-up 0.9s cubic-bezier(0.2, 1.15, 0.35, 1) both;
+  animation-delay: var(--delay);
+}
+@media (min-width: 640px) {
+  .floor > span {
+    left: 3%;
+    right: 3%;
+  }
+}
+.floor > span > span {
+  position: absolute;
+  inset: 0;
+  transition: transform 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+.kid img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 100%;
+  animation: hop 10s cubic-bezier(0.3, 0, 0.3, 1) infinite;
+  animation-delay: calc(2.5s + var(--turn) * 2.5s);
+}
+@media (hover: hover) {
+  .kid:hover .floor > span > span {
+    transform: translateY(-5%);
+  }
+}
+/* When the form goes through, everybody jumps. */
+.cheer .kid img {
+  animation: cheer 0.55s cubic-bezier(0.3, 0, 0.3, 1) 3;
+  animation-delay: calc(var(--turn) * 0.09s);
+}
+@keyframes pop-up {
+  from {
+    transform: translateY(115%);
+  }
+}
+/* One kid at a time does a small hop, then waits for the other three. */
+@keyframes hop {
+  0%,
+  9%,
+  100% {
+    transform: none;
+  }
+  4% {
+    transform: translateY(-3.5%);
+  }
+}
+@keyframes cheer {
+  0%,
+  100% {
+    transform: none;
+  }
+  45% {
+    transform: translateY(-6%);
+  }
+}
+
+/* ---------- Program rows: the color pops up behind the row ---------- */
+.row {
+  position: relative;
+  isolation: isolate;
+}
+.row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--row);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform 0.4s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+.rowName {
+  transition: transform 0.4s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+.row[data-match="true"]::before,
+.row:focus-visible::before,
+.row:active::before {
+  transform: none;
+}
+.row:focus-visible {
+  outline: 3px solid theme("colors.forest.950");
+  outline-offset: -3px;
+}
+@media (hover: hover) {
+  .row:hover::before {
+    transform: none;
+  }
+  .row:hover .rowName {
+    transform: translateX(0.35em);
+  }
+}
+
+/* ---------- Links inside color blocks ---------- */
+.textLink {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+  transition: text-underline-offset 0.25s;
+}
+@media (hover: hover) {
+  .textLink:hover {
+    text-underline-offset: 0.12em;
+    text-decoration-thickness: 4px;
+  }
+}
+
+/* ---------- Phone bar ---------- */
+.bar {
+  transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.25, 1), visibility 0.3s;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
