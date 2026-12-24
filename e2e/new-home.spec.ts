@@ -53,6 +53,18 @@ test("a reason to come opens the form with that answer picked", async ({ page })
   await expect(page.locator("#interest").getByLabel("Child's grade")).toBeFocused();
 });
 
+test("scrolling the page leaves nothing hidden", async ({ page }) => {
+  await page.goto("/new-home");
+  await expect(page.locator('[data-motion="wait"]').first()).toBeAttached();
+  for (const block of await page.locator("main section, main ul > li").all()) {
+    await block.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.waitForTimeout(60);
+  }
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+  await expect(page.locator('main [data-motion="wait"]:visible')).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /43rd to 78th/ })).toBeAttached();
+});
+
 test("the form asks for a name and phone, then sends every answer", async ({ page }) => {
   let sent: Record<string, string> | undefined;
   await page.route("**/api/lp-callback", async (route) => {

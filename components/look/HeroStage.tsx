@@ -21,7 +21,7 @@ export function HeroStage() {
         <li
           key={label}
           className={`${styles.kid} ${bg} ${scene}`}
-          style={{ "--delay": `${0.1 + i * 0.09}s`, "--turn": i } as React.CSSProperties}
+          style={{ "--delay": `${0.15 + i * 0.12}s`, "--turn": i } as React.CSSProperties}
         >
           <div className={styles.floor}>
             <span>

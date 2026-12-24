@@ -23,7 +23,8 @@ export function FormLink({
         if (!form) return;
         // The browser's own jump would drop the focus we set, so do both here.
         e.preventDefault();
-        form.scrollIntoView({ block: "center" });
+        const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        form.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
         form.querySelector("select")?.focus({ preventScroll: true });
       }}
     >

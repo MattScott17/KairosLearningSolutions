@@ -1,5 +1,5 @@
-/* The new homepage preview (/new-home). One motion idea: things pop up from below, the way a
-   hand goes up in class. Reduced motion is handled globally in globals.css (everything snaps to
+/* The new homepage preview (/new-home). One motion idea: things rise into place from below and
+   settle without a bounce. Reduced motion is handled globally in globals.css (everything snaps to
    its end state); the hover states below keep a color change so they still read without movement. */
 
 /* ---------- Buttons: the fill pops up from the bottom edge ---------- */
@@ -162,8 +162,8 @@
 }
 .floor > span {
   position: absolute;
-  inset: -14% 0 -4%; /* tucked under the floor so a hop never shows the photo's cut edge */
-  animation: pop-up 0.9s cubic-bezier(0.2, 1.15, 0.35, 1) both;
+  inset: -14% 0 -4%; /* tucked under the floor so moving never shows the photo's cut edge */
+  animation: pop-up 1.3s cubic-bezier(0.16, 1, 0.3, 1) both;
   animation-delay: var(--delay);
 }
 @media (min-width: 640px) {
@@ -175,15 +175,17 @@
 .floor > span > span {
   position: absolute;
   inset: 0;
-  transition: transform 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
+  transform-origin: 50% 100%;
+  transition: transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .kid img {
   width: 100%;
   height: 100%;
   object-fit: contain;
   object-position: 50% 100%;
-  animation: hop 7.5s cubic-bezier(0.3, 0, 0.3, 1) infinite;
-  animation-delay: calc(2.5s + var(--turn) * 2.5s);
+  transform-origin: 50% 100%;
+  animation: push-in 9s ease-in-out infinite alternate;
+  animation-delay: calc(1.4s + var(--turn) * 1.5s);
 }
 .flushLeft .floor > span {
   left: 0;
@@ -193,7 +195,7 @@
 }
 @media (hover: hover) {
   .kid:hover .floor > span > span {
-    transform: translateY(-5%);
+    transform: scale(1.06);
   }
 }
 /* When the form goes through, everybody jumps. */
@@ -207,15 +209,10 @@
     transform: translateY(45%);
   }
 }
-/* One kid at a time does a small hop, then waits for the others. */
-@keyframes hop {
-  0%,
-  12%,
-  100% {
-    transform: none;
-  }
-  5.5% {
-    transform: translateY(-3.5%);
+/* A slow camera push while nothing else is happening. */
+@keyframes push-in {
+  to {
+    transform: scale(1.045);
   }
 }
 @keyframes cheer {
@@ -225,6 +222,148 @@
   }
   45% {
     transform: translateY(-6%);
+  }
+}
+
+/* ---------- Entrances ----------
+   Everything below is written in its final state. InView.tsx marks a block that is still below
+   the screen data-motion="wait", then "go" when it arrives, and the transition plays once. */
+.word {
+  display: inline-block;
+  clip-path: inset(-0.12em -0.12em -0.24em);
+}
+.word > span {
+  display: inline-block;
+  transition: transform 0.95s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(var(--i) * 55ms);
+}
+[data-motion="wait"] .word > span {
+  transform: translateY(150%);
+  transition: none;
+}
+.onLoad .word > span {
+  animation: word-in 0.95s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--i) * 70ms);
+}
+@keyframes word-in {
+  from {
+    transform: translateY(70%);
+  }
+}
+
+.rise {
+  transition: opacity 0.7s, transform 0.95s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(var(--i, 3) * 80ms);
+}
+[data-motion="wait"] .rise {
+  opacity: 0;
+  transform: translateY(1.75rem);
+  transition: none;
+}
+
+/* Lines draw themselves from the left. */
+.rule {
+  position: relative;
+}
+.rule::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: theme("colors.forest.950");
+  transform-origin: 0 50%;
+  transition: transform 1.1s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(var(--i) * 80ms);
+}
+[data-motion="wait"] .rule::before {
+  transform: scaleX(0);
+  transition: none;
+}
+
+/* A photo opens from the bottom while the picture inside settles back. */
+.photo {
+  clip-path: inset(0 round 0.5rem);
+  transition: clip-path 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(var(--i) * 110ms);
+}
+.photo img {
+  transition: scale 1.6s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(var(--i) * 110ms);
+}
+[data-motion="wait"] .photo {
+  clip-path: inset(100% 0 0 round 0.5rem);
+  transition: none;
+}
+[data-motion="wait"] .photo img {
+  scale: 1.3;
+  transition: none;
+}
+
+/* A color band starts as a card and opens to the full width of the screen. */
+.panel {
+  position: relative;
+  isolation: isolate;
+}
+.panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--panel);
+  clip-path: inset(0);
+  transition: clip-path 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.panel[data-motion="wait"]::before {
+  clip-path: inset(3rem 5% 0 round 1rem);
+  transition: none;
+}
+
+.popUp {
+  transition: transform 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+[data-motion="wait"] .popUp {
+  transform: translateY(60%);
+  transition: none;
+}
+
+/* Photos drift a little inside their frame as the page scrolls, where the browser supports it. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .drift {
+      animation: drift linear both;
+      animation-timeline: view();
+    }
+  }
+}
+@keyframes drift {
+  from {
+    transform: scale(1.12) translateY(-4.5%);
+  }
+  to {
+    transform: scale(1.12) translateY(4.5%);
+  }
+}
+@media print {
+  .word > span,
+  .rise,
+  .photo {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+}
+
+/* ---------- Arrows ---------- */
+.arrow,
+.arrowUp {
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (hover: hover) {
+  .row:hover .arrow {
+    transform: translateX(0.4rem);
+  }
+  .textLink:hover .arrowUp {
+    transform: translateY(-0.3rem);
   }
 }
 
