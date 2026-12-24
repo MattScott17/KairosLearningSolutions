@@ -45,7 +45,13 @@ export const site = {
   // Midnight Pacific after the last fall class. From then on /fall-classes shows a
   // "spring classes are on the way" interest form instead of the fall schedule.
   fallClassesOverAt: "2026-12-19T08:00:00Z",
+  // Where families sign in to see their kids, schedule and invoices: this site's own /portal.
+  // The "Parent login" links show only when NEXT_PUBLIC_PARENT_PORTAL_ENABLED=true, the same
+  // switch that turns the /portal page on. Leave it unset and every link stays hidden.
+  parentPortalUrl: process.env.NEXT_PUBLIC_PARENT_PORTAL_ENABLED === "true" ? "/portal" : "",
 } as const;
+
+export const parentLoginLabel = "Parent login";
 
 /** True once the fall session has ended. Pages that use it revalidate hourly so they flip on their own. */
 export function fallClassesAreOver(now: Date = new Date()) {
