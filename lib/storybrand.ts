@@ -111,6 +111,6 @@ export const dayAtKairos: DayMoment[] = [
     when: "All year",
     title: "Events and picnics",
     body: "Social events through the year, with teachers who know every student by name.",
-    photo: "outdoors",
+    photo: "teamwork",
   },
 ];

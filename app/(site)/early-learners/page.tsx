@@ -21,7 +21,7 @@ export const metadata: Metadata = pageMetadata({
   image: pagePhotos.earlyLearners,
 });
 
-const groupPhotos = [photos.blockPlay, photos.circleTime, photos.craftProject];
+const groupPhotos = [photos.blockPlay, photos.paintingClass, photos.craftProject];
 
 export default function EarlyLearnersPage() {
   return (

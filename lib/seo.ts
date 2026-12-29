@@ -3,7 +3,7 @@
 import type { Metadata } from "next";
 import { site } from "@/lib/site";
 
-const defaultImage = "/images/photo-2.jpg";
+const defaultImage = "/images/share-2027.jpg";
 
 type PageMetadataInput = {
   title: string;

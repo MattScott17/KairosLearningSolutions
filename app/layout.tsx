@@ -43,7 +43,7 @@ export const metadata: Metadata = {
     siteName: site.name,
     title: `${site.name} | Tutoring & Homeschool, Salinas CA`,
     description: site.description,
-    images: [{ url: "/images/photo-2.jpg", width: 1800, height: 1350, alt: site.name }],
+    images: [{ url: "/images/share-2027.jpg", width: 1200, height: 630, alt: site.name }],
   },
   twitter: {
     card: "summary_large_image",
