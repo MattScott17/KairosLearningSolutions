@@ -29,6 +29,7 @@ export function PhotosFromKairos({ exclude = [] }: { exclude?: Photo[] }) {
               fill
               sizes="(max-width: 640px) 75vw, 20rem"
               className="object-cover"
+              style={{ objectPosition: photo.position }}
               loading="lazy"
             />
           </div>

@@ -1,4 +1,5 @@
-// Real Kairos photos (all families have signed photo releases). Most come from the photo
+// Real Kairos photos. Do not re-add img-0929 from the Drive folder: it was removed on request.
+// Most come from the photo
 // library in public/images/library (see docs/redesign/photo-library.md for the full list).
 // Pages reference photos by role, so swapping a picture is a one-line change here.
 
@@ -19,7 +20,7 @@ export const photos = {
   homework: lib("img-3385.jpg", "Students reading and writing at the long classroom tables"),
   threeDPrinting: lib("pxl-20250915-180157921.jpg", "Two students at the 3D printer with the models they printed"),
   cooking: lib("img-0945.jpg", "A student cooking pancakes on the griddle during a cooking class"),
-  handprints: lib("img-0929.jpg", "A young student pressing an orange handprint onto paper"),
+  handprints: { ...lib("img-0928.jpg", "A young student getting her palm painted orange for a handprint craft"), position: "50% 30%" },
   circleTime: lib("img-3593.jpg", "Young children holding up colored blocks during a Spanish colors lesson"),
   teamwork: lib("pxl-20250912-161414960.jpg", "Students passing a hula hoop around a circle in a team-building game"),
   staff: lib("img-3526.jpg", "Kairos teachers together in the library, dressed in red and pink"),
