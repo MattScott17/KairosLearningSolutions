@@ -134,7 +134,7 @@ export const tutoringOffer: ProgramOffer = {
     "In person in Salinas or online",
   ],
   testimonialIds: ["jamie-s", "kristine-a", "angelina-d"],
-  photo: { src: "/images/photo-2.jpg", alt: "A Kairos tutor working with a student" },
+  photo: { src: "/images/library/img-9251.jpg", alt: "A Kairos teacher helping a young student write at a desk" },
   heroes: {
     a: {
       headline: "Get your student unstuck with a tutor matched to how they actually learn.",
