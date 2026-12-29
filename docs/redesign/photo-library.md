@@ -16,6 +16,8 @@ they're already live.
 No names, no specific locations beyond "at Kairos" are used in descriptions below — just what's visibly
 in frame.
 
+**Removed on request, do not re-import from Drive:** `img-0929`.
+
 ---
 
 ## Classroom / instruction
@@ -153,7 +155,6 @@ in frame.
 | `public/images/library/img-0926.jpg` | Portrait | Staff and an adult helping two kids with orange handprint painting, owl craft bags nearby. |
 | `public/images/library/img-0927.jpg` | Portrait | Man helping a young girl with an orange handprint craft. |
 | `public/images/library/img-0928.jpg` | Portrait | Young girl watching an adult paint her open palm orange for a handprint craft. |
-| `public/images/library/img-0929.jpg` | Portrait | Young boy smiling, pressing a painted orange handprint onto paper with an adult. |
 | `public/images/library/img-0931.jpg` | Portrait | Staff member helping a boy in a cap make an orange handprint on paper. |
 | `public/images/library/img-0932.jpg` | Portrait | Staff and a young girl mixing a bowl of craft ingredients at the table. |
 | `public/images/library/img-0934.jpg` | Portrait | Two boys painting orange artwork, owl life-cycle poster in the background. |
