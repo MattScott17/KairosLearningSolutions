@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import Button from '../ui/Button';
 import useConfirm from '../../hooks/useConfirm';
@@ -20,13 +21,13 @@ const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
     const settings = { payPeriodStartDate: startDate, payPeriodLengthDays: Number(lengthDays), timezone };
     periods = payPeriodsFrom(payPeriodAt(new Date(), settings), 4, settings);
   } catch {
-    return <div style={{ fontSize: '13px', color: colors.danger }}>Invalid date</div>;
+    return <div style={{ fontSize: textSize.note, color: colors.danger }}>Invalid date</div>;
   }
   return periods.map((period, i) => (
-    <div key={period.id} style={{ fontSize: '13px', color: colors.textBody, padding: '4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+    <div key={period.id} style={{ fontSize: textSize.note, color: colors.textBody, padding: '4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
       <span style={{ fontWeight: 500 }}>{periodText(period, 'MMM d, yyyy')}</span>
       {i === 0 && (
-        <span style={{ fontSize: '10px', fontWeight: 600, padding: '1px 6px', backgroundColor: colors.brand, color: 'white', borderRadius: '8px' }}>
+        <span style={{ fontSize: textSize.tiny, fontWeight: 600, padding: '1px 6px', backgroundColor: colors.brand, color: 'white', borderRadius: radius.box }}>
           Current
         </span>
       )}
@@ -294,11 +295,11 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
                     alignItems: 'center',
                     gap: '6px',
                     padding: '4px 4px 4px 12px',
-                    borderRadius: '999px',
+                    borderRadius: radius.pill,
                     backgroundColor: colors.brandTint,
                     border: `1px solid ${colors.brandBorder}`,
                     color: colors.brandDark,
-                    fontSize: '13px',
+                    fontSize: textSize.note,
                     fontWeight: 600
                   }}
                 >
@@ -440,8 +441,8 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
 
           {/* Live preview of calculated pay periods */}
           {payPeriodStartDate && (
-            <div style={{ padding: '14px 16px', backgroundColor: colors.successTint, border: `1px solid ${colors.successBorder}`, borderRadius: '8px' }}>
-              <div style={{ fontSize: '13px', fontWeight: 600, color: colors.success, marginBottom: '10px' }}>
+            <div style={{ padding: '14px 16px', backgroundColor: colors.successTint, border: `1px solid ${colors.successBorder}`, borderRadius: radius.box }}>
+              <div style={{ fontSize: textSize.note, fontWeight: 600, color: colors.success, marginBottom: '10px' }}>
                 Preview — Upcoming Pay Periods
               </div>
               <PayPeriodPreview startDate={payPeriodStartDate} lengthDays={payPeriodLengthDays} timezone={timezone} />

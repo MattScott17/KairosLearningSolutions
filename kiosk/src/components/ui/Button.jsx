@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { colors } from '@shared/colors.mjs';
 
 // Shared button. Replaces the ~9 hand-rolled inline button recipes; keep new
@@ -14,11 +15,11 @@ const VARIANTS = {
 };
 
 const SIZES = {
-  sm: { padding: '6px 12px', fontSize: '13px', minHeight: '36px', borderRadius: '8px' },
-  md: { padding: '10px 18px', fontSize: '15px', minHeight: '44px', borderRadius: '10px' },
-  lg: { padding: '16px 24px', fontSize: '18px', minHeight: '56px', borderRadius: '12px' },
+  sm: { padding: '6px 12px', fontSize: textSize.note, minHeight: '36px', borderRadius: radius.box },
+  md: { padding: '10px 18px', fontSize: textSize.roomy, minHeight: '44px', borderRadius: radius.box },
+  lg: { padding: '16px 24px', fontSize: textSize.heading, minHeight: '56px', borderRadius: radius.card },
   // The big clock in and clock out buttons.
-  xl: { padding: '28px 24px', fontSize: '28px', minHeight: '88px', borderRadius: '16px' }
+  xl: { padding: '28px 24px', fontSize: textSize.big, minHeight: '88px', borderRadius: radius.dialog }
 };
 
 const Button = ({

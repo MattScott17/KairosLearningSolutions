@@ -1,3 +1,4 @@
+import { radius } from './styles/scale';
 import { useEffect, useState, lazy, Suspense } from 'react';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -46,7 +47,7 @@ const LoadingFallback = ({ label = 'Loading' }) => (
       style={{
         width: '36px',
         height: '36px',
-        borderRadius: '50%',
+        borderRadius: radius.round,
         border: `4px solid ${colors.brandBorder}`,
         borderTopColor: colors.brand,
         animation: 'kiosk-spin 0.8s linear infinite'

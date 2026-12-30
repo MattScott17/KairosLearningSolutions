@@ -1,3 +1,4 @@
+import { textSize } from '../../styles/scale';
 import { WORK_TYPES } from '@shared/lists.mjs';
 import { colors } from '@shared/colors.mjs';
 import Button from '../ui/Button';
@@ -6,7 +7,7 @@ const ClockInMenu = ({ loading, onClockIn }) => (
 <>
   <h2 style={{
     textAlign: 'center',
-    fontSize: '32px',
+    fontSize: textSize.bigger,
     fontWeight: 700,
     color: colors.text,
     marginBottom: '32px'

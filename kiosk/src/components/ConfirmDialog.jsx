@@ -1,3 +1,4 @@
+import { textSize } from '../styles/scale';
 import { useCallback, useRef, useState } from 'react';
 import ConfirmContext, { PromptContext } from './confirmContext';
 import Modal from './Modal';
@@ -77,7 +78,7 @@ export const ConfirmProvider = ({ children }) => {
         {promptRequest && (
           <form onSubmit={submitPrompt} noValidate>
             {promptRequest.message && (
-              <p style={{ margin: '0 0 16px', fontSize: '16px', lineHeight: 1.5, color: colors.textBody }}>
+              <p style={{ margin: '0 0 16px', fontSize: textSize.input, lineHeight: 1.5, color: colors.textBody }}>
                 {promptRequest.message}
               </p>
             )}
@@ -95,7 +96,7 @@ export const ConfirmProvider = ({ children }) => {
               style={inputStyle}
             />
             {promptError && (
-              <div id="prompt-dialog-error" role="alert" style={{ color: colors.danger, fontSize: '14px', marginTop: '8px' }}>
+              <div id="prompt-dialog-error" role="alert" style={{ color: colors.danger, fontSize: textSize.body, marginTop: '8px' }}>
                 {promptError}
               </div>
             )}
@@ -128,7 +129,7 @@ export const ConfirmProvider = ({ children }) => {
           </div>
         )}
       >
-        <p style={{ margin: 0, fontSize: '16px', lineHeight: 1.5, color: colors.textBody }}>
+        <p style={{ margin: 0, fontSize: textSize.input, lineHeight: 1.5, color: colors.textBody }}>
           {request?.message}
         </p>
       </Modal>

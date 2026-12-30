@@ -1,3 +1,4 @@
+import { textSize } from '../../styles/scale';
 import { colors } from '@shared/colors.mjs';
 
 const EmptyState = ({ title, description, action, style }) => (
@@ -9,8 +10,8 @@ const EmptyState = ({ title, description, action, style }) => (
       ...style
     }}
   >
-    <div style={{ fontSize: '16px', fontWeight: 600, color: colors.textBody, marginBottom: '4px' }}>{title}</div>
-    {description && <div style={{ fontSize: '14px', marginBottom: action ? '16px' : 0 }}>{description}</div>}
+    <div style={{ fontSize: textSize.input, fontWeight: 600, color: colors.textBody, marginBottom: '4px' }}>{title}</div>
+    {description && <div style={{ fontSize: textSize.body, marginBottom: action ? '16px' : 0 }}>{description}</div>}
     {action}
   </div>
 );

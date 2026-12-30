@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useEffect, useState } from 'react';
 import useConfirm from '../../hooks/useConfirm';
 import TutorAvailabilityEditor from './TutorAvailabilityEditor';
@@ -49,9 +50,9 @@ const AdminTutorsTab = ({ allAccounts, user, dirtyRef }) => {
 
   return (
     <div style={{ ...cardStyle }}>
-      <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '16px' }}>Tutor Availability</h3>
+      <h3 style={{ fontSize: textSize.input, fontWeight: 600, marginBottom: '16px' }}>Tutor Availability</h3>
       {activeTutors.length === 0 && (
-        <div style={{ color: colors.textSoft, fontSize: '14px' }}>
+        <div style={{ color: colors.textSoft, fontSize: textSize.body }}>
           No active tutors yet. Mark an employee as a tutor from the Accounts tab.
         </div>
       )}
@@ -60,9 +61,9 @@ const AdminTutorsTab = ({ allAccounts, user, dirtyRef }) => {
           const isExpanded = expandedTutorId === tutor.id;
           const isEditing = editingTutorId === tutor.id;
           return (
-            <div key={tutor.id} style={{ border: `1px solid ${colors.line}`, borderRadius: '10px', padding: '14px 16px' }}>
+            <div key={tutor.id} style={{ border: `1px solid ${colors.line}`, borderRadius: radius.box, padding: '14px 16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                <div style={{ fontSize: '14px', fontWeight: 600 }}>{tutor.name}</div>
+                <div style={{ fontSize: textSize.body, fontWeight: 600 }}>{tutor.name}</div>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <Button
                     variant="secondary" size="sm"

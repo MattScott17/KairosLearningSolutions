@@ -1,3 +1,4 @@
+import { textSize, radius } from '../styles/scale';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useBusinessZone from '../hooks/useBusinessZone';
 import KairosLogo from '../components/KairosLogo';
@@ -188,9 +189,9 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
             padding: isMobile ? '12px' : isShortTablet ? '14px 16px' : '16px 20px',
             backgroundColor: colors.dangerTint,
             border: `1px solid ${colors.dangerBorder}`,
-            borderRadius: '12px',
+            borderRadius: radius.card,
             color: colors.danger,
-            fontSize: isMobile ? '14px' : isShortTablet ? '16px' : '18px',
+            fontSize: isMobile ? textSize.body : isShortTablet ? textSize.input : textSize.heading,
             textAlign: 'center',
             zIndex: 10
           }}>
@@ -212,7 +213,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
             {step === 1 && (
               <div>
                 <h1 style={{
-                  fontSize: isMobile ? '22px' : isShortTablet ? '32px' : '40px',
+                  fontSize: isMobile ? textSize.pageTitle : isShortTablet ? textSize.bigger : textSize.biggest,
                   fontWeight: 600,
                   color: colors.text,
                   textAlign: 'center',
@@ -224,7 +225,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                   color: colors.textSoft,
                   textAlign: 'center',
                   marginBottom: isMobile ? '24px' : isShortTablet ? '28px' : '40px',
-                  fontSize: isMobile ? '14px' : isShortTablet ? '18px' : '20px'
+                  fontSize: isMobile ? textSize.body : isShortTablet ? textSize.heading : textSize.title
                 }}>
                   Enter your name to get started
                 </p>
@@ -244,9 +245,9 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                     style={{
                       width: '100%',
                       padding: isMobile ? '14px' : isShortTablet ? '16px' : '20px',
-                      fontSize: isMobile ? '18px' : isShortTablet ? '22px' : '24px',
+                      fontSize: isMobile ? textSize.heading : isShortTablet ? textSize.pageTitle : textSize.number,
                       border: `2px solid ${colors.border}`,
-                      borderRadius: '16px',
+                      borderRadius: radius.dialog,
                       marginBottom: isMobile ? '12px' : isShortTablet ? '16px' : '20px',
                       textAlign: 'center',
                       boxSizing: 'border-box'
@@ -260,9 +261,9 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                     style={{
                       width: '100%',
                       padding: isMobile ? '14px' : isShortTablet ? '16px' : '20px',
-                      fontSize: isMobile ? '16px' : isShortTablet ? '18px' : '20px',
+                      fontSize: isMobile ? textSize.input : isShortTablet ? textSize.heading : textSize.title,
                       border: `2px solid ${colors.border}`,
-                      borderRadius: '16px',
+                      borderRadius: radius.dialog,
                       marginBottom: isMobile ? '20px' : isShortTablet ? '24px' : '32px',
                       textAlign: 'center',
                       boxSizing: 'border-box'
@@ -278,7 +279,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
             {(step === 2 || step === 3) && (
               <div>
                 <h1 style={{
-                  fontSize: isMobile ? '22px' : isShortTablet ? '32px' : '40px',
+                  fontSize: isMobile ? textSize.pageTitle : isShortTablet ? textSize.bigger : textSize.biggest,
                   fontWeight: 600,
                   color: colors.text,
                   textAlign: 'center',
@@ -290,7 +291,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                   color: colors.textSoft,
                   textAlign: 'center',
                   marginBottom: isMobile ? '24px' : isShortTablet ? '24px' : '40px',
-                  fontSize: isMobile ? '14px' : isShortTablet ? '18px' : '20px'
+                  fontSize: isMobile ? textSize.body : isShortTablet ? textSize.heading : textSize.title
                 }}>
                   {step === 2 ? `Hi ${name.split(' ')[0]}, choose a ${PIN_LENGTH}-digit PIN` : 'Enter your PIN again'}
                 </p>
@@ -311,7 +312,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                     marginTop: isMobile ? '24px' : isShortTablet ? '16px' : '40px',
                     textAlign: 'center',
                     color: colors.textSoft,
-                    fontSize: isMobile ? '14px' : isShortTablet ? '16px' : '18px'
+                    fontSize: isMobile ? textSize.body : isShortTablet ? textSize.input : textSize.heading
                   }}>
                     Creating account...
                   </div>

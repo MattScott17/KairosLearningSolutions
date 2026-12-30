@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { hoursText, timeText } from '@shared/format.mjs';
 import Modal from '../Modal';
 import { colors } from '@shared/colors.mjs';
@@ -5,16 +6,16 @@ import Button from '../ui/Button';
 
 const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, comment, setComment, onSubmit, submitting }) => (
   <Modal isOpen={isOpen} onClose={onClose} title="Verify Time Entry" size="md">
-    <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: colors.warningTint, border: `1px solid ${colors.warningBorder}`, borderRadius: '12px' }}>
+    <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: colors.warningTint, border: `1px solid ${colors.warningBorder}`, borderRadius: radius.card }}>
       <p style={{ color: colors.warning, fontWeight: 500 }}>
         {message}
       </p>
     </div>
-    <p style={{ marginBottom: '16px', fontSize: '13px', color: colors.textSoft }}>
+    <p style={{ marginBottom: '16px', fontSize: textSize.note, color: colors.textSoft }}>
       No admin available right now? You can sign out and verify this the next time you log in.
     </p>
     {activeEntry && (
-      <div style={{ marginBottom: '24px', fontSize: '14px' }}>
+      <div style={{ marginBottom: '24px', fontSize: textSize.body }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${colors.page}` }}>
           <span style={{ color: colors.textSoft }}>Type</span>
           <span style={{ fontWeight: 500, textTransform: 'capitalize' }}>{activeEntry.type}</span>
@@ -46,7 +47,7 @@ const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, com
         placeholder="Add a comment (required)"
         rows="3"
         required
-        style={{ width: '100%', padding: '12px 16px', border: `1px solid ${colors.border}`, borderRadius: '12px', fontSize: '16px', marginBottom: '16px', resize: 'none', boxSizing: 'border-box' }}
+        style={{ width: '100%', padding: '12px 16px', border: `1px solid ${colors.border}`, borderRadius: radius.card, fontSize: textSize.input, marginBottom: '16px', resize: 'none', boxSizing: 'border-box' }}
       />
       <Button fullWidth type="submit" disabled={submitting}>{submitting ? 'Saving…' : 'Confirm Time Entry'}</Button>
     </form>

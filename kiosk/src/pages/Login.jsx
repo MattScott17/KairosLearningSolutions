@@ -1,3 +1,4 @@
+import { textSize, radius } from '../styles/scale';
 import { useEffect, useState } from 'react';
 import KairosLogo from '../components/KairosLogo';
 import { keepLoginWarm, loginWithPin } from '../services/authService';
@@ -146,7 +147,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
             <div style={{
               width: isMobile ? '64px' : isShortTablet ? '72px' : '120px',
               height: isMobile ? '64px' : isShortTablet ? '72px' : '120px',
-              borderRadius: '50%',
+              borderRadius: radius.round,
               backgroundColor: colors.brandTint,
               display: 'flex',
               alignItems: 'center',
@@ -160,7 +161,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
           {/* Title */}
           <h1 style={{
             textAlign: 'center',
-            fontSize: isMobile ? '22px' : isShortTablet ? '28px' : '40px',
+            fontSize: isMobile ? textSize.pageTitle : isShortTablet ? textSize.big : textSize.biggest,
             fontWeight: 600,
             color: colors.text,
             marginBottom: isMobile ? '24px' : isShortTablet ? '24px' : '48px'
@@ -175,10 +176,10 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
               padding: isMobile ? '12px' : isShortTablet ? '12px' : '20px',
               backgroundColor: error ? colors.dangerTint : colors.warningTint,
               border: error ? `1px solid ${colors.dangerBorder}` : `1px solid ${colors.warningBorder}`,
-              borderRadius: '16px',
+              borderRadius: radius.dialog,
               color: error ? colors.danger : colors.warning,
               textAlign: 'center',
-              fontSize: isMobile ? '14px' : isShortTablet ? '16px' : '18px'
+              fontSize: isMobile ? textSize.body : isShortTablet ? textSize.input : textSize.heading
             }}>
               {error || sessionNotice}
             </div>
@@ -196,7 +197,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
           />
 
           {loading && (
-            <div style={{ marginTop: isMobile ? '24px' : isShortTablet ? '16px' : '40px', textAlign: 'center', color: colors.textSoft, fontSize: isMobile ? '14px' : isShortTablet ? '16px' : '18px' }}>
+            <div style={{ marginTop: isMobile ? '24px' : isShortTablet ? '16px' : '40px', textAlign: 'center', color: colors.textSoft, fontSize: isMobile ? textSize.body : isShortTablet ? textSize.input : textSize.heading }}>
               Logging in...
             </div>
           )}

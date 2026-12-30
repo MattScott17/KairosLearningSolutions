@@ -1,3 +1,4 @@
+import { textSize, clockSize } from '../styles/scale';
 import KairosLogo from './KairosLogo';
 import useBreakpoint from '../hooks/useBreakpoint';
 import { clockText } from '@shared/format.mjs';
@@ -24,12 +25,12 @@ const ClockPanel = ({ now, timezone, beside, children }) => {
     }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <div style={{ fontSize: isMobile ? '16px' : isWide ? '20px' : '18px', opacity: 0.9 }}>{clock.day}</div>
+          <div style={{ fontSize: isMobile ? textSize.input : isWide ? textSize.title : textSize.heading, opacity: 0.9 }}>{clock.day}</div>
           <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
-            <span style={{ fontSize: isMobile ? '56px' : isWide ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
+            <span style={{ fontSize: isMobile ? clockSize.phone : isWide ? clockSize.wide : clockSize.tablet, fontWeight: 300, letterSpacing: '-2px' }}>
               {clock.time}
             </span>
-            <span style={{ fontSize: isMobile ? '22px' : isWide ? '36px' : '28px', marginLeft: '8px', opacity: 0.9 }}>
+            <span style={{ fontSize: isMobile ? textSize.pageTitle : isWide ? textSize.bigger : textSize.big, marginLeft: '8px', opacity: 0.9 }}>
               {clock.ampm}
             </span>
           </div>
@@ -42,7 +43,7 @@ const ClockPanel = ({ now, timezone, beside, children }) => {
       {!isMobile && (
         <div style={{ marginTop: children ? '24px' : 'auto', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
           <KairosLogo size="sm" className="brightness-0 invert" />
-          <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.9 }}>Time Tracker Kiosk</p>
+          <p style={{ fontSize: textSize.small, marginTop: '8px', opacity: 0.9 }}>Time Tracker Kiosk</p>
         </div>
       )}
     </div>

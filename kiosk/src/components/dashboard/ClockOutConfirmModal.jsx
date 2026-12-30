@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import Modal from '../Modal';
 import { colors } from '@shared/colors.mjs';
 import Button from '../ui/Button';
@@ -12,13 +13,13 @@ const ClockOutConfirmModal = ({ isOpen, onClose, onConfirm, activeEntry, elapsed
         marginBottom: '24px',
         padding: '16px',
         backgroundColor: colors.panel,
-        borderRadius: '12px',
+        borderRadius: radius.card,
         textAlign: 'center'
       }}>
-        <div style={{ fontSize: '24px', fontWeight: 600, fontFamily: 'monospace', color: colors.text }}>
+        <div style={{ fontSize: textSize.number, fontWeight: 600, fontFamily: 'monospace', color: colors.text }}>
           {elapsed}
         </div>
-        <div style={{ fontSize: '14px', color: colors.textSoft, marginTop: '4px', textTransform: 'capitalize' }}>
+        <div style={{ fontSize: textSize.body, color: colors.textSoft, marginTop: '4px', textTransform: 'capitalize' }}>
           {activeEntry.type}{activeEntry.studentName && ` with ${activeEntry.studentName}`}
         </div>
       </div>

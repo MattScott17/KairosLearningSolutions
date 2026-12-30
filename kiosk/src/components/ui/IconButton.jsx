@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { colors } from '@shared/colors.mjs';
 
 // A button that is only a symbol, such as × or an arrow. `label` is what a
@@ -17,11 +18,11 @@ const IconButton = ({ label, size = 44, round = false, outlined = false, color =
       minHeight: `${size}px`,
       padding: 0,
       border: outlined ? `1px solid ${colors.border}` : 'none',
-      borderRadius: round ? '50%' : '8px',
+      borderRadius: round ? radius.round : radius.box,
       backgroundColor: round ? colors.page : 'transparent',
       color,
       fontFamily: 'inherit',
-      fontSize: '24px',
+      fontSize: textSize.number,
       fontWeight: 700,
       lineHeight: 1,
       cursor: disabled ? 'not-allowed' : 'pointer',

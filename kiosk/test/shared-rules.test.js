@@ -55,7 +55,7 @@ const RULES = [
     left: { 'src/components/ui/VisuallyHidden.jsx': 1 } },
   { name: 'a hand made dollar box', find: />\s*\$\s*<\/span>/g, use: 'MoneyInput (components/ui)',
     left: { 'src/components/ui/MoneyInput.jsx': 1 } },
-  { name: 'a hand made pill', find: /borderRadius: '999px'/g, use: 'Badge or CountPill (components/ui)',
+  { name: 'a hand made pill', find: /radius\.pill/g, use: 'Badge or CountPill (components/ui)',
     left: {
       'src/components/admin/SettingsTab.jsx': 1, // a subject with its remove button
       'src/components/classes/ClassRosterModal.jsx': 1, // the seats bar
@@ -87,6 +87,8 @@ const RULES = [
       'src/pages/ParentPortalSchedule.jsx': 5
     } },
   { name: 'a color typed into the code', find: /#(?:[0-9a-f]{6}|[0-9a-f]{3})\b(?!;)|rgb\(/gi, use: 'colors (shared/colors.mjs)' },
+  { name: 'a text size, corner or shadow of its own', find: /(fontSize|borderRadius|boxShadow): [^,\n]*?['`][^'`,\n]*\d(px|%|em)/g, use: 'textSize, radius, shadow (styles/scale.js)', only: 'src/',
+    left: { 'src/components/rooms/FloorPlan.jsx': 2, 'src/components/classes/ClassFormModal.jsx': 1 } }, // map labels that grow with the map, and a focus ring
   { name: 'grades', find: /'Pre-K'/g, use: 'GRADE_LEVELS (shared/lists.mjs)' }
 ];
 

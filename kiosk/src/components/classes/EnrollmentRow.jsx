@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import MoreMenu from '../admin/MoreMenu';
@@ -126,7 +127,7 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
         padding: '12px 14px',
         backgroundColor: colors.panel,
         border: `1px solid ${colors.line}`,
-        borderRadius: '8px',
+        borderRadius: radius.box,
         opacity: busy ? 0.7 : 1
       }}
     >
@@ -136,19 +137,19 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
           <Badge tone={status.tone}>{status.label}</Badge>
           {enrollment.source === 'public' && <Badge tone="info">Registered online</Badge>}
         </div>
-        <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '2px', overflowWrap: 'anywhere' }}>
+        <div style={{ fontSize: textSize.note, color: colors.textSoft, marginTop: '2px', overflowWrap: 'anywhere' }}>
           {enrollment.familyEmail}
         </div>
         {blockedReason ? (
           // The one helper for a waitlisted row that cannot be promoted yet.
-          <div id={`promote-reason-${enrollment.id}`} style={{ fontSize: '13px', color: colors.textMuted, marginTop: '4px' }}>
+          <div id={`promote-reason-${enrollment.id}`} style={{ fontSize: textSize.note, color: colors.textMuted, marginTop: '4px' }}>
             {blockedReason}
           </div>
         ) : (
           explanation && explanation.message && (
             <div
               style={{
-                fontSize: '13px',
+                fontSize: textSize.note,
                 color: explanation.blocked && PROBLEM_CODES.includes(explanation.code) ? colors.warning : colors.textSoft,
                 marginTop: '4px'
               }}
@@ -161,7 +162,7 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
       {actions && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', flexShrink: 0 }}>
           {busy && busyLabel && !buttonShowsBusy && (
-            <span role="status" style={{ fontSize: '13px', color: colors.textMuted }}>{busyLabel}</span>
+            <span role="status" style={{ fontSize: textSize.note, color: colors.textMuted }}>{busyLabel}</span>
           )}
           {actions}
         </div>

@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from '../styles/scale';
 import KairosLogo from './KairosLogo';
 import useBreakpoint from '../hooks/useBreakpoint';
 import { OFFICE } from '@shared/contact.mjs';
@@ -21,9 +22,9 @@ export const PublicCard = ({ tone = 'default', maxWidth = 680, style, children, 
     <div
       style={{
         ...TONES[tone],
-        borderRadius: '12px',
+        borderRadius: radius.card,
         padding: small ? '16px' : '24px',
-        boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+        boxShadow: shadow.card,
         maxWidth: `${maxWidth}px`,
         width: '100%',
         boxSizing: 'border-box',
@@ -60,7 +61,7 @@ const PublicShell = ({ children, card = true, tone = 'default', maxWidth = 680, 
         <main style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {card ? <PublicCard tone={tone} maxWidth={maxWidth}>{children}</PublicCard> : children}
         </main>
-        <footer style={{ textAlign: 'center', fontSize: '13px', color: colors.textMuted, lineHeight: 1.6, marginTop: '24px' }}>
+        <footer style={{ textAlign: 'center', fontSize: textSize.note, color: colors.textMuted, lineHeight: 1.6, marginTop: '24px' }}>
           <div>Questions? Contact the office: <OfficeContact /></div>
           {showLegalLinks && (
             <div style={{ marginTop: '6px' }}>

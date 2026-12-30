@@ -1,3 +1,4 @@
+import { textSize } from '../styles/scale';
 import { colors } from '@shared/colors.mjs';
 
 // The kiosk is laid out for an iPad on its side. Held upright, it asks to be
@@ -20,8 +21,8 @@ const RotateScreen = () => (
         <line x1="12" y1="18" x2="12" y2="18" strokeWidth="2" strokeLinecap="round" />
       </svg>
     </div>
-    <h2 style={{ fontSize: '24px', fontWeight: 600, marginBottom: '12px' }}>Please Rotate Your Device</h2>
-    <p style={{ fontSize: '16px', opacity: 0.9 }}>This app works best in landscape mode</p>
+    <h2 style={{ fontSize: textSize.number, fontWeight: 600, marginBottom: '12px' }}>Please Rotate Your Device</h2>
+    <p style={{ fontSize: textSize.input, opacity: 0.9 }}>This app works best in landscape mode</p>
     <style>{'@keyframes rotate-phone { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(90deg); } }'}</style>
   </div>
 );

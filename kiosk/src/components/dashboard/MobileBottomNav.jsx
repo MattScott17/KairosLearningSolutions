@@ -1,3 +1,4 @@
+import { textSize } from '../../styles/scale';
 import { navItemsFor } from './navItems';
 import { colors } from '@shared/colors.mjs';
 
@@ -38,7 +39,7 @@ const MobileBottomNav = ({ user, ...nav }) => (
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           {item.icon}
         </svg>
-        <span style={{ fontSize: '12px', fontWeight: 500, whiteSpace: 'nowrap' }}>{item.label}</span>
+        <span style={{ fontSize: textSize.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{item.label}</span>
       </button>
     ))}
   </div>

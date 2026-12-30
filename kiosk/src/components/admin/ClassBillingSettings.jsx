@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
@@ -217,7 +218,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
 
       <div style={{ padding: '20px' }}>
         {loading && !config && (
-          <div aria-hidden="true" style={{ height: '120px', backgroundColor: colors.page, borderRadius: '8px' }} />
+          <div aria-hidden="true" style={{ height: '120px', backgroundColor: colors.page, borderRadius: radius.box }} />
         )}
         {loadError && !config && <Notice tone="error" onRetry={load}>Couldn&apos;t load class settings. {loadError}</Notice>}
 
@@ -274,7 +275,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
                     {tiers.map((row, index) => (
                       <label
                         key={row.id}
-                        style={{ display: 'flex', alignItems: 'center', gap: '10px', minHeight: rowTarget, fontSize: '14px' }}
+                        style={{ display: 'flex', alignItems: 'center', gap: '10px', minHeight: rowTarget, fontSize: textSize.body }}
                       >
                         <input
                           type="radio"
@@ -309,7 +310,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
                   {schoolYearLocked && ' The school year start month can’t change once registration fees exist.'}
                 </p>
                 {monthError && (
-                  <p id="class-school-year-error" role="alert" style={{ margin: '4px 0 0', fontSize: '13px', color: colors.danger }}>
+                  <p id="class-school-year-error" role="alert" style={{ margin: '4px 0 0', fontSize: textSize.note, color: colors.danger }}>
                     {monthError}
                   </p>
                 )}
@@ -345,7 +346,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
 
             <div style={{ borderTop: `1px solid ${colors.line}`, marginTop: '24px', paddingTop: '20px' }}>
               <h3 style={{ ...cardHeaderTitleStyle, marginBottom: '8px' }}>Invoicing</h3>
-              <p style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: 600, color: invoicingOn ? colors.success : colors.textBody }}>
+              <p style={{ margin: '0 0 12px', fontSize: textSize.body, fontWeight: 600, color: invoicingOn ? colors.success : colors.textBody }}>
                 {invoicingOn ? 'Invoicing is ON' : 'Invoicing is OFF'}
               </p>
               {invoicingOn && !qbConnected && (

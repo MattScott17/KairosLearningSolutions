@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../Modal';
 import Button from '../ui/Button';
@@ -173,7 +174,7 @@ const EnrollForm = ({
   const footer = (
     <div>
       {disabledReason && (
-        <p id="enroll-disabled-reason" style={{ margin: '0 0 10px', fontSize: '13px', color: colors.textMuted, textAlign: 'right' }}>
+        <p id="enroll-disabled-reason" style={{ margin: '0 0 10px', fontSize: textSize.note, color: colors.textMuted, textAlign: 'right' }}>
           {disabledReason}
         </p>
       )}
@@ -195,7 +196,7 @@ const EnrollForm = ({
   return (
     <Modal isOpen onClose={handleClose} title="Add student" size="md" zIndex={60} footer={footer}>
       <form id="enroll-student-form" onSubmit={handleSubmit} noValidate>
-        <p style={{ margin: '0 0 16px', fontSize: '14px', color: colors.textSoft }}>
+        <p style={{ margin: '0 0 16px', fontSize: textSize.body, color: colors.textSoft }}>
           Adding to <strong style={{ color: colors.textBody }}>{classView.name}</strong>
         </p>
 
@@ -296,7 +297,7 @@ const EnrollForm = ({
 
         <div ref={previewRef} style={{ scrollMarginBottom: '16px' }}>
         {checking && (
-          <p role="status" style={{ fontSize: '14px', color: colors.textSoft, margin: '0 0 16px' }}>Checking what will happen…</p>
+          <p role="status" style={{ fontSize: textSize.body, color: colors.textSoft, margin: '0 0 16px' }}>Checking what will happen…</p>
         )}
 
         {current && current.error && (
@@ -321,16 +322,16 @@ const EnrollForm = ({
             aria-label={chosen ? `What will happen for ${chosen.name}` : 'What will happen'}
             style={{
               border: `1px solid ${colors.line}`,
-              borderRadius: '8px',
+              borderRadius: radius.box,
               backgroundColor: colors.panel,
               padding: '12px 14px',
               marginBottom: '16px'
             }}
           >
-            <div style={{ fontSize: '12px', fontWeight: 700, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
+            <div style={{ fontSize: textSize.small, fontWeight: 700, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
               What will happen
             </div>
-            <ul style={{ margin: 0, paddingLeft: '20px', color: colors.textBody, fontSize: '14px', lineHeight: 1.5 }}>
+            <ul style={{ margin: 0, paddingLeft: '20px', color: colors.textBody, fontSize: textSize.body, lineHeight: 1.5 }}>
               {result.consequence.lines.map((line) => <li key={line}>{line}</li>)}
             </ul>
           </div>

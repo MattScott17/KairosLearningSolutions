@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useEffect, useRef, useState } from 'react';
 import Modal from '../Modal';
 import Button from '../ui/Button';
@@ -122,7 +123,7 @@ const withCurrent = (options, value, label) => (
 );
 
 const lockedStyle = { backgroundColor: colors.page, color: colors.textSoft };
-const sectionTitleStyle = { fontSize: '16px', fontWeight: 700, color: colors.text, margin: '0 0 12px' };
+const sectionTitleStyle = { fontSize: textSize.input, fontWeight: 700, color: colors.text, margin: '0 0 12px' };
 
 const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile, onSaved }) => {
   const confirm = useConfirm();
@@ -310,8 +311,8 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
     padding: '10px 14px',
     border: selected ? `2px solid ${BRAND}` : `1px solid ${colors.border}`,
     backgroundColor: selected ? colors.brandTint : 'white',
-    borderRadius: '8px',
-    fontSize: '15px',
+    borderRadius: radius.box,
+    fontSize: textSize.roomy,
     color: colors.textBody,
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.7 : 1
@@ -392,7 +393,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                       <option key={option.value} value={option.value}>{option.label}</option>
                     ))}
                   </select>
-                  <span style={{ fontSize: '14px', color: colors.textMuted }}>to</span>
+                  <span style={{ fontSize: textSize.body, color: colors.textMuted }}>to</span>
                   <select
                     {...inputProps('gradeMax')}
                     aria-label="Highest grade"
@@ -432,7 +433,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                 outline: 'none',
                 padding: '4px',
                 margin: '-4px',
-                borderRadius: '10px',
+                borderRadius: radius.box,
                 boxShadow: weekdaysFocused ? `0 0 0 2px ${BRAND}` : errors.weekdays ? `0 0 0 1px ${colors.danger}` : 'none'
               }}
             >
@@ -560,7 +561,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                     />
                     <span>
                       <span style={{ display: 'block', fontWeight: 600 }}>{option.label}</span>
-                      <span style={{ display: 'block', fontSize: '13px', color: colors.textSoft }}>{option.example}</span>
+                      <span style={{ display: 'block', fontSize: textSize.note, color: colors.textSoft }}>{option.example}</span>
                     </span>
                   </label>
                 );
@@ -635,8 +636,8 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
               padding: '12px 14px',
               border: `1px solid ${colors.line}`,
               backgroundColor: colors.panel,
-              borderRadius: '8px',
-              fontSize: '14px',
+              borderRadius: radius.box,
+              fontSize: textSize.body,
               color: colors.textBody,
               lineHeight: 1.5,
               minHeight: touchHeight

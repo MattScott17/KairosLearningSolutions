@@ -142,7 +142,7 @@ details each live in one file in `functions/shared`. `test/shared-rules` fails i
 
 One list of colors (`functions/shared/colors.mjs`) feeds the screens, the style sheet, the emails and the
 PDFs. Buttons, number pads, form boxes, dollar boxes, pills, number tiles and tables come from
-`src/components/ui` and `src/styles/common.js`. `test/theme` checks the colors match and are readable;
+`src/components/ui` and `src/styles/common.js`; text sizes, corners and shadows from `src/styles/scale.js`. `test/theme` checks the colors match and are readable;
 `test/shared-rules` fails when a screen makes its own.
 
 | Fixed in | Bug | Guarded by |
@@ -150,6 +150,7 @@ PDFs. Buttons, number pads, form boxes, dollar boxes, pills, number tiles and ta
 | Colors | Some small grey, orange and green text was too light to read | `test/theme` |
 | CreateAccount | The PIN dots did not tell a screen reader how many digits were in | `test/shared-rules` |
 | Form boxes | Boxes under 16px made an iPad or iPhone zoom in when tapped | `test/theme` |
+| (tests only) | A component used without being imported blanks the screen, and lint did not notice | `kiosk/jsx-imported` in `eslint.config.js` |
 
 ## Who is asking, errors and reports
 

@@ -1,3 +1,4 @@
+import { textSize, radius } from '../styles/scale';
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import useBreakpoint from '../hooks/useBreakpoint';
 import Modal from '../components/Modal';
@@ -804,10 +805,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           zIndex: 10
         }}>
           <div style={{ minWidth: 0 }}>
-            <h1 style={{ fontSize: '20px', fontWeight: 600, color: colors.text, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <h1 style={{ fontSize: textSize.title, fontWeight: 600, color: colors.text, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               Hi, {user.name.split(' ')[0]}
             </h1>
-            <p style={{ fontSize: '14px', color: colors.textSoft, margin: '4px 0 0 0' }}>
+            <p style={{ fontSize: textSize.body, color: colors.textSoft, margin: '4px 0 0 0' }}>
               {activeEntry ? 'You are currently clocked in' : 'Ready to clock in?'}
             </p>
           </div>
@@ -897,7 +898,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '20px' }}>
                 ← Back to Clock In
               </Button>
-              <h2 style={{ fontSize: '24px', fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
+              <h2 style={{ fontSize: textSize.number, fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 Pay Period Overview
               </h2>
               <PayPeriodOverview employeeId={user.id} settings={settings} />
@@ -924,7 +925,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '20px' }}>
                 ← Back to Clock In
               </Button>
-              <h2 style={{ fontSize: '24px', fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
+              <h2 style={{ fontSize: textSize.number, fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 My Availability
               </h2>
               <Suspense fallback={null}>
@@ -942,9 +943,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                   backgroundColor: colors.warningTint,
                   color: colors.warning,
                   padding: '10px 16px',
-                  borderRadius: '10px',
+                  borderRadius: radius.box,
                   marginBottom: '12px',
-                  fontSize: '14px',
+                  fontSize: textSize.body,
                   fontWeight: 600,
                   textAlign: 'center'
                 }}>

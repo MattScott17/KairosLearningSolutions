@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from '../../styles/scale';
 import { useEffect, useRef, useState } from 'react';
 import Button from '../ui/Button';
 import { colors } from '@shared/colors.mjs';
@@ -77,8 +78,8 @@ const MoreMenu = ({ items, size = 'sm', label = 'More', ariaLabel }) => {
             padding: '4px',
             backgroundColor: 'white',
             border: `1px solid ${colors.line}`,
-            borderRadius: '10px',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.14)'
+            borderRadius: radius.box,
+            boxShadow: shadow.menu
           }}
         >
           {visibleItems.map((item) => (
@@ -99,9 +100,9 @@ const MoreMenu = ({ items, size = 'sm', label = 'More', ariaLabel }) => {
                 minHeight: '44px',
                 padding: '10px 12px',
                 border: 'none',
-                borderRadius: '8px',
+                borderRadius: radius.box,
                 backgroundColor: 'transparent',
-                fontSize: '14px',
+                fontSize: textSize.body,
                 fontWeight: 500,
                 fontFamily: 'inherit',
                 color: item.danger ? colors.danger : colors.textBody,

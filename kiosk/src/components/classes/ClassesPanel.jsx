@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
@@ -37,14 +38,14 @@ const SkeletonRow = () => (
     style={{
       padding: '12px 16px',
       backgroundColor: colors.panel,
-      borderRadius: '8px',
+      borderRadius: radius.box,
       border: `1px solid ${colors.line}`,
       minHeight: '72px',
       boxSizing: 'border-box'
     }}
   >
-    <div style={{ width: '40%', height: '14px', backgroundColor: colors.line, borderRadius: '4px', marginBottom: '10px' }} />
-    <div style={{ width: '70%', height: '12px', backgroundColor: colors.line, borderRadius: '4px' }} />
+    <div style={{ width: '40%', height: '14px', backgroundColor: colors.line, borderRadius: radius.small, marginBottom: '10px' }} />
+    <div style={{ width: '70%', height: '12px', backgroundColor: colors.line, borderRadius: radius.small }} />
   </div>
 );
 
@@ -180,7 +181,7 @@ const ClassesPanel = ({
           gap: '10px',
           padding: '12px 16px',
           backgroundColor: colors.panel,
-          borderRadius: '8px',
+          borderRadius: radius.box,
           border: `1px solid ${colors.line}`
         }}
       >
@@ -195,7 +196,7 @@ const ClassesPanel = ({
                 padding: 0,
                 minHeight: isMobile ? '44px' : undefined,
                 fontFamily: 'inherit',
-                fontSize: '14px',
+                fontSize: textSize.body,
                 fontWeight: 600,
                 color: colors.text,
                 textAlign: 'left',
@@ -210,7 +211,7 @@ const ClassesPanel = ({
             {cls.waitlistCount > 0 && <Badge tone="info">{`${cls.waitlistCount} on waitlist`}</Badge>}
           </div>
           {detail && (
-            <div style={{ fontSize: '12px', color: colors.textSoft, marginTop: '2px', overflowWrap: 'anywhere' }}>{detail}</div>
+            <div style={{ fontSize: textSize.small, color: colors.textSoft, marginTop: '2px', overflowWrap: 'anywhere' }}>{detail}</div>
           )}
         </div>
 
@@ -222,8 +223,8 @@ const ClassesPanel = ({
             minWidth: 0
           }}
         >
-          {summary.seats && <div style={{ fontSize: '14px', fontWeight: 600, color: colors.text }}>{summary.seats}</div>}
-          {priceLine && <div style={{ fontSize: '12px', color: colors.textSoft, marginTop: '2px' }}>{priceLine}</div>}
+          {summary.seats && <div style={{ fontSize: textSize.body, fontWeight: 600, color: colors.text }}>{summary.seats}</div>}
+          {priceLine && <div style={{ fontSize: textSize.small, color: colors.textSoft, marginTop: '2px' }}>{priceLine}</div>}
         </div>
 
         <div
@@ -235,7 +236,7 @@ const ClassesPanel = ({
             justifyContent: isMobile ? 'flex-start' : 'flex-end'
           }}
         >
-          {busy && <span style={{ fontSize: '12px', color: colors.textSoft }}>Updating…</span>}
+          {busy && <span style={{ fontSize: textSize.small, color: colors.textSoft }}>Updating…</span>}
           <Button variant="secondary" size={btnSize} onClick={() => onOpenRoster(cls)} aria-label={`Open roster for ${cls.name}`}>
             Roster
           </Button>
@@ -326,7 +327,7 @@ const ClassesPanel = ({
         </>
       )}
 
-      <div role="status" style={{ fontSize: '12px', color: colors.textSoft, minHeight: refreshing ? undefined : 0, marginBottom: refreshing ? '8px' : 0 }}>
+      <div role="status" style={{ fontSize: textSize.small, color: colors.textSoft, minHeight: refreshing ? undefined : 0, marginBottom: refreshing ? '8px' : 0 }}>
         {refreshing ? 'Updating…' : ''}
       </div>
 

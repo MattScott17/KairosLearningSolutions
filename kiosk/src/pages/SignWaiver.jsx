@@ -1,3 +1,4 @@
+import { textSize, radius } from '../styles/scale';
 import { useState, useEffect, useRef } from 'react';
 import { getWaiverSigningContext, signWaiverByToken } from '../services/waiverService';
 import PublicShell, { PublicCard } from '../components/PublicShell';
@@ -17,7 +18,7 @@ const ERROR_COLOR = colors.danger;
 const signatureInputStyle = {
   ...inputStyle,
   fontFamily: '"Snell Roundhand", "Segoe Script", "Brush Script MT", "Apple Chancery", cursive',
-  fontSize: '22px'
+  fontSize: textSize.pageTitle
 };
 
 
@@ -36,8 +37,8 @@ const radioRowStyle = (selected) => ({
   padding: '10px 14px',
   border: selected ? `2px solid ${BRAND}` : `1px solid ${colors.border}`,
   backgroundColor: selected ? colors.brandTint : 'white',
-  borderRadius: '8px',
-  fontSize: '15px',
+  borderRadius: radius.box,
+  fontSize: textSize.roomy,
   color: colors.textBody,
   cursor: 'pointer'
 });
@@ -73,7 +74,7 @@ const SignWaiver = () => {
   const [photoVideoConsent, setPhotoVideoConsent] = useState(null);
   const [photoConsentSignedName, setPhotoConsentSignedName] = useState('');
 
-  const paragraphStyle = { fontSize: isMobile ? '15px' : '14px', color: colors.textBody, lineHeight: 1.6, marginBottom: '12px' };
+  const paragraphStyle = { fontSize: isMobile ? textSize.roomy : textSize.body, color: colors.textBody, lineHeight: 1.6, marginBottom: '12px' };
   const legalListStyle = { ...listStyle, fontSize: paragraphStyle.fontSize };
 
   useEffect(() => {
@@ -205,8 +206,8 @@ const SignWaiver = () => {
     return (
       <PublicShell>
         <div role="status" style={{ textAlign: 'center' }}>
-          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: colors.brandTint, color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
-          <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND }}>Thank you!</h1>
+          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: radius.round, backgroundColor: colors.brandTint, color: BRAND, fontSize: textSize.big, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
+          <h1 style={{ fontSize: textSize.pageTitle, fontWeight: 700, margin: '0 0 12px', color: BRAND }}>Thank you!</h1>
           <p style={paragraphStyle}>Your signed forms have been recorded, and copies have been emailed to you and to our office.</p>
           <p style={{ ...paragraphStyle, margin: 0 }}>You can close this page.</p>
         </div>
@@ -218,7 +219,7 @@ const SignWaiver = () => {
     const alreadySigned = status === 'already_signed';
     return (
       <PublicShell tone={alreadySigned ? 'default' : 'amber'}>
-        <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: alreadySigned ? BRAND : colors.warning }}>
+        <h1 style={{ fontSize: textSize.title, fontWeight: 700, margin: '0 0 12px', color: alreadySigned ? BRAND : colors.warning }}>
           {alreadySigned
             ? 'Already signed'
             : (status === 'load_failed' || status === 'rate_limited') ? 'Something went wrong' : 'This link can\'t be used'}
@@ -233,12 +234,12 @@ const SignWaiver = () => {
 
   const signedOn = formatInZone(new Date(), zone, 'MMMM d, yyyy');
   const esignNotice = (
-    <p style={{ ...paragraphStyle, fontSize: '13px', color: colors.textMuted, marginBottom: '6px' }}>
+    <p style={{ ...paragraphStyle, fontSize: textSize.note, color: colors.textMuted, marginBottom: '6px' }}>
       Typing your name below is my electronic signature and has the same effect as signing on paper.
     </p>
   );
   const signedOnLine = (
-    <p style={{ fontSize: '13px', color: colors.textMuted, margin: '-6px 0 14px' }}>Signed on {signedOn}</p>
+    <p style={{ fontSize: textSize.note, color: colors.textMuted, margin: '-6px 0 14px' }}>Signed on {signedOn}</p>
   );
 
   return (
@@ -246,7 +247,7 @@ const SignWaiver = () => {
       <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
         <PublicCard>
-          <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 6px', textAlign: 'center' }}>Sign your Kairos forms</h1>
+          <h1 style={{ fontSize: textSize.pageTitle, fontWeight: 700, margin: '0 0 6px', textAlign: 'center' }}>Sign your Kairos forms</h1>
           <p style={{ ...paragraphStyle, textAlign: 'center', margin: 0 }}>2 short forms, about 3 minutes.</p>
         </PublicCard>
 
@@ -257,8 +258,8 @@ const SignWaiver = () => {
         {/* Liability Release Waiver */}
         <PublicCard>
           <p style={{ ...stepLabelStyle, textAlign: 'center' }}>Form 1 of 2</p>
-          <h2 style={{ fontSize: '18px', fontWeight: 700, textAlign: 'center', margin: '0 0 2px' }}>Kairos Learning Solutions, LLC</h2>
-          <h3 style={{ fontSize: '15px', fontWeight: 700, textAlign: 'center', margin: '0 0 18px' }}>Liability Release Waiver</h3>
+          <h2 style={{ fontSize: textSize.heading, fontWeight: 700, textAlign: 'center', margin: '0 0 2px' }}>Kairos Learning Solutions, LLC</h2>
+          <h3 style={{ fontSize: textSize.roomy, fontWeight: 700, textAlign: 'center', margin: '0 0 18px' }}>Liability Release Waiver</h3>
 
           <p style={paragraphStyle}><strong>Student Name:</strong> {context.studentName}</p>
 
@@ -337,7 +338,7 @@ const SignWaiver = () => {
         {/* Photo and Video Consent Form */}
         <PublicCard>
           <p style={{ ...stepLabelStyle, textAlign: 'center' }}>Form 2 of 2</p>
-          <h2 style={{ fontSize: '18px', fontWeight: 700, textAlign: 'center', margin: '0 0 18px' }}>Kairos Learning Solutions - Photo and Video Consent Form</h2>
+          <h2 style={{ fontSize: textSize.heading, fontWeight: 700, textAlign: 'center', margin: '0 0 18px' }}>Kairos Learning Solutions - Photo and Video Consent Form</h2>
 
           <p style={paragraphStyle}><strong>Full Name:</strong> {context.studentName} &nbsp;&nbsp; <strong>Date of Birth:</strong> {context.studentDob}</p>
           <p style={paragraphStyle}><strong>Parent/Guardian Name:</strong> {context.contactName}</p>
@@ -417,7 +418,7 @@ const SignWaiver = () => {
         </PublicCard>
 
         <PublicCard>
-          <Button type="submit" size="lg" fullWidth disabled={submitting} style={{ fontSize: '16px', fontWeight: 700 }}>
+          <Button type="submit" size="lg" fullWidth disabled={submitting} style={{ fontSize: textSize.input, fontWeight: 700 }}>
             {submitting ? 'Submitting…' : 'Sign & Submit Both Forms'}
           </Button>
         </PublicCard>

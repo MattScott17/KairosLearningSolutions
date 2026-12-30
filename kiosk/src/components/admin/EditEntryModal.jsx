@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useState } from 'react';
 import { DateTime } from 'luxon';
 import Modal from '../Modal';
@@ -122,8 +123,8 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         {error && <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>}
         <div style={{
-          padding: '12px 16px', backgroundColor: colors.panel, borderRadius: '8px',
-          border: `1px solid ${colors.line}`, fontSize: '14px'
+          padding: '12px 16px', backgroundColor: colors.panel, borderRadius: radius.box,
+          border: `1px solid ${colors.line}`, fontSize: textSize.body
         }}>
           <strong>{entry.employeeName}</strong> — <span style={{ textTransform: 'capitalize' }}>{entry.type}</span>
           {entry.studentName && ` with ${entry.studentName}`}

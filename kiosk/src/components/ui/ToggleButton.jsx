@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { colors } from '@shared/colors.mjs';
 
 // One choice in a row of choices: a filter, a day of the week. Green when on.
@@ -12,11 +13,11 @@ const ToggleButton = ({ selected, small = false, disabled = false, style, childr
       minHeight: small ? '36px' : '44px',
       padding: '6px 14px',
       border: `1px solid ${selected ? colors.brand : colors.border}`,
-      borderRadius: '8px',
+      borderRadius: radius.box,
       backgroundColor: selected ? colors.brand : 'white',
       color: selected ? 'white' : colors.textBody,
       fontFamily: 'inherit',
-      fontSize: '14px',
+      fontSize: textSize.body,
       fontWeight: 600,
       whiteSpace: 'nowrap',
       cursor: disabled ? 'not-allowed' : 'pointer',

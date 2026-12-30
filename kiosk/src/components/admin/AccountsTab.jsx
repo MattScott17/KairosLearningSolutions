@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
@@ -173,7 +174,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
             <div key={account.id} style={{
               display: 'flex', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center',
               flexDirection: isMobile ? 'column' : 'row', gap: '10px',
-              padding: '12px 16px', backgroundColor: colors.panel, borderRadius: '8px',
+              padding: '12px 16px', backgroundColor: colors.panel, borderRadius: radius.box,
               border: `1px solid ${colors.line}`
             }}>
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -191,7 +192,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
                     <span
                       {...clickableTextProps(startNameEdit)}
                       aria-label={`Edit name, ${account.name}`}
-                      style={{ fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
+                      style={{ fontSize: textSize.body, fontWeight: 600, cursor: 'pointer' }}
                     >
                       {account.name}
                     </span>
@@ -200,7 +201,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
                     {!isActive && <Badge tone="danger">Inactive</Badge>}
                   </div>
                 )}
-                <div style={{ fontSize: '12px', color: colors.textSoft, marginTop: '2px' }}>
+                <div style={{ fontSize: textSize.small, color: colors.textSoft, marginTop: '2px' }}>
                   Created {account.createdAt ? dayText(account.createdAt, zone) : 'N/A'}
                 </div>
                 {editingEmailId === account.id ? (
@@ -219,7 +220,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
                   <div
                     {...clickableTextProps(startEmailEdit)}
                     aria-label={account.email ? `Edit email, ${account.email}` : 'No email — click to add'}
-                    style={{ fontSize: '12px', color: account.email ? colors.textBody : colors.textFaint, marginTop: '4px', cursor: 'pointer' }}
+                    style={{ fontSize: textSize.small, color: account.email ? colors.textBody : colors.textFaint, marginTop: '4px', cursor: 'pointer' }}
                   >
                     {account.email || 'No email — click to add'}
                   </div>

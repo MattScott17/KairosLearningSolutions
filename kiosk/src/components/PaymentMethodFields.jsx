@@ -1,3 +1,4 @@
+import { textSize, radius } from '../styles/scale';
 import { useEffect, useRef, useState } from 'react';
 import { mountCardFields, mountBankFields } from '../services/quickbooksPaymentSdk';
 import { inputStyle as sharedInputStyle, labelStyle } from '../styles/common';
@@ -28,12 +29,12 @@ const tabButtonStyle = (active) => ({
   flex: 1,
   padding: '12px 10px',
   minHeight: '44px',
-  borderRadius: '8px',
+  borderRadius: radius.box,
   border: active ? `2px solid ${colors.brand}` : `1px solid ${colors.border}`,
   backgroundColor: active ? colors.brandTint : 'white',
   color: colors.textBody,
   fontWeight: 600,
-  fontSize: '15px',
+  fontSize: textSize.roomy,
   cursor: 'pointer'
 });
 
@@ -173,13 +174,13 @@ const PaymentMethodFields = ({
       </div>
 
       {mounting && (
-        <p role="status" style={{ fontSize: '13px', color: colors.textMuted, marginBottom: '10px' }}>
+        <p role="status" style={{ fontSize: textSize.note, color: colors.textMuted, marginBottom: '10px' }}>
           Loading secure payment fields…
         </p>
       )}
 
       {failed && (
-        <div style={{ marginBottom: '14px', fontSize: '14px', color: colors.textBody }}>
+        <div style={{ marginBottom: '14px', fontSize: textSize.body, color: colors.textBody }}>
           <Button
             variant="secondary"
             onClick={() => {

@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useEffect, useState } from 'react';
 import { periodText, clockText } from '@shared/format.mjs';
 import KairosLogo from '../KairosLogo';
@@ -52,20 +53,20 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
     }}>
       <style>{NAV_CSS}</style>
       <div style={{ flexShrink: 0, padding: '0 4px' }}>
-        <div style={{ fontSize: '16px', opacity: 0.8 }}>
+        <div style={{ fontSize: textSize.input, opacity: 0.8 }}>
           {clock.day}
         </div>
         <div style={{ marginTop: '4px', display: 'flex', alignItems: 'baseline' }}>
-          <span className="admin-clock-time" style={{ fontSize: '48px', fontWeight: 300, letterSpacing: '-2px' }}>
+          <span className="admin-clock-time" style={{ fontSize: textSize.icon, fontWeight: 300, letterSpacing: '-2px' }}>
             {clock.time}
           </span>
-          <span className="admin-clock-ampm" style={{ fontSize: '24px', marginLeft: '8px', opacity: 0.8 }}>
+          <span className="admin-clock-ampm" style={{ fontSize: textSize.number, marginLeft: '8px', opacity: 0.8 }}>
             {clock.ampm}
           </span>
         </div>
         <div className="admin-clock-period" style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
-          <div style={{ fontSize: '12px', opacity: 0.7, marginBottom: '4px' }}>Pay Period</div>
-          <div style={{ fontSize: '16px', fontWeight: 500 }}>
+          <div style={{ fontSize: textSize.small, opacity: 0.7, marginBottom: '4px' }}>Pay Period</div>
+          <div style={{ fontSize: textSize.input, fontWeight: 500 }}>
             {periodText(payPeriod)}
           </div>
         </div>
@@ -94,13 +95,13 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
                 minHeight: '42px',
                 padding: '8px 16px',
                 textAlign: 'left',
-                fontSize: '15px',
+                fontSize: textSize.roomy,
                 fontWeight: active ? 700 : 500,
                 fontFamily: 'inherit',
                 cursor: 'pointer',
                 border: 'none',
                 borderLeft: `4px solid ${active ? colors.brandLight : 'transparent'}`,
-                borderRadius: '8px',
+                borderRadius: radius.box,
                 backgroundColor: active ? 'white' : 'transparent',
                 color: active ? colors.brandDark : 'white',
                 flexShrink: 0,
@@ -138,7 +139,7 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
         </Button>
         <div style={{ paddingTop: '10px' }}>
           <KairosLogo size="sm" className="brightness-0 invert" />
-          <p style={{ fontSize: '12px', marginTop: '6px', marginBottom: 0, opacity: 0.7 }}>Admin Panel</p>
+          <p style={{ fontSize: textSize.small, marginTop: '6px', marginBottom: 0, opacity: 0.7 }}>Admin Panel</p>
         </div>
       </div>
     </div>

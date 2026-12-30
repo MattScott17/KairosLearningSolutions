@@ -1,4 +1,5 @@
 // The colors: one list, the same in the style sheet, and readable.
+import { textSize } from '../src/styles/scale.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -49,6 +50,7 @@ test('the colors saved on calendar events never change', () => {
 test('form boxes are 16px or larger, so an iPad does not zoom in when one is tapped', () => {
   const styles = readFileSync(new URL('../src/styles/common.js', import.meta.url), 'utf8');
   const box = styles.slice(styles.indexOf('inputStyle = {'), styles.indexOf('};', styles.indexOf('inputStyle = {')));
-  assert.ok(Number(box.match(/fontSize: '(\d+)px'/)[1]) >= 16);
+  assert.match(box, /fontSize: textSize\.input/);
+  assert.ok(parseInt(textSize.input, 10) >= 16);
   assert.doesNotMatch(styles.match(/smallInputStyle = .*/)[0], /fontSize/);
 });

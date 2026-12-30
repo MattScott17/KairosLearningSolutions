@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useCallback, useEffect, useState } from 'react';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
@@ -22,25 +23,25 @@ const AutoLogoutAlerts = ({ entries, timezone, onFix }) => {
   const autoLogoutEntries = entries.filter((e) => e.isAutoClockOut);
   if (autoLogoutEntries.length === 0) return null;
   return (
-    <div style={{ marginBottom: '20px', padding: '16px 20px', backgroundColor: colors.warningTint, border: `2px solid ${colors.warningBorder}`, borderRadius: '12px' }}>
+    <div style={{ marginBottom: '20px', padding: '16px 20px', backgroundColor: colors.warningTint, border: `2px solid ${colors.warningBorder}`, borderRadius: radius.card }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-        <span aria-hidden="true" style={{ fontSize: '20px' }}>&#9888;</span>
-        <span style={{ fontSize: '16px', fontWeight: 700, color: colors.warning }}>
+        <span aria-hidden="true" style={{ fontSize: textSize.title }}>&#9888;</span>
+        <span style={{ fontSize: textSize.input, fontWeight: 700, color: colors.warning }}>
           Auto-Logout Alerts ({autoLogoutEntries.length})
         </span>
       </div>
-      <p style={{ fontSize: '13px', color: colors.warning, marginBottom: '12px' }}>
+      <p style={{ fontSize: textSize.note, color: colors.warning, marginBottom: '12px' }}>
         The following employees were automatically clocked out {AUTO_CLOCK_OUT_RULE} and need review:
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {autoLogoutEntries.map((entry) => (
           <div key={entry.id} style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap',
-            padding: '10px 14px', backgroundColor: 'white', borderRadius: '8px', border: `1px solid ${colors.warningBorder}`
+            padding: '10px 14px', backgroundColor: 'white', borderRadius: radius.box, border: `1px solid ${colors.warningBorder}`
           }}>
             <div>
-              <span style={{ fontWeight: 600, fontSize: '14px', color: colors.text }}>{entry.employeeName}</span>
-              <span style={{ color: colors.textSoft, fontSize: '13px', marginLeft: '12px' }}>
+              <span style={{ fontWeight: 600, fontSize: textSize.body, color: colors.text }}>{entry.employeeName}</span>
+              <span style={{ color: colors.textSoft, fontSize: textSize.note, marginLeft: '12px' }}>
                 {shortDayText(entry.clockIn, timezone)} — {entry.type}
               </span>
             </div>
@@ -146,8 +147,8 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         alignItems: 'center', flexWrap: 'wrap', gap: '12px'
       }}>
         <div>
-          <h2 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Time entries</h2>
-          <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '2px' }}>
+          <h2 style={{ fontSize: textSize.input, fontWeight: 600, margin: 0 }}>Time entries</h2>
+          <div style={{ fontSize: textSize.note, color: colors.textSoft, marginTop: '2px' }}>
             Pay period {periodText(displayPeriod)}
           </div>
         </div>

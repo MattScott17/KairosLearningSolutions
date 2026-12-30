@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from '../../styles/scale';
 import { useEffect, useMemo, useState } from 'react';
 import BookingPINModal from './BookingPINModal';
 import RoomDetailModal from './RoomDetailModal';
@@ -34,7 +35,7 @@ const statusGlyphs = {
 const roomBoxStyle = (backgroundColor, clickable) => ({
   backgroundColor,
   color: backgroundColor === colors.line ? colors.textBody : 'white',
-  borderRadius: '0',
+  borderRadius: radius.square,
   width: '100%',
   height: '100%',
   padding: '12px',
@@ -47,7 +48,7 @@ const roomBoxStyle = (backgroundColor, clickable) => ({
   fontSize: 'clamp(10px, 1.45vw, 15px)',
   lineHeight: 1.3,
   cursor: clickable ? 'pointer' : 'default',
-  boxShadow: clickable ? '0 8px 20px rgba(0,0,0,0.08)' : 'none',
+  boxShadow: clickable ? shadow.raised : shadow.none,
   boxSizing: 'border-box'
 });
 
@@ -157,8 +158,8 @@ const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack, backLabel = 
           flexWrap: 'wrap'
         }}>
           <div>
-            <div style={{ fontSize: '28px', fontWeight: 700, color: colors.text }}>Room Availability</div>
-            <div style={{ marginTop: '4px', color: colors.textSoft, fontSize: '14px' }}>
+            <div style={{ fontSize: textSize.big, fontWeight: 700, color: colors.text }}>Room Availability</div>
+            <div style={{ marginTop: '4px', color: colors.textSoft, fontSize: textSize.body }}>
               Green means free now, red means in use now, grey means no more open hours today.
             </div>
           </div>
@@ -177,9 +178,9 @@ const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack, backLabel = 
         }}>
           <div style={{
             backgroundColor: 'white',
-            borderRadius: '24px',
+            borderRadius: radius.dialog,
             padding: '16px',
-            boxShadow: '0 10px 30px rgba(0,0,0,0.08)',
+            boxShadow: shadow.raised,
             width: 'min(100%, calc((100vh - 180px) * 0.6595))'
           }}>
             <div style={{

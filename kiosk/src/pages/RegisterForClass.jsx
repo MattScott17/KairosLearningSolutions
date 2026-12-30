@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from '../styles/scale';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { listOpenClasses, submitRegistration } from '../services/registrationService';
 import { getCallableErrorInfo } from '../services/callableErrors';
@@ -17,8 +18,8 @@ const ERROR_COLOR = colors.danger;
 const MAX_CLASSES = 5;
 const SMALL_SCREEN = 480;
 
-const sectionTitleStyle = { fontSize: '18px', fontWeight: 700, margin: '0 0 12px' };
-const mutedStyle = { fontSize: '14px', color: colors.textMuted, lineHeight: 1.5, margin: 0 };
+const sectionTitleStyle = { fontSize: textSize.heading, fontWeight: 700, margin: '0 0 12px' };
+const mutedStyle = { fontSize: textSize.body, color: colors.textMuted, lineHeight: 1.5, margin: 0 };
 
 const classCardStyle = (selected, disabled) => ({
   display: 'flex',
@@ -28,8 +29,8 @@ const classCardStyle = (selected, disabled) => ({
   padding: '12px 14px',
   border: selected ? `2px solid ${BRAND}` : `1px solid ${colors.border}`,
   backgroundColor: selected ? colors.brandTint : 'white',
-  borderRadius: '8px',
-  fontSize: '15px',
+  borderRadius: radius.box,
+  fontSize: textSize.roomy,
   color: colors.textBody,
   cursor: disabled ? 'not-allowed' : 'pointer',
   opacity: disabled ? 0.6 : 1
@@ -268,7 +269,7 @@ const RegisterForClass = () => {
                 style={{
                   width: '36px',
                   height: '36px',
-                  borderRadius: '50%',
+                  borderRadius: radius.round,
                   border: `4px solid ${colors.brandBorder}`,
                   borderTopColor: BRAND,
                   animation: 'kiosk-spin 0.8s linear infinite'
@@ -287,9 +288,9 @@ const RegisterForClass = () => {
     return (
       <PublicShell>
         <div role="status" style={{ textAlign: 'center' }}>
-          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: colors.brandTint, color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
-          <h1 ref={successHeadingRef} tabIndex={-1} style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND, outline: 'none' }}>Registration received</h1>
-          <p style={{ fontSize: '15px', color: colors.textBody, lineHeight: 1.6, margin: '0 0 20px' }}>
+          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: radius.round, backgroundColor: colors.brandTint, color: BRAND, fontSize: textSize.big, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
+          <h1 ref={successHeadingRef} tabIndex={-1} style={{ fontSize: textSize.pageTitle, fontWeight: 700, margin: '0 0 12px', color: BRAND, outline: 'none' }}>Registration received</h1>
+          <p style={{ fontSize: textSize.roomy, color: colors.textBody, lineHeight: 1.6, margin: '0 0 20px' }}>
             Thanks, {submitted.parentFirst} — we&rsquo;ve received your registration for {submitted.student}. Our office
             reviews every registration and will follow up within 1–2 business days about your spot and any fees.
           </p>
@@ -303,9 +304,9 @@ const RegisterForClass = () => {
     const rateLimited = loadStatus === 'rate_limited';
     return (
       <PublicShell tone="amber">
-        <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: colors.warning }}>Something went wrong</h1>
+        <h1 style={{ fontSize: textSize.title, fontWeight: 700, margin: '0 0 12px', color: colors.warning }}>Something went wrong</h1>
         {rateLimited ? (
-          <p style={{ ...mutedStyle, color: colors.textBody, fontSize: '15px' }}>
+          <p style={{ ...mutedStyle, color: colors.textBody, fontSize: textSize.roomy }}>
             Too many attempts from this connection. Please wait a few minutes, then reload this page.
           </p>
         ) : (
@@ -346,11 +347,11 @@ const RegisterForClass = () => {
         fullWidth
         disabled={submitting || noClass}
         aria-describedby={noClass ? 'reg-submit-reason' : undefined}
-        style={{ fontSize: '16px', fontWeight: 700 }}
+        style={{ fontSize: textSize.input, fontWeight: 700 }}
       >
         {submitLabel}
       </Button>
-      <p style={{ ...mutedStyle, fontSize: '13px', margin: '8px 0 0', textAlign: small ? 'left' : 'center' }}>
+      <p style={{ ...mutedStyle, fontSize: textSize.note, margin: '8px 0 0', textAlign: small ? 'left' : 'center' }}>
         We&rsquo;ll ask you to fix anything missing before sending.
       </p>
     </>
@@ -360,7 +361,7 @@ const RegisterForClass = () => {
     <PublicShell card={false}>
       <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '20px', position: 'relative' }}>
         <PublicCard>
-          <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 6px', textAlign: 'center' }}>Register for a class</h1>
+          <h1 style={{ fontSize: textSize.pageTitle, fontWeight: 700, margin: '0 0 6px', textAlign: 'center' }}>Register for a class</h1>
           <p style={{ ...mutedStyle, textAlign: 'center' }}>
             {invoicing
               ? <>Takes about two minutes. Our office reviews every registration and will follow up about your spot and any fees — you don&rsquo;t pay on this page.</>
@@ -406,16 +407,16 @@ const RegisterForClass = () => {
                     />
                     <span style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
                       <span style={{ fontWeight: 700, color: colors.text }}>{cls.name}</span>
-                      {cls.grades && <span style={{ fontSize: '14px' }}>{cls.grades}</span>}
-                      {detail && <span style={{ fontSize: '14px' }}>{detail}</span>}
-                      {cls.price && <span style={{ fontSize: '14px', fontWeight: 600 }}>{cls.price}</span>}
+                      {cls.grades && <span style={{ fontSize: textSize.body }}>{cls.grades}</span>}
+                      {detail && <span style={{ fontSize: textSize.body }}>{detail}</span>}
+                      {cls.price && <span style={{ fontSize: textSize.body, fontWeight: 600 }}>{cls.price}</span>}
                       {cls.registrationFee && (
-                        <span style={{ fontSize: '13px', color: colors.textMuted }}>
+                        <span style={{ fontSize: textSize.note, color: colors.textMuted }}>
                           Registration fee: {cls.registrationFee} one-time per school year
                         </span>
                       )}
                       {cls.isFull && (
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: colors.warning }}>Full — join the waitlist</span>
+                        <span style={{ fontSize: textSize.note, fontWeight: 600, color: colors.warning }}>Full — join the waitlist</span>
                       )}
                     </span>
                   </label>
@@ -520,16 +521,16 @@ const RegisterForClass = () => {
               padding: '12px 16px',
               backgroundColor: 'white',
               borderTop: `1px solid ${colors.line}`,
-              boxShadow: '0 -2px 6px rgba(0,0,0,0.06)',
+              boxShadow: shadow.raised,
               zIndex: 10
             }}
           >
-            <p aria-live="polite" style={{ fontSize: '13px', fontWeight: 600, color: colors.textBody, margin: '0 0 8px' }}>{countLabel}</p>
+            <p aria-live="polite" style={{ fontSize: textSize.note, fontWeight: 600, color: colors.textBody, margin: '0 0 8px' }}>{countLabel}</p>
             {submitBlock}
           </div>
         ) : (
           <PublicCard>
-            <p aria-live="polite" style={{ fontSize: '13px', fontWeight: 600, color: colors.textBody, margin: '0 0 8px', textAlign: 'center' }}>{countLabel}</p>
+            <p aria-live="polite" style={{ fontSize: textSize.note, fontWeight: 600, color: colors.textBody, margin: '0 0 8px', textAlign: 'center' }}>{countLabel}</p>
             {submitBlock}
           </PublicCard>
         )}

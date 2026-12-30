@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from './scale';
 import { colors } from '@shared/colors.mjs';
 
 // The look of every card, label, box and table, once. Screens import from
@@ -5,18 +6,18 @@ import { colors } from '@shared/colors.mjs';
 
 export const cardStyle = {
   backgroundColor: 'white',
-  borderRadius: '12px',
+  borderRadius: radius.card,
   padding: '20px',
-  boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+  boxShadow: shadow.card
 };
 
-export const cardHeaderTitleStyle = { fontSize: '16px', fontWeight: 600, margin: 0 };
+export const cardHeaderTitleStyle = { fontSize: textSize.input, fontWeight: 600, margin: 0 };
 
 // ---- Forms (ui/Field and ui/MoneyInput draw these) ----
 
 export const labelStyle = {
   display: 'block',
-  fontSize: '13px',
+  fontSize: textSize.note,
   fontWeight: 600,
   color: colors.textBody,
   marginBottom: '6px'
@@ -28,11 +29,11 @@ export const inputStyle = {
   width: '100%',
   padding: '12px 14px',
   border: `1px solid ${colors.border}`,
-  borderRadius: '8px',
+  borderRadius: radius.box,
   backgroundColor: 'white',
   color: colors.text,
   fontFamily: 'inherit',
-  fontSize: '16px',
+  fontSize: textSize.input,
   boxSizing: 'border-box'
 };
 
@@ -40,12 +41,12 @@ export const inputStyle = {
 export const smallInputStyle = { ...inputStyle, padding: '8px 10px' };
 
 export const inputErrorStyle = { border: `1px solid ${colors.danger}` };
-export const helpTextStyle = { fontSize: '13px', color: colors.textSoft, margin: '6px 0 0' };
-export const errorTextStyle = { fontSize: '13px', color: colors.danger, fontWeight: 600, margin: '6px 0 0' };
+export const helpTextStyle = { fontSize: textSize.note, color: colors.textSoft, margin: '6px 0 0' };
+export const errorTextStyle = { fontSize: textSize.note, color: colors.danger, fontWeight: 600, margin: '6px 0 0' };
 
 // "Step 1 of 3" on the parent forms.
 export const stepLabelStyle = {
-  fontSize: '12px',
+  fontSize: textSize.small,
   fontWeight: 700,
   color: colors.brand,
   textTransform: 'uppercase',
@@ -66,11 +67,11 @@ export const tableStyle = { width: '100%', borderCollapse: 'collapse' };
 export const tableHeadCellStyle = {
   padding: '10px 16px',
   textAlign: 'left',
-  fontSize: '12px',
+  fontSize: textSize.small,
   fontWeight: 600,
   color: colors.textSoft,
   textTransform: 'uppercase',
   backgroundColor: colors.panel,
   borderBottom: `1px solid ${colors.line}`
 };
-export const tableCellStyle = { padding: '12px 16px', fontSize: '14px', color: colors.textBody };
+export const tableCellStyle = { padding: '12px 16px', fontSize: textSize.body, color: colors.textBody };

@@ -1,3 +1,4 @@
+import { textSize, radius } from '../styles/scale';
 import { useState, useEffect, useCallback } from 'react';
 import { getEmployeeEntries } from '../services/timeEntriesService';
 import { isFinished } from '@shared/hours.mjs';
@@ -76,12 +77,12 @@ const PayPeriodOverview = ({ employeeId, settings }) => {
         backgroundColor: colors.brand,
         color: 'white',
         padding: '20px 24px',
-        borderRadius: '12px 12px 0 0'
+        borderRadius: `${radius.card} ${radius.card} 0 0`
       }}>
-        <h3 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>
+        <h3 style={{ fontSize: textSize.heading, fontWeight: 600, margin: 0 }}>
           Current Pay Period
         </h3>
-        <p style={{ fontSize: '15px', opacity: 0.85, margin: '6px 0 0' }}>
+        <p style={{ fontSize: textSize.roomy, opacity: 0.85, margin: '6px 0 0' }}>
           {periodText(payPeriod, 'MMM d', 'MMM d, yyyy')}
         </p>
       </div>
@@ -90,7 +91,7 @@ const PayPeriodOverview = ({ employeeId, settings }) => {
       <div style={{
         backgroundColor: colors.panel,
         padding: '20px',
-        borderRadius: '0 0 12px 12px',
+        borderRadius: `0 0 ${radius.card} ${radius.card}`,
         border: `1px solid ${colors.line}`,
         borderTop: 'none'
       }}>

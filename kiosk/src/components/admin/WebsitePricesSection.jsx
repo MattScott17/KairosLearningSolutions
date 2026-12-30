@@ -1,3 +1,4 @@
+import { textSize } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
@@ -12,7 +13,7 @@ import MoneyInput from '../ui/MoneyInput';
 
 
 const DollarInput = ({ label, value, onChange, error }) => (
-  <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '14px' }}>
+  <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: textSize.body }}>
     <span style={{ fontWeight: 600 }}>{label}</span>
     <MoneyInput width="130px" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} invalid={Boolean(error)} />
     {error && <span role="alert" style={errorTextStyle}>{error}</span>}
@@ -62,7 +63,7 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }
   return (
     <section style={cardStyle} aria-labelledby="website-prices-title">
       <h2 id="website-prices-title" style={{ ...cardHeaderTitleStyle, margin: 0 }}>Prices</h2>
-      <p style={{ ...helpTextStyle, fontSize: '14px', marginTop: '6px' }}>
+      <p style={{ ...helpTextStyle, fontSize: textSize.body, marginTop: '6px' }}>
         Every program price on the website. Class prices come from each class in the Classes tab.
         {!saved && ' The website is using its built-in prices until you save here.'}
       </p>
@@ -71,7 +72,7 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }
 
       {PRICE_GROUPS.map((group) => (
         <fieldset key={group.title} style={{ border: 'none', borderTop: `1px solid ${colors.page}`, padding: '12px 0 4px', margin: '12px 0 0' }}>
-          <legend style={{ fontWeight: 700, fontSize: '15px', padding: 0 }}>{group.title}</legend>
+          <legend style={{ fontWeight: 700, fontSize: textSize.roomy, padding: 0 }}>{group.title}</legend>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', marginTop: '8px' }}>
             {group.fields.map((f) => (
               <DollarInput key={f.key} label={f.label} value={prices[f.key]} onChange={(v) => set(f.key, v)} error={fieldErrors[f.key]} />
@@ -81,9 +82,9 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }
       ))}
 
       <fieldset style={{ border: 'none', borderTop: `1px solid ${colors.page}`, padding: '12px 0 4px', margin: '12px 0 0' }}>
-        <legend style={{ fontWeight: 700, fontSize: '15px', padding: 0 }}>Homeschool Support, per month</legend>
+        <legend style={{ fontWeight: 700, fontSize: textSize.roomy, padding: 0 }}>Homeschool Support, per month</legend>
         <div style={{ overflowX: 'auto', marginTop: '8px' }}>
-          <table style={{ borderCollapse: 'collapse', fontSize: '14px' }}>
+          <table style={{ borderCollapse: 'collapse', fontSize: textSize.body }}>
             <thead>
               <tr>
                 <th scope="col" style={{ textAlign: 'left', padding: '4px 8px', color: colors.textSoft }}>Hours a month</th>
@@ -121,7 +122,7 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '16px' }}>
         <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save prices'}</Button>
-        {justSaved && <span role="status" style={{ color: colors.success, fontSize: '14px' }}>Prices saved</span>}
+        {justSaved && <span role="status" style={{ color: colors.success, fontSize: textSize.body }}>Prices saved</span>}
       </div>
     </section>
   );

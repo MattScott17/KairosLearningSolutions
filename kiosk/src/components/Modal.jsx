@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from '../styles/scale';
 import { useEffect, useRef } from 'react';
 import useBreakpoint from '../hooks/useBreakpoint';
 import { colors } from '@shared/colors.mjs';
@@ -137,8 +138,8 @@ const Modal = ({ isOpen, onClose, title, children, footer, size = 'md', zIndex =
         style={{
           position: 'relative',
           backgroundColor: 'white',
-          borderRadius: isMobile ? '16px 16px 0 0' : '16px',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+          borderRadius: isMobile ? `${radius.dialog} ${radius.dialog} 0 0` : radius.dialog,
+          boxShadow: shadow.dialog,
           width: '100%',
           maxWidth: isMobile ? '100%' : sizeWidths[size],
           maxHeight: isMobile ? '92vh' : '90vh',
@@ -158,7 +159,7 @@ const Modal = ({ isOpen, onClose, title, children, footer, size = 'md', zIndex =
             flexShrink: 0
           }}>
             <h3 style={{
-              fontSize: '20px',
+              fontSize: textSize.title,
               fontWeight: 700,
               color: colors.text,
               margin: 0,

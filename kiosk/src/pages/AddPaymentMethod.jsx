@@ -1,3 +1,4 @@
+import { textSize, radius } from '../styles/scale';
 import { useState, useEffect, useRef } from 'react';
 import { getPaymentLinkContext, attachPaymentMethodByToken } from '../services/paymentMethodService';
 import PaymentMethodFields from '../components/PaymentMethodFields';
@@ -10,7 +11,7 @@ import { getCallableErrorInfo } from '../services/callableErrors';
 const BRAND = colors.brand;
 const MAX_WIDTH = 520;
 
-const paragraphStyle = { fontSize: '14px', color: colors.textBody, lineHeight: 1.6, marginBottom: '12px' };
+const paragraphStyle = { fontSize: textSize.body, color: colors.textBody, lineHeight: 1.6, marginBottom: '12px' };
 
 const LockIcon = () => (
   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
@@ -137,8 +138,8 @@ const AddPaymentMethod = () => {
     return (
       <PublicShell maxWidth={MAX_WIDTH}>
         <div role="status" style={{ textAlign: 'center' }}>
-          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: colors.brandTint, color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
-          <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND }}>Thank you!</h1>
+          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: radius.round, backgroundColor: colors.brandTint, color: BRAND, fontSize: textSize.big, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
+          <h1 style={{ fontSize: textSize.pageTitle, fontWeight: 700, margin: '0 0 12px', color: BRAND }}>Thank you!</h1>
           <p style={paragraphStyle}>Your payment method has been securely saved on file.</p>
           <p style={{ ...paragraphStyle, margin: 0 }}>You can close this page.</p>
         </div>
@@ -150,7 +151,7 @@ const AddPaymentMethod = () => {
     const completed = status === 'already_completed';
     return (
       <PublicShell maxWidth={MAX_WIDTH} tone={completed ? 'default' : 'amber'}>
-        <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: completed ? BRAND : colors.warning }}>
+        <h1 style={{ fontSize: textSize.title, fontWeight: 700, margin: '0 0 12px', color: completed ? BRAND : colors.warning }}>
           {completed ? 'Payment method already added' : 'This link can\'t be used'}
         </h1>
         <p style={paragraphStyle}>{STATUS_MESSAGES[status] || STATUS_MESSAGES.not_found}</p>
@@ -171,12 +172,12 @@ const AddPaymentMethod = () => {
 
         <PublicCard maxWidth={MAX_WIDTH}>
           <div
-            style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 14px', marginBottom: '16px', borderRadius: '10px', backgroundColor: colors.brandTint, border: `1px solid ${colors.brandBorder}`, color: colors.brandDark, fontWeight: 700, fontSize: '15px' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 14px', marginBottom: '16px', borderRadius: radius.box, backgroundColor: colors.brandTint, border: `1px solid ${colors.brandBorder}`, color: colors.brandDark, fontWeight: 700, fontSize: textSize.roomy }}
           >
             <LockIcon />
             <span>No charge today. Your payment details are saved securely.</span>
           </div>
-          <h1 style={{ fontSize: '20px', fontWeight: 700, textAlign: 'center', margin: '0 0 18px' }}>Add a Payment Method</h1>
+          <h1 style={{ fontSize: textSize.title, fontWeight: 700, textAlign: 'center', margin: '0 0 18px' }}>Add a Payment Method</h1>
 
           <p style={paragraphStyle}>
             Hi {context.contactName || 'there'} — to hold your family's tutoring spot, we ask every family
@@ -212,7 +213,7 @@ const AddPaymentMethod = () => {
         </PublicCard>
 
         <PublicCard maxWidth={MAX_WIDTH}>
-          <Button type="submit" size="lg" fullWidth disabled={buttonDisabled} style={{ fontSize: '16px', fontWeight: 700 }}>
+          <Button type="submit" size="lg" fullWidth disabled={buttonDisabled} style={{ fontSize: textSize.input, fontWeight: 700 }}>
             {submitting
               ? 'Saving…'
               // Once an error is showing, the fields definitely aren't still
