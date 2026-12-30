@@ -784,4 +784,90 @@ if (!EMULATOR) {
     await engine.syncPayments();
     assert.equal((await store.getInvoice(created.invoice.id)).lastError, 'No longer found in QuickBooks.');
   });
+
+  // --- A family's whole month, every figure worked out by hand ---------------
+  // November 2026. Mondays: 2, 9, 16, 23, 30. Wednesdays: 4, 11, 18, 25.
+  // Thursdays: 5, 12, 19, 26.
+  //   Ava, Math: $180.00 a month, Mon and Wed (9 classes). Joins Wed Nov 11,
+  //     so 6 classes are left: 11, 16, 18, 23, 25, 30. $180.00 x 6 / 9 = $120.00
+  //   Max, Art: $32.50 a class, Thursdays, billed weekly in advance. Joins
+  //     Thu Nov 12. By Mon Nov 16 two weeks are due: Nov 12 and Nov 19.
+  //     2 x $32.50 = $65.00
+  //   One invoice for the family: $120.00 + $65.00 = $185.00
+  test('a two-child family: proration, per-class tuition, QuickBooks amounts and balance all match the hand-worked figures', async () => {
+    const { store, engine, qb, state } = await setup();
+    const familyEmail = `${uid('fam')}@example.com`;
+    const math = await store.createClass({
+      value: makeClassValue({
+        name: 'Math', schedule: { weekdays: [1, 3], startTime: '15:30', endTime: '16:30' },
+        startDate: '2026-11-02', endDate: '2027-01-29',
+        pricing: { model: 'monthly', amountCents: 18000 }, billing: { frequency: 'monthly', timing: 'advance' }
+      }),
+      actor: 'owner:test'
+    });
+    const art = await store.createClass({
+      value: makeClassValue({
+        name: 'Art', schedule: { weekdays: [4], startTime: '15:30', endTime: '16:30' },
+        startDate: '2026-11-05', endDate: '2027-01-28',
+        pricing: { model: 'per_session', amountCents: 3250 }, billing: { frequency: 'weekly', timing: 'advance' }
+      }),
+      actor: 'owner:test'
+    });
+    const kids = [[math, uid('ava'), 'Ava Lee', '2026-11-11'], [art, uid('max'), 'Max Lee', '2026-11-12']];
+    for (const [cls, studentId, studentName, startDate] of kids) {
+      await enroll(store, cls.id, studentId, { studentName, familyEmail, startDate });
+      await store.waiveRegistrationFee({
+        studentId, familyEmail, schoolYear: '2026-27', reason: 'test', automatic: false, actor: 'owner:test'
+      });
+    }
+
+    state.today = '2026-11-16';
+    const run = await engine.runBilling();
+    assert.equal(run.created, 1);
+    assert.equal(run.invoices[0].totalCents, 18500);
+    assert.deepEqual(
+      run.invoices[0].lines.map((line) => [line.periodKey.split(':')[0], line.qty, line.unitCents, line.amountCents]).sort(),
+      [['monthly', 1, 12000, 12000], ['weekly', 1, 3250, 3250], ['weekly', 1, 3250, 3250]]
+    );
+
+    const stored = await store.getInvoice(run.invoices[0].invoiceId);
+    assert.equal(stored.status, 'sent');
+    const inQuickbooks = await qb.getInvoiceStatus(stored.quickbooksInvoiceId);
+    assert.equal(inQuickbooks.totalCents, 18500);
+    assert.equal(inQuickbooks.balanceCents, 18500);
+
+    // The same day again bills nothing more.
+    assert.equal((await engine.runBilling()).created, 0);
+  });
+
+  test('payments: a part payment is recorded as the balance still owed, and paying the rest settles it', async () => {
+    const { store, engine, qb } = await setup();
+    const cls = await store.createClass({ value: makeClassValue(), actor: 'owner:test' });
+    const enrolled = await enroll(store, cls.id, uid('ava'));
+    await engine.reconcileEnrollmentBilling(enrolled.enrollment.id);
+    const [{ id }] = await store.listInvoicesByStatus(['pending']);
+    await engine.syncInvoice(id);
+    const quickbooksId = (await store.getInvoice(id)).quickbooksInvoiceId;
+
+    // $75.00 fee, $50.00 paid: $25.00 left. Still open, fee not settled.
+    qb.invoices.get(quickbooksId).balanceCents = 2500;
+    await engine.syncPayments();
+    let invoice = await store.getInvoice(id);
+    assert.equal(invoice.status, 'sent');
+    assert.equal(invoice.quickbooksTotalCents, 7500);
+    assert.equal(invoice.quickbooksBalanceCents, 2500);
+    assert.equal((await store.getEnrollment(enrolled.enrollment.id)).status, 'pending_payment');
+
+    // Nothing changed: nothing is written again.
+    const before = (await db.doc(`invoices/${id}`).get()).updateTime;
+    await engine.syncPayments();
+    assert.ok((await db.doc(`invoices/${id}`).get()).updateTime.isEqual(before));
+
+    qb.pay(quickbooksId);
+    await engine.syncPayments();
+    invoice = await store.getInvoice(id);
+    assert.equal(invoice.status, 'paid');
+    assert.equal(invoice.quickbooksBalanceCents, 0);
+  });
+
 }

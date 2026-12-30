@@ -1,8 +1,10 @@
 // Display helpers for the parent portal. Dates arrive as "YYYY-MM-DD" or ISO instants, times as
 // "HH:mm", and class weekdays as ISO numbers (1 is Monday, 7 is Sunday).
 
-export const money = (cents: number) =>
-  `$${(Number(cents || 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const money = (cents: number) => {
+  const amount = Number(cents || 0) / 100;
+  return `${amount < 0 ? "-" : ""}$${Math.abs(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
 
 export function dateText(iso: string | null) {
   if (!iso) return "";

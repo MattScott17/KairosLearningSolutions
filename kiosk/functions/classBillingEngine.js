@@ -517,6 +517,8 @@ const createBillingEngine = ({
         quickbooksInvoiceId: created.id,
         quickbooksDocNumber: created.docNumber,
         quickbooksRealmId: realmId || null,
+        quickbooksTotalCents: created.totalCents,
+        quickbooksBalanceCents: created.totalCents,
         lastError: created.totalCents !== payload.totalCents
           ? 'QuickBooks total differs from ours — review the invoice before it is emailed.'
           : null
@@ -594,6 +596,10 @@ const createBillingEngine = ({
       });
       await store.flagAmountMismatch(invoice.id);
     }
+
+    // Kept on the invoice so the parent portal shows what is still owed after
+    // a part payment, a credit, or a change made in QuickBooks.
+    await store.recordQuickbooksAmounts(invoice, status);
 
     if (status.totalCents === 0 && ourTotal > 0) {
       await store.applyInvoiceEvent({

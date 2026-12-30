@@ -71,6 +71,15 @@ cd .. && npm run test:e2e   # Playwright against the Firestore + Functions emula
 | (parent portal screen) | Sign-in link must work once; unknown emails get no family data; Pay opens the QuickBooks link in a new tab | `e2e/tests/parent-portal.spec.js` |
 | (parent overview) | Portal overview must never show another family or internal fields, and only https pay links on unpaid invoices | `parentOverview` |
 
+## What a family owes (parent portal and QuickBooks)
+
+| Fixed in | Bug | Guarded by |
+|---|---|---|
+| (portal balance) | A partly paid invoice showed its full total as due | `parentOverview`, `classBillingEngine`: part payment; `parent-portal.spec.js` |
+| (portal balance) | An invoice changed in QuickBooks showed our old total, not what the pay page charges | `parentOverview`: different total |
+| (portal balance) | A waived registration fee still showed as due, with a Pay button | `parentOverview`: waived fee |
+| (portal balance) | Old unpaid invoices dropped off the list after 24 newer ones, so the balance was too low | `parentOverview`: old unpaid invoice |
+
 ## Classes, billing and registration
 
 Already covered by the existing suites (`integration/`, `security/`,
@@ -93,7 +102,6 @@ They pass the suite today but should be fixed:
 
 ## Known flaky or broken e2e tests
 
-- `classes-exploratory.spec.js` "preview and run billing" fails on the base branch too (as of 2026-12-17): the preview shows the $75 registration fee where the test expects a $25 tuition line. Looks date dependent. Not caused by the student lock-down.
 - `classes-exploratory.spec.js` "fee levels: add, validate, save..." failed once in a full run on 2026-12-17 and passed on retry when run alone. Not investigated yet.
 - `admin-panel.spec.js` first test can time out once on a cold start and pass on retry (documented in `playwright.config.js`).
 

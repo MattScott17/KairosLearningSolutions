@@ -61,6 +61,18 @@ test.beforeAll(async () => {
     sentAt: "2026-12-01T00:00:00.000Z",
     lines: [{ description: "Writing Lab, December", amountCents: 16000 }],
   });
+  // $200.00 invoice with $150.00 already paid: $50.00 still owed.
+  await db.doc("invoices/portal-inv-2").set({
+    kind: "tuition",
+    familyEmail: "portal-mom@example.com",
+    status: "sent",
+    payUrl: PAY_URL,
+    quickbooksDocNumber: "5002",
+    quickbooksTotalCents: 20000,
+    quickbooksBalanceCents: 5000,
+    sentAt: "2026-12-02T00:00:00.000Z",
+    lines: [{ description: "Art, December", amountCents: 20000 }],
+  });
   await db.doc("invoices/portal-inv-other").set({
     kind: "tuition",
     familyEmail: "portal-other@example.com",
@@ -112,6 +124,10 @@ test("a parent signs in with a link and sees only their own family", async ({ pa
   await expect(page.getByText("Waiver signed")).toBeVisible();
   const pay = page.getByRole("link", { name: /Pay Invoice 5001, \$160\.00/ });
   await expect(pay).toHaveAttribute("href", PAY_URL);
+  // A partly paid invoice asks only for what is left, and the balance is $160.00 + $50.00.
+  await expect(page.getByRole("link", { name: /Pay Invoice 5002, \$50\.00/ })).toContainText("Pay $50.00");
+  await expect(page.getByText("-$150.00")).toBeVisible();
+  await expect(page.getByText("$210.00")).toBeVisible();
   await expect(page.getByText("A card is on file.")).toBeVisible();
   await expect(page.getByText("Zed Otherfamily")).toHaveCount(0);
   await expect(page.getByText("Invoice 9999")).toHaveCount(0);

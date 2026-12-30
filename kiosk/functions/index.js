@@ -6431,25 +6431,48 @@ exports.getParentOverview = onCall(async (request) => {
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const invoices = invoicesSnap.docs
+  const newestFirst = (a, b) => String(b.sentAt || b.createdAt || '').localeCompare(String(a.sentAt || a.createdAt || ''));
+  const visibleInvoices = invoicesSnap.docs
     .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
     .filter((invoice) => normalizeFamilyEmail(invoice.familyEmail) === familyEmail)
     .filter((invoice) => PARENT_VISIBLE_INVOICE_STATUSES.has(invoice.status))
-    .sort((a, b) => String(b.sentAt || b.createdAt || '').localeCompare(String(a.sentAt || a.createdAt || '')))
-    .slice(0, PARENT_MAX_INVOICES)
+    // A fee staff waived may still be open in QuickBooks until they void it
+    // there. The family does not owe it, so never ask them to pay it.
+    .filter((invoice) => !(invoice.feeWaived && invoice.status === 'sent'))
+    .sort(newestFirst);
+  // The cap only ever trims paid history: everything still owed is shown, or
+  // the balance due would be too low.
+  const unpaidInvoices = visibleInvoices.filter((invoice) => invoice.status === 'sent');
+  const paidInvoices = visibleInvoices.filter((invoice) => invoice.status === 'paid');
+  const invoices = unpaidInvoices
+    .concat(paidInvoices.slice(0, Math.max(0, PARENT_MAX_INVOICES - unpaidInvoices.length)))
+    .sort(newestFirst)
     .map((invoice) => {
       const lines = (Array.isArray(invoice.lines) ? invoice.lines : []).map((line) => ({
         description: String(line.description || ''),
         amountCents: Number.isInteger(line.amountCents) ? line.amountCents : 0
       }));
       const unpaid = invoice.status === 'sent';
+      // QuickBooks is what the parent actually pays, so its figures win once
+      // we have read them. Without them, the invoice owes its own total.
+      const linesTotal = money.sumCents(lines.map((line) => line.amountCents));
+      const isCents = (value) => Number.isSafeInteger(value) && value >= 0;
+      const totalCents = isCents(invoice.quickbooksTotalCents) && invoice.quickbooksTotalCents > 0
+        ? invoice.quickbooksTotalCents
+        : linesTotal;
+      if (totalCents !== linesTotal) {
+        lines.push({ description: 'Adjustment', amountCents: totalCents - linesTotal });
+      }
+      const knownBalance = [invoice.quickbooksBalanceCents, invoice.importedBalanceCents].find(isCents);
+      const balanceCents = unpaid ? Math.min(knownBalance ?? totalCents, totalCents) : 0;
       const payUrl = unpaid && typeof invoice.payUrl === 'string' && /^https:\/\//.test(invoice.payUrl) ? invoice.payUrl : null;
       return {
         id: invoice.id,
         number: invoice.quickbooksDocNumber || null,
         kind: invoice.kind === 'registration' ? 'registration' : 'tuition',
         status: unpaid ? 'unpaid' : 'paid',
-        totalCents: money.sumCents(lines.map((line) => line.amountCents)),
+        totalCents,
+        balanceCents,
         sentAt: invoice.sentAt || null,
         paidAt: invoice.paidAt || null,
         lines,
