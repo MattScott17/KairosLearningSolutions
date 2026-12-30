@@ -225,7 +225,7 @@ const planQuickbooksImport = ({
       continue;
     }
     if (balanceCents < built.totalCents) {
-      warnings.push(`Invoice ${label} for ${familyEmail} is partly paid. The portal shows its full total; QuickBooks' pay page shows the right balance.`);
+      warnings.push(`Invoice ${label} for ${familyEmail} is partly paid. The portal shows the ${money.formatUsd(balanceCents)} still owed.`);
     }
     plannedInvoices.push({
       quickbooksInvoiceId: id,
@@ -425,6 +425,8 @@ const createQuickbooksImporter = ({
           quickbooksRealmId: realmId,
           payUrl,
           importedBalanceCents: invoice.balanceCents,
+          quickbooksTotalCents: invoice.totalCents,
+          quickbooksBalanceCents: invoice.balanceCents,
           claimedAt: null,
           attempts: 0,
           sendAttempts: 0,

@@ -54,6 +54,8 @@ type Invoice = {
   kind: "registration" | "tuition";
   status: "unpaid" | "paid";
   totalCents: number;
+  // What is still owed. Missing until the kiosk functions that send it are deployed.
+  balanceCents?: number;
   sentAt: string | null;
   paidAt: string | null;
   lines: { description: string; amountCents: number }[];
@@ -98,6 +100,12 @@ const CARD_STATUS = {
 const BAD_LINK =
   "That link didn't work. It may have expired or been used already. Send yourself a new one below.";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const owedOn = (inv: Invoice) =>
+  inv.status === "paid" ? 0 : (inv.balanceCents ?? inv.totalCents);
+// What was already paid on an invoice that is still open.
+const paidOn = (inv: Invoice) =>
+  inv.status === "paid" ? 0 : inv.totalCents - owedOn(inv);
+
 const billLabel = (inv: Invoice) =>
   inv.number
     ? `Invoice ${inv.number}`
@@ -570,7 +578,7 @@ function Family({
   );
   const unpaid = data.invoices.filter((i) => i.status === "unpaid");
   const name = firstName(data.family.contactName);
-  const owed = unpaid.reduce((sum, i) => sum + i.totalCents, 0);
+  const owed = unpaid.reduce((sum, i) => sum + owedOn(i), 0);
   const kids = data.children.map((c) => firstName(c.name) || c.name);
   const classCount = data.children.reduce((n, c) => n + c.classes.length, 0);
   const toSign = data.children.filter((c) => !c.waiverSigned).length;
@@ -676,7 +684,7 @@ function Family({
                           </div>
                           <div className="text-right">
                             <p className="font-display text-3xl font-semibold text-forest-900">
-                              {money(inv.totalCents)}
+                              {money(owedOn(inv))}
                             </p>
                             <p className="text-sm font-medium text-gold-600">
                               Due
@@ -698,6 +706,14 @@ function Family({
                                 </span>
                               </li>
                             ))}
+                            {paidOn(inv) > 0 && (
+                              <li className="flex justify-between gap-4 py-2.5 font-medium text-forest-700">
+                                <span>Already paid</span>
+                                <span className="shrink-0 tabular-nums">
+                                  {money(-paidOn(inv))}
+                                </span>
+                              </li>
+                            )}
                           </ul>
                         )}
                         <div className="mt-2 flex flex-col gap-3 border-t border-forest-100 bg-sand/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
@@ -715,9 +731,9 @@ function Family({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="btn-primary w-full py-3 text-base sm:w-auto"
-                                aria-label={`Pay ${billLabel(inv)}, ${money(inv.totalCents)} (opens in a new tab)`}
+                                aria-label={`Pay ${billLabel(inv)}, ${money(owedOn(inv))} (opens in a new tab)`}
                               >
-                                Pay {money(inv.totalCents)}
+                                Pay {money(owedOn(inv))}
                                 <ExternalLink
                                   className="h-4 w-4"
                                   aria-hidden="true"
@@ -777,7 +793,7 @@ function Family({
                         </span>
                         <span className="text-right">
                           <span className="block font-semibold tabular-nums">
-                            {money(inv.totalCents)}
+                            {money(paid ? inv.totalCents : owedOn(inv))}
                           </span>
                           <span
                             className={`block text-sm font-medium ${paid ? "text-forest-700" : "text-gold-600"}`}

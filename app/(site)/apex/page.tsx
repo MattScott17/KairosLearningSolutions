@@ -9,7 +9,9 @@ import { PageHero } from "@/components/ui/PageHero";
 import { Section, SectionHeading } from "@/components/ui/Section";
 import { CTASection } from "@/components/CTASection";
 import { ApexResults } from "@/components/ApexResults";
-import { apex, faqs, getTeamMembers, registrationFees } from "@/lib/content";
+import { apex as baseApex, BREAKS_QUESTION, getTeamMembers, priced } from "@/lib/content";
+import { getPrices } from "@/lib/prices";
+import { breaksAnswer, getSchoolCalendar } from "@/lib/calendar";
 import { pagePhotos, photos } from "@/lib/photos";
 import { site } from "@/lib/site";
 
@@ -22,7 +24,7 @@ export const metadata: Metadata = pageMetadata({
 });
 
 const facts = [
-  { label: "Grades", value: apex.gradeRange.replace("Grades ", ""), note: "" },
+  { label: "Grades", value: baseApex.gradeRange.replace("Grades ", ""), note: "" },
   { label: "Schedule", value: "9 a.m. to 2 p.m.", note: "Monday through Thursday, Fridays off" },
   { label: "First step", value: "Call or interest form", note: "Then a free tour" },
 ];
@@ -43,7 +45,12 @@ const people = [
   },
 ];
 
-export default function ApexPage() {
+export default async function ApexPage() {
+  // The breaks answer follows the school calendar Jackie keeps in the kiosk.
+  // Tuition and fees follow the prices she sets there too.
+  const [calendar, prices] = await Promise.all([getSchoolCalendar(), getPrices()]);
+  const { apex, apexFaqs: pricedFaqs } = priced(prices);
+  const apexFaqs = pricedFaqs.map((f) => (f.question === BREAKS_QUESTION ? { ...f, answer: breaksAnswer(calendar) } : f));
   return (
     <>
       <JsonLd
@@ -270,7 +277,7 @@ export default function ApexPage() {
         </div>
       </Section>
 
-      <Faq items={faqs.apex} />
+      <Faq items={apexFaqs} />
       <CTASection
         title="Come see APEX"
         intro="Give us a call to set up a tour. You and your student can meet the teachers and see the space before you decide."

@@ -268,8 +268,12 @@ const priceEnrollmentPeriod = ({ cls, enrollment, period }) => {
     };
   }
 
-  // monthly
-  const total = period.sessionDates.length;
+  // monthly: the price buys a whole calendar month of classes. When the class
+  // itself starts or ends mid-month, the days outside its dates still count
+  // in the total, so everyone pays only for the classes held.
+  const total = getScheduledSessions({
+    ...cls, startDate: period.periodStart, endDate: period.periodEnd
+  }).length;
   const prorated = eligible.length === total
     ? amountCents
     : money.prorateCents(amountCents, eligible.length, total);

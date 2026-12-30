@@ -35,7 +35,7 @@ All money moves only through QuickBooks. This app creates and sends QuickBooks *
 
 - *Pricing model constrains timing*: `monthly` price → frequency is always monthly; `flat` price → billed once (advance = at activation, arrears = the day after the class ends); `per_session` price → any frequency, quantity = scheduled (non-cancelled) sessions in the period.
 - *Billing is from scheduled sessions, not attendance.*
-- *Mid-period join*: only sessions on/after the enrollment start date are billed; a `monthly` price is prorated by remaining scheduled sessions ÷ total scheduled sessions in that month; a `flat` price is never prorated.
+- *Mid-period join*: only sessions on/after the enrollment start date are billed; a `monthly` price is prorated by remaining scheduled sessions ÷ the sessions a whole calendar month would hold (cancelled dates excluded), so a class that starts or ends mid-month charges only for the classes held (decided 2026-12-30); a `flat` price is never prorated.
 - *Drop*: stops billing of sessions after the drop date; sessions attended up to the drop date are still invoiced when their period falls due (a dropped enrollment keeps being considered by the billing run until it has no unbilled periods left); already-invoiced lines are never auto-credited (staff issue a credit memo/void in QuickBooks).
 - *Payment tracking*: a 15-minute job asks QuickBooks for the balance of every open invoice and flips invoices to `paid` / `void` (an invoice that no longer exists in QuickBooks is also marked `void` with `lastError: 'missing_in_quickbooks'`); a paid registration fee activates the student's `pending_payment` enrollments.
 

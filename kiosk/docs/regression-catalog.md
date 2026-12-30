@@ -102,6 +102,21 @@ Entries saved before this have no `billedHours`, so their one number is used for
 | (parent portal screen) | Sign-in link must work once; unknown emails get no family data; Pay opens the QuickBooks link in a new tab | `e2e/tests/parent-portal.spec.js` |
 | (parent overview) | Portal overview must never show another family or internal fields, and only https pay links on unpaid invoices | `parentOverview` |
 
+## What a family owes (parent portal and QuickBooks)
+
+| Fixed in | Bug | Guarded by |
+|---|---|---|
+| (portal balance) | A partly paid invoice showed its full total as due | `parentOverview`, `classBillingEngine`: part payment; `parent-portal.spec.js` |
+| (portal balance) | An invoice changed in QuickBooks showed our old total, not what the pay page charges | `parentOverview`: different total |
+| (portal balance) | A waived registration fee still showed as due, with a Pay button | `parentOverview`: waived fee |
+| (portal balance) | Old unpaid invoices dropped off the list after 24 newer ones, so the balance was too low | `parentOverview`: old unpaid invoice |
+
+## Monthly class prices
+
+| Fixed in | Rule | Guarded by |
+|---|---|---|
+| (part month) | A monthly class that starts or ends mid-month charges only for the classes held, for every student | `classBilling`: starts or ends mid-month; `billing.property`: totals |
+
 ## Classes, billing and registration
 
 Already covered by the existing suites (`integration/`, `security/`,
@@ -148,7 +163,6 @@ Sync payments, Enter Card by Phone, and the buttons that send email (waiver, pay
 
 ## Known flaky or broken e2e tests
 
-- `classes-exploratory.spec.js` "preview and run billing" fails on the base branch too (as of 2026-12-17): the preview shows the $75 registration fee where the test expects a $25 tuition line. Looks date dependent. Not caused by the student lock-down.
 - `classes-exploratory.spec.js` "fee levels: add, validate, save..." failed once in a full run on 2026-12-17 and passed on retry when run alone. Not investigated yet.
 - The first test of a run used to lose its PIN when Vite reloaded the page. `e2e/global-setup.js` now loads the app once before any test.
 - "loginWithPin never became ready" means a Firestore emulator from an earlier run still holds port 8080. Stop it and run again.

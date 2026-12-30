@@ -127,24 +127,66 @@ test('monthly price is prorated by remaining sessions, using integer cents', () 
     billing: { frequency: 'monthly', timing: 'advance' }
   });
   const [october] = billing.getBillablePeriods(cls);
-  const full = billing.priceEnrollmentPeriod({ cls, enrollment: makeEnrollment(), period: october });
-  assert.equal(full.amountCents, 15000);
-  assert.equal(full.label, 'October 2026');
+  // A whole October has 9 Tuesdays and Thursdays. The class starts Oct 13, so
+  // 6 are held: 15000 * 6 / 9 = 10000
+  const partMonth = billing.priceEnrollmentPeriod({ cls, enrollment: makeEnrollment(), period: october });
+  assert.equal(partMonth.amountCents, 10000);
+  assert.equal(partMonth.label, 'October 2026, 6 of 9 sessions');
 
   const joined = billing.priceEnrollmentPeriod({
     cls, enrollment: makeEnrollment({ startDate: '2026-10-20' }), period: october
   });
-  // 4 of 6 sessions: 15000 * 4 / 6 = 10000
-  assert.equal(joined.amountCents, 10000);
+  // 4 of 9 sessions: 15000 * 4 / 9 = 6666.67 -> 6667
+  assert.equal(joined.amountCents, 6667);
   assert.equal(joined.qty, 1);
-  assert.equal(joined.unitCents, 10000);
-  assert.equal(joined.label, 'October 2026, 4 of 6 sessions');
+  assert.equal(joined.unitCents, 6667);
+  assert.equal(joined.label, 'October 2026, 4 of 9 sessions');
 
   const odd = billing.priceEnrollmentPeriod({
     cls, enrollment: makeEnrollment({ startDate: '2026-10-22' }), period: october
   });
-  // 3 of 6: 7500
-  assert.equal(odd.amountCents, 7500);
+  // 3 of 9: 5000
+  assert.equal(odd.amountCents, 5000);
+});
+
+// Decided by Matthew 2026-12-30: a month the class only partly runs is charged
+// by the classes held, for day-one students too. Mon and Wed, $200.00 a month,
+// Jan 27 to May 5, 2027:
+//   Jan: 1 of 8 (27)                       $25.00
+//   Feb, Mar, Apr: every class             $200.00 each
+//   May: 2 of 9 (3, 5) = 44.444...         $44.44
+test('a monthly class that starts or ends mid-month charges only for the classes held', () => {
+  const cls = makeClass({
+    schedule: { weekdays: [1, 3], startTime: '15:30', endTime: '16:30' },
+    startDate: '2027-01-27',
+    endDate: '2027-05-05',
+    pricing: { model: 'monthly', amountCents: 20000 },
+    billing: { frequency: 'monthly', timing: 'advance' }
+  });
+  const enrollment = makeEnrollment({ startDate: '2027-01-27' });
+  const lines = billing.getDueLines({ cls, enrollment, todayStr: '2027-06-01' });
+  assert.deepEqual(lines.map((line) => line.amountCents), [2500, 20000, 20000, 20000, 4444]);
+  assert.equal(billing.previewClassBilling(cls).firstInvoice.amountCents, 2500);
+
+  // Cancelling a class in a full month does not change that month's price.
+  const cancelled = billing.getDueLines({
+    cls: { ...cls, cancelledDates: ['2027-02-15'] }, enrollment, todayStr: '2027-02-28'
+  });
+  assert.deepEqual(cancelled.map((line) => line.amountCents), [2500, 20000]);
+});
+
+test('a monthly class starting after the 1st still charges in full when no class was missed', () => {
+  // The first Monday of January 2027 is the 4th.
+  const cls = makeClass({
+    schedule: { weekdays: [1], startTime: '15:30', endTime: '16:30' },
+    startDate: '2027-01-04',
+    endDate: '2027-01-25',
+    pricing: { model: 'monthly', amountCents: 20000 },
+    billing: { frequency: 'monthly', timing: 'advance' }
+  });
+  const [line] = billing.getDueLines({ cls, enrollment: makeEnrollment({ startDate: '2027-01-04' }), todayStr: '2027-01-04' });
+  assert.equal(line.amountCents, 20000);
+  assert.match(line.description, /\(January 2027\)$/);
 });
 
 test('a cancelled session inside a prorated month changes both numerator and denominator', () => {
@@ -158,8 +200,8 @@ test('a cancelled session inside a prorated month changes both numerator and den
   const priced = billing.priceEnrollmentPeriod({
     cls, enrollment: makeEnrollment({ startDate: '2026-10-22' }), period: october
   });
-  // 22, 27, 29 → 3 of 5 = 9000
-  assert.equal(priced.amountCents, 9000);
+  // 22, 27, 29 → 3 of the 8 left in a whole October: 5625
+  assert.equal(priced.amountCents, 5625);
 });
 
 test('per-session pricing multiplies the eligible sessions', () => {
@@ -195,9 +237,9 @@ test('getDueLines returns only periods whose bill date has been reached and are 
   const nov1 = billing.getDueLines({ ...base, todayStr: '2026-11-01' });
   assert.equal(nov1.length, 1);
   assert.equal(nov1[0].periodKey, 'monthly:2026-10-01:2026-10-31');
-  assert.equal(nov1[0].amountCents, 15000);
+  assert.equal(nov1[0].amountCents, 10000); // 6 of the 9 classes in a whole October
   assert.equal(nov1[0].lineId, 'class1__ava:monthly:2026-10-01:2026-10-31');
-  assert.equal(nov1[0].description, 'Writing Lab — Ava Lee (October 2026)');
+  assert.equal(nov1[0].description, 'Writing Lab — Ava Lee (October 2026, 6 of 9 sessions)');
 
   // already billed → nothing (idempotent re-run)
   assert.deepEqual(billing.getDueLines({
@@ -220,7 +262,7 @@ test('advance billing catches up immediately for a mid-period joiner', () => {
     billedPeriodKeys: []
   });
   assert.equal(lines.length, 1);
-  assert.equal(lines[0].amountCents, 10000);
+  assert.equal(lines[0].amountCents, 6667); // Oct 20, 22, 27, 29 = 4 of 9
 });
 
 test('waitlisted, pending, billing-off and unknown statuses are never billed', () => {
@@ -243,8 +285,8 @@ test('a dropped enrollment still bills earned arrears periods, up to the drop da
   const dropped = makeEnrollment({ status: 'dropped', droppedOn: '2026-10-20' });
   const lines = billing.getDueLines({ cls, enrollment: dropped, todayStr: '2026-11-01', billedPeriodKeys: [] });
   assert.equal(lines.length, 1);
-  // sessions Oct 13, 15, 20 → 3 of 6 = 7500; November has none eligible
-  assert.equal(lines[0].amountCents, 7500);
+  // sessions Oct 13, 15, 20 → 3 of 9 = 5000; November has none eligible
+  assert.equal(lines[0].amountCents, 5000);
   assert.deepEqual(billing.getDueLines({ cls, enrollment: dropped, todayStr: '2027-01-01', billedPeriodKeys: [lines[0].periodKey] }), []);
   assert.equal(billing.hasRemainingBillable({ cls, enrollment: dropped, billedPeriodKeys: [] }), true);
   assert.equal(billing.hasRemainingBillable({ cls, enrollment: dropped, billedPeriodKeys: [lines[0].periodKey] }), false);
@@ -500,9 +542,9 @@ test('a reinstated student keeps earned sessions and skips only the gap', () => 
     gaps: [{ from: '2026-10-16', to: '2026-10-26' }]
   });
   const priced = billing.priceEnrollmentPeriod({ cls, enrollment, period: october });
-  // 13, 15, 27, 29 = 4 of 6 sessions → 10000
-  assert.equal(priced.amountCents, 10000);
-  assert.equal(priced.label, 'October 2026, 4 of 6 sessions');
+  // 13, 15, 27, 29 = 4 of 9 sessions → 6667
+  assert.equal(priced.amountCents, 6667);
+  assert.equal(priced.label, 'October 2026, 4 of 9 sessions');
 
   const perSession = makeClass({ billing: { frequency: 'per_session', timing: 'arrears' } });
   const dueLines = billing.getDueLines({

@@ -20,7 +20,12 @@ import {
 // comes from getParentOverview, which only ever returns the signed-in
 // parent's own family.
 
-const formatMoney = (cents) => `$${(Number(cents || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const formatMoney = (cents) => {
+  const amount = Number(cents || 0) / 100;
+  return `${amount < 0 ? '-' : ''}$${Math.abs(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+// What is still owed on an unpaid invoice.
+const owedOn = (invoice) => invoice.balanceCents ?? invoice.totalCents;
 const formatDate = (iso) => {
   if (!iso) return '';
   const date = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
@@ -209,7 +214,7 @@ const DueInvoice = ({ invoice }) => (
   <li className="pp-due">
     <div className="pp-due-main">
       <span className="pp-due-name">{billLabel(invoice)}</span>
-      <span className="pp-due-amount">{formatMoney(invoice.totalCents)}</span>
+      <span className="pp-due-amount">{formatMoney(owedOn(invoice))}</span>
     </div>
     <div className="pp-due-when">
       <span className="pp-chip pp-chip-due"><ClockIcon size={14} /> Due</span>
@@ -219,6 +224,9 @@ const DueInvoice = ({ invoice }) => (
       {invoice.lines.map((line, index) => (
         <li key={index}><span>{line.description}</span><span>{formatMoney(line.amountCents)}</span></li>
       ))}
+      {owedOn(invoice) < invoice.totalCents && (
+        <li><span>Already paid</span><span>{formatMoney(owedOn(invoice) - invoice.totalCents)}</span></li>
+      )}
     </ul>
     <div className="pp-pay">
       {invoice.payUrl
@@ -228,9 +236,9 @@ const DueInvoice = ({ invoice }) => (
             target="_blank"
             rel="noopener noreferrer"
             className="pp-btn pp-btn-primary pp-btn-block"
-            aria-label={`Pay ${invoice.number ? `invoice ${invoice.number}` : 'invoice'}, ${formatMoney(invoice.totalCents)}`}
+            aria-label={`Pay ${invoice.number ? `invoice ${invoice.number}` : 'invoice'}, ${formatMoney(owedOn(invoice))}`}
           >
-            Pay {formatMoney(invoice.totalCents)}
+            Pay {formatMoney(owedOn(invoice))}
           </a>
         )
         : <p className="pp-small">Pay from the invoice email, or call the office.</p>}
@@ -322,7 +330,7 @@ const Overview = ({ data, onSignOut }) => {
                   </div>
                 </div>
                 <div className="pp-row-end">
-                  <span style={{ fontWeight: 600 }}>{formatMoney(invoice.totalCents)}</span>
+                  <span style={{ fontWeight: 600 }}>{formatMoney(invoice.status === 'paid' ? invoice.totalCents : owedOn(invoice))}</span>
                   {invoice.status === 'paid'
                     ? <span className="pp-chip pp-chip-ok"><CheckIcon size={13} /> Paid</span>
                     : <span className="pp-chip pp-chip-due">Due</span>}

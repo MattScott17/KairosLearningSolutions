@@ -1,3 +1,4 @@
+import { openingHoursSpecification, type DayHours } from "@/lib/hours";
 // Per-page metadata and schema.org JSON-LD, built from lib/site.ts and lib/content.ts.
 
 import type { Metadata } from "next";
@@ -43,7 +44,7 @@ export function pageMetadata({ title, description, path, image }: PageMetadataIn
 const orgId = `${site.url}/#organization`;
 
 /** The business itself: one entity, referenced by id from the page-level schemas. */
-export function organizationJsonLd() {
+export function organizationJsonLd(week: DayHours[]) {
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -72,14 +73,7 @@ export function organizationJsonLd() {
           longitude: site.geo.longitude,
         },
         hasMap: site.address.mapUrl,
-        openingHoursSpecification: [
-          {
-            "@type": "OpeningHoursSpecification",
-            dayOfWeek: site.hoursSpec.days,
-            opens: site.hoursSpec.opens,
-            closes: site.hoursSpec.closes,
-          },
-        ],
+        openingHoursSpecification: openingHoursSpecification(week),
         areaServed: site.areasServed.map((name) => ({ "@type": "City", name })),
         sameAs: [site.social.instagram, site.social.facebook],
       },

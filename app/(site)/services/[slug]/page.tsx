@@ -8,7 +8,8 @@ import { ArrowLeft, ArrowRight, Phone } from "lucide-react";
 import { PageHero } from "@/components/ui/PageHero";
 import { Section } from "@/components/ui/Section";
 import { CTASection } from "@/components/CTASection";
-import { faqs, getProgramList, homeschoolPricing, registrationFees, services } from "@/lib/content";
+import { faqs, priced, services } from "@/lib/content";
+import { getPrices, usd } from "@/lib/prices";
 import { site } from "@/lib/site";
 import { photos, type Photo } from "@/lib/photos";
 
@@ -40,6 +41,7 @@ export async function generateMetadata({
 
 export default async function ServiceDetailPage({ params }: { params: Promise<Params> }) {
   const { slug } = await params;
+  const { services, homeschoolPricing, registrationFees, programList } = priced(await getPrices());
   const service = services.find((s) => s.slug === slug);
   if (!service) notFound();
 
@@ -53,7 +55,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<Pa
       return { name: d.match(levelRe)![1], body: body.charAt(0).toUpperCase() + body.slice(1) };
     });
   const steps = service.details.filter((d) => !levelRe.test(d));
-  const otherPrograms = getProgramList().filter((p) => p.href !== `/services/${slug}`);
+  const otherPrograms = programList.filter((p) => p.href !== `/services/${slug}`);
 
   return (
     <>
@@ -171,7 +173,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<Pa
                     <div key={hours} className="flex justify-between gap-4 py-2">
                       <dt className="text-ink/75">{hours} hours a month</dt>
                       <dd className="font-semibold text-forest-800">
-                        ${homeschoolPricing.levels[level][i].toLocaleString()}
+                        {usd(homeschoolPricing.levels[level][i])}
                       </dd>
                     </div>
                   ))}
@@ -204,7 +206,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<Pa
                       Object.keys(homeschoolPricing.levels) as (keyof typeof homeschoolPricing.levels)[]
                     ).map((level) => (
                       <td key={level} className="p-4 font-medium text-forest-800">
-                        ${homeschoolPricing.levels[level][i].toLocaleString()}
+                        {usd(homeschoolPricing.levels[level][i])}
                       </td>
                     ))}
                   </tr>

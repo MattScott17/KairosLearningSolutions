@@ -70,6 +70,7 @@ if (!S.EMULATOR) {
     { collection: 'deletedTimeEntries', doc: 'te0', data: { reason: 'Duplicate' }, attack: { reason: 'nothing to see' }, why: 'audit trail' },
     { collection: 'tutorAvailability', doc: 'sam_tutor', data: { subjects: ['Math'] }, attack: { subjects: ['Spoofed'] }, why: 'spoofed schedules' },
     { collection: 'settings', doc: 'appSettings', data: { timezone: 'America/New_York', ownerEmail: 'owner@example.com' }, attack: { ownerEmail: 'attacker@example.com' }, why: 'redirect of waiver/lead emails' },
+    { collection: 'settings', doc: 'website', data: { hours: 'Mon to Thu 9 to 6' }, attack: { hours: 'Closed forever' }, why: 'what the public website shows; owner-only updateWebsiteContent' },
     { collection: 'rates', doc: 'sam_tutor', data: { tutoringRate: 25 }, attack: { tutoringRate: 1999 }, why: 'bdd039d: pay rates' },
     { collection: 'customerRates', doc: 'ava-lee', data: { rate: 50 }, attack: { rate: 0 }, why: 'bdd039d: customer billing' },
     { collection: 'roomReservations', doc: 'room1_2026-03-02_9', data: { roomId: 'room1', userId: 'sam_tutor' }, attack: { userId: 'someone' }, why: 'bookings go through PIN-checked functions' },
@@ -132,6 +133,15 @@ if (!S.EMULATOR) {
     }
     assert.deepEqual(failures, []);
     assert.equal(await S.snapshotDb(), before, 'nothing may change');
+  });
+
+  test('the website content doc stays readable without signing in (the marketing site reads it)', async () => {
+    await seedAll();
+    for (const client of Object.keys(CLIENTS)) {
+      const res = await rest(client, 'GET', '/settings/website');
+      assert.equal(res.status, 200, `${client}: ${res.text}`);
+      assert.match(res.text, /Mon to Thu 9 to 6/);
+    }
   });
 
   test('b23b59c: a client cannot activate or hijack a session; only the lastSeenAt heartbeat may change', async () => {

@@ -152,9 +152,15 @@ const oracleAmount = (cls, enr, period) => {
   ));
   if (eligible.length === 0) return 0;
   if (cls.pricing.model === 'per_session') return price * eligible.length;
-  return eligible.length === period.sessions.length
-    ? price
-    : bigProrate(price, eligible.length, period.sessions.length);
+  // A month is shared over every class a whole calendar month would hold, even
+  // the days before the class starts or after it ends.
+  const [y, m] = fmt(period.sessions[0]).split('-').map(Number);
+  let wholeMonth = 0;
+  for (let day = 1; day <= daysInMonth(y, m); day += 1) {
+    const n = daysFromCivil(y, m, day);
+    if (cls.schedule.weekdays.includes(isoWeekday(n)) && !cls.cancelledDates.includes(fmt(n))) wholeMonth += 1;
+  }
+  return eligible.length === wholeMonth ? price : bigProrate(price, eligible.length, wholeMonth);
 };
 
 // What the enrollment owes in total once every period is due.

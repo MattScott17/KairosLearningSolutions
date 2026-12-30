@@ -1,0 +1,91 @@
+import { test, expect } from '@playwright/test';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import { enterPin } from './helpers.js';
+import { OWNER_PIN } from '../global-setup.js';
+
+// The weekly tutoring bill (Admin > Billing): what the screen and the CSV say,
+// against figures worked out by hand. Emulator only.
+
+const require = createRequire(import.meta.url);
+const admin = require('firebase-admin');
+const { getFirestore } = require('firebase-admin/firestore');
+const { DateTime } = require('luxon');
+
+let app;
+let db;
+
+// Days into this week (Monday is 0) at an hour, in the zone global-setup saves.
+const thisWeek = (day, hour) => DateTime.now().setZone('America/New_York').startOf('week')
+  .plus({ days: day }).set({ hour }).toUTC().toISO();
+
+const session = (id, studentId, studentName, day, hours, extra = {}) => db.doc(`timeEntries/${id}`).set({
+  employeeId: 'bill-tutor', employeeName: 'Bill Tutor', type: 'tutoring', studentId, studentName,
+  clockIn: thisWeek(day, 10), clockOut: thisWeek(day, 14), totalHours: hours, notes: '', ...extra
+});
+
+const openBilling = async (page) => {
+  await page.goto('/');
+  await enterPin(page, OWNER_PIN);
+  await page.getByRole('button', { name: 'Admin Panel' }).click();
+  await page.getByRole('button', { name: 'Billing', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Customer Billing' }).first()).toBeVisible();
+};
+
+const csvRows = async (page) => {
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export CSV' }).click()
+  ]);
+  const text = await readFile(await download.path(), 'utf8');
+  return text.split('\n').slice(1).map((row) => row.split(',').map((cell) => cell.replace(/^"|"$/g, '')));
+};
+
+test.beforeAll(() => {
+  process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
+  app = admin.initializeApp({ projectId: 'kairostimetracker' }, `customer-billing-${Date.now()}`);
+  db = getFirestore(app);
+});
+test.afterAll(async () => { await app.delete(); });
+test.beforeEach(async () => {
+  for (const name of ['timeEntries', 'customerRates']) {
+    const snap = await db.collection(name).get();
+    await Promise.all(snap.docs.map((doc) => doc.ref.delete()));
+  }
+});
+
+//   Ava, $45.00 an hour: 1.25 h = $56.25 and 0.75 h = $33.75. Total 2.00 h, $90.00
+//   Max, $52.50 an hour: 1.50 h = $78.75
+//   No rate: 1.00 h, not billed
+//   Everyone: 4.50 h, $168.75
+test('the weekly bill, its sessions and the CSV match hand-worked amounts', async ({ page }) => {
+  await db.doc('customerRates/bill-ava').set({ studentId: 'bill-ava', studentName: 'Ava Bill', rate: 45, parentEmail: '' });
+  await db.doc('customerRates/bill-max').set({ studentId: 'bill-max', studentName: 'Max Bill', rate: 52.5, parentEmail: '' });
+  await session('b1', 'bill-ava', 'Ava Bill', 0, 1.25);
+  await session('b2', 'bill-ava', 'Ava Bill', 2, 0.75);
+  await session('b3', 'bill-max', 'Max Bill', 1, 1.5);
+  await session('b4', 'bill-none', 'Nora Rateless', 1, 1);
+  // Never billed: teaching, still clocked in, zero hours, and last week.
+  await session('b5', 'bill-ava', 'Ava Bill', 3, 2, { type: 'teaching' });
+  await session('b6', 'bill-ava', 'Ava Bill', 3, 2, { clockOut: null });
+  await session('b7', 'bill-ava', 'Ava Bill', 3, 0);
+  await session('b8', 'bill-ava', 'Ava Bill', -1, 3);
+
+  await openBilling(page);
+  await expect(page.getByText('$168.75', { exact: true })).toBeVisible();
+  await expect(page.getByText('4.50', { exact: true })).toBeVisible();
+  await expect(page.getByText('$90.00', { exact: true })).toBeVisible();
+  await expect(page.getByText('2.00 hrs × $45.00/hr')).toBeVisible();
+  await expect(page.getByRole('cell', { name: '$56.25' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '$33.75' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '$78.75' })).toBeVisible();
+  await expect(page.getByText('No rate set — not billed')).toHaveCount(1);
+
+  const rows = (await csvRows(page)).map((row) => [row[0], row[5], row[6], row[7], row[8]]).sort();
+  expect(rows).toEqual([
+    ['Ava Bill', '0.75', '45.00', '33.75', 'yes'],
+    ['Ava Bill', '1.25', '45.00', '56.25', 'yes'],
+    ['Max Bill', '1.50', '52.50', '78.75', 'yes'],
+    ['Nora Rateless', '1.00', '0.00', '0.00', 'NO']
+  ]);
+});

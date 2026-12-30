@@ -3,11 +3,11 @@ import Link from "next/link";
 import { ArrowRight, Clock, Users } from "lucide-react";
 import { getProgramList } from "@/lib/content";
 import { programPhotos } from "@/lib/photos";
-
-const rows = getProgramList();
+import { getPrices } from "@/lib/prices";
 
 /** Every program on one list, each with its own photo: who it's for, when it runs, what it costs. */
-export function ProgramList() {
+export async function ProgramList() {
+  const rows = getProgramList(await getPrices());
   return (
     <ul className="space-y-5 sm:space-y-6">
       {rows.map((row) => {

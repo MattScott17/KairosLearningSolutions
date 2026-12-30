@@ -5,7 +5,8 @@ import { CallbackForm } from "@/components/lp/CallbackForm";
 import { TestimonialCards } from "@/components/lp/TestimonialCards";
 import { getTestimonials } from "@/lib/content";
 import { site } from "@/lib/site";
-import type { ProgramOffer, VariantHero } from "@/lib/landing-variants";
+import { HOURS_TOKEN, type ProgramOffer, type VariantHero } from "@/lib/landing-variants";
+import { getWeek, hoursLine } from "@/lib/hours";
 
 // Building blocks for the offer-first landing variants. Mobile is the design
 // target: single column, large type, full-width thumb-sized buttons that go
@@ -187,7 +188,9 @@ export function ObstacleFix({ offer }: { offer: ProgramOffer }) {
   );
 }
 
-export function FaqList({ offer }: { offer: ProgramOffer }) {
+export async function FaqList({ offer }: { offer: ProgramOffer }) {
+  const needsHours = offer.faqs.some((f) => f.a.includes(HOURS_TOKEN));
+  const hours = needsHours ? hoursLine(await getWeek()) : "";
   return (
     <div className="divide-y divide-forest-100 rounded-lg border border-forest-100 bg-cream">
       {offer.faqs.map((f) => (
@@ -196,7 +199,7 @@ export function FaqList({ offer }: { offer: ProgramOffer }) {
             {f.q}
             <ChevronDown className="h-5 w-5 shrink-0 text-forest-600 transition-transform group-open:rotate-180" />
           </summary>
-          <p className="pb-5 text-[0.95rem] leading-relaxed text-ink/80">{f.a}</p>
+          <p className="pb-5 text-[0.95rem] leading-relaxed text-ink/80">{f.a.replace(HOURS_TOKEN, hours)}</p>
         </details>
       ))}
     </div>
