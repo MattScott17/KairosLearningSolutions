@@ -40,3 +40,8 @@ next-env.d.ts
 
 # impeccable critique snapshots
 /.impeccable/critique/
+
+# awwwards and jury skill output (screenshots, reports)
+/.shots/
+/.jury/
+/.photos/

@@ -27,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
   });
 }
 
-const groupPhotos = [photos.blockPlay, photos.circleTime, photos.craftProject];
+const groupPhotos = [photos.blockPlay, photos.paintingClass, photos.craftProject];
 
 export default async function EarlyLearnersPage() {
   const prices = await getPrices();

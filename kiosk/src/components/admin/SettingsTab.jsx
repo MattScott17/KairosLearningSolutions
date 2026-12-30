@@ -8,6 +8,7 @@ import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common
 import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
 const ClassBillingSettings = lazy(() => import('./ClassBillingSettings'));
+const QuickbooksImportCard = lazy(() => import('./QuickbooksImportCard'));
 
 const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
   try {
@@ -456,6 +457,11 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
         </div>
       </form>
     </div>
+    {settings?.hasQuickbooksConnection && (
+      <Suspense fallback={null}>
+        <QuickbooksImportCard user={user} onError={onError} onSuccess={onSuccess} />
+      </Suspense>
+    )}
     <Suspense fallback={<p role="status" style={{ color: '#4b5563' }}>Loading class settings…</p>}>
       <ClassBillingSettings user={user} onError={onError} onSuccess={onSuccess} onDirtyChange={setClassBillingDirty} focusOnMount={focusBilling} />
     </Suspense>

@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { name, phone, program, page, grade, classInterest, company } = parsed.data;
+  const { name, phone, program, page, grade, need, classInterest, company } = parsed.data;
 
   // Honeypot tripped — pretend success so bots don't learn anything.
   if (company) {
@@ -38,6 +38,7 @@ export async function POST(request: Request) {
       program,
       page,
       grade,
+      need,
       classInterest,
     });
     return NextResponse.json(
@@ -59,6 +60,7 @@ export async function POST(request: Request) {
       <p><strong>Program:</strong> ${escapeHtml(program)}</p>
       ${classInterest ? `<p><strong>Class:</strong> ${escapeHtml(classInterest)}</p>` : ""}
       ${grade ? `<p><strong>Student's grade:</strong> ${escapeHtml(grade)}</p>` : ""}
+      ${need ? `<p><strong>Needs:</strong> ${escapeHtml(need)}</p>` : ""}
       <p><strong>Landing page:</strong> ${escapeHtml(page)}</p>
     </div>
   `;

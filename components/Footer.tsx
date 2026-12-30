@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { ChevronDown, Facebook, Instagram, Mail, MapPin, Phone } from "lucide-react";
-import { site } from "@/lib/site";
+import { parentLoginLabel, site } from "@/lib/site";
+
+// Only listed once the portal is turned on (see parentPortalUrl in lib/site.ts).
+const portalNav = site.parentPortalUrl ? [{ label: parentLoginLabel, href: site.parentPortalUrl }] : [];
 
 const footerNav = [
   { label: "All programs", href: "/services" },
@@ -8,6 +11,7 @@ const footerNav = [
   { label: "Reviews", href: "/about#reviews" },
   { label: "Contact", href: "/contact" },
   { label: "Monterey, opening 2027", href: "/monterey" },
+  ...portalNav,
 ];
 
 const programNav = [
@@ -69,6 +73,7 @@ const phoneNav = [
   { label: "Reviews", href: "/about#reviews" },
   { label: "Contact", href: "/contact" },
   { label: "Monterey", href: "/monterey" },
+  ...portalNav,
 ];
 
 /** Phones: name and socials, three ways to reach us, and the page links folded into one row. */
@@ -92,7 +97,7 @@ function PhoneFooter({ year }: { year: number }) {
           <MapPin className="h-4 w-4" aria-hidden="true" />
           Map
         </a>
-        <a href={site.emailHref} className={`${action} border border-cream/50`}>
+        <a href={`mailto:${site.footerEmail}`} className={`${action} border border-cream/50`}>
           <Mail className="h-4 w-4" aria-hidden="true" />
           Email
         </a>
@@ -164,11 +169,11 @@ export function Footer() {
                 </a>
               </li>
               <li>
-                <a href={site.emailHref} className={contactLink}>
+                <a href={`mailto:${site.footerEmail}`} className={contactLink}>
                   <Mail className="h-4 w-4 shrink-0 text-forest-300" />
                   <span className="min-w-0 break-words">
-                    {site.email.split("@")[0]}
-                    <wbr />@{site.email.split("@")[1]}
+                    {site.footerEmail.split("@")[0]}
+                    <wbr />@{site.footerEmail.split("@")[1]}
                   </span>
                 </a>
               </li>

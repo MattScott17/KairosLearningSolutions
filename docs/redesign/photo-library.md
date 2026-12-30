@@ -16,13 +16,15 @@ they're already live.
 No names, no specific locations beyond "at Kairos" are used in descriptions below — just what's visibly
 in frame.
 
+**Removed on request, do not re-import from Drive:** `img-0929`, `img-3578`, `img-3579`, `img-3591`, `img-3593`, `img-3661`, `img-4839`, `img-9490`, `img-3391`, `img-2741`,
+and the Drive originals of `photo-1.jpg`, `photo-2.jpg` and `photo-5.jpg`.
+
 ---
 
 ## Classroom / instruction
 
 | File | Orientation | Description |
 |---|---|---|
-| `public/images/library/img-3391.jpg` | Portrait | Kids doing an ocean-themed mixed-media craft (pom-poms, paint) at classroom tables. |
 | `public/images/library/img-3384.jpg` | Portrait | Wide classroom view — students on laptops at long tables, storefront window lettering visible in reverse. |
 | `public/images/library/img-3385.jpg` | Portrait | Classroom scene — staff and older students reading and writing at tables. |
 | `public/images/library/img-3386.jpg` | Portrait | Classroom scene — students writing at tables near the front door sign. |
@@ -33,14 +35,10 @@ in frame.
 | `public/images/library/pxl-20250929-162713766.jpg` | Landscape | Wide classroom shot — kids at laptops; a service dog rests under a table near a student in a wheelchair. |
 | `public/images/library/pxl-20250905-202322031.jpg` | Portrait | Older students at tables in a classroom with US/world maps on the wall, staff at a desk in back. |
 | `public/images/library/pxl-20250916-161604720.jpg` | Portrait | Teens standing in a classroom near maps and a banner recognizing Kairos as a "Blue Zones Project" participant. |
-| `public/images/library/img-2741.jpg` | Landscape | Kids seated at tables in a classroom with a colorful rainbow mural; teacher standing. |
-| `public/images/library/img-3591.jpg` | Landscape | Young children sitting in a circle for a Spanish-colors lesson. |
-| `public/images/library/img-3593.jpg` | Landscape | Same circle-time Spanish lesson — kids holding up colored blocks. |
 | `public/images/library/img-3402.jpg` | Landscape | Small (legacy-resolution) photo — pink gift bags arranged on a round table. |
 | `public/images/library/img-3403.jpg` | Landscape | Small (legacy-resolution) photo — long table set with pink tablecloth, greenery, and candles. |
 | `public/images/library/img-8968.jpg` | Landscape | Kids and staff doing a paint color-mixing lesson at tables with a laptop tutorial displayed. |
 | `public/images/library/img-9487.jpg` | Portrait | Kids gluing colored construction-paper shapes at a table, staff supervising, colorful mural wall. |
-| `public/images/library/img-9490.jpg` | Portrait | Same paper-shape craft table scene from a different angle. |
 | `public/images/library/pxl-20250925-200125950.jpg` | Portrait | Two staff presenting an event-planning slide ("Items to Consider") to seated students. |
 | `public/images/library/pxl-20251001-204425880.jpg` | Portrait | Teen demonstrating at a whiteboard ("4 parts to a strong intro") while two boys sit on a couch nearby. |
 | `public/images/library/pxl-20251001-204425880-b.jpg` | Portrait | Same whiteboard-lesson moment, alternate frame. |
@@ -133,16 +131,12 @@ in frame.
 | `public/images/library/img-20250925-132100.jpg` | Portrait | Wide classroom shot — two staff presenting a slideshow ("Execute the Event") to seated students. |
 | `public/images/library/img-2743.jpg` | Landscape | Boy and adult playing a tabletop chess/game set; storefront lettering visible through the window. |
 | `public/images/library/img-3659.jpg` | Portrait | Staff member reading a picture book to two young kids on an orange chair. |
-| `public/images/library/img-3661.jpg` | Portrait | Kids at a table decorating cardboard-tube crafts with markers and glitter hearts. |
 
 ## Pattern blocks / early-learner activities
 
 | File | Orientation | Description |
 |---|---|---|
-| `public/images/library/img-3578.jpg` | Portrait | Two boys playing with magnetic tile blocks and toy animals on a classroom rug. |
-| `public/images/library/img-3579.jpg` | Portrait | Three kids on the rug playing with magnetic tile blocks and toy animals. |
 | `public/images/library/img-4837.jpg` | Portrait | Boy kneeling next to a colorful pattern-block design on the classroom rug. |
-| `public/images/library/img-4839.jpg` | Portrait | Boy kneeling next to a pattern-block arrow design near calendar posters. |
 | `public/images/library/img-4840.jpg` | Portrait | Girl smiling next to pattern-block designs on the alphabet rug, a boy nearby. |
 | `public/images/library/img-4904.jpg` | Portrait | Girl crouching happily beside a pattern-block line, colors/shapes posters on the wall. |
 
@@ -153,7 +147,6 @@ in frame.
 | `public/images/library/img-0926.jpg` | Portrait | Staff and an adult helping two kids with orange handprint painting, owl craft bags nearby. |
 | `public/images/library/img-0927.jpg` | Portrait | Man helping a young girl with an orange handprint craft. |
 | `public/images/library/img-0928.jpg` | Portrait | Young girl watching an adult paint her open palm orange for a handprint craft. |
-| `public/images/library/img-0929.jpg` | Portrait | Young boy smiling, pressing a painted orange handprint onto paper with an adult. |
 | `public/images/library/img-0931.jpg` | Portrait | Staff member helping a boy in a cap make an orange handprint on paper. |
 | `public/images/library/img-0932.jpg` | Portrait | Staff and a young girl mixing a bowl of craft ingredients at the table. |
 | `public/images/library/img-0934.jpg` | Portrait | Two boys painting orange artwork, owl life-cycle poster in the background. |

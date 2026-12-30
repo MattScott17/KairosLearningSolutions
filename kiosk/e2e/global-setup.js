@@ -5,6 +5,7 @@
 // otherwise completely empty database. Runs once before the whole suite,
 // against the emulator only — this never touches the real project.
 import { createRequire } from 'node:module';
+import { chromium } from '@playwright/test';
 
 // firebase-admin (and its @google-cloud/firestore-api dependency) is
 // loaded via CJS require rather than ESM import here — importing it as ESM
@@ -18,6 +19,7 @@ const require = createRequire(import.meta.url);
 const admin = require('firebase-admin');
 const { getFirestore } = require('firebase-admin/firestore');
 
+const APP_URL = 'http://localhost:5175';
 const PROJECT_ID = 'kairostimetracker';
 
 export const OWNER_PIN = '1357';
@@ -119,4 +121,22 @@ export default async function globalSetup() {
   }, { merge: true });
 
   await app.delete();
+  await openAppOnce();
 }
+
+// The first page load makes Vite bundle the app's packages and then reload
+// the page, which used to wipe the first test's half typed PIN. Do that load
+// here, before any test starts.
+const openAppOnce = async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(APP_URL);
+    await page.getByRole('heading', { name: 'Enter your PIN' }).waitFor({ timeout: 60_000 });
+    await page.waitForLoadState('networkidle').catch(() => {});
+    await page.waitForTimeout(3000);
+    await page.getByRole('heading', { name: 'Enter your PIN' }).waitFor({ timeout: 30_000 });
+  } finally {
+    await browser.close();
+  }
+};

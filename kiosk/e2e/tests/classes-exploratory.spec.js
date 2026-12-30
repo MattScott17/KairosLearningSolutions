@@ -2115,10 +2115,13 @@ test.describe('slow and failed network', () => {
   test('the class list failing to load shows an error with Retry and no endless skeleton', async ({ page }) => {
     allowConsole(/Failed to load classes/);
     await makeClass({ name: 'XT Retry List' });
-    await failCallable(page, 'listClasses', { times: 1 });
+    // Fails until Retry is pressed. The tab can load the list twice as it
+    // opens, and a second load that worked would clear the error by itself.
+    await failCallable(page, 'listClasses');
     await openClasses(page);
     await expect(page.getByRole('alert').filter({ hasText: /took too long|Something went wrong|try again/i }).first()).toBeVisible();
     await expect(page.getByRole('status', { name: 'Loading classes' })).toHaveCount(0);
+    await page.unroute(callableRoute('listClasses'));
     await page.getByRole('button', { name: 'Retry' }).first().click();
     await expect(rosterButton(page, 'XT Retry List')).toBeVisible();
   });

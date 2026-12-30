@@ -261,7 +261,26 @@ const createQuickbooksInvoiceClient = ({
     }
   };
 
+  // Every record a query matches, a page at a time (QuickBooks returns at
+  // most 1000 per request). maxRecords stops a runaway read.
+  const queryAll = async (entity, where, { pageSize = 1000, maxRecords = 5000 } = {}) => {
+    const all = [];
+    for (let start = 1; all.length < maxRecords; start += pageSize) {
+      const found = await runQuery(`select * from ${entity}${where ? ` where ${where}` : ''} startposition ${start} maxresults ${pageSize}`);
+      const page = found[entity] || [];
+      all.push(...page);
+      if (page.length < pageSize) break;
+    }
+    return all.slice(0, maxRecords);
+  };
+
+  // Used by the one-time QuickBooks import (quickbooksImport.js). Read only.
+  const listActiveCustomers = () => queryAll('Customer', 'Active = true');
+  const listOpenInvoices = () => queryAll('Invoice', "Balance > '0'");
+
   return {
+    listActiveCustomers,
+    listOpenInvoices,
     ensureItem,
     createInvoice,
     sendInvoice,

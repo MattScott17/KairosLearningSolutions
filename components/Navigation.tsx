@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, Menu, Phone, X } from "lucide-react";
 import { Logo } from "./Logo";
-import { mainNav, site } from "@/lib/site";
+import { mainNav, parentLoginLabel, site } from "@/lib/site";
 
 export function Navigation() {
   const pathname = usePathname();
@@ -105,6 +105,14 @@ export function Navigation() {
         </ul>
 
         <div className="hidden items-center gap-3 lg:flex">
+          {site.parentPortalUrl && (
+            <Link
+              href={site.parentPortalUrl}
+              className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-2 text-sm font-medium text-ink/75 transition-colors hover:text-forest-800"
+            >
+              {parentLoginLabel}
+            </Link>
+          )}
           <a href={site.phoneHref} className="btn-ghost shrink-0 whitespace-nowrap text-sm">
             <Phone className="h-4 w-4" />
             {site.phone}
@@ -190,6 +198,15 @@ export function Navigation() {
               <Link href="/contact" onClick={closeMobile} className="btn-primary w-full">
                 Interest form
               </Link>
+              {site.parentPortalUrl && (
+                <Link
+                  href={site.parentPortalUrl}
+                  onClick={closeMobile}
+                  className="flex min-h-11 items-center justify-center text-sm font-medium text-forest-800 underline underline-offset-4"
+                >
+                  {parentLoginLabel}
+                </Link>
+              )}
             </div>
           </div>
         </div>

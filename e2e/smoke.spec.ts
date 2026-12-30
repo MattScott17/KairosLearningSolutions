@@ -234,3 +234,18 @@ test("the Classes page lists the kiosk's open classes and links each to sign-up"
     "/register?class=writing-lab"
   );
 });
+
+// The parent portal links stay hidden until NEXT_PUBLIC_PARENT_PORTAL_ENABLED=true, so families
+// never land on a portal that isn't open yet.
+test("parent login links match the portal setting", async ({ page }) => {
+  await page.goto("/");
+  // Plain locator, not getByRole: on phones the footer copy sits inside a closed <details>.
+  const links = page.locator("a", { hasText: "Parent login" });
+  if (site.parentPortalUrl) {
+    await expect(links.first()).toHaveAttribute("href", "/portal");
+  } else {
+    await expect(links).toHaveCount(0);
+    const res = await page.goto("/portal");
+    expect(res?.status()).toBe(404);
+  }
+});

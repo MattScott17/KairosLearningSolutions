@@ -14,7 +14,9 @@ cd functions
 npm test                    # unit tests, no emulator
 npm run test:integration    # callables + class store/billing, Firestore emulator
 npm run test:security       # firestore.rules + abuse tests, Firestore emulator
-cd .. && npm run test:e2e   # Playwright against the Firestore + Functions emulators
+cd ..
+npm run test:hours          # hours, pay periods, payroll CSV and PDF, no emulator
+npm run test:e2e            # Playwright against the Firestore + Functions emulators
 ```
 
 ## Sign-in, sessions and accounts
@@ -54,6 +56,33 @@ cd .. && npm run test:e2e   # Playwright against the Firestore + Functions emula
 | bdd039d | Anyone could edit pay rates and customer rates | `coreRules.security` |
 | (timeEntries rules) | Anyone could fabricate or change paid hours | `coreRules.security` |
 
+Every hours and pay figure is also checked against `test/hours-answer-sheet.json`,
+a sheet of answers worked out by hand. The server (`hoursAndPay`) and the screens
+(`test/hours-and-pay.test.js`, `e2e/tests/hours-and-pay.spec.js`) use the same
+sheet, so the two copies of each rule cannot drift apart.
+
+### Known hours and pay bugs (tracked as `todo` or `test.fail()` tests)
+
+These fail today on purpose. When one is fixed, remove its `todo` or `test.fail()`
+and move it to the table above.
+
+| Bug | Test |
+|---|---|
+| With no timezone saved the kiosk uses New York, so Salinas shifts are cut off at 8:59 PM, and no screen can change it | `hoursAndPay` |
+| An owner edit that crosses a live clock out saves the whole shift as 0 hours | `hoursAndPay` |
+| An open clock in can be moved back over a finished shift, paying that time twice | `hoursAndPay` |
+| Staff can clock in during time already on their timesheet, paying it twice | `hoursAndPay` |
+| An edit can round a shift to 0 hours with no warning (a new entry refuses this) | `hoursAndPay` |
+| Moving an entry to another pay period leaves its `payPeriodId` on the old one (totals use the clock in time, so they are still right) | `hoursAndPay` |
+| A blank pay rate saves as $0, and part cents are kept | `hoursAndPay` |
+| Moving the pay period start date hides every earlier period from Pay Period History | `test/hours-and-pay` |
+| Payroll PDF and email dates use the device zone, a day early on a Salinas device with the New York default | `test/hours-and-pay` |
+| Payroll shift times and the sidebar dates use the device zone, not the business zone | `e2e/hours-and-pay` |
+| The calendar shows a 15 minute session as 0.3 hours | `e2e/hours-and-pay` |
+| The employee's session count leaves out 0 hour shifts that Payroll counts | `e2e/hours-and-pay` |
+| Estimated pay loses a cent on an exact half cent ($28.405 shows $28.40) | `e2e/hours-and-pay` |
+| Teaching and admin shifts landing exactly on half a hundredth can lose 0.01 h (71 of the 43,201 lengths up to 12 hours) | `test/hours-and-pay` |
+
 ## Private data rules
 
 | Fixed in | Bug | Guarded by |
@@ -91,11 +120,36 @@ They pass the suite today but should be fixed:
 6. Objects and arrays in public form fields are stored as "[object Object]".
 7. An email like `__a@b.co__` crashes `submitRegistration`.
 
+## Buttons (2026-12-30 button by button pass)
+
+Browser tests that press each button and then check what was saved:
+
+| Screen | Test file |
+|---|---|
+| Clock in, clock out, switch, student picker, sidebar, phone bar | `dashboard-buttons.spec.js` |
+| PIN pad, Create Account, calendar | `login-and-calendar-buttons.spec.js` |
+| Payroll, Rates, Billing, Students, Accounts, Settings | `admin-buttons.spec.js` |
+| Rooms, tutor availability, Company Schedule | `rooms-schedule-buttons.spec.js` |
+| Leads and phone script | `lead-buttons.spec.js` |
+| Classes and class sign-up | the `classes-*` specs |
+
+Bugs it found and fixed:
+
+| Bug | Guarded by |
+|---|---|
+| On a computer screen, Sign Out sat on top of Back to Clock In in Room Availability, so tapping Back signed you out | `dashboard-buttons`: every view opens, and each way back returns |
+| Lead cards showed tour and session times as `2099-03-04T15:30` | `lead-buttons`: Schedule Tour, Log Alternate Payment |
+| The wrong PIN message was not announced to screen readers | `login-and-calendar-buttons`: PIN pad |
+
+Not pressed by a test, because each one needs a live outside service: Connect QuickBooks, Import families,
+Sync payments, Enter Card by Phone, and the buttons that send email (waiver, payment link, confirm with tutor, reports).
+
 ## Known flaky or broken e2e tests
 
 - `classes-exploratory.spec.js` "preview and run billing" fails on the base branch too (as of 2026-12-17): the preview shows the $75 registration fee where the test expects a $25 tuition line. Looks date dependent. Not caused by the student lock-down.
 - `classes-exploratory.spec.js` "fee levels: add, validate, save..." failed once in a full run on 2026-12-17 and passed on retry when run alone. Not investigated yet.
-- `admin-panel.spec.js` first test can time out once on a cold start and pass on retry (documented in `playwright.config.js`).
+- The first test of a run used to lose its PIN when Vite reloaded the page. `e2e/global-setup.js` now loads the app once before any test.
+- "loginWithPin never became ready" means a Firestore emulator from an earlier run still holds port 8080. Stop it and run again.
 
 ## Not automated yet
 
