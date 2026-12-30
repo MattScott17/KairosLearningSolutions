@@ -4,13 +4,14 @@ import { keepLoginWarm, loginWithPin } from '../services/authService';
 import FloorPlan from '../components/rooms/FloorPlan';
 import { getTodayInTimezone, subscribeToRoomData } from '../services/roomsService';
 import useBusinessZone from '../hooks/useBusinessZone';
-import { clockText } from '@shared/format.mjs';
 import { PIN_LENGTH } from '@shared/lists.mjs';
 import { colors } from '@shared/colors.mjs';
 import useBreakpoint from '../hooks/useBreakpoint';
 import Button from '../components/ui/Button';
 import PinKeys, { PinDots } from '../components/ui/PinKeys';
 import { errorText } from '../services/callableErrors';
+import ClockPanel from '../components/ClockPanel';
+import RotateScreen from '../components/RotateScreen';
 
 
 const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
@@ -23,7 +24,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   const [roomBlocks, setRoomBlocks] = useState([]);
   const roomTimezone = useBusinessZone();
 
-  const { isMobile, isWide, isUprightTablet, isShortTablet, height } = useBreakpoint();
+  const { isMobile, isUprightTablet, isShortTablet, height } = useBreakpoint();
 
   // Dynamic sizing based on viewport height for tablets
   // This ensures the PIN pad fits on smaller tablets like iPad Mini
@@ -100,48 +101,9 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
     }
   };
 
-  const clock = clockText(now, roomTimezone);
 
   // Show rotation prompt on tablet in portrait mode
-  if (isUprightTablet) {
-    return (
-      <div style={{
-        height: '100vh',
-        backgroundColor: colors.brand,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        color: 'white',
-        padding: '40px',
-        textAlign: 'center'
-      }}>
-        <div style={{
-          width: '80px',
-          height: '80px',
-          marginBottom: '24px',
-          animation: 'rotate-phone 2s ease-in-out infinite'
-        }}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ width: '100%', height: '100%' }}>
-            <rect x="5" y="2" width="14" height="20" rx="2" />
-            <line x1="12" y1="18" x2="12" y2="18" strokeWidth="2" strokeLinecap="round" />
-          </svg>
-        </div>
-        <h2 style={{ fontSize: '24px', fontWeight: 600, marginBottom: '12px' }}>
-          Please Rotate Your Device
-        </h2>
-        <p style={{ fontSize: '16px', opacity: 0.9 }}>
-          This app works best in landscape mode
-        </p>
-        <style>{`
-          @keyframes rotate-phone {
-            0%, 100% { transform: rotate(0deg); }
-            50% { transform: rotate(90deg); }
-          }
-        `}</style>
-      </div>
-    );
-  }
+  if (isUprightTablet) return <RotateScreen />;
 
   return (
     <div style={{
@@ -150,57 +112,16 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
       height: '100vh',
       overflow: 'hidden'
     }}>
-      {/* Left Panel - Time & Branding (matches Dashboard) */}
-      <div style={{
-        width: isMobile ? '100%' : isWide ? '400px' : '300px',
-        height: isMobile ? 'auto' : '100vh',
-        backgroundColor: colors.brand,
-        color: 'white',
-        padding: isMobile ? '20px' : isWide ? '32px' : '24px',
-        display: 'flex',
-        flexDirection: 'column',
-        flexShrink: 0,
-        overflow: 'hidden',
-        boxSizing: 'border-box'
-      }}>
-        <div style={{
-          display: 'flex',
-          flexDirection: isMobile ? 'row' : 'column',
-          justifyContent: isMobile ? 'space-between' : 'flex-start',
-          alignItems: isMobile ? 'center' : 'flex-start',
-          flex: isMobile ? 'none' : 1
-        }}>
-          <div>
-            <div style={{ fontSize: isMobile ? '16px' : isWide ? '20px' : '18px', opacity: 0.9 }}>
-              {clock.day}
-            </div>
-            <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
-              <span style={{ fontSize: isMobile ? '56px' : isWide ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
-                {clock.time}
-              </span>
-              <span style={{ fontSize: isMobile ? '22px' : isWide ? '36px' : '28px', marginLeft: '8px', opacity: 0.9 }}>
-                {clock.ampm}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {!isMobile && (
-          <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
-            <Button variant="onBrand" fullWidth onClick={() => setRightPanel('floorplan')} style={{ marginBottom: '20px' }}>
-              Room Availability
-            </Button>
-            <KairosLogo size="sm" className="brightness-0 invert" />
-            <p style={{ fontSize: '12px', marginTop: '8px', opacity: 0.9 }}>Time Tracker Kiosk</p>
-          </div>
-        )}
-
-        {isMobile && (
-          <Button variant="onBrand" onClick={() => setRightPanel('floorplan')} style={{ marginTop: '16px' }}>
-            Room Availability
-          </Button>
-        )}
-      </div>
+      <ClockPanel now={now} timezone={roomTimezone}>
+        <Button
+          variant="onBrand"
+          fullWidth={!isMobile}
+          onClick={() => setRightPanel('floorplan')}
+          style={{ marginTop: isMobile ? '16px' : 'auto' }}
+        >
+          Room Availability
+        </Button>
+      </ClockPanel>
 
       {/* Right Panel - PIN Entry */}
       <div style={{

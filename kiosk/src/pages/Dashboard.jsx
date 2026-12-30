@@ -36,6 +36,7 @@ import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 import { colors } from '@shared/colors.mjs';
 import { errorText } from '../services/callableErrors';
+import RotateScreen from '../components/RotateScreen';
 
 // Only shown after their tab/button is opened, so they stay out of the main
 // bundle that has to download before the PIN screen is usable.
@@ -124,7 +125,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setError(getAutoClockOutMessage(entry, timezone));
   }, [timezone]);
 
-  const { isMobile, isWide, isUprightTablet } = useBreakpoint();
+  const { isMobile, isUprightTablet } = useBreakpoint();
 
 
   // One unbounded history fetch feeds both the calendar and the "recent
@@ -763,45 +764,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
 
 
   // Show rotation prompt on tablet in portrait mode
-  if (isUprightTablet) {
-    return (
-      <div style={{
-        height: '100vh',
-        backgroundColor: colors.brand,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        color: 'white',
-        padding: '40px',
-        textAlign: 'center'
-      }}>
-        <div style={{
-          width: '80px',
-          height: '80px',
-          marginBottom: '24px',
-          animation: 'rotate-phone 2s ease-in-out infinite'
-        }}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ width: '100%', height: '100%' }}>
-            <rect x="5" y="2" width="14" height="20" rx="2" />
-            <line x1="12" y1="18" x2="12" y2="18" strokeWidth="2" strokeLinecap="round" />
-          </svg>
-        </div>
-        <h2 style={{ fontSize: '24px', fontWeight: 600, marginBottom: '12px' }}>
-          Please Rotate Your Device
-        </h2>
-        <p style={{ fontSize: '16px', opacity: 0.8 }}>
-          This app works best in landscape mode
-        </p>
-        <style>{`
-          @keyframes rotate-phone {
-            0%, 100% { transform: rotate(0deg); }
-            50% { transform: rotate(90deg); }
-          }
-        `}</style>
-      </div>
-    );
-  }
+  if (isUprightTablet) return <RotateScreen />;
 
   return (
     <div style={{
@@ -817,8 +780,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         timezone={timezone}
         activeEntry={activeEntry}
         elapsed={getElapsedTime()}
-        isMobile={isMobile}
-        isDesktop={isWide}
         currentView={currentView}
         setCurrentView={setCurrentView}
         onViewSchedule={onViewSchedule}
