@@ -2115,10 +2115,13 @@ test.describe('slow and failed network', () => {
   test('the class list failing to load shows an error with Retry and no endless skeleton', async ({ page }) => {
     allowConsole(/Failed to load classes/);
     await makeClass({ name: 'XT Retry List' });
-    await failCallable(page, 'listClasses', { times: 1 });
+    // Fails until Retry is pressed. The tab can load the list twice as it
+    // opens, and a second load that worked would clear the error by itself.
+    await failCallable(page, 'listClasses');
     await openClasses(page);
     await expect(page.getByRole('alert').filter({ hasText: /took too long|Something went wrong|try again/i }).first()).toBeVisible();
     await expect(page.getByRole('status', { name: 'Loading classes' })).toHaveCount(0);
+    await page.unroute(callableRoute('listClasses'));
     await page.getByRole('button', { name: 'Retry' }).first().click();
     await expect(rosterButton(page, 'XT Retry List')).toBeVisible();
   });
@@ -2405,7 +2408,14 @@ test.describe('with invoicing on', () => {
     const preview = page.getByRole('dialog', { name: 'Billing run preview' });
     await expect(preview.getByText('xt-due@example.com')).toBeVisible();
     await expect(preview.getByText(/— Xq Due \(/)).toBeVisible();
-    await expect(preview.getByText('$25.00').first()).toBeVisible();
+    // Billed weekly in advance at $25.00 a class, meeting every day: this
+    // week's invoice covers the enrollment date through Sunday, so the total
+    // depends on the weekday the test runs on (Monday $175.00, Sunday $25.00).
+    const startDay = new Date(`${due.startDate}T12:00:00Z`).getUTCDay();
+    const classesThisWeek = startDay === 0 ? 1 : 8 - startDay;
+    const weekTotal = `$${classesThisWeek * 25}.00`;
+    await expect(preview.getByText(weekTotal, { exact: true })).toBeVisible();
+    await expect(preview.getByText(`${classesThisWeek} ${classesThisWeek === 1 ? 'session' : 'sessions'})`)).toBeVisible();
     await expect(preview.getByRole('button', { name: 'Create these invoices' })).toHaveCount(0);
     await preview.getByRole('button', { name: 'Close', exact: true }).click();
 
@@ -2415,7 +2425,7 @@ test.describe('with invoicing on', () => {
     await expect(run.getByText('xt-due@example.com')).toBeVisible();
     await run.getByRole('button', { name: 'Create these invoices' }).click();
     const confirm = page.getByRole('dialog', { name: 'Create 1 invoice?' });
-    await expect(confirm.getByText(/This will create 1 invoice totalling \$\d[\d,]*\.\d\d in QuickBooks/)).toBeVisible();
+    await expect(confirm.getByText(`This will create 1 invoice totalling ${weekTotal} in QuickBooks`)).toBeVisible();
     await confirm.getByRole('button', { name: 'Cancel' }).click();
     expect(calls.filter((body) => !body.includes('"dryRun":true')).length).toBe(0);
 

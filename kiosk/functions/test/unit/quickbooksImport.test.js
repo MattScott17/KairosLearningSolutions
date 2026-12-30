@@ -165,7 +165,7 @@ test('invoices the kiosk already has are skipped, partly paid ones are flagged, 
   });
   assert.deepEqual(plan.invoices.map((i) => [i.quickbooksInvoiceId, i.totalCents, i.balanceCents]), [['2', 10000, 4000]]);
   assert.equal(plan.summary.invoicesAlreadyInKiosk, 1);
-  assert.match(plan.warnings.join('\n'), /#102 .* partly paid/);
+  assert.match(plan.warnings.join('\n'), /#102 .* partly paid.* \$40\.00 still owed/);
   assert.deepEqual(plan.skippedInvoices.map((i) => [i.quickbooksInvoiceId, i.reason.split(' (')[0]]), [
     ['3', 'Could not read amounts'],
     ['4', 'Customer not found or inactive']

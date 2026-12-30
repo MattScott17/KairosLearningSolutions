@@ -13,6 +13,8 @@ export const site = {
   phoneHref: "tel:+18315002520",
   email: "jackie@kairoslearningsolutions.com",
   emailHref: "mailto:jackie@kairoslearningsolutions.com",
+  // Shown in the footer on every page. Forms and the contact page still use `email` above.
+  footerEmail: "operations@kairoslearningsolutions.com",
   address: {
     street: "836 South Main Street",
     city: "Salinas",
@@ -28,17 +30,7 @@ export const site = {
   googleProfileUrl: "https://www.google.com/maps?cid=8649713707358858901",
   // Towns families drive in from. Used for schema.org areaServed only.
   areasServed: ["Salinas", "Monterey", "Seaside", "Marina", "Castroville", "Prunedale", "Gonzales"],
-  // Same hours as below, in the shape schema.org wants. Keep the two in step.
-  hoursSpec: {
-    days: ["Monday", "Tuesday", "Wednesday", "Thursday"],
-    opens: "09:00",
-    closes: "18:00",
-  },
-  hours: [
-    { day: "Monday – Thursday", time: "9:00 AM – 6:00 PM" },
-    { day: "Friday", time: "By appointment" },
-    { day: "Saturday – Sunday", time: "Closed" },
-  ],
+  // Business hours live in lib/hours.ts: Jackie edits them in the kiosk (Admin > Website).
   social: {
     instagram: "https://instagram.com/kairoslearningsolutions",
     facebook: "https://facebook.com/KairosLearningSolutions",

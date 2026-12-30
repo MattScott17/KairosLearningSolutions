@@ -1265,6 +1265,16 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
 
   // Marks an invoice whose QuickBooks total differs from the sum of our
   // lines, so the mismatch is flagged once and shown to staff.
+  // What QuickBooks says about an open invoice right now. Written only when it
+  // changed, and without touching updatedAt, which orders the send queue.
+  const recordQuickbooksAmounts = async (invoice, { totalCents, balanceCents }) => {
+    if (invoice.quickbooksTotalCents === totalCents && invoice.quickbooksBalanceCents === balanceCents) return;
+    await col('invoices').doc(invoice.id).update({
+      quickbooksTotalCents: money.assertCents(totalCents, 'Invoice total'),
+      quickbooksBalanceCents: money.assertCents(balanceCents, 'Invoice balance')
+    });
+  };
+
   const flagAmountMismatch = async (invoiceId) => {
     await col('invoices').doc(invoiceId).update({ amountMismatch: true, updatedAt: clock() });
   };
@@ -1421,6 +1431,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     claimInvoiceForSync,
     applyInvoiceEvent,
     flagAmountMismatch,
+    recordQuickbooksAmounts,
     flagInvoiceFeeWaived,
     listOpenClassDocs,
     hasSchoolYearData,

@@ -9,5 +9,6 @@ export const ADMIN_SECTIONS = [
   { id: 'tutors', label: 'Tutors', title: 'Tutor Availability' },
   { id: 'rooms', label: 'Rooms', title: 'Room Settings' },
   { id: 'classes', label: 'Classes', title: 'Class Management' },
+  { id: 'website', label: 'Website', title: 'Website' },
   { id: 'settings', label: 'Settings', title: 'Admin Settings' }
 ];

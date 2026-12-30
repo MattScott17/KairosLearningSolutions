@@ -1,3 +1,4 @@
+import { openingHoursSpecification, type DayHours } from "@/lib/hours";
 // Per-page metadata and schema.org JSON-LD, built from lib/site.ts and lib/content.ts.
 
 import type { Metadata } from "next";
@@ -5,7 +6,7 @@ import { leadership } from "@/lib/content";
 import { monterey } from "@/lib/monterey";
 import { site } from "@/lib/site";
 
-const defaultImage = "/images/photo-2.jpg";
+const defaultImage = "/images/share-2027.jpg";
 
 type PageMetadataInput = {
   title: string;
@@ -66,7 +67,7 @@ const [founder] = leadership;
  * Monterey is not a LocalBusiness with hours yet because it isn't open. When it opens, give it
  * the same @type as Salinas plus openingHoursSpecification.
  */
-export function organizationJsonLd() {
+export function organizationJsonLd(week: DayHours[]) {
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -90,14 +91,7 @@ export function organizationJsonLd() {
           longitude: site.geo.longitude,
         },
         hasMap: site.googleProfileUrl,
-        openingHoursSpecification: [
-          {
-            "@type": "OpeningHoursSpecification",
-            dayOfWeek: site.hoursSpec.days,
-            opens: site.hoursSpec.opens,
-            closes: site.hoursSpec.closes,
-          },
-        ],
+        openingHoursSpecification: openingHoursSpecification(week),
         areaServed: cities(site.areasServed),
         sameAs: [site.social.instagram, site.social.facebook, site.googleProfileUrl],
       },
