@@ -16,6 +16,7 @@ import {
 } from './statusLabels';
 import { colors } from '@shared/colors.mjs';
 import ToggleButton from '../ui/ToggleButton';
+import MoneyInput from '../ui/MoneyInput';
 import Field from '../ui/Field';
 import { fieldProps } from '../ui/fieldProps';
 

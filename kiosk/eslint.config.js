@@ -4,6 +4,21 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
+// ESLint does not notice a component that is used but never imported, and that
+// blanks the whole screen when it is drawn.
+const jsxImported = {
+  create: (context) => ({
+    JSXOpeningElement(node) {
+      let name = node.name
+      while (name.type === 'JSXMemberExpression') name = name.object
+      if (name.type !== 'JSXIdentifier' || (node.name === name && /^[a-z]/.test(name.name))) return
+      let scope = context.sourceCode.getScope(node)
+      while (scope && !scope.set.has(name.name)) scope = scope.upper
+      if (!scope) context.report({ node, message: `<${name.name}> is used but never imported.` })
+    },
+  }),
+}
+
 export default defineConfig([
   globalIgnores(['dist']),
   {
@@ -22,7 +37,9 @@ export default defineConfig([
         sourceType: 'module',
       },
     },
+    plugins: { kiosk: { rules: { 'jsx-imported': jsxImported } } },
     rules: {
+      'kiosk/jsx-imported': 'error',
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },
