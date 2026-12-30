@@ -17,6 +17,7 @@ const MoneyInput = ({ invalid = false, width = '100%', style, ...rest }) => (
       style={{
         ...inputStyle,
         padding: '10px 10px 10px 26px',
+        minHeight: '44px',
         fontVariantNumeric: 'tabular-nums',
         ...(invalid ? inputErrorStyle : null),
         ...style
