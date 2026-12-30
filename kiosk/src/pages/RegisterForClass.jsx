@@ -6,38 +6,19 @@ import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 import EmptyState from '../components/ui/EmptyState';
 import useBreakpoint from '../hooks/useBreakpoint';
-import { inputStyle, labelStyle } from '../styles/common';
+import { stepLabelStyle, errorTextStyle } from '../styles/common';
 import { isEmail } from '@shared/contact.mjs';
 import { colors } from '@shared/colors.mjs';
 import VisuallyHidden from '../components/ui/VisuallyHidden';
+import Field from '../components/ui/Field';
 
 const BRAND = colors.brand;
 const ERROR_COLOR = colors.danger;
 const MAX_CLASSES = 5;
 const SMALL_SCREEN = 480;
 
-const stepLabelStyle = { fontSize: '12px', fontWeight: 700, color: BRAND, textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 4px' };
 const sectionTitleStyle = { fontSize: '18px', fontWeight: 700, margin: '0 0 12px' };
 const mutedStyle = { fontSize: '14px', color: colors.textMuted, lineHeight: 1.5, margin: 0 };
-
-// Label + input + inline error, wired with aria-invalid / aria-describedby.
-const Field = ({ id, label, error, hint, inputProps }) => {
-  const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(' ') || undefined;
-  return (
-    <div style={{ marginBottom: '14px' }}>
-      <label style={labelStyle} htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        style={{ ...inputStyle, ...(error ? { border: `1px solid ${colors.danger}` } : null) }}
-        aria-invalid={error ? 'true' : undefined}
-        aria-describedby={describedBy}
-        {...inputProps}
-      />
-      {hint && <p id={`${id}-hint`} style={{ fontSize: '13px', color: colors.textMuted, margin: '6px 0 0' }}>{hint}</p>}
-      {error && <p id={`${id}-error`} style={{ fontSize: '13px', color: ERROR_COLOR, fontWeight: 600, margin: '6px 0 0' }}>{error}</p>}
-    </div>
-  );
-};
 
 const classCardStyle = (selected, disabled) => ({
   display: 'flex',
@@ -447,7 +428,7 @@ const RegisterForClass = () => {
               </p>
             )}
             {fieldErrors.classIds && (
-              <p id="reg-classes-error" style={{ fontSize: '13px', color: ERROR_COLOR, fontWeight: 600, margin: '8px 0 0' }}>
+              <p id="reg-classes-error" style={errorTextStyle}>
                 {fieldErrors.classIds}
               </p>
             )}
@@ -458,6 +439,7 @@ const RegisterForClass = () => {
           <p style={stepLabelStyle}>Step 2 of 3</p>
           <h2 style={sectionTitleStyle}>About you</h2>
           <Field
+            style={{ marginBottom: '14px' }}
             id="reg-contact-name"
             label="Your full name *"
             error={fieldErrors.contactName}
@@ -470,6 +452,7 @@ const RegisterForClass = () => {
             }}
           />
           <Field
+            style={{ marginBottom: '14px' }}
             id="reg-email"
             label="Email *"
             hint={invoicing ? 'We’ll send the registration-fee invoice here.' : 'We’ll use this to contact you about registration.'}
@@ -483,6 +466,7 @@ const RegisterForClass = () => {
             }}
           />
           <Field
+            style={{ marginBottom: '14px' }}
             id="reg-phone"
             label="Phone (optional)"
             error={fieldErrors.contactPhone}
@@ -500,6 +484,7 @@ const RegisterForClass = () => {
           <p style={stepLabelStyle}>Step 3 of 3</p>
           <h2 style={sectionTitleStyle}>About your student</h2>
           <Field
+            style={{ marginBottom: '14px' }}
             id="reg-student-name"
             label="Student's full name *"
             error={fieldErrors.studentName}

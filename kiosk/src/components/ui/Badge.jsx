@@ -11,7 +11,7 @@ const TONES = {
 
 // Non-interactive status pill. Use this instead of a button-looking element
 // that does nothing (e.g. the "Tutor ✓" pill).
-const Badge = ({ tone = 'neutral', style, children }) => (
+const Badge = ({ tone = 'neutral', style, children, ...rest }) => (
   <span
     style={{
       display: 'inline-block',
@@ -22,6 +22,7 @@ const Badge = ({ tone = 'neutral', style, children }) => (
       ...TONES[tone],
       ...style
     }}
+    {...rest}
   >
     {children}
   </span>

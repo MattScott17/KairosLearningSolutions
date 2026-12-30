@@ -40,6 +40,18 @@ const RULES = [
     left: { 'src/components/rooms/FloorPlan.jsx': 1 } }, // where each room is drawn
   // What is left draws something a plain button can't be: a day, a room, a
   // time slot, a whole row, a menu line. The parent portal has its own look.
+  { name: 'the size of the screen', find: /inner(Width|Height)/g, use: 'useBreakpoint (hooks/useBreakpoint.js)',
+    left: { 'src/hooks/useBreakpoint.js': 2 } },
+  { name: 'words only a screen reader sees', find: /clip: 'rect/g, use: 'VisuallyHidden (components/ui)',
+    left: { 'src/components/ui/VisuallyHidden.jsx': 1 } },
+  { name: 'a hand made dollar box', find: />\s*\$\s*<\/span>/g, use: 'MoneyInput (components/ui)',
+    left: { 'src/components/ui/MoneyInput.jsx': 1 } },
+  { name: 'a hand made pill', find: /borderRadius: '999px'/g, use: 'Badge or CountPill (components/ui)',
+    left: {
+      'src/components/admin/SettingsTab.jsx': 1, // a subject with its remove button
+      'src/components/classes/ClassRosterModal.jsx': 1, // the seats bar
+      'src/components/ui/Badge.jsx': 1
+    } },
   { name: 'a hand made button', find: /<button\b/g, use: 'Button, IconButton, ToggleButton or PinKeys (components/ui)',
     left: {
       'src/components/CalendarView.jsx': 1,

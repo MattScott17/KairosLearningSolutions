@@ -15,6 +15,7 @@ import { SUNDAY_FIRST } from '@shared/weekdays.mjs';
 import { colors } from '@shared/colors.mjs';
 import ToggleButton from '../ui/ToggleButton';
 import Button from '../ui/Button';
+import { cardStyle, inputStyle, labelStyle } from '../../styles/common';
 
 const recurrenceOptions = [
   { value: 'once', label: 'Once' },
@@ -27,9 +28,8 @@ const recurrenceOptions = [
 
 const HOURS = Array.from({ length: OPERATING_HOURS.end - OPERATING_HOURS.start }, (_, i) => OPERATING_HOURS.start + i);
 
-const buildSelectTriggerStyle = (inputStyle) => ({
+const selectStyle = {
   ...inputStyle,
-  backgroundColor: 'white',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
@@ -39,7 +39,7 @@ const buildSelectTriggerStyle = (inputStyle) => ({
   boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
   cursor: 'pointer',
   textAlign: 'left'
-});
+};
 
 const dropdownMenuStyle = {
   position: 'absolute',
@@ -54,14 +54,6 @@ const dropdownMenuStyle = {
   zIndex: 30,
   maxHeight: '260px',
   overflowY: 'auto'
-};
-
-const fieldLabelStyle = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 700,
-  color: colors.textBody,
-  marginBottom: '8px'
 };
 
 const FormSelect = ({ value, options, onChange, style, placeholder }) => {
@@ -159,8 +151,6 @@ const FormSelect = ({ value, options, onChange, style, placeholder }) => {
 const AdminRoomsTab = ({
   user,
   isMobile,
-  cardStyle,
-  inputStyle,
   timezone
 }) => {
   const confirm = useConfirm();
@@ -181,7 +171,6 @@ const AdminRoomsTab = ({
     endDate: ''
   });
 
-  const selectStyle = buildSelectTriggerStyle(inputStyle);
   const roomOptions = useMemo(() => (
     BOOKABLE_ROOMS.map((room) => ({ value: room.id, label: room.label }))
   ), []);
@@ -362,7 +351,7 @@ const AdminRoomsTab = ({
         <form onSubmit={handleCreateRule} style={{ display: 'grid', gap: '14px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '14px' }}>
             <div>
-              <label style={fieldLabelStyle}>Room</label>
+              <label style={labelStyle}>Room</label>
               <FormSelect
                 value={form.roomId}
                 onChange={(nextValue) => setForm((current) => ({ ...current, roomId: nextValue }))}
@@ -373,7 +362,7 @@ const AdminRoomsTab = ({
             </div>
 
             <div>
-              <label style={fieldLabelStyle}>Reason</label>
+              <label style={labelStyle}>Reason</label>
               <input
                 value={form.title}
                 onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
@@ -384,7 +373,7 @@ const AdminRoomsTab = ({
           </div>
 
           <div>
-            <label style={fieldLabelStyle}>Time Block</label>
+            <label style={labelStyle}>Time Block</label>
             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr auto 1fr', gap: '12px', alignItems: 'end' }}>
               <div>
                 <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '6px' }}>Start time</div>
@@ -431,7 +420,7 @@ const AdminRoomsTab = ({
           </div>
 
           <div>
-            <label style={fieldLabelStyle}>Repeats</label>
+            <label style={labelStyle}>Repeats</label>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {recurrenceOptions.map((option) => {
                 const selected = form.recurrenceType === option.value;
@@ -450,7 +439,7 @@ const AdminRoomsTab = ({
 
           {form.recurrenceType === 'custom' && (
             <div>
-              <label style={fieldLabelStyle}>Custom Days</label>
+              <label style={labelStyle}>Custom Days</label>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {SUNDAY_FIRST.map(({ sunday: index, short: label }) => {
                 const selected = form.recurrenceDays.includes(index);
@@ -476,7 +465,7 @@ const AdminRoomsTab = ({
           )}
 
           <div>
-            <label style={fieldLabelStyle}>Date Range</label>
+            <label style={labelStyle}>Date Range</label>
             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '14px' }}>
               <div>
                 <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '6px' }}>Start date</div>

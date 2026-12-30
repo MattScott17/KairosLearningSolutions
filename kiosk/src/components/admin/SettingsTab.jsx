@@ -6,8 +6,7 @@ import { backfillPaymentMethodRequests } from '../../services/paymentMethodServi
 import { DEFAULT_PAY_PERIOD_LENGTH, DEFAULT_PAY_PERIOD_START, payPeriodAt, payPeriodsFrom } from '@shared/pay-period.mjs';
 import { TIME_ZONE_CHOICES, businessZone } from '@shared/time-zone.mjs';
 import { periodText } from '@shared/format.mjs';
-import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
-import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
+import { cardStyle, inputStyle, cardHeaderTitleStyle, autoFitGrid, helpTextStyle, labelStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
 import { colors } from '@shared/colors.mjs';
 import IconButton from '../ui/IconButton';
@@ -252,7 +251,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div style={autoFitGrid}>
             <div>
-              <label htmlFor="settings-owner-email" style={fieldLabelStyle}>
+              <label htmlFor="settings-owner-email" style={labelStyle}>
                 Owner Email <span style={{ color: colors.danger }}>*</span>
               </label>
               <input
@@ -268,7 +267,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
             </div>
 
             <div>
-              <label htmlFor="settings-lead-email" style={fieldLabelStyle}>Lead Notification Email</label>
+              <label htmlFor="settings-lead-email" style={labelStyle}>Lead Notification Email</label>
               <input
                 id="settings-lead-email"
                 type="email"
@@ -284,7 +283,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
           </div>
 
           <div>
-            <label htmlFor="settings-new-subject" style={fieldLabelStyle}>Manage Subjects</label>
+            <label htmlFor="settings-new-subject" style={labelStyle}>Manage Subjects</label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
               {tutorSubjects.map((subject) => (
                 <span
@@ -333,7 +332,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
           </div>
 
           <div>
-            <label htmlFor="settings-resend-key" style={fieldLabelStyle}>
+            <label htmlFor="settings-resend-key" style={labelStyle}>
               Resend API Key {settings?.hasResendApiKey && <span style={{ color: colors.success, fontWeight: 400 }}>(configured)</span>}
             </label>
             <input
@@ -350,7 +349,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
           <div>
             <div style={autoFitGrid}>
               <div>
-                <label htmlFor="settings-qb-id" style={fieldLabelStyle}>
+                <label htmlFor="settings-qb-id" style={labelStyle}>
                   QuickBooks Client ID {settings?.hasQuickbooksCredentials && <span style={{ color: colors.success, fontWeight: 400 }}>(configured)</span>}
                 </label>
                 <input
@@ -363,7 +362,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
                 />
               </div>
               <div>
-                <label htmlFor="settings-qb-secret" style={fieldLabelStyle}>QuickBooks Client Secret</label>
+                <label htmlFor="settings-qb-secret" style={labelStyle}>QuickBooks Client Secret</label>
                 <input
                   id="settings-qb-secret"
                   type="password"
@@ -399,7 +398,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
 
           <div style={autoFitGrid}>
             <div>
-              <label htmlFor="settings-pp-length" style={fieldLabelStyle}>Pay Period Length</label>
+              <label htmlFor="settings-pp-length" style={labelStyle}>Pay Period Length</label>
               <select
                 id="settings-pp-length"
                 value={payPeriodLengthDays}
@@ -413,7 +412,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
             </div>
 
             <div>
-              <label htmlFor="settings-pp-start" style={fieldLabelStyle}>Pay Period Reference Date</label>
+              <label htmlFor="settings-pp-start" style={labelStyle}>Pay Period Reference Date</label>
               <input
                 id="settings-pp-start"
                 type="date"
@@ -428,7 +427,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
           </div>
 
           <div>
-            <label htmlFor="settings-timezone" style={fieldLabelStyle}>Time Zone</label>
+            <label htmlFor="settings-timezone" style={labelStyle}>Time Zone</label>
             <select id="settings-timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} style={inputStyle}>
               {!TIME_ZONE_CHOICES.some((choice) => choice.value === timezone) && <option value={timezone}>{timezone}</option>}
               {TIME_ZONE_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}

@@ -8,23 +8,14 @@ import ClassesPanel from './ClassesPanel';
 import ClassRosterModal from './ClassRosterModal';
 import ClassInvoicesPanel from './ClassInvoicesPanel';
 import RegistrationRequestsPanel from './RegistrationRequestsPanel';
-import { colors } from '@shared/colors.mjs';
 import VisuallyHidden from '../ui/VisuallyHidden';
+import CountPill from '../ui/CountPill';
 
 const TABS = [
   { key: 'classes', label: 'Classes' },
   { key: 'registrations', label: 'Registrations' },
   { key: 'invoices', label: 'Invoices' }
 ];
-
-const badgeStyle = (selected) => ({
-  fontSize: '12px',
-  fontWeight: 700,
-  padding: '1px 8px',
-  borderRadius: '999px',
-  backgroundColor: selected ? 'rgba(255,255,255,0.25)' : colors.line,
-  color: selected ? 'white' : colors.textBody
-});
 
 // The Classes section of the admin panel. Three in-page tabs (the same
 // tablist pattern Client Intake uses) — Classes, Registrations (online
@@ -191,7 +182,7 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, initialCounts, onOpen
               {tab.label}
               {badge && (
                 <>
-                  <span aria-hidden="true" style={badgeStyle(selected)}>{badge}</span>
+                  <CountPill selected={selected} aria-hidden="true">{badge}</CountPill>
                   <VisuallyHidden>{` ${badge} waiting`}</VisuallyHidden>
                 </>
               )}

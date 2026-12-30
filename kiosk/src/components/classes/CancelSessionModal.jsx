@@ -4,8 +4,7 @@ import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import { cancelClassSession } from '../../services/classesService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
-import { inputStyle, labelStyle } from '../../styles/common';
-import { helpTextStyle } from '../admin/adminStyles';
+import { inputStyle, labelStyle, helpTextStyle } from '../../styles/common';
 import { colors } from '@shared/colors.mjs';
 
 const errorTextFor = (err) => {

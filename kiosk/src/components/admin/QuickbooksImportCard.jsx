@@ -2,16 +2,14 @@ import { useState } from 'react';
 import Button from '../ui/Button';
 import useConfirm from '../../hooks/useConfirm';
 import { previewQuickbooksImport, runQuickbooksImport } from '../../services/quickbooksImportService';
-import { cardStyle, cardHeaderTitleStyle } from '../../styles/common';
-import { helpTextStyle } from './adminStyles';
+import { cardStyle, cardHeaderTitleStyle, helpTextStyle, tableStyle, tableHeadCellStyle, tableCellStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
 import { formatUsd } from '@shared/money.mjs';
 import { colors } from '@shared/colors.mjs';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-const cell = { padding: '6px 8px', borderBottom: `1px solid ${colors.page}`, fontSize: '13px', verticalAlign: 'top' };
-const headCell = { ...cell, fontWeight: 600, color: colors.textBody, textAlign: 'left', borderBottom: `1px solid ${colors.line}` };
+const cell = { ...tableCellStyle, borderBottom: `1px solid ${colors.page}`, verticalAlign: 'top' };
 
 // Brings existing QuickBooks customers in as families (extra emails become
 // parent logins) and their open invoices in as sent invoices, so families
@@ -95,12 +93,12 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
 
             {plan.families.length > 0 && (
               <div style={{ overflowX: 'auto', maxHeight: '360px', overflowY: 'auto', border: `1px solid ${colors.line}`, borderRadius: '8px' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <table style={tableStyle}>
                   <thead>
                     <tr>
-                      <th style={headCell}>Family</th>
-                      <th style={headCell}>Signs in with</th>
-                      <th style={headCell}>Open invoices</th>
+                      <th scope="col" style={tableHeadCellStyle}>Family</th>
+                      <th scope="col" style={tableHeadCellStyle}>Signs in with</th>
+                      <th scope="col" style={tableHeadCellStyle}>Open invoices</th>
                     </tr>
                   </thead>
                   <tbody>

@@ -20,7 +20,6 @@ import { payPeriodAt } from '@shared/pay-period.mjs';
 import { getSettings } from '../services/settingsService';
 import { getClassesAttentionCounts } from '../services/classesService';
 import useConfirm from '../hooks/useConfirm';
-import { cardStyle, inputStyle } from '../styles/common';
 import { colors } from '@shared/colors.mjs';
 
 const ERROR_DISMISS_MS = 10000;
@@ -275,8 +274,6 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
             <AdminRoomsTab
               user={user}
               isMobile={isMobile}
-              cardStyle={cardStyle}
-              inputStyle={inputStyle}
               timezone={settings?.timezone}
             />
           )}

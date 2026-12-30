@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
-import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common';
-import { helpTextStyle } from './adminStyles';
+import { cardStyle, cardHeaderTitleStyle, inputStyle, helpTextStyle } from '../../styles/common';
 import { WEEKDAYS } from '@shared/weekdays.mjs';
 import { getWebsiteContent, updateWebsiteContent } from '../../services/websiteService';
 import { getCallableErrorInfo } from '../../services/callableErrors';

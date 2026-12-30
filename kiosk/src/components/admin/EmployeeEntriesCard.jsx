@@ -2,12 +2,11 @@ import React, { useState } from 'react';
 import { dayText, formatInZone, hoursText, timeText } from '@shared/format.mjs';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
-import { cardStyle } from '../../styles/common';
+import { cardStyle, tableStyle, tableHeadCellStyle, tableCellStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
 import { colors } from '@shared/colors.mjs';
 
 const TH_LABELS = ['Date', 'Type', 'Student', 'Clock In', 'Clock Out', 'Hours', 'Status', 'Actions'];
-const cell = { padding: '12px 16px', fontSize: '14px' };
 
 const toggleChipStyle = (active, colors) => ({
   display: 'inline-block',
@@ -109,14 +108,11 @@ const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry
 
       {expanded && (
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse' }}>
+          <table style={{ ...tableStyle, minWidth: '760px' }}>
             <thead>
-              <tr style={{ backgroundColor: colors.panel, borderBottom: `1px solid ${colors.line}` }}>
+              <tr>
                 {TH_LABELS.map((header) => (
-                  <th key={header} scope="col" style={{
-                    padding: '12px 16px', textAlign: 'left', fontSize: '12px', fontWeight: 600,
-                    color: colors.textSoft, textTransform: 'uppercase'
-                  }}>
+                  <th key={header} scope="col" style={tableHeadCellStyle}>
                     {header}
                   </th>
                 ))}
@@ -135,13 +131,13 @@ const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry
                       borderBottom: (isExpanded || isNotesExpanded) ? 'none' : `1px solid ${colors.line}`,
                       backgroundColor: hasEdits ? colors.warningTint : 'white'
                     }}>
-                      <td style={cell}>{dayText(entry.clockIn, timezone)}</td>
-                      <td style={{ ...cell, textTransform: 'capitalize' }}>{entry.type}</td>
-                      <td style={cell}>{entry.studentName || 'N/A'}</td>
-                      <td style={cell}>{timeText(entry.clockIn, timezone)}</td>
-                      <td style={cell}>{entry.clockOut ? timeText(entry.clockOut, timezone) : '-'}</td>
-                      <td style={{ ...cell, fontWeight: 600 }}>{hoursText(entry.totalHours)}</td>
-                      <td style={cell}>
+                      <td style={tableCellStyle}>{dayText(entry.clockIn, timezone)}</td>
+                      <td style={{ ...tableCellStyle, textTransform: 'capitalize' }}>{entry.type}</td>
+                      <td style={tableCellStyle}>{entry.studentName || 'N/A'}</td>
+                      <td style={tableCellStyle}>{timeText(entry.clockIn, timezone)}</td>
+                      <td style={tableCellStyle}>{entry.clockOut ? timeText(entry.clockOut, timezone) : '-'}</td>
+                      <td style={{ ...tableCellStyle, fontWeight: 600 }}>{hoursText(entry.totalHours)}</td>
+                      <td style={tableCellStyle}>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                           {hasEdits && (
                             <button
@@ -167,7 +163,7 @@ const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry
                           )}
                         </div>
                       </td>
-                      <td style={cell}>
+                      <td style={tableCellStyle}>
                         <Button
                           variant="secondary"
                           size={btnSize}

@@ -5,13 +5,9 @@ import {
 import { OPERATING_HOURS } from '@shared/rooms.mjs';
 import { hourRangeText } from '@shared/format.mjs';
 import { colors } from '@shared/colors.mjs';
+import Badge from '../ui/Badge';
 
-const statusPillStyles = {
-  free: { backgroundColor: colors.successTint, color: colors.success, border: `1px solid ${colors.successBorder}` },
-  booked: { backgroundColor: colors.dangerTint, color: colors.danger, border: `1px solid ${colors.dangerBorder}` },
-  blocked: { backgroundColor: colors.page, color: colors.textMuted, border: `1px solid ${colors.border}` },
-  past: { backgroundColor: colors.panel, color: colors.textSoft, border: `1px solid ${colors.line}` }
-};
+const STATUS_TONES = { free: 'success', booked: 'danger', blocked: 'neutral', past: 'neutral' };
 
 const RoomDetailModal = ({
   isOpen,
@@ -82,16 +78,9 @@ const RoomDetailModal = ({
                 </div>
               </div>
 
-              <span style={{
-                ...statusPillStyles[hourStatus.status],
-                borderRadius: '999px',
-                padding: '7px 12px',
-                fontSize: '12px',
-                fontWeight: 600,
-                whiteSpace: 'nowrap'
-              }}>
+              <Badge tone={STATUS_TONES[hourStatus.status]} style={{ padding: '7px 12px', whiteSpace: 'nowrap' }}>
                 {statusLabel}
-              </span>
+              </Badge>
             </button>
           );
         })}

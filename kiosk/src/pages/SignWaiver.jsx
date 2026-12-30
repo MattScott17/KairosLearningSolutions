@@ -4,15 +4,15 @@ import PublicShell, { PublicCard } from '../components/PublicShell';
 import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 import useBreakpoint from '../hooks/useBreakpoint';
-import { inputStyle as sharedInputStyle, labelStyle } from '../styles/common';
+import { inputStyle, labelStyle, stepLabelStyle, errorTextStyle } from '../styles/common';
 import useBusinessZone from '../hooks/useBusinessZone';
 import { formatInZone } from '@shared/format.mjs';
 import { colors } from '@shared/colors.mjs';
+import Field from '../components/ui/Field';
 
 const BRAND = colors.brand;
 const ERROR_COLOR = colors.danger;
 
-const inputStyle = { ...sharedInputStyle };
 
 const signatureInputStyle = {
   ...inputStyle,
@@ -20,32 +20,12 @@ const signatureInputStyle = {
   fontSize: '22px'
 };
 
-const stepLabelStyle = { fontSize: '12px', fontWeight: 700, color: BRAND, textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 4px' };
 
 const listStyle = { margin: '0 0 12px', paddingLeft: '22px', color: colors.textBody, lineHeight: 1.6 };
 
 const getTokenFromUrl = () => {
   const params = new URLSearchParams(window.location.search);
   return params.get('token') || '';
-};
-
-// Label + input + inline error, wired with aria-invalid / aria-describedby.
-const Field = ({ id, label, error, hint, inputProps, style }) => {
-  const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(' ') || undefined;
-  return (
-    <div style={{ marginBottom: '14px' }}>
-      <label style={labelStyle} htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        style={{ ...style, ...(error ? { borderColor: colors.danger } : null) }}
-        aria-invalid={error ? 'true' : undefined}
-        aria-describedby={describedBy}
-        {...inputProps}
-      />
-      {hint && <p id={`${id}-hint`} style={{ fontSize: '13px', color: colors.textMuted, margin: '6px 0 0' }}>{hint}</p>}
-      {error && <p id={`${id}-error`} style={{ fontSize: '13px', color: ERROR_COLOR, fontWeight: 600, margin: '6px 0 0' }}>{error}</p>}
-    </div>
-  );
 };
 
 const radioRowStyle = (selected) => ({
@@ -283,25 +263,25 @@ const SignWaiver = () => {
           <p style={paragraphStyle}><strong>Student Name:</strong> {context.studentName}</p>
 
           <Field
+            style={{ marginBottom: '14px' }}
             id="waiver-insurance-company"
             label="Health Insurance Company *"
-            style={inputStyle}
             error={fieldErrors['waiver-insurance-company']}
             inputProps={{ value: healthInsuranceCompany, onChange: (e) => { setHealthInsuranceCompany(e.target.value); clearFieldError('waiver-insurance-company'); }, required: true }}
           />
 
           <Field
+            style={{ marginBottom: '14px' }}
             id="waiver-policy-number"
             label="Policy Number *"
-            style={inputStyle}
             error={fieldErrors['waiver-policy-number']}
             inputProps={{ value: healthInsurancePolicyNumber, onChange: (e) => { setHealthInsurancePolicyNumber(e.target.value); clearFieldError('waiver-policy-number'); }, required: true }}
           />
 
           <Field
+            style={{ marginBottom: '14px' }}
             id="waiver-emergency-phone"
             label="Best Phone Number (in case of emergency) *"
-            style={inputStyle}
             error={fieldErrors['waiver-emergency-phone']}
             inputProps={{ type: 'tel', autoComplete: 'tel', value: emergencyPhone, onChange: (e) => { setEmergencyPhone(e.target.value); clearFieldError('waiver-emergency-phone'); }, required: true }}
           />
@@ -344,9 +324,10 @@ const SignWaiver = () => {
 
           {esignNotice}
           <Field
+            style={{ marginBottom: '14px' }}
             id="waiver-liability-signature"
             label="Type your full name to sign *"
-            style={signatureInputStyle}
+            inputStyle={signatureInputStyle}
             error={fieldErrors['waiver-liability-signature']}
             inputProps={{ autoComplete: 'name', value: liabilitySignedName, onChange: (e) => { setLiabilitySignedName(e.target.value); clearFieldError('waiver-liability-signature'); }, placeholder: 'Your full name', required: true }}
           />
@@ -406,7 +387,7 @@ const SignWaiver = () => {
               </label>
             </div>
             {fieldErrors['waiver-photo-consent-yes'] && (
-              <p id="waiver-photo-consent-error" style={{ fontSize: '13px', color: ERROR_COLOR, fontWeight: 600, margin: '6px 0 0' }}>
+              <p id="waiver-photo-consent-error" style={errorTextStyle}>
                 {fieldErrors['waiver-photo-consent-yes']}
               </p>
             )}
@@ -425,9 +406,10 @@ const SignWaiver = () => {
 
           {esignNotice}
           <Field
+            style={{ marginBottom: '14px' }}
             id="waiver-photo-consent-signature"
             label="Type your full name to sign *"
-            style={signatureInputStyle}
+            inputStyle={signatureInputStyle}
             error={fieldErrors['waiver-photo-consent-signature']}
             inputProps={{ autoComplete: 'name', value: photoConsentSignedName, onChange: (e) => { setPhotoConsentSignedName(e.target.value); clearFieldError('waiver-photo-consent-signature'); }, placeholder: 'Your full name', required: true }}
           />

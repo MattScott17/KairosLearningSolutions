@@ -21,7 +21,7 @@ const Step = ({ number, done, title, detail, action }) => (
       style={{
         width: '28px',
         height: '28px',
-        borderRadius: '999px',
+        borderRadius: '50%',
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',

@@ -1,26 +1,21 @@
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
-import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common';
-import { helpTextStyle } from './adminStyles';
+import { cardStyle, cardHeaderTitleStyle, helpTextStyle, errorTextStyle } from '../../styles/common';
 import { PRICE_GROUPS, HOMESCHOOL_LEVELS, HOMESCHOOL_HOURS, updateWebsiteContent } from '../../services/websiteService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import { colors } from '@shared/colors.mjs';
+import MoneyInput from '../ui/MoneyInput';
 
 // Admin > Website > Prices: every program price the website shows. One box
 // per price (dollars), never free text, so an edit can't break a page.
 
-const priceInput = { ...inputStyle, padding: '8px 10px', fontSize: '15px', width: '120px' };
-const errorText = { color: colors.danger, fontSize: '13px', margin: '4px 0 0' };
 
 const DollarInput = ({ label, value, onChange, error }) => (
   <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '14px' }}>
     <span style={{ fontWeight: 600 }}>{label}</span>
-    <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-      <span aria-hidden="true">$</span>
-      <input inputMode="decimal" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} style={priceInput} />
-    </span>
-    {error && <span role="alert" style={errorText}>{error}</span>}
+    <MoneyInput width="130px" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} invalid={Boolean(error)} />
+    {error && <span role="alert" style={errorTextStyle}>{error}</span>}
   </label>
 );
 
@@ -105,17 +100,14 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }
                     const bad = Boolean(fieldErrors[`homeschool.${level}.${i}`]);
                     return (
                       <td key={level} style={{ padding: '4px 8px' }}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <span aria-hidden="true">$</span>
-                          <input
-                            inputMode="decimal"
+                        <MoneyInput
+                          width="110px"
+                          invalid={bad}
                             aria-label={`Level ${level}, ${hours} hours`}
                             aria-invalid={bad || undefined}
                             value={prices.homeschool[level][i] ?? ''}
                             onChange={(e) => setCell(level, i, e.target.value)}
-                            style={{ ...priceInput, width: '96px', ...(bad ? { borderColor: colors.danger } : {}) }}
-                          />
-                        </span>
+                        />
                       </td>
                     );
                   })}
@@ -124,7 +116,7 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }
             </tbody>
           </table>
         </div>
-        {tableErrors.map(([k, msg]) => <p key={k} role="alert" style={errorText}>{msg}</p>)}
+        {tableErrors.map(([k, msg]) => <p key={k} role="alert" style={errorTextStyle}>{msg}</p>)}
       </fieldset>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '16px' }}>

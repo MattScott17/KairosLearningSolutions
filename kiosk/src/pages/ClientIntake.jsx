@@ -36,6 +36,8 @@ import EmptyState from '../components/ui/EmptyState';
 import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 import { colors } from '@shared/colors.mjs';
 import ToggleButton from '../components/ui/ToggleButton';
+import CountPill from '../components/ui/CountPill';
+import Badge from '../components/ui/Badge';
 
 const STATUS_LABELS = {
   new: 'New Lead',
@@ -1070,16 +1072,9 @@ const ClientIntake = ({ user, onBack }) => {
               >
                 {tab.label}
                 {tab.badge && (
-                  <span style={{
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    padding: '1px 8px',
-                    borderRadius: '999px',
-                    backgroundColor: selected ? 'rgba(255,255,255,0.25)' : colors.line,
-                    color: selected ? 'white' : colors.textBody
-                  }}>
+                  <CountPill selected={selected}>
                     {tab.badge}
-                  </span>
+                  </CountPill>
                 )}
               </Button>
             );
@@ -1524,18 +1519,9 @@ const ClientIntake = ({ user, onBack }) => {
                         </div>
                       )}
                       {!lead.waiverSigned && (
-                        <div style={{
-                          display: 'inline-block',
-                          marginTop: '6px',
-                          padding: '3px 10px',
-                          borderRadius: '999px',
-                          backgroundColor: colors.dangerTint,
-                          color: colors.danger,
-                          fontSize: '12px',
-                          fontWeight: 700
-                        }}>
+                        <Badge tone="danger" style={{ marginTop: '6px' }}>
                           ⚠ Waiver Not Signed
-                        </div>
+                        </Badge>
                       )}
                       {status === 'scheduled' && (() => {
                         const paymentInfo = getPaymentInfoForLead(lead);
@@ -1548,20 +1534,9 @@ const ClientIntake = ({ user, onBack }) => {
                           && (!paymentInfo.paymentLinkSentAt || paymentInfo.lastPaymentErrorAt > paymentInfo.paymentLinkSentAt);
                         return (
                           <>
-                            <div style={{
-                              display: 'inline-block',
+                            <Badge tone={{ completed: 'success', declined_note: 'neutral' }[paymentInfo.status] || 'warning'} style={{
                               marginTop: '6px',
                               marginLeft: '6px',
-                              padding: '3px 10px',
-                              borderRadius: '999px',
-                              backgroundColor: paymentInfo.status === 'completed'
-                                ? colors.successTint
-                                : paymentInfo.status === 'declined_note' ? colors.page : colors.warningTint,
-                              color: paymentInfo.status === 'completed'
-                                ? colors.success
-                                : paymentInfo.status === 'declined_note' ? colors.textSoft : colors.warning,
-                              fontSize: '12px',
-                              fontWeight: 700,
                               // declinedNote is free-text staff typed in (no maxLength on
                               // that input), so — same reasoning as the lastPaymentError
                               // badge below — this needs its own wrap/width constraint or
@@ -1578,7 +1553,7 @@ const ClientIntake = ({ user, onBack }) => {
                                   : paymentInfo.status === 'sent'
                                     ? '💳 Payment Method Link Sent'
                                     : '💳 No Payment Method on File'}
-                            </div>
+                            </Badge>
                             {paymentInfo.status === 'completed' && paymentInfo.paymentCompletedAt && (
                               <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: colors.textMuted }}>
                                 Added {formatDistanceToNow(new Date(paymentInfo.paymentCompletedAt), { addSuffix: true })}

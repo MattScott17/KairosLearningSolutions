@@ -4,8 +4,7 @@ import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import useConfirm from '../../hooks/useConfirm';
 import useAdminLayout from '../admin/useAdminLayout';
-import { autoFitGrid, helpTextStyle } from '../admin/adminStyles';
-import { inputStyle, labelStyle } from '../../styles/common';
+import { labelStyle, autoFitGrid, helpTextStyle, errorTextStyle } from '../../styles/common';
 import { createClass, updateClass, previewClassBilling } from '../../services/classesService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import { BOOKABLE_ROOMS, ROOMS } from '@shared/rooms.mjs';
@@ -17,6 +16,8 @@ import {
 } from './statusLabels';
 import { colors } from '@shared/colors.mjs';
 import ToggleButton from '../ui/ToggleButton';
+import Field from '../ui/Field';
+import { fieldProps } from '../ui/fieldProps';
 
 const BRAND = colors.brand;
 const ERROR_COLOR = colors.danger;
@@ -119,21 +120,8 @@ const withCurrent = (options, value, label) => (
     : options
 );
 
+const lockedStyle = { backgroundColor: colors.page, color: colors.textSoft };
 const sectionTitleStyle = { fontSize: '16px', fontWeight: 700, color: colors.text, margin: '0 0 12px' };
-const errorTextStyle = { fontSize: '13px', color: ERROR_COLOR, fontWeight: 600, margin: '6px 0 0' };
-
-const Field = ({ id, label, error, hint, children }) => (
-  <div style={{ minWidth: 0 }}>
-    <label htmlFor={id} style={labelStyle}>{label}</label>
-    {children}
-    {hint && <div id={`${id}-hint`} style={helpTextStyle}>{hint}</div>}
-    {error && <p id={`${id}-error`} style={errorTextStyle}>{error}</p>}
-  </div>
-);
-
-const describedBy = (id, error, hint) => (
-  [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(' ') || undefined
-);
 
 const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile, onSaved }) => {
   const confirm = useConfirm();
@@ -303,21 +291,10 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
 
   const timingOptions = draft.model ? BILLING_TIMING_OPTIONS[draft.model] : [];
 
-  const selectStyle = (key) => ({
-    ...inputStyle,
-    backgroundColor: 'white',
-    ...(errors[key] ? { border: `1px solid ${colors.danger}` } : null)
-  });
-  const inputProps = (key, { hint = false, disabled = false } = {}) => ({
-    id: fieldId(key),
+  const inputProps = (key, { hint = false, disabled = false, style } = {}) => ({
+    ...fieldProps({ id: fieldId(key), error: errors[key], hint, style: { ...style, ...(disabled ? lockedStyle : null) } }),
     value: draft[key],
-    disabled: disabled || busy,
-    'aria-invalid': errors[key] ? 'true' : undefined,
-    'aria-describedby': describedBy(fieldId(key), errors[key], hint),
-    style: {
-      ...selectStyle(key),
-      ...(disabled ? { backgroundColor: colors.page, color: colors.textSoft } : null)
-    }
+    disabled: disabled || busy
   });
   const text = (key) => (e) => setField(key, e.target.value);
 
@@ -386,11 +363,10 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
               )}
             >
               <textarea
-                {...inputProps('description', { hint: true })}
+                {...inputProps('description', { hint: true, style: { resize: 'vertical' } })}
                 onChange={text('description')}
                 rows={4}
                 maxLength={DESCRIPTION_HARD_LIMIT}
-                style={{ ...selectStyle('description'), fontFamily: 'inherit', resize: 'vertical' }}
               />
             </Field>
             <div style={grid}>
@@ -598,30 +574,14 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
               label={{ flat: 'Price for the class', per_session: 'Price per session', monthly: 'Price per month' }[draft.model] || 'Price'}
               error={errors.amount}
             >
-              <div style={{ position: 'relative' }}>
-                <span
-                  aria-hidden="true"
-                  style={{
-                    position: 'absolute',
-                    left: '14px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    fontSize: '16px',
-                    color: colors.textMuted
-                  }}
-                >
-                  $
-                </span>
-                <input
+              <MoneyInput
                   type="text"
                   inputMode="decimal"
                   autoComplete="off"
                   placeholder="0.00"
                   {...inputProps('amount', { disabled: locked })}
                   onChange={text('amount')}
-                  style={{ ...inputProps('amount', { disabled: locked }).style, paddingLeft: '30px' }}
-                />
-              </div>
+              />
             </Field>
           </div>
 

@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
-import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common';
-import { helpTextStyle } from './adminStyles';
+import { cardStyle, cardHeaderTitleStyle, helpTextStyle, smallInputStyle, errorTextStyle } from '../../styles/common';
 import { EMPTY_SUMMER_PROGRAM, MAX_SUMMER_PROGRAMS, updateWebsiteContent } from '../../services/websiteService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import { colors } from '@shared/colors.mjs';
@@ -22,7 +21,6 @@ const withKeys = (programs) =>
     prices: (p.prices || []).map((r) => ({ ...r, key: key() }))
   }));
 
-const smallInput = { ...inputStyle, padding: '8px 10px', fontSize: '15px' };
 const fieldLabel = { display: 'flex', flexDirection: 'column', gap: '4px', fontWeight: 600, fontSize: '14px' };
 const pairGrid = { display: 'grid', gridTemplateColumns: 'minmax(140px, 1fr) minmax(120px, 1fr) 72px', gap: '8px', alignItems: 'center' };
 
@@ -38,14 +36,14 @@ const Rows = ({ title, programName, rows, labelHint, valueHint, addLabel, onChan
             placeholder={labelHint}
             value={row.label}
             onChange={(e) => onChange(rows.map((r) => (r.key === row.key ? { ...r, label: e.target.value } : r)))}
-            style={smallInput}
+            style={smallInputStyle}
           />
           <input
             aria-label={`${programName} ${title.toLowerCase()} ${index + 1}`}
             placeholder={valueHint}
             value={row.value}
             onChange={(e) => onChange(rows.map((r) => (r.key === row.key ? { ...r, value: e.target.value } : r)))}
-            style={smallInput}
+            style={smallInputStyle}
           />
           <Button variant="ghost" size="sm" onClick={() => onChange(rows.filter((r) => r.key !== row.key))}>
             Remove
@@ -125,13 +123,13 @@ const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '12px' }}>
         <label style={fieldLabel}>
           Summer of
-          <input inputMode="numeric" value={year} onChange={(e) => { touch(); setYear(e.target.value); }} style={{ ...smallInput, width: '120px' }} />
-          {fieldErrors.year && <span role="alert" style={{ color: colors.danger, fontWeight: 400 }}>{fieldErrors.year}</span>}
+          <input inputMode="numeric" value={year} onChange={(e) => { touch(); setYear(e.target.value); }} style={{ ...smallInputStyle, width: '120px' }} />
+          {fieldErrors.year && <span role="alert" style={errorTextStyle}>{fieldErrors.year}</span>}
         </label>
         <label style={{ ...fieldLabel, flex: '1 1 320px' }}>
           Intro (optional)
-          <input value={intro} placeholder="One or two sentences above the programs" onChange={(e) => { touch(); setIntro(e.target.value); }} style={smallInput} />
-          {fieldErrors.intro && <span role="alert" style={{ color: colors.danger, fontWeight: 400 }}>{fieldErrors.intro}</span>}
+          <input value={intro} placeholder="One or two sentences above the programs" onChange={(e) => { touch(); setIntro(e.target.value); }} style={smallInputStyle} />
+          {fieldErrors.intro && <span role="alert" style={errorTextStyle}>{fieldErrors.intro}</span>}
         </label>
       </div>
 
@@ -141,20 +139,20 @@ const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
           const error = fieldErrors[`programs.${index}`];
           return (
             <li key={program.key} aria-label={name} style={{ border: `1px solid ${colors.line}`, borderRadius: '8px', padding: '14px' }}>
-              {error && <p role="alert" style={{ color: colors.danger, fontSize: '13px', margin: '0 0 8px' }}>{error}</p>}
+              {error && <p role="alert" style={errorTextStyle}>{error}</p>}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
                 <label style={{ ...fieldLabel, flex: '1 1 240px' }}>
                   Name
-                  <input aria-label={`Name of ${name}`} placeholder="Back-to-School Boot Camp" value={program.title} onChange={(e) => change(program.key, { title: e.target.value })} style={smallInput} />
+                  <input aria-label={`Name of ${name}`} placeholder="Back-to-School Boot Camp" value={program.title} onChange={(e) => change(program.key, { title: e.target.value })} style={smallInputStyle} />
                 </label>
                 <label style={{ ...fieldLabel, flex: '1 1 240px' }}>
                   Dates
-                  <input aria-label={`Dates of ${name}`} placeholder="July 19 to 23 and July 26 to 30" value={program.dates} onChange={(e) => change(program.key, { dates: e.target.value })} style={smallInput} />
+                  <input aria-label={`Dates of ${name}`} placeholder="July 19 to 23 and July 26 to 30" value={program.dates} onChange={(e) => change(program.key, { dates: e.target.value })} style={smallInputStyle} />
                 </label>
               </div>
               <label style={{ ...fieldLabel, marginTop: '12px' }}>
                 What it is
-                <textarea aria-label={`Description of ${name}`} rows={2} value={program.description} onChange={(e) => change(program.key, { description: e.target.value })} style={{ ...smallInput, resize: 'vertical', fontFamily: 'inherit' }} />
+                <textarea aria-label={`Description of ${name}`} rows={2} value={program.description} onChange={(e) => change(program.key, { description: e.target.value })} style={{ ...smallInputStyle, resize: 'vertical', fontFamily: 'inherit' }} />
               </label>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '12px' }}>
                 <Rows
@@ -178,7 +176,7 @@ const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
               </div>
               <label style={{ ...fieldLabel, marginTop: '12px' }}>
                 Note (optional)
-                <input aria-label={`Note for ${name}`} placeholder="Spots are limited. Call to reserve one." value={program.note} onChange={(e) => change(program.key, { note: e.target.value })} style={smallInput} />
+                <input aria-label={`Note for ${name}`} placeholder="Spots are limited. Call to reserve one." value={program.note} onChange={(e) => change(program.key, { note: e.target.value })} style={smallInputStyle} />
               </label>
               <Button variant="ghost" size="sm" onClick={() => remove(program.key)} aria-label={`Remove ${name}`} style={{ marginTop: '10px' }}>
                 Remove program

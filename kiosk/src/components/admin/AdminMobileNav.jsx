@@ -3,6 +3,7 @@ import { periodText } from '@shared/format.mjs';
 import { ADMIN_SECTIONS } from './adminSections';
 import { colors } from '@shared/colors.mjs';
 import VisuallyHidden from '../ui/VisuallyHidden';
+import CountPill from '../ui/CountPill';
 
 const fade = (side) => ({
   position: 'absolute',
@@ -111,16 +112,9 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
                 {section.label}
                 {badges[section.id] > 0 && (
                   <>
-                    <span
-                      aria-hidden="true"
-                      style={{
-                        fontSize: '12px', fontWeight: 700, padding: '1px 8px', borderRadius: '999px',
-                        backgroundColor: active ? 'rgba(255,255,255,0.25)' : colors.line,
-                        color: active ? 'white' : colors.textBody
-                      }}
-                    >
+                    <CountPill selected={active} aria-hidden="true">
                       {badges[section.id]}
-                    </span>
+                    </CountPill>
                     <VisuallyHidden>{` ${badges[section.id]} waiting`}</VisuallyHidden>
                   </>
                 )}

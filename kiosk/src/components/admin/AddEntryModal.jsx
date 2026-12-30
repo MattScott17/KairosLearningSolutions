@@ -9,8 +9,7 @@ import { businessZone } from '@shared/time-zone.mjs';
 import { entryHours } from '@shared/hours.mjs';
 import { hoursText, isoDay } from '@shared/format.mjs';
 import { getActiveStudents } from '../../services/studentsService';
-import { inputStyle } from '../../styles/common';
-import { fieldLabelStyle, autoFitGrid } from './adminStyles';
+import { inputStyle, autoFitGrid, labelStyle } from '../../styles/common';
 import { WORK_TYPES } from '@shared/lists.mjs';
 import { colors } from '@shared/colors.mjs';
 
@@ -183,7 +182,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
 
         <div style={autoFitGrid}>
           <div>
-            <label htmlFor="add-employee" style={fieldLabelStyle}>Employee {required}</label>
+            <label htmlFor="add-employee" style={labelStyle}>Employee {required}</label>
             <select id="add-employee" value={form.employeeId} onChange={(e) => handleChange('employeeId', e.target.value)} style={inputStyle}>
               <option value="">Select an employee…</option>
               {employees.filter((e) => e.isActive !== false).map((emp) => (
@@ -192,7 +191,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
             </select>
           </div>
           <div>
-            <label htmlFor="add-type" style={fieldLabelStyle}>Type {required}</label>
+            <label htmlFor="add-type" style={labelStyle}>Type {required}</label>
             <select id="add-type" value={form.type} onChange={(e) => handleChange('type', e.target.value)} style={inputStyle}>
               {WORK_TYPES.map((work) => <option key={work.type} value={work.type}>{work.label}</option>)}
             </select>
@@ -201,7 +200,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
 
         {form.type === 'tutoring' && (
           <div>
-            <label htmlFor="add-student" style={fieldLabelStyle}>Student {required}</label>
+            <label htmlFor="add-student" style={labelStyle}>Student {required}</label>
             <select id="add-student" value={form.studentId} onChange={(e) => handleChange('studentId', e.target.value)} style={inputStyle}>
               <option value="">Select a student…</option>
               {activeStudents.map((student) => (
@@ -213,7 +212,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
 
         <div style={{ ...autoFitGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
           <div>
-            <label htmlFor="add-date" style={fieldLabelStyle}>Date {required}</label>
+            <label htmlFor="add-date" style={labelStyle}>Date {required}</label>
             <input
               id="add-date"
               type="date"
@@ -224,11 +223,11 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
             />
           </div>
           <div>
-            <label htmlFor="add-in" style={fieldLabelStyle}>Clock In Time {required}</label>
+            <label htmlFor="add-in" style={labelStyle}>Clock In Time {required}</label>
             <input id="add-in" type="time" value={form.clockIn} onChange={(e) => handleChange('clockIn', e.target.value)} style={inputStyle} />
           </div>
           <div>
-            <label htmlFor="add-out" style={fieldLabelStyle}>Clock Out Time {required}</label>
+            <label htmlFor="add-out" style={labelStyle}>Clock Out Time {required}</label>
             <input id="add-out" type="time" value={form.clockOut} onChange={(e) => handleChange('clockOut', e.target.value)} style={inputStyle} />
           </div>
         </div>
@@ -246,7 +245,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
         )}
 
         <div>
-          <label htmlFor="add-notes" style={fieldLabelStyle}>Notes</label>
+          <label htmlFor="add-notes" style={labelStyle}>Notes</label>
           <textarea
             id="add-notes"
             value={form.notes}

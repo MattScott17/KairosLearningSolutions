@@ -10,10 +10,12 @@ import { billingWeek, tutoringBill } from '@shared/tutoring-bill.mjs';
 import { getActiveStudents } from '../services/studentsService';
 import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV, billFileName } from '../services/customerEmailService';
 import { downloadCSV } from '../services/emailService';
-import { cardStyle, inputStyle } from '../styles/common';
+import { cardStyle, inputStyle, tableStyle, tableHeadCellStyle, tableCellStyle } from '../styles/common';
 import { colors } from '@shared/colors.mjs';
 import Button from './ui/Button';
 import StatTile from './ui/StatTile';
+import MoneyInput from './ui/MoneyInput';
+import Badge from './ui/Badge';
 
 const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
   const confirm = useConfirm();
@@ -264,18 +266,9 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                   <div style={{ fontSize: '13px', opacity: 0.8, marginTop: '2px' }}>{student.parentEmail}</div>
                 )}
                 {student.rateCents === null && (
-                  <div style={{
-                    marginTop: '4px',
-                    display: 'inline-block',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '999px',
-                    backgroundColor: colors.warningTint,
-                    color: colors.warning
-                  }}>
+                  <Badge tone="warning" style={{ marginTop: '4px' }}>
                     No rate set — not billed
-                  </div>
+                  </Badge>
                 )}
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -288,20 +281,11 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
             {/* Sessions Table */}
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <table style={tableStyle}>
                 <thead>
-                  <tr style={{ borderBottom: `2px solid ${colors.line}` }}>
+                  <tr>
                     {['Date & Time', 'Tutor', 'Hours', 'Amount', 'Notes'].map(header => (
-                      <th key={header} style={{
-                        textAlign: 'left',
-                        padding: '10px 16px',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: colors.textSoft,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px',
-                        backgroundColor: colors.panel
-                      }}>
+                      <th key={header} scope="col" style={tableHeadCellStyle}>
                         {header}
                       </th>
                     ))}
@@ -312,19 +296,19 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                     <tr key={idx} style={{
                       borderBottom: idx < student.sessions.length - 1 ? `1px solid ${colors.page}` : 'none'
                     }}>
-                      <td style={{ padding: '10px 16px', fontSize: '14px', whiteSpace: 'nowrap' }}>
+                      <td style={{ ...tableCellStyle, whiteSpace: 'nowrap' }}>
                         {dayText(session.at, timezone)} {timeText(session.at, timezone)}
                       </td>
-                      <td style={{ padding: '10px 16px', fontSize: '14px' }}>
+                      <td style={tableCellStyle}>
                         {session.tutor}
                       </td>
-                      <td style={{ padding: '10px 16px', fontSize: '14px', fontWeight: 600 }}>
+                      <td style={{ ...tableCellStyle, fontWeight: 600 }}>
                         {hoursText(session.hours)}
                       </td>
-                      <td style={{ padding: '10px 16px', fontSize: '14px', fontWeight: 600, color: colors.success }}>
+                      <td style={{ ...tableCellStyle, fontWeight: 600, color: colors.success }}>
                         {formatUsd(session.cents)}
                       </td>
-                      <td style={{ padding: '10px 16px', fontSize: '13px', color: colors.textSoft }}>
+                      <td style={{ ...tableCellStyle, color: colors.textSoft }}>
                         {session.notes || '-'}
                       </td>
                     </tr>
@@ -375,18 +359,14 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                   <label style={{ display: 'block', fontSize: '12px', color: colors.textSoft, fontWeight: 500, marginBottom: '4px' }}>
                     Rate ($/hour)
                   </label>
-                  <div style={{ position: 'relative' }}>
-                    <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: colors.textFaint, fontSize: '14px', pointerEvents: 'none' }}>$</span>
-                    <input
+                  <MoneyInput
                       type="number"
                       step="0.01"
                       min="0"
                       value={rateFor(student.id).rate}
                       placeholder="Not set"
                       onChange={(e) => handleRateChange(student.id, 'rate', e.target.value)}
-                      style={{ ...inputStyle, paddingLeft: '24px' }}
-                    />
-                  </div>
+                        />
                 </div>
                 <div style={{ flex: 2 }}>
                   <label style={{ display: 'block', fontSize: '12px', color: colors.textSoft, fontWeight: 500, marginBottom: '4px' }}>

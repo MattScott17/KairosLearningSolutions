@@ -9,8 +9,9 @@ import { hourRangeText, hourText } from '@shared/format.mjs';
 import { GRADE_LEVELS, TUTOR_HOURS as HOURS } from '@shared/lists.mjs';
 import { WEEKDAYS as DAYS } from '@shared/weekdays.mjs';
 import { colors } from '@shared/colors.mjs';
+import { smallInputStyle } from '../../styles/common';
 
-const selectStyle = { padding: '8px 10px', borderRadius: '8px', border: `1px solid ${colors.border}`, minHeight: '44px', fontSize: '15px' };
+const selectStyle = { ...smallInputStyle, width: 'auto' };
 
 const emptyWeeklyAvailability = () => (
   DAYS.reduce((acc, { key }) => ({ ...acc, [key]: [] }), {})

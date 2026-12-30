@@ -45,3 +45,10 @@ test('the colors saved on calendar events never change', () => {
     green: '#4e6b35', blue: '#2563eb', purple: '#7c3aed', orange: '#d97706', red: '#dc2626'
   });
 });
+
+test('form boxes are 16px or larger, so an iPad does not zoom in when one is tapped', () => {
+  const styles = readFileSync(new URL('../src/styles/common.js', import.meta.url), 'utf8');
+  const box = styles.slice(styles.indexOf('inputStyle = {'), styles.indexOf('};', styles.indexOf('inputStyle = {')));
+  assert.ok(Number(box.match(/fontSize: '(\d+)px'/)[1]) >= 16);
+  assert.doesNotMatch(styles.match(/smallInputStyle = .*/)[0], /fontSize/);
+});

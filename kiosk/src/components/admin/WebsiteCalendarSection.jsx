@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
-import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common';
-import { helpTextStyle } from './adminStyles';
+import { cardStyle, cardHeaderTitleStyle, helpTextStyle, smallInputStyle, errorTextStyle } from '../../styles/common';
 import { CALENDAR_KINDS, updateWebsiteContent } from '../../services/websiteService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import { colors } from '@shared/colors.mjs';
@@ -14,7 +13,6 @@ import { colors } from '@shared/colors.mjs';
 let nextKey = 0;
 const withKeys = (events) => events.map((e) => ({ ...e, end: e.end || '', key: `row${nextKey++}` }));
 
-const smallInput = { ...inputStyle, padding: '8px 10px', fontSize: '15px' };
 // One row per date. The list scrolls sideways on a narrow screen rather than stacking, so the
 // columns always line up under their headings.
 const rowGrid = {
@@ -84,13 +82,13 @@ const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, onSucce
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '12px' }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontWeight: 600, fontSize: '14px' }}>
           School year
-          <input value={label} onChange={(e) => { touch(); setLabel(e.target.value); }} style={{ ...smallInput, width: '180px' }} />
-          {fieldErrors.label && <span role="alert" style={{ color: colors.danger, fontWeight: 400 }}>{fieldErrors.label}</span>}
+          <input value={label} onChange={(e) => { touch(); setLabel(e.target.value); }} style={{ ...smallInputStyle, width: '180px' }} />
+          {fieldErrors.label && <span role="alert" style={errorTextStyle}>{fieldErrors.label}</span>}
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontWeight: 600, fontSize: '14px' }}>
           First month shown
-          <input type="month" value={firstMonth} onChange={(e) => { touch(); setFirstMonth(e.target.value); }} style={{ ...smallInput, width: '180px' }} />
-          {fieldErrors.firstMonth && <span role="alert" style={{ color: colors.danger, fontWeight: 400 }}>{fieldErrors.firstMonth}</span>}
+          <input type="month" value={firstMonth} onChange={(e) => { touch(); setFirstMonth(e.target.value); }} style={{ ...smallInputStyle, width: '180px' }} />
+          {fieldErrors.firstMonth && <span role="alert" style={errorTextStyle}>{fieldErrors.firstMonth}</span>}
         </label>
       </div>
 
@@ -110,15 +108,15 @@ const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, onSucce
           return (
             <li key={row.key} aria-label={name} style={{ borderTop: `1px solid ${colors.page}`, padding: '8px 0' }}>
               <div style={rowGrid}>
-                <input aria-label={`Name of ${name}`} placeholder="Name, like Winter break" value={row.label} onChange={(e) => change(row.key, { label: e.target.value })} style={smallInput} />
-                <select aria-label={`Type of ${name}`} value={row.kind} onChange={(e) => change(row.key, { kind: e.target.value })} style={smallInput}>
+                <input aria-label={`Name of ${name}`} placeholder="Name, like Winter break" value={row.label} onChange={(e) => change(row.key, { label: e.target.value })} style={smallInputStyle} />
+                <select aria-label={`Type of ${name}`} value={row.kind} onChange={(e) => change(row.key, { kind: e.target.value })} style={smallInputStyle}>
                   {CALENDAR_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
                 </select>
-                <input type="date" aria-label={`Start of ${name}`} value={row.start} onChange={(e) => change(row.key, { start: e.target.value })} style={smallInput} />
-                <input type="date" aria-label={`End of ${name}`} value={row.end} onChange={(e) => change(row.key, { end: e.target.value })} style={smallInput} />
+                <input type="date" aria-label={`Start of ${name}`} value={row.start} onChange={(e) => change(row.key, { start: e.target.value })} style={smallInputStyle} />
+                <input type="date" aria-label={`End of ${name}`} value={row.end} onChange={(e) => change(row.key, { end: e.target.value })} style={smallInputStyle} />
                 <Button variant="ghost" size="sm" onClick={() => remove(row.key)} aria-label={`Remove ${name}`}>Remove</Button>
               </div>
-              {error && <p role="alert" style={{ color: colors.danger, fontSize: '13px', margin: '6px 0 0' }}>{error}</p>}
+              {error && <p role="alert" style={errorTextStyle}>{error}</p>}
             </li>
           );
         })}

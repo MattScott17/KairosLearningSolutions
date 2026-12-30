@@ -6,6 +6,7 @@ import { ADMIN_SECTIONS } from './adminSections';
 import { colors } from '@shared/colors.mjs';
 import Button from '../ui/Button';
 import VisuallyHidden from '../ui/VisuallyHidden';
+import CountPill from '../ui/CountPill';
 
 const NAV_CSS = `
 .admin-nav-item { transition: background-color 0.15s; }
@@ -112,19 +113,9 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
               {section.label}
               {badges[section.id] > 0 && (
                 <>
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      padding: '1px 8px',
-                      borderRadius: '999px',
-                      backgroundColor: active ? colors.brand : 'white',
-                      color: active ? 'white' : colors.brandDark
-                    }}
-                  >
+                  <CountPill aria-hidden="true">
                     {badges[section.id]}
-                  </span>
+                  </CountPill>
                   <VisuallyHidden>{` ${badges[section.id]} waiting`}</VisuallyHidden>
                 </>
               )}
