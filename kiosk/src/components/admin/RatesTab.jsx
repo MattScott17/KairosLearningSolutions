@@ -1,3 +1,4 @@
+import { textSize } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
@@ -77,13 +78,13 @@ const RatesTab = ({ user, employees, editingRates, setEditingRates, originalRate
               padding: '14px 16px',
               borderBottom: idx < employees.length - 1 ? `1px solid ${colors.page}` : 'none'
             }}>
-              <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '10px', color: colors.text }}>{employee.name}</div>
+              <div style={{ fontSize: textSize.roomy, fontWeight: 600, marginBottom: '10px', color: colors.text }}>{employee.name}</div>
               <div style={{ display: 'flex', gap: '10px' }}>
                 {RATE_FIELDS.map((rate) => (
                   <div key={rate.key} style={{ flex: 1 }}>
                     <label
                       htmlFor={`rate-${employee.id}-${rate.key}`}
-                      style={{ display: 'block', fontSize: '11px', color: rate.color, fontWeight: 600, marginBottom: '4px' }}
+                      style={{ display: 'block', fontSize: textSize.tiny, color: rate.color, fontWeight: 600, marginBottom: '4px' }}
                     >
                       {rate.label}
                     </label>

@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
 import useConfirm from '../../hooks/useConfirm';
@@ -6,6 +7,7 @@ import { cardStyle, cardHeaderTitleStyle, helpTextStyle, tableStyle, tableHeadCe
 import useAdminLayout from './useAdminLayout';
 import { formatUsd } from '@shared/money.mjs';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -29,7 +31,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
       setPlan(await previewQuickbooksImport(user));
     } catch (err) {
       console.error('QuickBooks import preview failed:', err);
-      onError(err.message || 'Could not read QuickBooks. Try again in a minute.');
+      onError(errorText(err, 'Could not read QuickBooks. Try again in a minute.'));
     } finally {
       setBusy('');
     }
@@ -55,7 +57,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
       onSuccess(`Imported ${plural(done.familiesCreated, 'new family')}, updated ${plural(done.familiesUpdated, 'family')}, added ${plural(done.extraParentEmailsAdded, 'parent login')} and ${plural(done.invoicesImported, 'invoice')}.${more}${failed}`);
     } catch (err) {
       console.error('QuickBooks import failed:', err);
-      onError(err.message || 'The import did not finish. It is safe to run again.');
+      onError(errorText(err, 'The import did not finish. It is safe to run again.'));
     } finally {
       setBusy('');
     }
@@ -84,7 +86,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
 
         {plan && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }} data-testid="qb-import-preview">
-            <div style={{ fontSize: '14px', color: colors.text, lineHeight: 1.6 }}>
+            <div style={{ fontSize: textSize.body, color: colors.text, lineHeight: 1.6 }}>
               <strong>{plural(s.familiesToCreate, 'new family')}</strong>, {plural(s.familiesToUpdate, 'family')} to update,{' '}
               <strong>{plural(s.extraParentEmails, 'extra parent login')}</strong>,{' '}
               <strong>{plural(s.invoicesToImport, 'open invoice')}</strong> ({formatUsd(s.openBalanceCents)} owed).
@@ -92,7 +94,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
             </div>
 
             {plan.families.length > 0 && (
-              <div style={{ overflowX: 'auto', maxHeight: '360px', overflowY: 'auto', border: `1px solid ${colors.line}`, borderRadius: '8px' }}>
+              <div style={{ overflowX: 'auto', maxHeight: '360px', overflowY: 'auto', border: `1px solid ${colors.line}`, borderRadius: radius.box }}>
                 <table style={tableStyle}>
                   <thead>
                     <tr>
@@ -123,7 +125,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
             )}
 
             {(plan.skippedCustomers.length > 0 || plan.skippedInvoices.length > 0 || plan.warnings.length > 0) && (
-              <details style={{ fontSize: '13px', color: colors.textBody }}>
+              <details style={{ fontSize: textSize.note, color: colors.textBody }}>
                 <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
                   Left out or worth a look ({plan.skippedCustomers.length + plan.skippedInvoices.length + plan.warnings.length})
                 </summary>

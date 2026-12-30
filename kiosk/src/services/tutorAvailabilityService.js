@@ -11,7 +11,7 @@ const TUTOR_AVAILABILITY_COLLECTION = 'tutorAvailability';
 // employee or an owner may write" identity requirement that an open
 // Firestore rule can't enforce. updateTutorAvailability verifies the
 // caller server-side (assertActiveEmployeeSession for a self-edit,
-// getAuthorizedOwner for an owner editing on a tutor's behalf).
+// requireOwner for an owner editing on a tutor's behalf).
 const updateTutorAvailabilityCallable = httpsCallable(functions, 'updateTutorAvailability');
 
 const DEFAULT_AVAILABILITY = {

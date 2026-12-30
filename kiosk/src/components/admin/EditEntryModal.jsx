@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useState } from 'react';
 import { DateTime } from 'luxon';
 import Modal from '../Modal';
@@ -8,6 +9,7 @@ import usePrompt from '../../hooks/usePrompt';
 import { editTimeEntry, deleteTimeEntry } from '../../services/timeEntriesService';
 import { inputStyle, autoFitGrid, helpTextStyle, labelStyle } from '../../styles/common';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 // The form shows and takes the business's wall-clock (settings.timezone),
 // not the admin's browser zone — pay periods, billing weeks and auto
@@ -82,7 +84,7 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
       onSuccess('Time entry updated successfully!');
       await onSaved();
     } catch (err) {
-      setError(err.message || 'Failed to update time entry');
+      setError(errorText(err, 'Failed to update time entry'));
       setBusy(false);
     }
   };
@@ -111,7 +113,7 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
       onSuccess('Time entry deleted successfully!');
       await onDeleted();
     } catch (err) {
-      setError(err.message || 'Failed to delete time entry');
+      setError(errorText(err, 'Failed to delete time entry'));
       setBusy(false);
     }
   };
@@ -121,8 +123,8 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         {error && <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>}
         <div style={{
-          padding: '12px 16px', backgroundColor: colors.panel, borderRadius: '8px',
-          border: `1px solid ${colors.line}`, fontSize: '14px'
+          padding: '12px 16px', backgroundColor: colors.panel, borderRadius: radius.box,
+          border: `1px solid ${colors.line}`, fontSize: textSize.body
         }}>
           <strong>{entry.employeeName}</strong> — <span style={{ textTransform: 'capitalize' }}>{entry.type}</span>
           {entry.studentName && ` with ${entry.studentName}`}

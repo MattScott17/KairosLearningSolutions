@@ -1,9 +1,11 @@
+import { textSize, radius } from '../../styles/scale';
 import { useEffect, useRef, useState } from 'react';
 import Modal from '../Modal';
 import PINPad from '../PINPad';
 import { cancelRoomReservation, reserveRoomSlot } from '../../services/roomsService';
 import { hourRangeText } from '@shared/format.mjs';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 const BookingPINModal = ({
   isOpen,
@@ -80,7 +82,7 @@ const BookingPINModal = ({
     } catch (err) {
       if (requestIdRef.current !== requestId) return;
       setLoading(false);
-      setError(err.message || 'Unable to complete that action.');
+      setError(errorText(err, 'Unable to complete that action.'));
     }
   };
 
@@ -92,10 +94,10 @@ const BookingPINModal = ({
       size="md"
     >
       <div style={{ textAlign: 'center' }}>
-        <div style={{ fontSize: '20px', fontWeight: 700, color: colors.text }}>
+        <div style={{ fontSize: textSize.title, fontWeight: 700, color: colors.text }}>
           {roomLabel}
         </div>
-        <div style={{ marginTop: '8px', color: colors.textSoft, fontSize: '15px' }}>
+        <div style={{ marginTop: '8px', color: colors.textSoft, fontSize: textSize.roomy }}>
           {hourRangeText(hour)}
         </div>
 
@@ -103,10 +105,10 @@ const BookingPINModal = ({
           marginTop: '18px',
           marginBottom: '24px',
           padding: '14px 16px',
-          borderRadius: '14px',
+          borderRadius: radius.card,
           backgroundColor: mode === 'book' ? colors.successTint : colors.dangerTint,
           color: mode === 'book' ? colors.success : colors.danger,
-          fontSize: '14px',
+          fontSize: textSize.body,
           lineHeight: 1.5
         }}>
           {mode === 'book'
@@ -121,8 +123,8 @@ const BookingPINModal = ({
             backgroundColor: colors.dangerTint,
             color: colors.danger,
             border: `1px solid ${colors.dangerBorder}`,
-            borderRadius: '12px',
-            fontSize: '14px'
+            borderRadius: radius.card,
+            fontSize: textSize.body
           }}>
             {error}
           </div>
@@ -134,8 +136,8 @@ const BookingPINModal = ({
             backgroundColor: colors.successTint,
             color: colors.success,
             border: `1px solid ${colors.successBorder}`,
-            borderRadius: '12px',
-            fontSize: '16px',
+            borderRadius: radius.card,
+            fontSize: textSize.input,
             fontWeight: 600
           }}>
             ✓ {success}
@@ -145,7 +147,7 @@ const BookingPINModal = ({
             <PINPad onComplete={handleComplete} disabled={loading} />
 
             {loading && (
-              <div style={{ marginTop: '18px', color: colors.textSoft, fontSize: '14px' }}>
+              <div style={{ marginTop: '18px', color: colors.textSoft, fontSize: textSize.body }}>
                 Processing...
               </div>
             )}

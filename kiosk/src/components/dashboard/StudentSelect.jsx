@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { colors } from '@shared/colors.mjs';
 import Button from '../ui/Button';
 
@@ -12,9 +13,9 @@ const StudentRow = ({ student, recent = false, disabled, onSelect }) => (
       textAlign: 'left',
       backgroundColor: recent ? colors.successTint : 'white',
       border: `1px solid ${recent ? colors.successBorder : colors.line}`,
-      borderRadius: '12px',
+      borderRadius: radius.card,
       cursor: 'pointer',
-      fontSize: '16px',
+      fontSize: textSize.input,
       fontWeight: 500
     }}
   >
@@ -29,7 +30,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
     </Button>
     <h2 style={{
       textAlign: 'center',
-      fontSize: '24px',
+      fontSize: textSize.number,
       fontWeight: 700,
       color: colors.text,
       marginBottom: '24px'
@@ -65,8 +66,8 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
           width: '100%',
           padding: '14px 16px 14px 42px',
           border: `2px solid ${colors.brand}`,
-          borderRadius: '12px',
-          fontSize: '17px',
+          borderRadius: radius.card,
+          fontSize: textSize.heading,
           boxSizing: 'border-box',
           outline: 'none',
           backgroundColor: colors.panel
@@ -85,7 +86,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
           {showRecentLabel && (
-            <div style={{ fontSize: '12px', fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px 4px 0' }}>
+            <div style={{ fontSize: textSize.small, fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px 4px 0' }}>
               Recent
             </div>
           )}
@@ -93,7 +94,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
             <StudentRow key={student.id} student={student} recent={showRecentLabel} disabled={loading} onSelect={onSelect} />
           ))}
           {showRecentLabel && otherFiltered.length > 0 && (
-            <div style={{ fontSize: '12px', fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '8px 4px 0' }}>
+            <div style={{ fontSize: textSize.small, fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '8px 4px 0' }}>
               All Students
             </div>
           )}
@@ -101,7 +102,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
             <StudentRow key={student.id} student={student} disabled={loading} onSelect={onSelect} />
           ))}
           {filtered.length === 0 && (
-            <div style={{ textAlign: 'center', color: colors.textSoft, padding: '16px', fontSize: '14px' }}>
+            <div style={{ textAlign: 'center', color: colors.textSoft, padding: '16px', fontSize: textSize.body }}>
               No students match "{studentSearch}"
             </div>
           )}

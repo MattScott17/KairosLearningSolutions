@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import React, { useState } from 'react';
 import { dayText, formatInZone, hoursText, timeText } from '@shared/format.mjs';
 import Button from '../ui/Button';
@@ -14,8 +15,8 @@ const toggleChipStyle = (active, colors) => ({
   minHeight: '24px',
   backgroundColor: active ? colors.activeBg : colors.bg,
   color: active ? 'white' : colors.fg,
-  borderRadius: '12px',
-  fontSize: '12px',
+  borderRadius: radius.card,
+  fontSize: textSize.small,
   fontWeight: 500,
   border: 'none',
   cursor: 'pointer',
@@ -33,8 +34,8 @@ const EditHistory = ({ entry, timezone }) => (
   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
     {entry.edits.map((edit, idx) => (
       <div key={idx} style={{
-        backgroundColor: 'white', padding: '10px 12px', borderRadius: '8px',
-        border: `1px solid ${colors.warningBorder}`, fontSize: '13px'
+        backgroundColor: 'white', padding: '10px 12px', borderRadius: radius.box,
+        border: `1px solid ${colors.warningBorder}`, fontSize: textSize.note
       }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginBottom: edit.changes || edit.previous ? '8px' : 0 }}>
           <div><strong>Edited By:</strong> {edit.editedBy}</div>
@@ -42,7 +43,7 @@ const EditHistory = ({ entry, timezone }) => (
           <div><strong>Comment:</strong> {edit.comment}</div>
         </div>
         {(edit.changes?.clockIn || edit.changes?.clockOut) && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', padding: '6px 8px', backgroundColor: colors.warningTint, borderRadius: '6px', fontSize: '12px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', padding: '6px 8px', backgroundColor: colors.warningTint, borderRadius: radius.box, fontSize: textSize.small }}>
             {edit.changes.clockIn && (
               <div>
                 <strong>Clock In:</strong>{' '}
@@ -93,8 +94,8 @@ const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry
         }}
       >
         <div style={{ minWidth: 0 }}>
-          <h3 style={{ fontSize: '18px', fontWeight: 600, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{person.name}</h3>
-          <p style={{ fontSize: '14px', opacity: 0.8, margin: '4px 0 0' }}>
+          <h3 style={{ fontSize: textSize.heading, fontWeight: 600, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{person.name}</h3>
+          <p style={{ fontSize: textSize.body, opacity: 0.8, margin: '4px 0 0' }}>
             {hoursText(person.totalHours)} hours ({person.sessions} {person.sessions === 1 ? 'entry' : 'entries'})
           </p>
         </div>
@@ -185,10 +186,10 @@ const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry
                       <tr style={{ borderBottom: `1px solid ${colors.line}` }}>
                         <td colSpan={8} style={{ padding: '0 16px 12px', backgroundColor: colors.successTint }}>
                           <div style={{
-                            backgroundColor: 'white', padding: '12px 16px', borderRadius: '8px',
-                            border: `1px solid ${colors.successBorder}`, fontSize: '13px', color: colors.textBody
+                            backgroundColor: 'white', padding: '12px 16px', borderRadius: radius.box,
+                            border: `1px solid ${colors.successBorder}`, fontSize: textSize.note, color: colors.textBody
                           }}>
-                            <div style={{ fontSize: '11px', fontWeight: 600, color: colors.success, textTransform: 'uppercase', marginBottom: '6px' }}>
+                            <div style={{ fontSize: textSize.tiny, fontWeight: 600, color: colors.success, textTransform: 'uppercase', marginBottom: '6px' }}>
                               Employee Notes
                             </div>
                             <div style={{ whiteSpace: 'pre-wrap' }}>{entry.notes}</div>

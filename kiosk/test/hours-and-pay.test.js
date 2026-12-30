@@ -21,7 +21,6 @@ const DAY = 86400000;
 const SALINAS = 'America/Los_Angeles';
 let vite;
 let report;
-let pdf;
 
 before(async () => {
   vite = await createServer({
@@ -34,8 +33,7 @@ before(async () => {
     resolve: { alias: [{ find: /^jspdf$/, replacement: 'jspdf/dist/jspdf.es.min.js' }] },
     ssr: { noExternal: ['jspdf', 'jspdf-autotable'] }
   });
-  report = await vite.ssrLoadModule('/src/services/emailService.js');
-  pdf = await vite.ssrLoadModule('/src/services/resendService.js');
+  report = await vite.ssrLoadModule('/src/services/payReport.js');
 });
 after(() => vite.close());
 
@@ -155,13 +153,13 @@ const expectedRows = [
 ];
 
 const pdfText = async (period) => {
-  const doc = await pdf.generatePayPeriodPDF(entries, period);
+  const doc = await report.payReportPdf(entries, period);
   return [...doc.output().matchAll(/\((.*?)\) Tj/g)].map((m) => m[1]);
 };
 const decemberPeriod = (zone) => payPeriodAt('2026-12-15T18:00:00Z', settings(zone));
 
 test('the CSV has the right hours per person', () => {
-  const rows = report.generateCSV(entries).split('\n').slice(1).map((row) => row.slice(1, -1).split('","'));
+  const rows = report.payReportCsv(entries).split('\n').slice(1).map((row) => row.slice(1, -1).split('","'));
   assert.deepEqual(rows, expectedRows);
 });
 

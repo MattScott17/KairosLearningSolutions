@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
@@ -17,7 +18,7 @@ import {
   refreshClassInvoiceStatuses,
   runClassBillingNow
 } from '../../services/classInvoicingService';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { INVOICE_STATUS, INVOICE_KIND } from './statusLabels';
 import BillingSetupChecklist from './BillingSetupChecklist';
 import DryRunResultModal from './DryRunResultModal';
@@ -51,7 +52,7 @@ const SkeletonRows = () => (
     {[0, 1, 2].map((i) => (
       <div
         key={i}
-        style={{ height: '72px', backgroundColor: colors.page, border: `1px solid ${colors.line}`, borderRadius: '8px' }}
+        style={{ height: '72px', backgroundColor: colors.page, border: `1px solid ${colors.line}`, borderRadius: radius.box }}
       />
     ))}
   </div>
@@ -108,7 +109,7 @@ const ClassInvoicesPanel = ({
       });
     } catch (err) {
       console.error('Failed to load class invoices:', err);
-      setLoadError(getCallableErrorInfo(err).message);
+      setLoadError(errorText(err));
     } finally {
       setLoading(false);
     }
@@ -138,7 +139,7 @@ const ClassInvoicesPanel = ({
       }
     } catch (err) {
       console.error('Invoice action failed:', err);
-      onError(getCallableErrorInfo(err).message);
+      onError(errorText(err));
     } finally {
       setRowBusy((prev) => {
         const next = { ...prev };
@@ -231,7 +232,7 @@ const ClassInvoicesPanel = ({
       onSuccess(summarizeRefresh(summary));
     } catch (err) {
       console.error('Failed to refresh invoice statuses:', err);
-      onError(getCallableErrorInfo(err).message);
+      onError(errorText(err));
     } finally {
       setRefreshing(false);
       await reloadAfterChange();
@@ -247,7 +248,7 @@ const ClassInvoicesPanel = ({
       setDryRun({ open: true, result, canRun });
     } catch (err) {
       console.error('Billing preview failed:', err);
-      onError(getCallableErrorInfo(err).message);
+      onError(errorText(err));
     } finally {
       setPreviewing(false);
     }
@@ -282,7 +283,7 @@ const ClassInvoicesPanel = ({
     } catch (err) {
       console.error('Billing run failed:', err);
       // Shown inside the preview, which stays open: the page-level notice sits behind its backdrop.
-      const message = getCallableErrorInfo(err).message;
+      const message = errorText(err);
       setRunError(message);
       onError(message);
     } finally {
@@ -407,7 +408,7 @@ const ClassInvoicesPanel = ({
           padding: '12px',
           backgroundColor: colors.panel,
           border: `1px solid ${colors.line}`,
-          borderRadius: '8px',
+          borderRadius: radius.box,
           display: 'flex',
           flexDirection: 'column',
           gap: '8px'
@@ -428,7 +429,7 @@ const ClassInvoicesPanel = ({
               <Badge tone={status.tone}>{status.label}</Badge>
             </div>
             {lines[0] && (
-              <div style={{ fontSize: '14px', color: colors.textBody, marginTop: '4px' }}>
+              <div style={{ fontSize: textSize.body, color: colors.textBody, marginTop: '4px' }}>
                 {lines[0].description}
                 {extra > 0 && ` and ${extra} more`}
               </div>
@@ -437,7 +438,7 @@ const ClassInvoicesPanel = ({
           <div
             style={{
               fontWeight: 600,
-              fontSize: '16px',
+              fontSize: textSize.input,
               color: colors.text,
               textAlign: isMobile ? 'left' : 'right',
               fontVariantNumeric: 'tabular-nums',
@@ -449,18 +450,18 @@ const ClassInvoicesPanel = ({
         </div>
 
         {metaParts.length > 0 && (
-          <div style={{ fontSize: '12px', color: colors.textSoft }}>{metaParts.join(' · ')}</div>
+          <div style={{ fontSize: textSize.small, color: colors.textSoft }}>{metaParts.join(' · ')}</div>
         )}
         {awaitingDecision && (
-          <div style={{ fontSize: '13px', color: colors.textSoft }}>Voided — not billed again yet.</div>
+          <div style={{ fontSize: textSize.note, color: colors.textSoft }}>Voided — not billed again yet.</div>
         )}
         {!awaitingDecision && invoice.kind === 'tuition' && invoice.status === 'void' && invoice.rebillable && (
-          <div style={{ fontSize: '13px', color: colors.textSoft }}>
+          <div style={{ fontSize: textSize.note, color: colors.textSoft }}>
             Void — this period won&apos;t be billed again unless you choose Bill again.
           </div>
         )}
         {invoice.kind === 'tuition' && invoice.status === 'void' && !invoice.rebillable && invoice.rebilledAt && (
-          <div style={{ fontSize: '13px', color: colors.textSoft }}>Released for billing again.</div>
+          <div style={{ fontSize: textSize.note, color: colors.textSoft }}>Released for billing again.</div>
         )}
         {held && (
           <Notice tone="warning">{heldMessages.join(' ')}</Notice>
@@ -468,7 +469,7 @@ const ClassInvoicesPanel = ({
         {invoice.lastError && !(held && invoice.status !== 'failed') && (
           <div
             style={{
-              fontSize: '13px',
+              fontSize: textSize.note,
               color: invoice.status === 'failed' ? colors.danger : colors.textSoft,
               overflowWrap: 'anywhere'
             }}
@@ -490,7 +491,7 @@ const ClassInvoicesPanel = ({
                 alignItems: 'center',
                 minHeight: '44px',
                 padding: '0 4px',
-                fontSize: '14px',
+                fontSize: textSize.body,
                 fontWeight: 600,
                 color: colors.brand
               }}
@@ -618,7 +619,7 @@ const ClassInvoicesPanel = ({
           </div>
         </div>
         {buttonsDisabledReason && (
-          <p style={{ fontSize: '12px', color: colors.textSoft, margin: '0 0 12px' }}>
+          <p style={{ fontSize: textSize.small, color: colors.textSoft, margin: '0 0 12px' }}>
             Run billing now is unavailable: {buttonsDisabledReason} You can still preview what a run would do.
           </p>
         )}

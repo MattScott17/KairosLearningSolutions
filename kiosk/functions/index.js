@@ -25,7 +25,8 @@ const { OPERATING_HOURS, BOOKING_GRACE_MINUTES, BOOKABLE_ROOMS } = require('./sh
 const { DEFAULT_TUTOR_SUBJECTS, GRADE_LEVELS, TUTOR_HOURS, WORK_TYPES, isPin } = require('./shared/lists.mjs');
 const { WEEKDAYS } = require('./shared/weekdays.mjs');
 const { EVENT_TYPE_COLORS, colors } = require('./shared/colors.mjs');
-const { EMAIL_LOGO_URL, KIOSK_URL, OFFICE, cleanEmail, isEmail } = require('./shared/contact.mjs');
+const { brandedEmailHtml, escapeHtml } = require('./shared/email-layout.mjs');
+const { KIOSK_URL, OFFICE, cleanEmail, isEmail } = require('./shared/contact.mjs');
 const websiteContent = require('./websiteContent');
 const { createClassStore, StoreError } = require('./classStore');
 const { createBillingEngine } = require('./classBillingEngine');
@@ -78,12 +79,6 @@ const CALENDAR_EVENT_SERIES_COLLECTION = 'calendarEventSeries';
 const CALENDAR_EVENT_WINDOW_DAYS_PAST = 31;
 const CALENDAR_EVENT_WINDOW_DAYS_FUTURE = 120;
 const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
-// Branding for outbound transactional email (see buildBrandedEmailHtml below).
-// Logo is served from public/kairos-logo.png — a copy of functions/assets/
-// kairos-logo.png (already the canonical, already-correctly-sized logo the
-// waiver PDFs embed), not src/assets/kairos-logo.png, which is 28x larger and
-// sized for the app UI, not an email header.
-const EMAIL_BUSINESS_NAME = 'Kairos Learning Solutions';
 const WAIVER_SIGN_TOKEN_TTL_DAYS = 15;
 const STUDENTS_WAIVERS_COLLECTION = 'studentWaivers';
 const FAMILIES_COLLECTION = 'families';
@@ -497,99 +492,47 @@ const getRateLimitKeyFromRequest = (request) => (
   request?.rawRequest?.ip || request?.rawRequest?.headers?.['x-forwarded-for'] || 'unknown'
 );
 
-const getActiveOwnerSessionUser = async ({ userId, deviceId } = {}) => {
+// The signed-in person behind a request, looked up on the server, or null.
+// Everything a function stamps ("created by") comes from this, never from a
+// name or id the screen sent.
+const getActiveSessionUser = async ({ userId, deviceId, ownerOnly = false } = {}) => {
   const trimmedUserId = String(userId || '').trim();
   const trimmedDeviceId = String(deviceId || '').trim();
-
-  if (!trimmedUserId || !trimmedDeviceId) {
-    return null;
-  }
+  if (!trimmedUserId || !trimmedDeviceId) return null;
 
   const [userSnap, sessionSnap] = await Promise.all([
     db.collection(USERS_COLLECTION).doc(trimmedUserId).get(),
     getSessionRef(trimmedUserId).get()
   ]);
-
-  if (!userSnap.exists || !sessionSnap.exists) {
-    return null;
-  }
+  if (!userSnap.exists || !sessionSnap.exists) return null;
 
   const userData = userSnap.data();
   const sessionData = sessionSnap.data();
-
   if (
     !userData?.isActive ||
-    userData?.role !== 'owner' ||
+    (ownerOnly && userData.role !== 'owner') ||
     sessionData?.status !== 'active' ||
     !sessionMatchesDevice(sessionData, trimmedDeviceId)
   ) {
     return null;
   }
 
-  return {
-    id: userSnap.id,
-    ...userData
-  };
+  return { id: userSnap.id, ...userData };
 };
 
-const getAuthorizedOwner = async ({ adminPin, ownerUserId, deviceId, rateLimitKey } = {}) => {
-  const sessionOwner = await getActiveOwnerSessionUser({ userId: ownerUserId, deviceId });
-  if (sessionOwner) return sessionOwner;
-  return getUserByPin(adminPin, { requireOwner: true, rateLimitKey });
+// The two doors into every staff function: an active session, or a PIN.
+// Call one of these first. test/unit/access.test.js lists the few functions
+// that are open to the public and fails when a new one has no check.
+const requireOwner = async (request) => {
+  const { adminPin, ownerUserId, deviceId } = request.data || {};
+  return await getActiveSessionUser({ userId: ownerUserId, deviceId, ownerOnly: true })
+    || getUserByPin(adminPin, { requireOwner: true, rateLimitKey: getRateLimitKeyFromRequest(request) });
 };
 
-// Same shape as getActiveOwnerSessionUser above, minus the role==='owner'
-// restriction — for callables any active staff member (not just an owner)
-// should be able to use without re-entering their PIN, since they're
-// already logged into and looking at the page that triggers the call (the
-// Schedule page). Not the same thing as assertActiveEmployeeSession (used
-// by clockIn/clockOut): that function verifies a client-supplied employeeId
-// against the session, while this one looks up and RETURNS the actual
-// authenticated user — needed here because callers must stamp a
-// server-determined identity (e.g. onto a roomReservations doc), not trust
-// a client-supplied one.
-const getActiveSessionUser = async ({ userId, deviceId } = {}) => {
-  const trimmedUserId = String(userId || '').trim();
-  const trimmedDeviceId = String(deviceId || '').trim();
-
-  if (!trimmedUserId || !trimmedDeviceId) {
-    return null;
-  }
-
-  const [userSnap, sessionSnap] = await Promise.all([
-    db.collection(USERS_COLLECTION).doc(trimmedUserId).get(),
-    getSessionRef(trimmedUserId).get()
-  ]);
-
-  if (!userSnap.exists || !sessionSnap.exists) {
-    return null;
-  }
-
-  const userData = userSnap.data();
-  const sessionData = sessionSnap.data();
-
-  if (
-    !userData?.isActive ||
-    sessionData?.status !== 'active' ||
-    !sessionMatchesDevice(sessionData, trimmedDeviceId)
-  ) {
-    return null;
-  }
-
-  return {
-    id: userSnap.id,
-    ...userData
-  };
-};
-
-// Any active staff member (owner or not) via session, falling back to PIN —
-// for callables like reserveEventRoomSlot/cancelRoomReservation where the
-// caller isn't necessarily an owner, but still needs to be a real,
-// authenticated staff member rather than an anonymous client.
-const getAuthorizedStaff = async ({ userId, deviceId, pin, rateLimitKey } = {}) => {
-  const sessionUser = await getActiveSessionUser({ userId, deviceId });
-  if (sessionUser) return sessionUser;
-  return getUserByPin(pin, { rateLimitKey });
+const requireStaff = async (request) => {
+  const { pin, ownerUserId, deviceId } = request.data || {};
+  return await getActiveSessionUser({ userId: ownerUserId, deviceId })
+    || getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
 };
 
 const getRuleDateWindow = (rule, timezone) => {
@@ -800,7 +743,7 @@ exports.cancelRoomReservation = onCall(async (request) => {
   // logged-in staff member canceling their own reservation from the
   // Schedule page never needs to re-enter a PIN; PIN stays as the fallback
   // for the walk-up BookingPINModal flow, which never had a session at all.
-  const sessionOwner = await getActiveOwnerSessionUser({ userId: ownerUserId, deviceId });
+  const sessionOwner = await getActiveSessionUser({ userId: ownerUserId, deviceId, ownerOnly: true });
   const sessionStaff = sessionOwner || await getActiveSessionUser({ userId: ownerUserId, deviceId });
   const user = sessionStaff || await getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
   const reservationRef = db.collection(ROOM_RESERVATIONS_COLLECTION).doc(bookingId);
@@ -844,7 +787,7 @@ exports.cancelRoomReservation = onCall(async (request) => {
   return { bookingId };
 });
 
-// Any active staff member (session or PIN, via getAuthorizedStaff) can
+// Any active staff member (session or PIN, via requireStaff) can
 // reserve a room for any calendar event — a session, a tour, or a
 // freeform event. Writes into the exact same roomReservations
 // collection/ID scheme as the walk-up reserveRoomSlot above, so every
@@ -857,9 +800,7 @@ exports.cancelRoomReservation = onCall(async (request) => {
 // pre-check (friendlier than letting assertValidHour's generic error
 // surface from deep inside the call).
 exports.reserveEventRoomSlot = onCall(async (request) => {
-  const {
-    eventId, roomId, date, startHour, endHour, pin, ownerUserId, deviceId
-  } = request.data || {};
+  const { eventId, roomId, date, startHour, endHour } = request.data || {};
 
   const trimmedEventId = String(eventId || '').trim();
   if (!trimmedEventId) {
@@ -889,7 +830,7 @@ exports.reserveEventRoomSlot = onCall(async (request) => {
     throw new HttpsError('failed-precondition', 'This time has already passed.');
   }
 
-  const user = await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const user = await requireStaff(request);
 
   const eventRef = getCalendarEventRef(trimmedEventId);
   const eventSnap = await eventRef.get();
@@ -972,10 +913,7 @@ exports.createRoomBlockRule = onCall(async (request) => {
     recurrenceType,
     recurrenceDays = [],
     startDate,
-    endDate = null,
-    adminPin,
-    ownerUserId,
-    deviceId
+    endDate = null
   } = request.data || {};
 
   const timezone = await getAppTimezone();
@@ -990,7 +928,7 @@ exports.createRoomBlockRule = onCall(async (request) => {
     endDate
   }, timezone);
 
-  const adminUser = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const adminUser = await requireOwner(request);
   const ruleRef = db.collection(ROOM_BLOCK_RULES_COLLECTION).doc();
   const createdAt = DateTime.utc().toISO();
   const rule = {
@@ -1063,12 +1001,12 @@ exports.createRoomBlockRule = onCall(async (request) => {
 });
 
 exports.deleteRoomBlockRule = onCall(async (request) => {
-  const { ruleId, adminPin, ownerUserId, deviceId } = request.data || {};
+  const { ruleId } = request.data || {};
   if (!ruleId) {
     throw new HttpsError('invalid-argument', 'Rule ID is required.');
   }
 
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  await requireOwner(request);
 
   const ruleRef = db.collection(ROOM_BLOCK_RULES_COLLECTION).doc(ruleId);
   const ruleSnap = await ruleRef.get();
@@ -1110,67 +1048,10 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
 // triggered by a specific action (a booking, a signature, a reminder), not
 // a marketing list; unlike the reference campaign email this was modeled
 // on, CAN-SPAM's unsubscribe requirement doesn't apply here.
-const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) => {
-  const ctaHtml = (ctaText && ctaUrl)
-    ? `
-      <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 28px 0;">
-        <tr>
-          <td style="border-radius: 6px; background-color: ${colors.brand};">
-            <a href="${ctaUrl}" style="display: inline-block; padding: 12px 28px; font-size: 16px; font-weight: 600; color: ${colors.white}; text-decoration: none; border-radius: 6px;">${ctaText}</a>
-          </td>
-        </tr>
-      </table>
-    `
-    : '';
-
-  // A closing signature within the message itself — "Best, The Kairos Team"
-  // plus contact info — not a separate grey/bordered footer block set apart
-  // from the message. Matches the reference marketing email's sign-off
-  // style: same white background and body copy as the rest of the message,
-  // just visually separated by a thin rule. Each line is its own <p> (not
-  // <br />-joined) so the 1.6 line-height applies with real paragraph
-  // spacing between them — a single <br/>-joined block came out visually
-  // cramped, all four lines packed tight with no breathing room.
-  const signOffHtml = variant === 'full'
-    ? `
-      <div style="margin-top: 32px; padding-top: 24px; border-top: 1px solid ${colors.line};">
-        <p style="margin: 0 0 8px;">The ${EMAIL_BUSINESS_NAME} Team</p>
-        <p style="margin: 0 0 4px;">${OFFICE.email}</p>
-        <p style="margin: 0 0 4px;">${OFFICE.phone}</p>
-        <p style="margin: 0;">${OFFICE.address}</p>
-      </div>
-    `
-    : '';
-
-  return `
-    <html>
-      <head><meta charset="utf-8" /></head>
-      <body style="margin: 0; padding: 24px 16px; background-color: ${colors.page}; font-family: Arial, sans-serif; color: ${colors.textBody}; line-height: 1.6;">
-        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width: 560px; margin: 0 auto; background-color: ${colors.white}; border-radius: 8px; overflow: hidden; border: 1px solid ${colors.line};">
-          <tr>
-            <td style="height: 6px; background-color: ${colors.brand}; font-size: 0; line-height: 0;">&nbsp;</td>
-          </tr>
-          <tr>
-            <td style="padding: 24px 32px 20px; background-color: ${colors.white}; text-align: center;">
-              <img src="${EMAIL_LOGO_URL}" alt="${EMAIL_BUSINESS_NAME}" style="height: 40px; width: auto;" />
-            </td>
-          </tr>
-          <tr>
-            <td style="padding: 8px 32px 32px;">
-              ${bodyHtml}
-              ${ctaHtml}
-              ${signOffHtml}
-            </td>
-          </tr>
-        </table>
-      </body>
-    </html>
-  `;
-};
 
 // Internal helper — NOT exported/callable. Holds the actual Resend-calling
 // logic so it can be reused by both the client-triggered sendReportEmail
-// callable (below, which stays owner-gated via getAuthorizedOwner) and
+// callable (below, which stays owner-gated via requireOwner) and
 // server-initiated call sites that have no user session at all (the lead
 // waiver/reminder emails, sent from callables that are already
 // owner-gated by other means, and from the scheduled reminder function
@@ -1309,9 +1190,9 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
 // callable sends the email server-to-server instead, and also keeps the
 // Resend API key out of the client entirely.
 exports.sendReportEmail = onCall(async (request) => {
-  const { toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail, adminPin, ownerUserId, deviceId } = request.data || {};
+  const { toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail } = request.data || {};
 
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  await requireOwner(request);
 
   return sendEmailViaResend({ toEmail, subject, htmlBody, pdfBase64, pdfFilename, fromEmail, verifyDelivery: true });
 });
@@ -1458,7 +1339,7 @@ exports.autoClockOutTimeEntries = onSchedule(
 // the entry to `deletedTimeEntries` before deleting it, so a permanent
 // delete still leaves an audit trail of who removed what and why.
 exports.deleteTimeEntry = onCall(async (request) => {
-  const { entryId, reason, adminPin, ownerUserId, deviceId } = request.data || {};
+  const { entryId, reason } = request.data || {};
 
   if (!entryId) {
     throw new HttpsError('invalid-argument', 'Entry ID is required.');
@@ -1467,12 +1348,7 @@ exports.deleteTimeEntry = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'A reason is required to delete a time entry.');
   }
 
-  const adminUser = await getAuthorizedOwner({
-    adminPin,
-    ownerUserId,
-    deviceId,
-    rateLimitKey: getRateLimitKeyFromRequest(request)
-  });
+  const adminUser = await requireOwner(request);
 
   const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
   const entrySnap = await entryRef.get();
@@ -1741,11 +1617,18 @@ const assertNoOverlappingEntry = async (employeeId, startMs, endMs, { excludeEnt
 
 exports.createManualEntry = onCall(async (request) => {
   const {
-    employeeId, employeeName, type, studentId, studentName, notes,
-    clockIn, clockOut, createdBy, adminPin, ownerUserId, deviceId
+    employeeId,
+    employeeName,
+    type,
+    studentId,
+    studentName,
+    notes,
+    clockIn,
+    clockOut,
+    createdBy
   } = request.data || {};
 
-  const adminUser = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const adminUser = await requireOwner(request);
 
   if (!employeeId || !employeeName) {
     throw new HttpsError('invalid-argument', 'employeeId and employeeName are required.');
@@ -1800,9 +1683,9 @@ exports.createManualEntry = onCall(async (request) => {
 });
 
 exports.editTimeEntry = onCall(async (request) => {
-  const { entryId, updates = {}, comment, editedBy, adminPin, ownerUserId, deviceId } = request.data || {};
+  const { entryId, updates = {}, comment, editedBy } = request.data || {};
 
-  const adminUser = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const adminUser = await requireOwner(request);
 
   if (!entryId) {
     throw new HttpsError('invalid-argument', 'entryId is required.');
@@ -1921,7 +1804,7 @@ exports.loginWithPin = onCall(async (request) => {
   };
 });
 
-// Admin-panel PIN gate (distinct from getAuthorizedOwner, which authorizes a
+// Admin-panel PIN gate (distinct from requireOwner, which authorizes a
 // specific mutation) — just confirms the PIN belongs to an active owner.
 exports.verifyAdminPin = onCall(async (request) => {
   const { pin } = request.data || {};
@@ -2042,9 +1925,8 @@ exports.createAccount = onCall(async (request) => {
 });
 
 exports.deactivateAccount = onCall(async (request) => {
-  const { userId, adminPin, ownerUserId, deviceId } = request.data || {};
-  const rateLimitKey = getRateLimitKeyFromRequest(request);
-  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+  const { userId } = request.data || {};
+  const owner = await requireOwner(request);
 
   const targetId = String(userId || '').trim();
   if (!targetId) {
@@ -2097,9 +1979,8 @@ exports.deactivateAccount = onCall(async (request) => {
 });
 
 exports.reactivateAccount = onCall(async (request) => {
-  const { userId, adminPin, ownerUserId, deviceId } = request.data || {};
-  const rateLimitKey = getRateLimitKeyFromRequest(request);
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+  const { userId } = request.data || {};
+  await requireOwner(request);
 
   const targetId = String(userId || '').trim();
   if (!targetId) {
@@ -2121,9 +2002,8 @@ exports.reactivateAccount = onCall(async (request) => {
 // it's written with a plain .update() (never .set()) to avoid disturbing
 // any other field, same as reactivateAccount above.
 exports.setTutorStatus = onCall(async (request) => {
-  const { userId, isTutor, adminPin, ownerUserId, deviceId } = request.data || {};
-  const rateLimitKey = getRateLimitKeyFromRequest(request);
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+  const { userId, isTutor } = request.data || {};
+  await requireOwner(request);
 
   const targetId = String(userId || '').trim();
   if (!targetId) {
@@ -2145,9 +2025,8 @@ exports.setTutorStatus = onCall(async (request) => {
 // tutor), most importantly so booking/cancellation emails have somewhere
 // to go.
 exports.updateAccountEmail = onCall(async (request) => {
-  const { userId, email, adminPin, ownerUserId, deviceId } = request.data || {};
-  const rateLimitKey = getRateLimitKeyFromRequest(request);
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+  const { userId, email } = request.data || {};
+  await requireOwner(request);
 
   const targetId = String(userId || '').trim();
   if (!targetId) {
@@ -2178,8 +2057,7 @@ exports.updateAccountEmail = onCall(async (request) => {
 // the admin Accounts list and the intake tutor picker get them from here.
 // Also migrates any legacy email still on a public users doc.
 exports.listAccountEmails = onCall(async (request) => {
-  const { adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  await requireOwner(request);
 
   const [usersSnap, privateSnap] = await Promise.all([
     db.collection(USERS_COLLECTION).get(),
@@ -2216,9 +2094,8 @@ exports.listAccountEmails = onCall(async (request) => {
 // callable, and it reuses createAccount's case-insensitive collision check
 // against other active accounts.
 exports.updateAccountName = onCall(async (request) => {
-  const { accountId, name, adminPin, ownerUserId, deviceId } = request.data || {};
-  const rateLimitKey = getRateLimitKeyFromRequest(request);
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+  const { accountId, name } = request.data || {};
+  await requireOwner(request);
 
   const targetId = String(accountId || '').trim();
   if (!targetId) {
@@ -2260,7 +2137,7 @@ exports.updateAccountName = onCall(async (request) => {
 // can't enforce — any browser could otherwise overwrite or spoof any
 // tutor's schedule with no identity check. assertActiveEmployeeSession is
 // the same self-identity check clockIn/clockOut/editTimeEntry already rely
-// on; getAuthorizedOwner covers an owner editing on a tutor's behalf.
+// on; requireOwner covers an owner editing on a tutor's behalf.
 
 const isValidWeeklyAvailability = (weeklyAvailability) => {
   if (!weeklyAvailability || typeof weeklyAvailability !== 'object') return false;
@@ -2284,7 +2161,7 @@ const isValidSubjects = (subjects, allowedSubjects) => {
 };
 
 exports.updateTutorAvailability = onCall(async (request) => {
-  const { employeeId, weeklyAvailability, subjects, deviceId, adminPin, ownerUserId } = request.data || {};
+  const { employeeId, weeklyAvailability, subjects, deviceId } = request.data || {};
 
   const targetId = String(employeeId || '').trim();
   if (!targetId) {
@@ -2298,12 +2175,11 @@ exports.updateTutorAvailability = onCall(async (request) => {
     // rejected identity (its one and only failure mode, always thrown as
     // permission-denied) — an unrelated error (e.g. a transient Firestore
     // read failure) should surface as itself, not get masked behind a
-    // confusing "Invalid admin PIN" from getAuthorizedOwner.
+    // confusing "Invalid admin PIN" from requireOwner.
     if (!(err instanceof HttpsError) || err.code !== 'permission-denied') {
       throw err;
     }
-    const rateLimitKey = getRateLimitKeyFromRequest(request);
-    await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey });
+    await requireOwner(request);
   }
 
   // assertActiveEmployeeSession only proves identity, not that this employee
@@ -2345,8 +2221,8 @@ exports.updateTutorAvailability = onCall(async (request) => {
 // left an account's PIN mapping broken. Releases whatever PIN the account
 // held before, same as re-registering during createAccount.
 exports.resetUserPin = onCall(async (request) => {
-  const { userId, newPin, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { userId, newPin } = request.data || {};
+  await requireOwner(request);
 
   const targetId = String(userId || '').trim();
   const trimmedPin = String(newPin || '').trim();
@@ -2484,8 +2360,8 @@ const parseRegistrationFeeTiers = (value) => {
 };
 
 exports.updateSettings = onCall(async (request) => {
-  const { settings, adminPin, ownerUserId, deviceId } = request.data || {};
-  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { settings } = request.data || {};
+  const owner = await requireOwner(request);
 
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
     throw new HttpsError('invalid-argument', 'settings is required.');
@@ -2567,8 +2443,8 @@ exports.updateSettings = onCall(async (request) => {
 // straight from Firestore. Everything is validated in websiteContent.js;
 // the client never writes it directly.
 exports.updateWebsiteContent = onCall(async (request) => {
-  const { content, adminPin, ownerUserId, deviceId } = request.data || {};
-  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { content } = request.data || {};
+  const owner = await requireOwner(request);
   let update;
   try {
     update = websiteContent.validateWebsiteUpdate(content);
@@ -2591,8 +2467,8 @@ exports.updateWebsiteContent = onCall(async (request) => {
 // settings doc so the admin UI can show "configured" state without ever
 // reading the secret back over an open document.
 exports.updateResendApiKey = onCall(async (request) => {
-  const { apiKey, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { apiKey } = request.data || {};
+  await requireOwner(request);
 
   const trimmedKey = String(apiKey || '').trim();
   if (!trimmedKey) {
@@ -2612,8 +2488,8 @@ exports.updateResendApiKey = onCall(async (request) => {
 // the key itself here rather than asked for separately, since it's not
 // meaningful on its own without the key.
 exports.updateMailchimpApiKey = onCall(async (request) => {
-  const { apiKey, audienceId, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { apiKey, audienceId } = request.data || {};
+  await requireOwner(request);
 
   const trimmedKey = String(apiKey || '').trim();
   const dcMatch = trimmedKey.match(/-([a-z]+\d+)$/);
@@ -2665,8 +2541,8 @@ const parseBoundedRate = (rawRate, label) => {
 // rate to anything). Moved server-side the same way every other
 // financial/authorization-sensitive write in this app already is.
 exports.updateEmployeeRate = onCall(async (request) => {
-  const { employeeId, tutoringRate, teachingRate, adminRate, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { employeeId, tutoringRate, teachingRate, adminRate, ownerUserId } = request.data || {};
+  await requireOwner(request);
 
   const trimmedEmployeeId = String(employeeId || '').trim();
   if (!trimmedEmployeeId) {
@@ -2692,8 +2568,8 @@ exports.updateEmployeeRate = onCall(async (request) => {
 // (`customerRates/{rateId}` was `allow write: if true` with no Cloud
 // Function in front of it), now closed the same way.
 exports.updateCustomerRate = onCall(async (request) => {
-  const { studentId, studentName, rate, parentEmail, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { studentId, studentName, rate, parentEmail, ownerUserId } = request.data || {};
+  await requireOwner(request);
 
   const trimmedStudentId = String(studentId || '').trim();
   if (!trimmedStudentId) {
@@ -2727,8 +2603,8 @@ exports.updateCustomerRate = onCall(async (request) => {
 // scoped to one specific company/realm) that these credentials are a
 // prerequisite for, not a substitute for.
 exports.updateQuickbooksCredentials = onCall(async (request) => {
-  const { clientId, clientSecret, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { clientId, clientSecret } = request.data || {};
+  await requireOwner(request);
 
   const trimmedClientId = String(clientId || '').trim();
   const trimmedClientSecret = String(clientSecret || '').trim();
@@ -2751,8 +2627,7 @@ exports.updateQuickbooksCredentials = onCall(async (request) => {
 // replay/forged-callback window an authorization-code flow would
 // otherwise have.
 exports.getQuickbooksAuthUrl = onCall(async (request) => {
-  const { adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  await requireOwner(request);
 
   const secureSnap = await getSecureSettingsRef().get();
   const secureData = secureSnap.exists ? secureSnap.data() : {};
@@ -3380,8 +3255,8 @@ exports.attachPaymentMethodByToken = onCall({ timeoutSeconds: 120 }, async (requ
 // function, just authenticated by PIN/session instead of a link token.
 // Same timeoutSeconds reasoning as attachPaymentMethodByToken above.
 exports.attachPaymentMethodForLead = onCall({ timeoutSeconds: 120 }, async (request) => {
-  const { leadId, intuitToken, paymentType, pin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { leadId, intuitToken, paymentType } = request.data || {};
+  await requireStaff(request);
 
   const trimmedLeadId = String(leadId || '').trim();
   const trimmedIntuitToken = String(intuitToken || '').trim();
@@ -3465,8 +3340,8 @@ exports.attachPaymentMethodForLead = onCall({ timeoutSeconds: 120 }, async (requ
 // different way — purely informational, no QuickBooks payment method
 // involved.
 exports.logAlternatePaymentMethod = onCall(async (request) => {
-  const { leadId, note, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { leadId, note } = request.data || {};
+  await requireOwner(request);
 
   const trimmedLeadId = String(leadId || '').trim();
   const trimmedNote = String(note || '').trim();
@@ -3503,8 +3378,8 @@ exports.logAlternatePaymentMethod = onCall(async (request) => {
 // Same timeoutSeconds reasoning as attachPaymentMethodByToken above — this
 // also opportunistically calls ensureQuickbooksCustomerForFamily.
 exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request) => {
-  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { leadId } = request.data || {};
+  await requireOwner(request);
 
   const trimmedLeadId = String(leadId || '').trim();
   if (!trimmedLeadId) {
@@ -3602,8 +3477,8 @@ exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request
 // ClientIntake.jsx render a payment-status badge per lead card without one
 // Firestore read per lead.
 exports.getFamilyPaymentStatus = onCall(async (request) => {
-  const { emails, pin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { emails } = request.data || {};
+  await requireStaff(request);
 
   const emailList = Array.isArray(emails) ? emails.map(cleanEmail).filter(Boolean) : [];
   const uniqueEmails = [...new Set(emailList)];
@@ -3642,8 +3517,7 @@ exports.getFamilyPaymentStatus = onCall(async (request) => {
 // in ensureFamilyPaymentMethodRequested), so running this more than once,
 // or on a mix of pre-existing and already-covered leads, is harmless.
 exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (request) => {
-  const { adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  await requireOwner(request);
 
   const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'scheduled').get();
   let requested = 0;
@@ -3689,7 +3563,7 @@ const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLink
     payment method on file for when it's needed.</p>
     <p>If you'd prefer to pay a different way, just let the office know — we just need something on file.</p>
   `;
-  const htmlBody = buildBrandedEmailHtml({ bodyHtml, ctaText: 'Add Payment Method', ctaUrl: link });
+  const htmlBody = brandedEmailHtml({ bodyHtml, ctaText: 'Add Payment Method', ctaUrl: link });
   // Returns Resend's response (which carries its own message id) so
   // callers can persist it on the family doc — otherwise, weeks later,
   // "did this actually send" is unanswerable once Cloud Functions logs
@@ -3795,16 +3669,6 @@ const ensureFamilyPaymentMethodRequested = async (lead) => {
     console.error(`Failed to request a payment method on file for lead contact ${lead.contactEmail}:`, error);
   }
 };
-
-// functions/ and src/ are separate Node packages in this repo (no shared
-// module resolution), so this can't import the client-side emailUtils.js —
-// same escaping behavior, kept local to this file instead.
-const escapeHtml = (value) => String(value)
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;')
-  .replace(/'/g, '&#39;');
 
 // scheduledAt/tentativeAt are naive "YYYY-MM-DDTHH:mm" datetime-local
 // strings with no timezone offset, generated in the staff member's browser
@@ -4046,9 +3910,8 @@ const assertValidCalendarEventTemplate = ({ title, startHour, durationMinutes })
 // everything in the window; anyone else gets company-wide events plus only
 // their own assigned sessions.
 exports.listCalendarEvents = onCall(async (request) => {
-  const { pin, ownerUserId, deviceId } = request.data || {};
   const [user, timezone] = await Promise.all([
-    getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) }),
+    requireStaff(request),
     getAppTimezone()
   ]);
   const windowStart = DateTime.now().setZone(timezone).minus({ days: CALENDAR_EVENT_WINDOW_DAYS_PAST }).toUTC().toISO();
@@ -4078,8 +3941,13 @@ exports.listCalendarEvents = onCall(async (request) => {
 // up on the calendar right away rather than waiting for the next 5am sync.
 exports.createCalendarEvent = onCall(async (request) => {
   const {
-    title, color, startDate, startHour, durationMinutes, rrule: rruleString, showToParents,
-    adminPin, ownerUserId, deviceId
+    title,
+    color,
+    startDate,
+    startHour,
+    durationMinutes,
+    rrule: rruleString,
+    showToParents
   } = request.data || {};
   const parentVisible = showToParents === true;
 
@@ -4089,7 +3957,7 @@ exports.createCalendarEvent = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'startDate is required.');
   }
 
-  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const owner = await requireOwner(request);
   const timezone = await getAppTimezone();
   const trimmedColor = String(color || '').trim() || EVENT_TYPE_COLORS.freeform;
 
@@ -4197,17 +4065,14 @@ const isTimeChange = (event, startIso, endIso) => (
 // them (not isOverride) are touched, so an individually-edited occurrence
 // is never silently clobbered by a series-wide edit.
 exports.updateCalendarEvent = onCall(async (request) => {
-  const {
-    eventId, scope, title, color, startHour, durationMinutes, showToParents,
-    adminPin, ownerUserId, deviceId
-  } = request.data || {};
+  const { eventId, scope, title, color, startHour, durationMinutes, showToParents } = request.data || {};
 
   const trimmedEventId = String(eventId || '').trim();
   if (!trimmedEventId || (scope !== 'occurrence' && scope !== 'series')) {
     throw new HttpsError('invalid-argument', 'eventId and a valid scope are required.');
   }
 
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  await requireOwner(request);
 
   const eventRef = getCalendarEventRef(trimmedEventId);
   const eventSnap = await eventRef.get();
@@ -4335,13 +4200,13 @@ exports.updateCalendarEvent = onCall(async (request) => {
 // occurrence the same way. Either scope releases any room reservation the
 // removed occurrence(s) had attached.
 exports.deleteCalendarEvent = onCall(async (request) => {
-  const { eventId, scope, adminPin, ownerUserId, deviceId } = request.data || {};
+  const { eventId, scope } = request.data || {};
   const trimmedEventId = String(eventId || '').trim();
   if (!trimmedEventId || (scope !== 'occurrence' && scope !== 'series')) {
     throw new HttpsError('invalid-argument', 'eventId and a valid scope are required.');
   }
 
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  await requireOwner(request);
 
   const eventRef = getCalendarEventRef(trimmedEventId);
   const eventSnap = await eventRef.get();
@@ -4405,8 +4270,7 @@ exports.syncCalendarEventSeriesDaily = onSchedule(
 // Owner-only. leads has no direct client read access (see firestore.rules) —
 // this is the only way the Client Intake screen can list leads.
 exports.listLeads = onCall(async (request) => {
-  const { adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  await requireOwner(request);
 
   const snap = await db.collection(LEADS_COLLECTION).orderBy('createdAt', 'desc').get();
   return { leads: snap.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })) };
@@ -4663,12 +4527,21 @@ const createLeadRecord = async ({
 
 exports.createLead = onCall(async (request) => {
   const {
-    contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
-    subject, reason, availability, notes, tentativeTutor, tentativeAt,
-    adminPin, ownerUserId, deviceId
+    contactName,
+    contactPhone,
+    contactEmail,
+    studentName,
+    studentDob,
+    studentGrade,
+    subject,
+    reason,
+    availability,
+    notes,
+    tentativeTutor,
+    tentativeAt
   } = request.data || {};
 
-  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const owner = await requireOwner(request);
 
   const trimmedContactName = String(contactName || '').trim();
   const trimmedContactEmail = String(contactEmail || '').trim();
@@ -4716,11 +4589,16 @@ exports.createLead = onCall(async (request) => {
 // and must only change through those claim-then-act paths.
 exports.updateLead = onCall(async (request) => {
   const {
-    leadId, contactName, contactPhone, contactEmail, studentName, studentDob, studentGrade,
-    adminPin, ownerUserId, deviceId
+    leadId,
+    contactName,
+    contactPhone,
+    contactEmail,
+    studentName,
+    studentDob,
+    studentGrade
   } = request.data || {};
 
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  await requireOwner(request);
 
   const trimmedLeadId = String(leadId || '').trim();
   if (!trimmedLeadId) {
@@ -4787,8 +4665,8 @@ exports.updateLead = onCall(async (request) => {
 // still outstanding. Rejected only if the lead doesn't exist, is already
 // signed, or is in some other status entirely (lost/canceled).
 exports.sendWaiverEmail = onCall(async (request) => {
-  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { leadId } = request.data || {};
+  await requireOwner(request);
 
   const trimmedLeadId = String(leadId || '').trim();
   if (!trimmedLeadId) {
@@ -4864,7 +4742,7 @@ exports.sendWaiverEmail = onCall(async (request) => {
     <p>Thanks for calling about tutoring for ${escapeHtml(lead.studentName)}! To hold this spot, please
     complete the waiver and consent forms using the secure link below.</p>
   `;
-  const htmlBody = buildBrandedEmailHtml({ bodyHtml: waiverBodyHtml, ctaText: 'Complete Your Waiver', ctaUrl: signingUrl });
+  const htmlBody = brandedEmailHtml({ bodyHtml: waiverBodyHtml, ctaText: 'Complete Your Waiver', ctaUrl: signingUrl });
 
   try {
     await sendEmailViaResend({
@@ -4904,7 +4782,7 @@ const getStudentWaiverRef = (studentId) => db.collection(STUDENTS_WAIVERS_COLLEC
 exports.getWaiverSigningContext = onCall(async (request) => {
   const { token } = request.data || {};
   const trimmedToken = String(token || '').trim();
-  // No PIN/session on this endpoint means the usual getAuthorizedOwner/Staff
+  // No PIN/session on this endpoint means the usual requireOwner/requireStaff
   // throttle never runs — reuse the same PIN-attempt-lockout primitive
   // (keyed by caller IP instead of a PIN) so a caller flooding this with
   // garbage tokens gets locked out after MAX_PIN_ATTEMPTS, same as repeated
@@ -4990,7 +4868,7 @@ exports.signWaiverByToken = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'One or more fields is too long.');
   }
 
-  // No PIN/session on this endpoint means the usual getAuthorizedOwner/Staff
+  // No PIN/session on this endpoint means the usual requireOwner/requireStaff
   // throttle never runs — reuse the same PIN-attempt-lockout primitive
   // (keyed by caller IP instead of a PIN), matching getWaiverSigningContext
   // above, so repeated invalid/expired submissions get locked out.
@@ -5129,7 +5007,7 @@ exports.signWaiverByToken = onCall(async (request) => {
     const settings = settingsSnap.exists ? settingsSnap.data() : {};
     const ownerEmail = settings.leadNotifyEmail || settings.ownerEmail;
 
-    const emailBody = buildBrandedEmailHtml({
+    const emailBody = brandedEmailHtml({
       bodyHtml: `<p>${escapeHtml(lead.studentName)}'s Liability Release Waiver and Photo/Video Consent form have been
         signed. Both are attached as PDFs.</p>`
     });
@@ -5164,8 +5042,8 @@ exports.signWaiverByToken = onCall(async (request) => {
 // Firebase Storage download URL bypasses storage.rules entirely once
 // issued. This is the only way a signed waiver PDF is ever reachable.
 exports.getWaiverDownloadUrl = onCall(async (request) => {
-  const { studentId, docType, pin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { studentId, docType } = request.data || {};
+  await requireStaff(request);
 
   const trimmedStudentId = String(studentId || '').trim();
   if (!trimmedStudentId || (docType !== 'liability' && docType !== 'photoConsent')) {
@@ -5195,8 +5073,8 @@ exports.getWaiverDownloadUrl = onCall(async (request) => {
 // badge — hasSignedWaiver itself is a plain, non-sensitive field already on
 // the public students doc and needs no callable to read.
 exports.getStudentWaiverFlags = onCall(async (request) => {
-  const { studentIds, pin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { studentIds } = request.data || {};
+  await requireStaff(request);
 
   const ids = Array.isArray(studentIds) ? studentIds.map((id) => String(id || '').trim()).filter(Boolean) : [];
   if (!ids.length) {
@@ -5225,8 +5103,8 @@ exports.getStudentWaiverFlags = onCall(async (request) => {
 // invocation regardless of try/catch, which would surface as a failure to
 // the client even though the actual booking already succeeded).
 exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
-  const { leadId, scheduledTutor, scheduledTutorId, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { leadId, scheduledTutor, scheduledTutorId, scheduledAt } = request.data || {};
+  await requireOwner(request);
 
   const trimmedLeadId = String(leadId || '').trim();
   const trimmedTutor = String(scheduledTutor || '').trim();
@@ -5282,7 +5160,7 @@ exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
       const settings = settingsSnap.exists ? settingsSnap.data() : {};
       const notifyEmail = settings.leadNotifyEmail || settings.ownerEmail;
       if (notifyEmail) {
-        const htmlBody = buildBrandedEmailHtml({
+        const htmlBody = brandedEmailHtml({
           variant: 'lighter',
           bodyHtml: `
             <p>${escapeHtml(lead.studentName)} (contact: ${escapeHtml(lead.contactName)}, ${escapeHtml(lead.contactPhone)})
@@ -5331,8 +5209,8 @@ exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
 // Same timeoutSeconds reasoning as markLeadScheduled above — this also
 // calls ensureFamilyPaymentMethodRequested at the tail end.
 exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) => {
-  const { leadId, scheduledTutor, scheduledTutorId, scheduledTutorEmail, scheduledAt, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { leadId, scheduledTutor, scheduledTutorId, scheduledTutorEmail, scheduledAt } = request.data || {};
+  await requireOwner(request);
 
   const trimmedLeadId = String(leadId || '').trim();
   const trimmedTutor = String(scheduledTutor || '').trim();
@@ -5413,7 +5291,7 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
        If this doesn't work, please call the office and we'll find a new time.</p>`
     : '';
 
-  const clientHtmlBody = buildBrandedEmailHtml({
+  const clientHtmlBody = brandedEmailHtml({
     bodyHtml: `
       <p>Hi ${escapeHtml(lead.contactName)},</p>
       <p>${escapeHtml(lead.studentName)} is booked for tutoring with <strong>${escapeHtml(trimmedTutor)}</strong>
@@ -5447,7 +5325,7 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
   let tutorNotified = false;
   if (trimmedTutorEmail) {
     try {
-      const tutorHtmlBody = buildBrandedEmailHtml({
+      const tutorHtmlBody = brandedEmailHtml({
         variant: 'lighter',
         bodyHtml: `
           <p>You're confirmed for a tutoring session with ${escapeHtml(lead.studentName)}
@@ -5484,8 +5362,8 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
 // Owner-only. No email side effect, so a plain update is fine — no
 // transaction needed.
 exports.markLeadTourScheduled = onCall(async (request) => {
-  const { leadId, tourAt, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { leadId, tourAt } = request.data || {};
+  await requireOwner(request);
 
   const trimmedLeadId = String(leadId || '').trim();
   const trimmedTourAt = String(tourAt || '').trim();
@@ -5523,8 +5401,8 @@ exports.markLeadTourScheduled = onCall(async (request) => {
 // Owner-only. No email side effect, so a plain update is fine — no
 // transaction needed.
 exports.markLeadLost = onCall(async (request) => {
-  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { leadId } = request.data || {};
+  await requireOwner(request);
 
   const trimmedLeadId = String(leadId || '').trim();
   if (!trimmedLeadId) {
@@ -5551,8 +5429,8 @@ exports.markLeadLost = onCall(async (request) => {
 // lead was in right before it was marked lost — simplest, least
 // presumptuous choice, and staff can walk it forward again from there.
 exports.reactivateLead = onCall(async (request) => {
-  const { leadId, adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { leadId } = request.data || {};
+  await requireOwner(request);
 
   const trimmedLeadId = String(leadId || '').trim();
   if (!trimmedLeadId) {
@@ -5628,7 +5506,7 @@ exports.sendLeadWaiverReminders = onSchedule(
         });
 
         if (claimed) {
-          const htmlBody = buildBrandedEmailHtml({
+          const htmlBody = brandedEmailHtml({
             bodyHtml: `
               <p>Hi ${escapeHtml(lead.contactName)},</p>
               <p>This is a reminder to complete the waiver for ${escapeHtml(lead.studentName)} so we can
@@ -5718,7 +5596,7 @@ exports.sendConfirmedSessionEscalation = onSchedule(
         });
 
         if (claimed) {
-          const htmlBody = buildBrandedEmailHtml({
+          const htmlBody = brandedEmailHtml({
             bodyHtml: `
               <p>Hi ${escapeHtml(lead.contactName)},</p>
               <p>This is a reminder to complete the waiver for ${escapeHtml(lead.studentName)}'s tutoring session
@@ -5752,7 +5630,7 @@ exports.sendConfirmedSessionEscalation = onSchedule(
         });
 
         if (claimed) {
-          const cancelHtmlBody = (recipientLabel, variant = 'full') => buildBrandedEmailHtml({
+          const cancelHtmlBody = (recipientLabel, variant = 'full') => brandedEmailHtml({
             variant,
             bodyHtml: `
               <p>${recipientLabel}</p>
@@ -5930,22 +5808,12 @@ const requireStudentId = (studentId) => {
   return id;
 };
 
-const getStaffCaller = (request) => {
-  const { pin, ownerUserId, deviceId } = request.data || {};
-  return getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
-};
-
-const getOwnerCaller = (request) => {
-  const { adminPin, ownerUserId, deviceId } = request.data || {};
-  return getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
-};
-
 exports.listStudents = onCall(async (request) => {
   const includeArchived = request.data?.includeArchived === true;
   if (includeArchived) {
-    await getOwnerCaller(request);
+    await requireOwner(request);
   } else {
-    await getStaffCaller(request);
+    await requireStaff(request);
   }
 
   // Single-field query + in-memory sort, matching this file's habit of
@@ -5961,7 +5829,7 @@ exports.listStudents = onCall(async (request) => {
 });
 
 exports.addStudent = onCall(async (request) => {
-  const caller = await getStaffCaller(request);
+  const caller = await requireStaff(request);
   const firstName = cleanStudentNamePart(request.data?.firstName, 'First name');
   const lastName = cleanStudentNamePart(request.data?.lastName, 'Last name');
   const fullName = `${firstName} ${lastName}`;
@@ -6019,7 +5887,7 @@ const updateExistingStudent = async (studentId, patch) => {
 // Only the display name changes. The doc id (from the original name) stays,
 // and past time entries keep their own stored studentName.
 exports.renameStudent = onCall(async (request) => {
-  await getOwnerCaller(request);
+  await requireOwner(request);
   const studentId = requireStudentId(request.data?.studentId);
   const firstName = cleanStudentNamePart(request.data?.firstName, 'First name');
   const lastName = cleanStudentNamePart(request.data?.lastName, 'Last name');
@@ -6027,12 +5895,12 @@ exports.renameStudent = onCall(async (request) => {
 });
 
 exports.archiveStudent = onCall(async (request) => {
-  await getOwnerCaller(request);
+  await requireOwner(request);
   return updateExistingStudent(requireStudentId(request.data?.studentId), { isActive: false });
 });
 
 exports.reactivateStudent = onCall(async (request) => {
-  await getOwnerCaller(request);
+  await requireOwner(request);
   return updateExistingStudent(requireStudentId(request.data?.studentId), { isActive: true });
 });
 
@@ -6130,8 +5998,8 @@ const requireFamilyEmailArg = (value) => {
 };
 
 exports.listFamilyParentEmails = onCall(async (request) => {
-  const { adminPin, ownerUserId, deviceId, familyEmail } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { familyEmail } = request.data || {};
+  await requireOwner(request);
   const email = requireFamilyEmailArg(familyEmail);
   const snap = await getFamilyRef(email).get();
   if (!snap.exists) throw new HttpsError('not-found', 'Family not found.');
@@ -6140,8 +6008,8 @@ exports.listFamilyParentEmails = onCall(async (request) => {
 
 // Owner-only: replaces the list of extra parent emails for one family.
 exports.setFamilyParentEmails = onCall(async (request) => {
-  const { adminPin, ownerUserId, deviceId, familyEmail, parentEmails } = request.data || {};
-  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const { familyEmail, parentEmails } = request.data || {};
+  const owner = await requireOwner(request);
   const primary = requireFamilyEmailArg(familyEmail);
   if (!Array.isArray(parentEmails)) {
     throw new HttpsError('invalid-argument', 'parentEmails must be a list.');
@@ -6221,8 +6089,7 @@ const buildQuickbooksImporter = () => {
 };
 
 exports.previewQuickbooksImport = onCall({ timeoutSeconds: 300 }, async (request) => {
-  const { adminPin, ownerUserId, deviceId } = request.data || {};
-  await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  await requireOwner(request);
   try {
     return await buildQuickbooksImporter().preview();
   } catch (error) {
@@ -6231,8 +6098,7 @@ exports.previewQuickbooksImport = onCall({ timeoutSeconds: 300 }, async (request
 });
 
 exports.runQuickbooksImport = onCall({ timeoutSeconds: 540 }, async (request) => {
-  const { adminPin, ownerUserId, deviceId } = request.data || {};
-  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  const owner = await requireOwner(request);
   try {
     return await buildQuickbooksImporter().run({ actorId: owner.id });
   } catch (error) {
@@ -6469,10 +6335,7 @@ const classCallable = (handler, options = {}) => onCall(options, async (request)
 });
 
 const requireClassOwner = async (request) => {
-  const { adminPin, ownerUserId, deviceId } = request.data || {};
-  const owner = await getAuthorizedOwner({
-    adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request)
-  });
+  const owner = await requireOwner(request);
   return { owner, actor: `owner:${owner.id}` };
 };
 
@@ -7191,7 +7054,7 @@ const sendClassStaffNotifications = async () => {
   await sendEmailViaResend({
     toEmail,
     subject: `New class registrations (${requests.length + enrollments.length})`,
-    htmlBody: buildBrandedEmailHtml({ bodyHtml, variant: 'lighter' })
+    htmlBody: brandedEmailHtml({ bodyHtml, variant: 'lighter' })
   });
   await classStore.markNotified({
     requestIds: requests.map((r) => r.id),

@@ -1,9 +1,10 @@
+import { textSize, radius } from '../../styles/scale';
 import { useEffect, useState } from 'react';
 import Modal from '../Modal';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import { resolveRegistrationRequest } from '../../services/registrationRequestsService';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { colors } from '@shared/colors.mjs';
 
 // What approving a registration request would do, class by class (a server
@@ -29,7 +30,7 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
     resolveRegistrationRequest(request.id, 'approve', { ...fields, dryRun: true }, user)
       .then((preview) => { if (!cancelled) setLoaded({ key: loadKey, preview }); })
       .catch((err) => {
-        if (!cancelled) setLoaded({ key: loadKey, error: getCallableErrorInfo(err).message });
+        if (!cancelled) setLoaded({ key: loadKey, error: errorText(err) });
       });
     return () => { cancelled = true; };
     // `fields` is derived from the choice, which is part of loadKey.
@@ -54,7 +55,7 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
       const result = await resolveRegistrationRequest(request.id, 'approve', fields, user);
       await onApproved(result);
     } catch (err) {
-      const message = getCallableErrorInfo(err).message;
+      const message = errorText(err);
       setSubmitError(message);
       if (onError) onError(message);
     } finally {
@@ -74,13 +75,13 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
   return (
     <Modal isOpen onClose={submitting ? () => {} : onClose} title="Approve registration" size="md" zIndex={60} footer={footer}>
       <form id="approve-request-form" onSubmit={handleSubmit} noValidate>
-        <p style={{ margin: '0 0 16px', fontSize: '14px', color: colors.textSoft }}>
+        <p style={{ margin: '0 0 16px', fontSize: textSize.body, color: colors.textSoft }}>
           Request from <strong style={{ color: colors.textBody }}>{request.contactName}</strong> for{' '}
           <strong style={{ color: colors.textBody }}>{(preview && preview.studentName) || request.studentName}</strong>
         </p>
 
         {!current && (
-          <p role="status" style={{ fontSize: '14px', color: colors.textSoft, margin: 0 }}>Checking what will happen…</p>
+          <p role="status" style={{ fontSize: textSize.body, color: colors.textSoft, margin: 0 }}>Checking what will happen…</p>
         )}
 
         {current && current.error && (
@@ -91,11 +92,11 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
           <section aria-labelledby="approve-request-choice-heading">
             <h3
               id="approve-request-choice-heading"
-              style={{ margin: '0 0 8px', fontSize: '15px', fontWeight: 600, color: colors.text }}
+              style={{ margin: '0 0 8px', fontSize: textSize.roomy, fontWeight: 600, color: colors.text }}
             >
               A student named {preview.studentName || request.studentName} is already on file.
             </h3>
-            <p style={{ margin: '0 0 12px', fontSize: '14px', color: colors.textMuted }}>
+            <p style={{ margin: '0 0 12px', fontSize: textSize.body, color: colors.textMuted }}>
               Choose whether this registration is for that student or for someone new.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-start' }}>
@@ -124,12 +125,12 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
           <section aria-labelledby="approve-request-heading">
             <h3
               id="approve-request-heading"
-              style={{ margin: '0 0 8px', fontSize: '12px', fontWeight: 700, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.05em' }}
+              style={{ margin: '0 0 8px', fontSize: textSize.small, fontWeight: 700, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.05em' }}
             >
               What will happen
             </h3>
             {preview.newStudent && (
-              <p style={{ margin: '0 0 12px', fontSize: '14px', color: colors.textBody }}>
+              <p style={{ margin: '0 0 12px', fontSize: textSize.body, color: colors.textBody }}>
                 A new student record will be created for {preview.studentName}.
               </p>
             )}
@@ -137,10 +138,10 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
               {outcomes.map((item) => (
                 <div
                   key={item.classId}
-                  style={{ border: `1px solid ${colors.line}`, borderRadius: '8px', backgroundColor: colors.panel, padding: '12px 14px' }}
+                  style={{ border: `1px solid ${colors.line}`, borderRadius: radius.box, backgroundColor: colors.panel, padding: '12px 14px' }}
                 >
                   <div style={{ fontWeight: 600, color: colors.text, marginBottom: '4px', overflowWrap: 'anywhere' }}>{item.className}</div>
-                  <ul style={{ margin: 0, paddingLeft: '20px', color: colors.textBody, fontSize: '14px', lineHeight: 1.5 }}>
+                  <ul style={{ margin: 0, paddingLeft: '20px', color: colors.textBody, fontSize: textSize.body, lineHeight: 1.5 }}>
                     {((item.consequence && item.consequence.lines) || []).map((line) => <li key={line}>{line}</li>)}
                   </ul>
                 </div>

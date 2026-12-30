@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from '../styles/scale';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import useConfirm from '../hooks/useConfirm';
 import Modal from './Modal';
@@ -8,14 +9,15 @@ import { dayText, hoursText, periodText, timeText } from '@shared/format.mjs';
 import { formatUsd } from '@shared/money.mjs';
 import { billingWeek, tutoringBill } from '@shared/tutoring-bill.mjs';
 import { getActiveStudents } from '../services/studentsService';
-import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV, billFileName } from '../services/customerEmailService';
-import { downloadCSV } from '../services/emailService';
+import { emailBillingReport, downloadBillingReportPdf, billingReportCsv, billFileName } from '../services/billingReport';
+import { downloadCSV } from '../services/reports';
 import { cardStyle, inputStyle, tableStyle, tableHeadCellStyle, tableCellStyle } from '../styles/common';
 import { colors } from '@shared/colors.mjs';
 import Button from './ui/Button';
 import StatTile from './ui/StatTile';
 import MoneyInput from './ui/MoneyInput';
 import Badge from './ui/Badge';
+import { errorText } from '../services/callableErrors';
 
 const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
   const confirm = useConfirm();
@@ -159,7 +161,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     }
     setLoading(true);
     try {
-      await sendCustomerBillingSummaryEmail(
+      await emailBillingReport(
         ownerEmail,
         bill,
         currentUser,
@@ -167,7 +169,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       );
       onSuccess('Customer billing email sent successfully!');
     } catch (err) {
-      onError('Failed to send email: ' + err.message);
+      onError(errorText(err, 'Failed to send email'));
     } finally {
       setLoading(false);
     }
@@ -175,7 +177,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
   const handleDownloadPDF = async () => {
     try {
-      await downloadCustomerBillingPDF(bill, { name: 'Tutoring Center' });
+      await downloadBillingReportPdf(bill, { name: 'Tutoring Center' });
       onSuccess('PDF downloaded successfully!');
     } catch {
       onError('Failed to download PDF');
@@ -184,7 +186,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
   const handleExportCSV = () => {
     try {
-      const csv = generateCustomerBillingCSV(bill);
+      const csv = billingReportCsv(bill);
       downloadCSV(csv, billFileName(bill, 'csv'));
       onSuccess('CSV exported successfully!');
     } catch {
@@ -199,10 +201,10 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         backgroundColor: colors.brand,
         color: 'white',
         padding: '20px 24px',
-        borderRadius: '12px'
+        borderRadius: radius.card
       }}>
-        <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 4px' }}>Customer Billing</h2>
-        <p style={{ fontSize: '15px', opacity: 0.85, margin: 0 }}>
+        <h2 style={{ fontSize: textSize.title, fontWeight: 700, margin: '0 0 4px' }}>Customer Billing</h2>
+        <p style={{ fontSize: textSize.roomy, opacity: 0.85, margin: 0 }}>
           Week of {periodText(week, 'MMM d', 'MMM d, yyyy')}
         </p>
         <div style={{ display: 'flex', gap: '10px', marginTop: '14px' }}>
@@ -250,7 +252,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         </div>
       ) : (
         bill.students.map(student => (
-          <div key={student.id} style={{ backgroundColor: 'white', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+          <div key={student.id} style={{ backgroundColor: 'white', borderRadius: radius.card, overflow: 'hidden', boxShadow: shadow.card }}>
             {/* Student Header */}
             <div style={{
               backgroundColor: colors.brand,
@@ -261,9 +263,9 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
               alignItems: 'center'
             }}>
               <div>
-                <div style={{ fontSize: '17px', fontWeight: 700 }}>{student.name}</div>
+                <div style={{ fontSize: textSize.heading, fontWeight: 700 }}>{student.name}</div>
                 {student.parentEmail && (
-                  <div style={{ fontSize: '13px', opacity: 0.8, marginTop: '2px' }}>{student.parentEmail}</div>
+                  <div style={{ fontSize: textSize.note, opacity: 0.8, marginTop: '2px' }}>{student.parentEmail}</div>
                 )}
                 {student.rateCents === null && (
                   <Badge tone="warning" style={{ marginTop: '4px' }}>
@@ -272,8 +274,8 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                 )}
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: '22px', fontWeight: 700 }}>{formatUsd(student.cents)}</div>
-                <div style={{ fontSize: '12px', opacity: 0.8 }}>
+                <div style={{ fontSize: textSize.pageTitle, fontWeight: 700 }}>{formatUsd(student.cents)}</div>
+                <div style={{ fontSize: textSize.small, opacity: 0.8 }}>
                   {hoursText(student.hours)} hrs × {formatUsd(student.rateCents ?? 0)}/hr
                 </div>
               </div>
@@ -350,13 +352,13 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
             <div key={student.id} style={{
               backgroundColor: colors.panel,
               padding: '14px 16px',
-              borderRadius: '10px',
+              borderRadius: radius.box,
               border: `1px solid ${colors.line}`
             }}>
-              <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '10px' }}>{student.name}</div>
+              <div style={{ fontSize: textSize.roomy, fontWeight: 600, marginBottom: '10px' }}>{student.name}</div>
               <div style={{ display: 'flex', gap: '12px' }}>
                 <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', fontSize: '12px', color: colors.textSoft, fontWeight: 500, marginBottom: '4px' }}>
+                  <label style={{ display: 'block', fontSize: textSize.small, color: colors.textSoft, fontWeight: 500, marginBottom: '4px' }}>
                     Rate ($/hour)
                   </label>
                   <MoneyInput
@@ -369,7 +371,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                         />
                 </div>
                 <div style={{ flex: 2 }}>
-                  <label style={{ display: 'block', fontSize: '12px', color: colors.textSoft, fontWeight: 500, marginBottom: '4px' }}>
+                  <label style={{ display: 'block', fontSize: textSize.small, color: colors.textSoft, fontWeight: 500, marginBottom: '4px' }}>
                     Parent Email (optional)
                   </label>
                   <input

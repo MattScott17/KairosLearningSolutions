@@ -144,8 +144,8 @@ test('an earlier week can be opened, exported and emailed, with an amount on eve
 
     await page.getByRole('button', { name: 'Email Report' }).click();
     await expect(page.getByText('Customer billing email sent successfully!')).toBeVisible();
-    for (const text of ['<td>$56.25</td>', '<td>$33.75</td>', 'Total Amount: $90.00', monday.toFormat('MM/dd/yyyy')]) {
-      expect(sent.htmlBody).toContain(text);
+    for (const text of [' $56.25 ', ' $33.75 ', 'Total Amount: $90.00', monday.toFormat('MM/dd/yyyy')]) {
+      expect(sent.htmlBody.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replaceAll(' :', ':')).toContain(text);
     }
     expect(sent.pdfFilename).toBe(`customer-billing-${monday.toISODate()}.pdf`);
 

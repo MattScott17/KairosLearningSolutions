@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from '../../styles/scale';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useConfirm from '../../hooks/useConfirm';
 import {
@@ -16,6 +17,7 @@ import { colors } from '@shared/colors.mjs';
 import ToggleButton from '../ui/ToggleButton';
 import Button from '../ui/Button';
 import { cardStyle, inputStyle, labelStyle } from '../../styles/common';
+import { errorText } from '../../services/callableErrors';
 
 const recurrenceOptions = [
   { value: 'once', label: 'Once' },
@@ -36,7 +38,7 @@ const selectStyle = {
   gap: '12px',
   fontWeight: 500,
   color: colors.text,
-  boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
+  boxShadow: shadow.card,
   cursor: 'pointer',
   textAlign: 'left'
 };
@@ -48,8 +50,8 @@ const dropdownMenuStyle = {
   right: 0,
   backgroundColor: 'white',
   border: `1px solid ${colors.border}`,
-  borderRadius: '14px',
-  boxShadow: '0 16px 38px rgba(15, 23, 42, 0.18)',
+  borderRadius: radius.card,
+  boxShadow: shadow.menu,
   padding: '8px',
   zIndex: 30,
   maxHeight: '260px',
@@ -128,11 +130,11 @@ const FormSelect = ({ value, options, onChange, style, placeholder }) => {
                 style={{
                   width: '100%',
                   padding: '10px 12px',
-                  borderRadius: '10px',
+                  borderRadius: radius.box,
                   border: 'none',
                   backgroundColor: selected ? colors.successTint : 'transparent',
                   color: selected ? colors.success : colors.text,
-                  fontSize: '14px',
+                  fontSize: textSize.body,
                   fontWeight: selected ? 700 : 500,
                   textAlign: 'left',
                   cursor: 'pointer'
@@ -199,7 +201,7 @@ const AdminRoomsTab = ({
       setRules(nextRules);
       setError('');
     } catch (err) {
-      setError(err.message || 'Failed to load room data.');
+      setError(errorText(err, 'Failed to load room data.'));
     } finally {
       setLoading(false);
     }
@@ -262,7 +264,7 @@ const AdminRoomsTab = ({
       await loadData();
       showSuccess('Room block created.');
     } catch (err) {
-      setError(err.message || 'Failed to create room block.');
+      setError(errorText(err, 'Failed to create room block.'));
     } finally {
       setSubmitting(false);
     }
@@ -285,7 +287,7 @@ const AdminRoomsTab = ({
       await loadData();
       showSuccess('Room block deleted.');
     } catch (err) {
-      setError(err.message || 'Failed to delete room block.');
+      setError(errorText(err, 'Failed to delete room block.'));
     }
   };
 
@@ -306,7 +308,7 @@ const AdminRoomsTab = ({
       await loadData();
       showSuccess('Booking canceled.');
     } catch (err) {
-      setError(err.message || 'Failed to cancel booking.');
+      setError(errorText(err, 'Failed to cancel booking.'));
     }
   };
 
@@ -325,24 +327,24 @@ const AdminRoomsTab = ({
           border: `1px solid ${error ? colors.dangerBorder : colors.successBorder}`,
           backgroundColor: error ? colors.dangerTint : colors.successTint,
           color: error ? colors.danger : colors.success,
-          boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
+          boxShadow: shadow.raised
         }}>
           {error || success}
         </div>
       )}
 
       <div style={cardStyle}>
-        <div style={{ fontSize: '18px', fontWeight: 700, color: colors.text, marginBottom: '16px' }}>
+        <div style={{ fontSize: textSize.heading, fontWeight: 700, color: colors.text, marginBottom: '16px' }}>
           Create Room Block
         </div>
         <div style={{
           marginBottom: '18px',
           padding: '12px 14px',
-          borderRadius: '14px',
+          borderRadius: radius.card,
           backgroundColor: colors.panel,
           border: `1px solid ${colors.line}`,
           color: colors.textMuted,
-          fontSize: '14px'
+          fontSize: textSize.body
         }}>
           <strong style={{ color: colors.text }}>Summary:</strong>{' '}
           {selectedRoomLabel} from {hourText(form.startHour)} to {endHourOptions.find((option) => option.value === form.endHour)?.label} · {selectedRecurrenceLabel}
@@ -376,7 +378,7 @@ const AdminRoomsTab = ({
             <label style={labelStyle}>Time Block</label>
             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr auto 1fr', gap: '12px', alignItems: 'end' }}>
               <div>
-                <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '6px' }}>Start time</div>
+                <div style={{ fontSize: textSize.small, color: colors.textSoft, marginBottom: '6px' }}>Start time</div>
                 <FormSelect
                   value={form.startHour}
                   onChange={(nextValue) => {
@@ -396,7 +398,7 @@ const AdminRoomsTab = ({
               <div style={{
                 paddingBottom: '12px',
                 color: colors.textFaint,
-                fontSize: '20px',
+                fontSize: textSize.title,
                 fontWeight: 700,
                 textAlign: 'center'
               }}>
@@ -404,7 +406,7 @@ const AdminRoomsTab = ({
               </div>
 
               <div>
-                <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '6px' }}>End time</div>
+                <div style={{ fontSize: textSize.small, color: colors.textSoft, marginBottom: '6px' }}>End time</div>
                 <FormSelect
                   value={form.endHour}
                   onChange={(nextValue) => setForm((current) => ({ ...current, endHour: Number(nextValue) }))}
@@ -414,7 +416,7 @@ const AdminRoomsTab = ({
                 />
               </div>
             </div>
-            <div style={{ marginTop: '8px', color: colors.textSoft, fontSize: '12px' }}>
+            <div style={{ marginTop: '8px', color: colors.textSoft, fontSize: textSize.small }}>
               Choose when the room should start being blocked and when it should open back up.
             </div>
           </div>
@@ -468,7 +470,7 @@ const AdminRoomsTab = ({
             <label style={labelStyle}>Date Range</label>
             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '14px' }}>
               <div>
-                <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '6px' }}>Start date</div>
+                <div style={{ fontSize: textSize.small, color: colors.textSoft, marginBottom: '6px' }}>Start date</div>
                 <input
                   type="date"
                   value={form.startDate}
@@ -477,7 +479,7 @@ const AdminRoomsTab = ({
                 />
               </div>
               <div>
-                <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '6px' }}>End date (optional)</div>
+                <div style={{ fontSize: textSize.small, color: colors.textSoft, marginBottom: '6px' }}>End date (optional)</div>
                 <input
                   type="date"
                   value={form.endDate}
@@ -497,7 +499,7 @@ const AdminRoomsTab = ({
       </div>
 
       <div style={cardStyle}>
-        <div style={{ fontSize: '18px', fontWeight: 700, color: colors.text, marginBottom: '16px' }}>
+        <div style={{ fontSize: textSize.heading, fontWeight: 700, color: colors.text, marginBottom: '16px' }}>
           Upcoming Bookings
         </div>
 
@@ -512,7 +514,7 @@ const AdminRoomsTab = ({
               return (
                 <div key={booking.id} style={{
                   border: `1px solid ${colors.line}`,
-                  borderRadius: '12px',
+                  borderRadius: radius.card,
                   padding: '14px',
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -524,10 +526,10 @@ const AdminRoomsTab = ({
                     <div style={{ fontWeight: 700, color: colors.text }}>
                       {room?.label || booking.roomId}
                     </div>
-                    <div style={{ marginTop: '4px', color: colors.textSoft, fontSize: '14px' }}>
+                    <div style={{ marginTop: '4px', color: colors.textSoft, fontSize: textSize.body }}>
                       {booking.date} · {hourRangeText(booking.startHour)}
                     </div>
-                    <div style={{ marginTop: '4px', color: colors.textBody, fontSize: '14px' }}>
+                    <div style={{ marginTop: '4px', color: colors.textBody, fontSize: textSize.body }}>
                       Booked by {booking.employeeName}
                     </div>
                   </div>
@@ -543,7 +545,7 @@ const AdminRoomsTab = ({
       </div>
 
       <div style={cardStyle}>
-        <div style={{ fontSize: '18px', fontWeight: 700, color: colors.text, marginBottom: '16px' }}>
+        <div style={{ fontSize: textSize.heading, fontWeight: 700, color: colors.text, marginBottom: '16px' }}>
           Admin Blocks
         </div>
 
@@ -559,7 +561,7 @@ const AdminRoomsTab = ({
               return (
                 <div key={rule.id} style={{
                   border: `1px solid ${colors.line}`,
-                  borderRadius: '12px',
+                  borderRadius: radius.card,
                   padding: '14px',
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -574,22 +576,22 @@ const AdminRoomsTab = ({
                       {isExpired && (
                         <span style={{
                           marginLeft: '8px',
-                          fontSize: '11px',
+                          fontSize: textSize.tiny,
                           fontWeight: 700,
                           color: colors.danger,
                           backgroundColor: colors.dangerTint,
                           border: `1px solid ${colors.dangerBorder}`,
-                          borderRadius: '6px',
+                          borderRadius: radius.box,
                           padding: '2px 6px'
                         }}>
                           EXPIRED {rule.endDate}
                         </span>
                       )}
                     </div>
-                    <div style={{ marginTop: '4px', color: colors.textSoft, fontSize: '14px' }}>
+                    <div style={{ marginTop: '4px', color: colors.textSoft, fontSize: textSize.body }}>
                       {hourText(rule.startHour)} - {hourText(rule.endHour)}
                     </div>
-                    <div style={{ marginTop: '4px', color: colors.textBody, fontSize: '14px' }}>
+                    <div style={{ marginTop: '4px', color: colors.textBody, fontSize: textSize.body }}>
                       {describeRecurrence(rule)}
                     </div>
                   </div>

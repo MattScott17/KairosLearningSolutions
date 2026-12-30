@@ -1,3 +1,4 @@
+import { radius } from '../../styles/scale';
 import { PIN_LENGTH } from '@shared/lists.mjs';
 import { colors } from '@shared/colors.mjs';
 import VisuallyHidden from './VisuallyHidden';
@@ -13,7 +14,7 @@ export const PinDots = ({ count, size = 16, gap = 16 }) => (
             width: `${size}px`,
             height: `${size}px`,
             boxSizing: 'border-box',
-            borderRadius: '50%',
+            borderRadius: radius.round,
             border: `2px solid ${i < count ? colors.brand : colors.border}`,
             backgroundColor: i < count ? colors.brand : 'transparent',
             transition: 'all 0.15s'

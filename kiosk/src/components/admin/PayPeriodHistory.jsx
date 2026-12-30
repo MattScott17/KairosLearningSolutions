@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
@@ -6,7 +7,8 @@ import { getAllEntries } from '../../services/timeEntriesService';
 import { isFinished } from '@shared/hours.mjs';
 import { payPeriodsUntil } from '@shared/pay-period.mjs';
 import { periodText } from '@shared/format.mjs';
-import { generateCSV, downloadCSV } from '../../services/emailService';
+import { downloadCSV } from '../../services/reports';
+import { payReportCsv } from '../../services/payReport';
 import { cardStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
 import { colors } from '@shared/colors.mjs';
@@ -28,7 +30,7 @@ const PayPeriodHistory = ({ settings, onError, onSuccess }) => {
         return;
       }
 
-      const csv = generateCSV(completedEntries);
+      const csv = payReportCsv(completedEntries);
       const filename = `timesheet_${period.id}_to_${period.lastDay}.csv`;
       downloadCSV(csv, filename);
       onSuccess('CSV exported successfully!');
@@ -50,7 +52,7 @@ const PayPeriodHistory = ({ settings, onError, onSuccess }) => {
         style={{
           width: '100%', minHeight: '56px', padding: '16px 24px', backgroundColor: 'white', border: 'none',
           cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          fontSize: '16px', fontWeight: 600, color: colors.text, fontFamily: 'inherit'
+          fontSize: textSize.input, fontWeight: 600, color: colors.text, fontFamily: 'inherit'
         }}
       >
         <span>Pay Period History</span>
@@ -64,7 +66,7 @@ const PayPeriodHistory = ({ settings, onError, onSuccess }) => {
 
       {open && (
         <div style={{ borderTop: `1px solid ${colors.line}`, padding: '16px 24px' }}>
-          <p style={{ fontSize: '13px', color: colors.textSoft, marginBottom: '16px' }}>
+          <p style={{ fontSize: textSize.note, color: colors.textSoft, marginBottom: '16px' }}>
             Download the CSV summary report for any pay period.
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '400px', overflowY: 'auto' }}>
@@ -79,11 +81,11 @@ const PayPeriodHistory = ({ settings, onError, onSuccess }) => {
                   key={period.id}
                   style={{
                     display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap',
-                    padding: '12px 16px', backgroundColor: isCurrent ? colors.successTint : colors.panel, borderRadius: '8px',
+                    padding: '12px 16px', backgroundColor: isCurrent ? colors.successTint : colors.panel, borderRadius: radius.box,
                     border: `1px solid ${isCurrent ? colors.successBorder : colors.line}`
                   }}
                 >
-                  <div style={{ fontSize: '14px', fontWeight: 600, color: colors.text, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ fontSize: textSize.body, fontWeight: 600, color: colors.text, display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {periodText(period, 'MMM d', 'MMM d, yyyy')}
                     {isCurrent && <Badge tone="brand">Current</Badge>}
                   </div>

@@ -1,3 +1,4 @@
+import { textSize, radius } from '../styles/scale';
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import useBreakpoint from '../hooks/useBreakpoint';
 import Modal from '../components/Modal';
@@ -35,6 +36,8 @@ import LogoutWarning from '../components/dashboard/LogoutWarning';
 import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../services/callableErrors';
+import RotateScreen from '../components/RotateScreen';
 
 // Only shown after their tab/button is opened, so they stay out of the main
 // bundle that has to download before the PIN screen is usable.
@@ -123,7 +126,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setError(getAutoClockOutMessage(entry, timezone));
   }, [timezone]);
 
-  const { isMobile, isWide, isUprightTablet } = useBreakpoint();
+  const { isMobile, isUprightTablet } = useBreakpoint();
 
 
   // One unbounded history fetch feeds both the calendar and the "recent
@@ -500,7 +503,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             setClockInType(null);
           }
         } catch (err) {
-          setError(err.message);
+          setError(errorText(err));
         } finally {
           setLoading(false);
           clockInInFlightRef.current = false;
@@ -530,7 +533,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       await loadMyEntries();
       setClockActionCompleted(true);
     } catch (err) {
-      setError(err.message);
+      setError(errorText(err));
     } finally {
       setLoading(false);
       clockInInFlightRef.current = false;
@@ -560,7 +563,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setClockActionCompleted(true);
       return true;
     } catch (err) {
-      setError(err.message);
+      setError(errorText(err));
       return false;
     } finally {
       setLoading(false);
@@ -602,7 +605,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       await loadMyEntries();
       setClockActionCompleted(true);
     } catch (err) {
-      setError(err.message);
+      setError(errorText(err));
     } finally {
       setLoading(false);
       clockInInFlightRef.current = false;
@@ -625,7 +628,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setNewStudentLastName('');
       setShowAddStudentModal(false);
     } catch (err) {
-      setAddStudentError(err.message);
+      setAddStudentError(errorText(err));
     } finally {
       setAddingStudent(false);
     }
@@ -644,7 +647,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         setAdminPinError('Invalid admin PIN');
       }
     } catch (err) {
-      setAdminPinError(err.message || 'Invalid admin PIN');
+      setAdminPinError(errorText(err, 'Invalid admin PIN'));
     } finally {
       setAdminPinChecking(false);
     }
@@ -697,7 +700,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       displayedAutoClockOutEntryIdRef.current = activeEntry.id;
       setActiveEntry(null);
     } catch (err) {
-      setVerifyError(err.message);
+      setVerifyError(errorText(err));
     } finally {
       setEditSubmitting(false);
     }
@@ -734,7 +737,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             setClockInType(null);
           }
         } catch (err) {
-          setError(err.message);
+          setError(errorText(err));
         } finally {
           setLoading(false);
           clockInInFlightRef.current = false;
@@ -762,45 +765,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
 
 
   // Show rotation prompt on tablet in portrait mode
-  if (isUprightTablet) {
-    return (
-      <div style={{
-        height: '100vh',
-        backgroundColor: colors.brand,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        color: 'white',
-        padding: '40px',
-        textAlign: 'center'
-      }}>
-        <div style={{
-          width: '80px',
-          height: '80px',
-          marginBottom: '24px',
-          animation: 'rotate-phone 2s ease-in-out infinite'
-        }}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ width: '100%', height: '100%' }}>
-            <rect x="5" y="2" width="14" height="20" rx="2" />
-            <line x1="12" y1="18" x2="12" y2="18" strokeWidth="2" strokeLinecap="round" />
-          </svg>
-        </div>
-        <h2 style={{ fontSize: '24px', fontWeight: 600, marginBottom: '12px' }}>
-          Please Rotate Your Device
-        </h2>
-        <p style={{ fontSize: '16px', opacity: 0.8 }}>
-          This app works best in landscape mode
-        </p>
-        <style>{`
-          @keyframes rotate-phone {
-            0%, 100% { transform: rotate(0deg); }
-            50% { transform: rotate(90deg); }
-          }
-        `}</style>
-      </div>
-    );
-  }
+  if (isUprightTablet) return <RotateScreen />;
 
   return (
     <div style={{
@@ -816,8 +781,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         timezone={timezone}
         activeEntry={activeEntry}
         elapsed={getElapsedTime()}
-        isMobile={isMobile}
-        isDesktop={isWide}
         currentView={currentView}
         setCurrentView={setCurrentView}
         onViewSchedule={onViewSchedule}
@@ -842,10 +805,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           zIndex: 10
         }}>
           <div style={{ minWidth: 0 }}>
-            <h1 style={{ fontSize: '20px', fontWeight: 600, color: colors.text, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <h1 style={{ fontSize: textSize.title, fontWeight: 600, color: colors.text, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               Hi, {user.name.split(' ')[0]}
             </h1>
-            <p style={{ fontSize: '14px', color: colors.textSoft, margin: '4px 0 0 0' }}>
+            <p style={{ fontSize: textSize.body, color: colors.textSoft, margin: '4px 0 0 0' }}>
               {activeEntry ? 'You are currently clocked in' : 'Ready to clock in?'}
             </p>
           </div>
@@ -935,7 +898,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '20px' }}>
                 ← Back to Clock In
               </Button>
-              <h2 style={{ fontSize: '24px', fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
+              <h2 style={{ fontSize: textSize.number, fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 Pay Period Overview
               </h2>
               <PayPeriodOverview employeeId={user.id} settings={settings} />
@@ -962,7 +925,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '20px' }}>
                 ← Back to Clock In
               </Button>
-              <h2 style={{ fontSize: '24px', fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
+              <h2 style={{ fontSize: textSize.number, fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 My Availability
               </h2>
               <Suspense fallback={null}>
@@ -980,9 +943,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                   backgroundColor: colors.warningTint,
                   color: colors.warning,
                   padding: '10px 16px',
-                  borderRadius: '10px',
+                  borderRadius: radius.box,
                   marginBottom: '12px',
-                  fontSize: '14px',
+                  fontSize: textSize.body,
                   fontWeight: 600,
                   textAlign: 'center'
                 }}>

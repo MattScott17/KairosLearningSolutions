@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import useBreakpoint from '../../hooks/useBreakpoint';
 import useConfirm from '../../hooks/useConfirm';
@@ -10,6 +11,7 @@ import { GRADE_LEVELS, TUTOR_HOURS as HOURS } from '@shared/lists.mjs';
 import { WEEKDAYS as DAYS } from '@shared/weekdays.mjs';
 import { colors } from '@shared/colors.mjs';
 import { smallInputStyle } from '../../styles/common';
+import { errorText } from '../../services/callableErrors';
 
 const selectStyle = { ...smallInputStyle, width: 'auto' };
 
@@ -239,7 +241,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
       setSaved(true);
     } catch (err) {
       console.error('Error saving tutor availability:', err);
-      setError(err.message || 'Failed to save availability. Please try again.');
+      setError(errorText(err, 'Failed to save availability. Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -260,7 +262,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <div>
-        <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '12px' }}>Weekly Availability</h3>
+        <h3 style={{ fontSize: textSize.roomy, fontWeight: 600, marginBottom: '12px' }}>Weekly Availability</h3>
         <div style={{ overflowX: 'auto', paddingBottom: isMobile ? '8px' : 0 }}>
           <div
             onPointerMove={handleGridPointerMove}
@@ -274,13 +276,13 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
           }}>
             <div />
             {DAYS.map((day) => (
-              <div key={day.key} style={{ textAlign: 'center', fontSize: '12px', fontWeight: 600, color: colors.textBody, padding: '4px 0' }}>
+              <div key={day.key} style={{ textAlign: 'center', fontSize: textSize.small, fontWeight: 600, color: colors.textBody, padding: '4px 0' }}>
                 {day.short}
               </div>
             ))}
             {HOURS.map((hour) => (
               <Fragment key={hour}>
-                <div style={{ fontSize: '12px', color: colors.textSoft, display: 'flex', alignItems: 'center' }} title={hourRangeText(hour)}>
+                <div style={{ fontSize: textSize.small, color: colors.textSoft, display: 'flex', alignItems: 'center' }} title={hourRangeText(hour)}>
                   {hourText(hour)}
                 </div>
                 {DAYS.map((day) => {
@@ -310,7 +312,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
                         height: '44px',
                         minWidth: '44px',
                         border: `1px solid ${colors.border}`,
-                        borderRadius: '4px',
+                        borderRadius: radius.small,
                         backgroundColor: isSelected ? colors.brand : colors.panel,
                         cursor: readOnly ? 'default' : 'pointer',
                         touchAction: 'manipulation'
@@ -325,7 +327,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
       </div>
 
       <div>
-        <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '12px' }}>Subjects & Grade Levels</h3>
+        <h3 style={{ fontSize: textSize.roomy, fontWeight: 600, marginBottom: '12px' }}>Subjects & Grade Levels</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {subjects.map((row, index) => (
             <div key={index} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -357,7 +359,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
                   <option key={grade} value={grade}>{grade}</option>
                 ))}
               </select>
-              <span style={{ color: colors.textSoft, fontSize: '13px' }}>to</span>
+              <span style={{ color: colors.textSoft, fontSize: textSize.note }}>to</span>
               <select
                 value={row.gradeMax}
                 disabled={readOnly}
@@ -386,7 +388,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
             </Button>
           )}
           {subjects.length === 0 && readOnly && (
-            <div style={{ color: colors.textSoft, fontSize: '13px' }}>No subjects set.</div>
+            <div style={{ color: colors.textSoft, fontSize: textSize.note }}>No subjects set.</div>
           )}
         </div>
       </div>

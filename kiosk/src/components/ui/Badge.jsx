@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { colors } from '@shared/colors.mjs';
 
 const TONES = {
@@ -16,8 +17,8 @@ const Badge = ({ tone = 'neutral', style, children, ...rest }) => (
     style={{
       display: 'inline-block',
       padding: '2px 10px',
-      borderRadius: '999px',
-      fontSize: '12px',
+      borderRadius: radius.pill,
+      fontSize: textSize.small,
       fontWeight: 600,
       ...TONES[tone],
       ...style

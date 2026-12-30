@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from '../styles/scale';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import useConfirm from '../hooks/useConfirm';
 import { Calendar, luxonLocalizer, Views } from 'react-big-calendar';
@@ -29,6 +30,7 @@ import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 import { EVENT_COLORS, EVENT_TYPE_COLORS, colors } from '@shared/colors.mjs';
 import Button from '../components/ui/Button';
 import ToggleButton from '../components/ui/ToggleButton';
+import { errorText } from '../services/callableErrors';
 
 // Week/day views default to operating hours instead of the full 24h, which
 // otherwise wastes ~40% of the grid on empty overnight rows. The window is
@@ -90,11 +92,11 @@ const EMPTY_FORM = {
 // Ticked events show on the parent portal's calendar. Everything else on
 // this calendar stays staff-only.
 const ShowToParentsField = ({ id, checked, onChange }) => (
-  <label htmlFor={id} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', fontSize: '14px', color: colors.textBody, cursor: 'pointer' }}>
+  <label htmlFor={id} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', fontSize: textSize.body, color: colors.textBody, cursor: 'pointer' }}>
     <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ marginTop: '3px', width: '18px', height: '18px' }} />
     <span>
       <strong>Show to parents</strong>
-      <span style={{ display: 'block', color: colors.textMuted, fontSize: '13px' }}>Families see this on their portal calendar. Leave it off for staff-only events.</span>
+      <span style={{ display: 'block', color: colors.textMuted, fontSize: textSize.note }}>Families see this on their portal calendar. Leave it off for staff-only events.</span>
     </span>
   </label>
 );
@@ -221,7 +223,7 @@ const Schedule = ({ user, onBack }) => {
   const eventPropGetter = useCallback((event) => ({
     style: {
       backgroundColor: event.color || EVENT_TYPE_COLORS[event.type],
-      borderRadius: '6px',
+      borderRadius: radius.box,
       border: 'none',
       color: 'white'
     }
@@ -328,7 +330,7 @@ const Schedule = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to reserve room:', err);
-      setError(err.message || 'Failed to reserve room.');
+      setError(errorText(err, 'Failed to reserve room.'));
     } finally {
       setSavingRoom(false);
     }
@@ -349,7 +351,7 @@ const Schedule = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to remove room reservation:', err);
-      setError(err.message || 'Failed to remove room reservation.');
+      setError(errorText(err, 'Failed to remove room reservation.'));
     } finally {
       setSavingRoom(false);
     }
@@ -416,7 +418,7 @@ const Schedule = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to create event:', err);
-      setError(err.message || 'Failed to create event.');
+      setError(errorText(err, 'Failed to create event.'));
     } finally {
       setSaving(false);
     }
@@ -505,7 +507,7 @@ const Schedule = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to update event:', err);
-      setError(err.message || 'Failed to update event.');
+      setError(errorText(err, 'Failed to update event.'));
     } finally {
       setSaving(false);
     }
@@ -557,7 +559,7 @@ const Schedule = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to delete event:', err);
-      setError(err.message || 'Failed to delete event.');
+      setError(errorText(err, 'Failed to delete event.'));
     } finally {
       setSaving(false);
     }
@@ -571,7 +573,7 @@ const Schedule = ({ user, onBack }) => {
           backgroundColor: colors.brand,
           color: 'white',
           padding: '20px 24px',
-          borderRadius: '12px',
+          borderRadius: radius.card,
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -579,8 +581,8 @@ const Schedule = ({ user, onBack }) => {
           gap: '12px'
         }}>
           <div>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 4px' }}>Company Schedule</h2>
-            <p style={{ fontSize: '14px', opacity: 0.85, margin: 0 }}>
+            <h2 style={{ fontSize: textSize.title, fontWeight: 700, margin: '0 0 4px' }}>Company Schedule</h2>
+            <p style={{ fontSize: textSize.body, opacity: 0.85, margin: 0 }}>
               {owner ? 'Every tutoring session, tour, and company event.' : 'Your sessions and every company-wide event.'}
             </p>
           </div>
@@ -614,15 +616,15 @@ const Schedule = ({ user, onBack }) => {
           <Notice
             tone={error ? 'error' : 'success'}
             onDismiss={() => { setError(''); setSuccess(''); }}
-            style={{ position: 'sticky', top: '12px', zIndex: 20, fontWeight: 600, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}
+            style={{ position: 'sticky', top: '12px', zIndex: 20, fontWeight: 600, boxShadow: shadow.raised }}
           >
             {error || success}
           </Notice>
         )}
 
-        <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', fontSize: '14px', color: colors.textMuted, margin: '4px 0 8px' }}>
+        <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', fontSize: textSize.body, color: colors.textMuted, margin: '4px 0 8px' }}>
           {[['session', 'Tutoring Sessions'], ['tour', 'Tours'], ['freeform', 'Company Events']].map(([type, label]) => (
-            <span key={type}><span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '3px', backgroundColor: EVENT_TYPE_COLORS[type], marginRight: '6px' }} />{label}</span>
+            <span key={type}><span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: radius.small, backgroundColor: EVENT_TYPE_COLORS[type], marginRight: '6px' }} />{label}</span>
           ))}
         </div>
 
@@ -660,8 +662,8 @@ const Schedule = ({ user, onBack }) => {
       <Modal isOpen={!!selectedEvent} onClose={closeDetailModal} title={selectedEvent ? EVENT_TYPE_LABELS[selectedEvent.type] : ''} size="sm">
         {selectedEvent && !editingOccurrence && (
           <div>
-            <h4 style={{ fontSize: '17px', fontWeight: 700, margin: '0 0 6px' }}>{selectedEvent.title}</h4>
-            <p style={{ fontSize: '14px', color: colors.textSoft, margin: '0 0 16px' }}>
+            <h4 style={{ fontSize: textSize.heading, fontWeight: 700, margin: '0 0 6px' }}>{selectedEvent.title}</h4>
+            <p style={{ fontSize: textSize.body, color: colors.textSoft, margin: '0 0 16px' }}>
               {dateTimeText(selectedEvent.start, timezone)} – {timeText(selectedEvent.end, timezone)}
             </p>
 
@@ -669,7 +671,7 @@ const Schedule = ({ user, onBack }) => {
               <label style={labelStyle}>Room</label>
               {selectedEvent.roomId ? (
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '14px', fontWeight: 600 }}>
+                  <span style={{ fontSize: textSize.body, fontWeight: 600 }}>
                     {ROOMS.find((r) => r.id === selectedEvent.roomId)?.label || selectedEvent.roomId}
                   </span>
                   <Button variant="danger" onClick={handleRemoveRoom} disabled={savingRoom}>
@@ -677,7 +679,7 @@ const Schedule = ({ user, onBack }) => {
                   </Button>
                 </div>
               ) : !eventHourRange(selectedEvent) ? (
-                <p style={{ fontSize: '13px', color: colors.textSoft, margin: 0 }}>
+                <p style={{ fontSize: textSize.note, color: colors.textSoft, margin: 0 }}>
                   This event spans midnight and can't be room-reserved.
                 </p>
               ) : (
@@ -710,8 +712,8 @@ const Schedule = ({ user, onBack }) => {
             )}
 
             {pendingSeriesAction?.action === 'delete' && (
-              <div style={{ marginTop: '16px', padding: '14px', borderRadius: '8px', backgroundColor: colors.dangerTint }}>
-                <p style={{ fontSize: '13px', color: colors.textBody, margin: '0 0 10px', fontWeight: 600 }}>
+              <div style={{ marginTop: '16px', padding: '14px', borderRadius: radius.box, backgroundColor: colors.dangerTint }}>
+                <p style={{ fontSize: textSize.note, color: colors.textBody, margin: '0 0 10px', fontWeight: 600 }}>
                   This is part of a recurring series. Delete just this occurrence, or the whole series?
                 </p>
                 <div style={{ display: 'flex', gap: '10px' }}>
@@ -752,8 +754,8 @@ const Schedule = ({ user, onBack }) => {
             </div>
 
             {pendingSeriesAction?.action === 'edit' && (
-              <div style={{ marginTop: '16px', padding: '14px', borderRadius: '8px', backgroundColor: colors.warningTint }}>
-                <p style={{ fontSize: '13px', color: colors.textBody, margin: '0 0 10px', fontWeight: 600 }}>
+              <div style={{ marginTop: '16px', padding: '14px', borderRadius: radius.box, backgroundColor: colors.warningTint }}>
+                <p style={{ fontSize: textSize.note, color: colors.textBody, margin: '0 0 10px', fontWeight: 600 }}>
                   This is part of a recurring series. Save just this occurrence, or the whole series?
                 </p>
                 <div style={{ display: 'flex', gap: '10px' }}>

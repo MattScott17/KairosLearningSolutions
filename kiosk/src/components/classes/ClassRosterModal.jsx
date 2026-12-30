@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Modal from '../Modal';
 import Badge from '../ui/Badge';
@@ -11,7 +12,7 @@ import EnrollmentRow from './EnrollmentRow';
 import EnrollStudentModal from './EnrollStudentModal';
 import AuditHistoryDrawer from './AuditHistoryDrawer';
 import { CLASS_STATUS } from './statusLabels';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { resendClassInvoice } from '../../services/classInvoicingService';
 import {
   listEnrollments,
@@ -64,7 +65,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
       setLoadError('');
     } catch (err) {
       if (requestRef.current !== ticket) return;
-      setLoadError(getCallableErrorInfo(err).message);
+      setLoadError(errorText(err));
     }
   }, [classId, user]);
 
@@ -102,7 +103,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         if (onSuccess) onSuccess(message);
       }
     } catch (err) {
-      const message = getCallableErrorInfo(err).message;
+      const message = errorText(err);
       setFeedback({ tone: 'error', message });
       if (onError) onError(message);
       await refresh();
@@ -123,7 +124,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     try {
       return await work();
     } catch (err) {
-      const message = getCallableErrorInfo(err).message;
+      const message = errorText(err);
       setFeedback({ tone: 'error', message });
       if (onError) onError(message);
       return null;
@@ -339,18 +340,18 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
               <Badge tone={status.tone}>{status.label}</Badge>
               {view.isFull && <Badge tone="warning">Full</Badge>}
-              <span style={{ fontSize: '14px', color: colors.textSoft }}>
+              <span style={{ fontSize: textSize.body, color: colors.textSoft }}>
                 {[summary.schedule, summary.dates].filter(Boolean).join(' · ')}
               </span>
             </div>
-            <div style={{ marginTop: '10px', fontSize: '14px', color: colors.textBody }}>
+            <div style={{ marginTop: '10px', fontSize: textSize.body, color: colors.textBody }}>
               <span style={{ fontWeight: 600 }}>{summary.seats}</span>
               {waitlistCount > 0 && <span style={{ color: colors.textSoft }}> · {waitlistCount} on waitlist</span>}
             </div>
             {hasCapacity && (
               <div
                 aria-hidden="true"
-                style={{ marginTop: '6px', height: '6px', maxWidth: '320px', borderRadius: '999px', backgroundColor: colors.line, overflow: 'hidden' }}
+                style={{ marginTop: '6px', height: '6px', maxWidth: '320px', borderRadius: radius.pill, backgroundColor: colors.line, overflow: 'hidden' }}
               >
                 <div style={{ width: `${fillPercent}%`, height: '100%', backgroundColor: colors.brand }} />
               </div>
@@ -362,7 +363,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         {loading && (
           <div role="status" aria-busy="true" aria-label="Loading roster" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {[0, 1, 2].map((row) => (
-              <div key={row} style={{ height: '64px', borderRadius: '8px', backgroundColor: colors.page }} />
+              <div key={row} style={{ height: '64px', borderRadius: radius.box, backgroundColor: colors.page }} />
             ))}
           </div>
         )}
@@ -384,7 +385,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
           return (
             <section key={section.status} aria-labelledby={headingId} style={{ marginBottom: '20px' }}>
               {isDropped ? (
-                <h4 id={headingId} style={{ margin: '0 0 8px', fontSize: '15px' }}>
+                <h4 id={headingId} style={{ margin: '0 0 8px', fontSize: textSize.roomy }}>
                   <button
                     type="button"
                     aria-expanded={showDropped}
@@ -395,7 +396,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
                       border: 'none',
                       padding: 0,
                       minHeight: '44px',
-                      fontSize: '15px',
+                      fontSize: textSize.roomy,
                       fontWeight: 600,
                       fontFamily: 'inherit',
                       color: colors.textBody,
@@ -406,7 +407,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
                   </button>
                 </h4>
               ) : (
-                <h4 id={headingId} style={{ margin: '0 0 8px', fontSize: '15px', fontWeight: 600, color: colors.textBody }}>
+                <h4 id={headingId} style={{ margin: '0 0 8px', fontSize: textSize.roomy, fontWeight: 600, color: colors.textBody }}>
                   {section.title} ({list.length})
                 </h4>
               )}

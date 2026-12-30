@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useEffect, useRef } from 'react';
 import Button from './Button';
 import { colors } from '@shared/colors.mjs';
@@ -34,11 +35,11 @@ const Notice = ({ tone = 'error', onRetry, onDismiss, style, scrollIntoView = tr
         alignItems: 'center',
         gap: '10px',
         padding: '12px 14px',
-        borderRadius: '10px',
+        borderRadius: radius.box,
         border: `1px solid ${t.border}`,
         backgroundColor: t.bg,
         color: t.color,
-        fontSize: '14px',
+        fontSize: textSize.body,
         lineHeight: 1.4,
         ...style
       }}

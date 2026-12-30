@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { colors } from '@shared/colors.mjs';
 
 // Shared inline style helpers for the tutor/kiosk dashboard.
@@ -10,10 +11,10 @@ export const navItemStyle = (active) => ({
   color: active ? colors.brand : 'white',
   border: 'none',
   borderLeft: `4px solid ${active ? colors.brandLight : 'transparent'}`,
-  borderRadius: '10px',
+  borderRadius: radius.box,
   textAlign: 'left',
   cursor: 'pointer',
-  fontSize: '15px',
+  fontSize: textSize.roomy,
   fontWeight: active ? 700 : 500,
   transition: 'background-color 0.15s'
 });

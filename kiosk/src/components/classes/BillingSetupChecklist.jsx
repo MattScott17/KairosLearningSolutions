@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import Button from '../ui/Button';
 import useAdminLayout from '../admin/useAdminLayout';
 import { cardStyle, cardHeaderTitleStyle } from '../../styles/common';
@@ -13,7 +14,7 @@ const Step = ({ number, done, title, detail, action }) => (
       padding: '10px 12px',
       backgroundColor: colors.panel,
       border: `1px solid ${colors.line}`,
-      borderRadius: '8px'
+      borderRadius: radius.box
     }}
   >
     <span
@@ -21,11 +22,11 @@ const Step = ({ number, done, title, detail, action }) => (
       style={{
         width: '28px',
         height: '28px',
-        borderRadius: '50%',
+        borderRadius: radius.round,
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        fontSize: '14px',
+        fontSize: textSize.body,
         fontWeight: 700,
         flexShrink: 0,
         backgroundColor: done ? colors.successTint : colors.page,
@@ -35,13 +36,13 @@ const Step = ({ number, done, title, detail, action }) => (
       {done ? '✓' : number}
     </span>
     <div style={{ flex: 1, minWidth: '160px' }}>
-      <div style={{ fontSize: '14px', fontWeight: 600, color: colors.text }}>
+      <div style={{ fontSize: textSize.body, fontWeight: 600, color: colors.text }}>
         {title}
         <span style={{ fontWeight: 500, color: done ? colors.success : colors.textMuted }}>
           {' '}— {done ? 'done' : 'not done yet'}
         </span>
       </div>
-      {detail && <div style={{ fontSize: '13px', color: colors.textMuted, overflowWrap: 'anywhere' }}>{detail}</div>}
+      {detail && <div style={{ fontSize: textSize.note, color: colors.textMuted, overflowWrap: 'anywhere' }}>{detail}</div>}
     </div>
     {action}
   </li>

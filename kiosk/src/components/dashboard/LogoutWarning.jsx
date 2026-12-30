@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from '../../styles/scale';
 import { colors } from '@shared/colors.mjs';
 import Button from '../ui/Button';
 import VisuallyHidden from '../ui/VisuallyHidden';
@@ -19,29 +20,29 @@ const LogoutWarning = ({ secondsLeft, onStay }) => (
   }}>
     <div style={{
       backgroundColor: 'white',
-      borderRadius: '20px',
+      borderRadius: radius.dialog,
       padding: '32px',
       textAlign: 'center',
       maxWidth: '320px',
       width: '90%',
-      boxShadow: '0 20px 40px rgba(0,0,0,0.2)'
+      boxShadow: shadow.dialog
     }}>
       <div style={{
         width: '80px',
         height: '80px',
         margin: '0 auto 20px',
-        borderRadius: '50%',
+        borderRadius: radius.round,
         backgroundColor: colors.warningTint,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center'
       }}>
-        <span aria-hidden="true" style={{ fontSize: '36px', fontWeight: 700, color: colors.warning }}>
+        <span aria-hidden="true" style={{ fontSize: textSize.bigger, fontWeight: 700, color: colors.warning }}>
           {secondsLeft}
         </span>
       </div>
       <h3 id="logout-warning-title" style={{
-        fontSize: '20px',
+        fontSize: textSize.title,
         fontWeight: 600,
         color: colors.text,
         marginBottom: '8px'
@@ -49,7 +50,7 @@ const LogoutWarning = ({ secondsLeft, onStay }) => (
         Returning To Login Soon
       </h3>
       <p id="logout-warning-desc" style={{
-        fontSize: '14px',
+        fontSize: textSize.body,
         color: colors.textMuted,
         marginBottom: '24px'
       }}>

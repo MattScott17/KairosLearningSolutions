@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
@@ -21,13 +22,13 @@ const withKeys = (programs) =>
     prices: (p.prices || []).map((r) => ({ ...r, key: key() }))
   }));
 
-const fieldLabel = { display: 'flex', flexDirection: 'column', gap: '4px', fontWeight: 600, fontSize: '14px' };
+const fieldLabel = { display: 'flex', flexDirection: 'column', gap: '4px', fontWeight: 600, fontSize: textSize.body };
 const pairGrid = { display: 'grid', gridTemplateColumns: 'minmax(140px, 1fr) minmax(120px, 1fr) 72px', gap: '8px', alignItems: 'center' };
 
 /** Label/value rows (times or prices) inside one program. */
 const Rows = ({ title, programName, rows, labelHint, valueHint, addLabel, onChange }) => (
   <fieldset style={{ border: 'none', padding: 0, margin: '12px 0 0', minWidth: 0 }}>
-    <legend style={{ fontWeight: 600, fontSize: '14px', padding: 0 }}>{title}</legend>
+    <legend style={{ fontWeight: 600, fontSize: textSize.body, padding: 0 }}>{title}</legend>
     <ul style={{ listStyle: 'none', padding: 0, margin: '6px 0 0', display: 'grid', gap: '6px' }}>
       {rows.map((row, index) => (
         <li key={row.key} style={pairGrid}>
@@ -114,7 +115,7 @@ const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
   return (
     <section style={cardStyle} aria-labelledby="website-summer-title">
       <h2 id="website-summer-title" style={{ ...cardHeaderTitleStyle, margin: 0 }}>Summer programs</h2>
-      <p style={{ ...helpTextStyle, fontSize: '14px', marginTop: '6px' }}>
+      <p style={{ ...helpTextStyle, fontSize: textSize.body, marginTop: '6px' }}>
         The camps on the website&apos;s Summer page. With no programs here, the page says details are coming soon.
       </p>
 
@@ -138,7 +139,7 @@ const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
           const name = program.title.trim() || `Program ${index + 1}`;
           const error = fieldErrors[`programs.${index}`];
           return (
-            <li key={program.key} aria-label={name} style={{ border: `1px solid ${colors.line}`, borderRadius: '8px', padding: '14px' }}>
+            <li key={program.key} aria-label={name} style={{ border: `1px solid ${colors.line}`, borderRadius: radius.box, padding: '14px' }}>
               {error && <p role="alert" style={errorTextStyle}>{error}</p>}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
                 <label style={{ ...fieldLabel, flex: '1 1 240px' }}>
@@ -189,7 +190,7 @@ const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '12px', flexWrap: 'wrap' }}>
         <Button variant="secondary" onClick={add} disabled={programs.length >= MAX_SUMMER_PROGRAMS}>Add a program</Button>
         <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save summer programs'}</Button>
-        {justSaved && <span role="status" style={{ color: colors.success, fontSize: '14px' }}>Summer programs saved</span>}
+        {justSaved && <span role="status" style={{ color: colors.success, fontSize: textSize.body }}>Summer programs saved</span>}
       </div>
     </section>
   );

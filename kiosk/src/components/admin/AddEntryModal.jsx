@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useEffect, useState } from 'react';
 import { DateTime } from 'luxon';
 import Modal from '../Modal';
@@ -12,6 +13,7 @@ import { getActiveStudents } from '../../services/studentsService';
 import { inputStyle, autoFitGrid, labelStyle } from '../../styles/common';
 import { WORK_TYPES } from '@shared/lists.mjs';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 // Dates/times on this form are the business's wall-clock (settings.timezone),
 // not the admin's browser zone — pay periods, billing weeks and auto
@@ -158,7 +160,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
       onSuccess('Manual time entry created successfully!');
       await onCreated();
     } catch (err) {
-      setError(err.message || 'Failed to create manual time entry.');
+      setError(errorText(err, 'Failed to create manual time entry.'));
       setBusy(false);
     }
   };
@@ -174,7 +176,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
         {error && <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>}
         <div style={{
           padding: '12px 16px', backgroundColor: colors.infoTint, border: `1px solid ${colors.infoBorder}`,
-          borderRadius: '8px', fontSize: '13px', color: colors.info
+          borderRadius: radius.box, fontSize: textSize.note, color: colors.info
         }}>
           Use this form to add hours that were not tracked through the normal clock in/out process.
           This entry will be marked as manually created for audit purposes.
@@ -234,8 +236,8 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
 
         {shift.valid && (
           <div style={{
-            padding: '10px 16px', backgroundColor: colors.panel, borderRadius: '8px',
-            border: `1px solid ${colors.line}`, fontSize: '14px', color: colors.textBody
+            padding: '10px 16px', backgroundColor: colors.panel, borderRadius: radius.box,
+            border: `1px solid ${colors.line}`, fontSize: textSize.body, color: colors.textBody
           }}>
             <div><strong>Hours to pay:</strong> {hoursText(hours.totalHours)}</div>
             {hours.billedHours !== null && (

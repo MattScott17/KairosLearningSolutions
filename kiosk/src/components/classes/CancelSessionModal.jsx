@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useState } from 'react';
 import Modal from '../Modal';
 import Button from '../ui/Button';
@@ -67,9 +68,9 @@ const CancelSessionBody = ({ onClose, user, classView, onChanged }) => {
         </div>
       )}
     >
-      <div style={{ fontSize: '14px', fontWeight: 600, color: colors.text }}>{current.name}</div>
+      <div style={{ fontSize: textSize.body, fontWeight: 600, color: colors.text }}>{current.name}</div>
       {current.summary?.schedule && (
-        <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '2px', marginBottom: '16px' }}>
+        <div style={{ fontSize: textSize.note, color: colors.textSoft, marginTop: '2px', marginBottom: '16px' }}>
           {current.summary.schedule}
         </div>
       )}
@@ -101,11 +102,11 @@ const CancelSessionBody = ({ onClose, user, classView, onChanged }) => {
         </div>
       </form>
 
-      <h4 style={{ fontSize: '14px', fontWeight: 700, margin: '24px 0 8px', color: colors.text }}>
+      <h4 style={{ fontSize: textSize.body, fontWeight: 700, margin: '24px 0 8px', color: colors.text }}>
         Cancelled sessions
       </h4>
       {cancelledSessions.length === 0 ? (
-        <div style={{ fontSize: '13px', color: colors.textSoft }}>No sessions have been cancelled.</div>
+        <div style={{ fontSize: textSize.note, color: colors.textSoft }}>No sessions have been cancelled.</div>
       ) : (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {cancelledSessions.map(({ date: cancelledDate, label }) => (
@@ -119,10 +120,10 @@ const CancelSessionBody = ({ onClose, user, classView, onChanged }) => {
                 padding: '8px 12px',
                 backgroundColor: colors.panel,
                 border: `1px solid ${colors.line}`,
-                borderRadius: '8px'
+                borderRadius: radius.box
               }}
             >
-              <span style={{ fontSize: '14px', fontWeight: 600 }}>{label}</span>
+              <span style={{ fontSize: textSize.body, fontWeight: 600 }}>{label}</span>
               <Button
                 variant="secondary"
                 size="md"

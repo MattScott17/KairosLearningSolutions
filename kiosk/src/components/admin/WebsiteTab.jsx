@@ -1,3 +1,4 @@
+import { textSize } from '../../styles/scale';
 import { useEffect, useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
@@ -102,7 +103,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '960px' }}>
       <section style={cardStyle} aria-labelledby="website-hours-title">
         <h2 id="website-hours-title" style={{ ...cardHeaderTitleStyle, margin: 0 }}>Business hours</h2>
-        <p style={{ ...helpTextStyle, fontSize: '14px', marginTop: '6px' }}>
+        <p style={{ ...helpTextStyle, fontSize: textSize.body, marginTop: '6px' }}>
           Shown on the website footer and contact page, and to Google. Changes show on the website within a few minutes.
           {!saved && ' The website is using its built-in hours until you save here.'}
         </p>
@@ -146,7 +147,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
                   )}
                 </span>
                 {error && (
-                  <span role="alert" style={{ gridColumn: '1 / -1', color: colors.danger, fontSize: '13px' }}>{error}</span>
+                  <span role="alert" style={{ gridColumn: '1 / -1', color: colors.danger, fontSize: textSize.note }}>{error}</span>
                 )}
               </fieldset>
             );
@@ -155,7 +156,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '16px' }}>
           <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save hours'}</Button>
-          {justSaved && <span role="status" style={{ color: colors.success, fontSize: '14px' }}>Hours saved</span>}
+          {justSaved && <span role="status" style={{ color: colors.success, fontSize: textSize.body }}>Hours saved</span>}
         </div>
       </section>
 

@@ -1,3 +1,4 @@
+import { textSize, shadow } from '../styles/scale';
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import CustomerBilling from '../components/CustomerBilling';
 import AdminRoomsTab from '../components/rooms/AdminRoomsTab';
@@ -185,7 +186,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
 
       <main style={{ flex: 1, backgroundColor: colors.panel, overflow: 'auto', minHeight: 0 }}>
         <div style={{ backgroundColor: 'white', borderBottom: `1px solid ${colors.line}`, padding: isMobile ? '12px 16px' : '16px 32px' }}>
-          <h1 style={{ margin: 0, fontSize: isMobile ? '18px' : '22px', fontWeight: 700, color: colors.text }}>
+          <h1 style={{ margin: 0, fontSize: isMobile ? textSize.heading : textSize.pageTitle, fontWeight: 700, color: colors.text }}>
             {activeSection?.title}
           </h1>
         </div>
@@ -197,12 +198,12 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
           {(error || success) && (
             <div style={{ position: 'sticky', top: '12px', zIndex: 20, marginBottom: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {error && (
-                <Notice tone="error" onDismiss={() => setError('')} style={{ boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
+                <Notice tone="error" onDismiss={() => setError('')} style={{ boxShadow: shadow.raised }}>
                   {error}
                 </Notice>
               )}
               {success && (
-                <Notice tone="success" onDismiss={() => setSuccess('')} style={{ boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
+                <Notice tone="success" onDismiss={() => setSuccess('')} style={{ boxShadow: shadow.raised }}>
                   {success}
                 </Notice>
               )}

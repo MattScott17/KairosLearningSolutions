@@ -1,5 +1,6 @@
 // How to reach the office, and what counts as an email address.
 export const OFFICE = {
+  name: 'Kairos Learning Solutions',
   phone: '(831) 500-2520',
   email: 'operations@kairoslearningsolutions.com',
   address: '836 S Main St, Salinas, CA 93901'

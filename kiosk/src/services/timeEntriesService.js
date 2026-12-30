@@ -202,7 +202,7 @@ export const deleteTimeEntry = async (entryId, reason, currentUser) => {
 
 // currentUser (an owner with an active session) and adminPin (a freshly
 // entered admin PIN, e.g. an employee confirming their own auto-clock-out)
-// are alternate ways to authorize — mirrors getAuthorizedOwner's two paths
+// are alternate ways to authorize — mirrors requireOwner's two paths
 // server-side. Real server-side verification replaces what used to be a
 // bare `adminPinVerified` boolean the caller supplied with no proof at all.
 export const editTimeEntry = async (entryId, updates, comment, editedBy, currentUser = null, adminPin = null) => {

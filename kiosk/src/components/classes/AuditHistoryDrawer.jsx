@@ -1,9 +1,10 @@
+import { textSize, radius } from '../../styles/scale';
 import { useEffect, useState } from 'react';
 import Modal from '../Modal';
 import Notice from '../ui/Notice';
 import EmptyState from '../ui/EmptyState';
 import { listClassAuditEvents } from '../../services/enrollmentService';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { ENROLLMENT_STATUS } from './statusLabels';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { dateTimeText } from '@shared/format.mjs';
@@ -91,7 +92,7 @@ const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }
     listClassAuditEvents(filter, user)
       .then((events) => { if (!cancelled) setResult({ key: requestKey, events: events.filter((event) => !HIDDEN_EVENTS.includes(event.type)) }); })
       .catch((err) => {
-        if (!cancelled) setResult({ key: requestKey, error: getCallableErrorInfo(err).message });
+        if (!cancelled) setResult({ key: requestKey, error: errorText(err) });
       });
     return () => { cancelled = true; };
     // `filter` is an object literal at call sites; requestKey is its stable identity.
@@ -105,7 +106,7 @@ const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }
       {!current && (
         <div role="status" aria-busy="true" aria-label="Loading history" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {SKELETON_ROWS.map((row) => (
-            <div key={row} style={{ height: '56px', borderRadius: '8px', backgroundColor: colors.page }} />
+            <div key={row} style={{ height: '56px', borderRadius: radius.box, backgroundColor: colors.page }} />
           ))}
         </div>
       )}
@@ -128,20 +129,20 @@ const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }
                   padding: '10px 14px',
                   backgroundColor: colors.panel,
                   border: `1px solid ${colors.line}`,
-                  borderRadius: '8px'
+                  borderRadius: radius.box
                 }}
               >
                 <div style={{ fontWeight: 600, color: colors.text }}>{eventTitle(event)}</div>
-                <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '2px' }}>
+                <div style={{ fontSize: textSize.note, color: colors.textSoft, marginTop: '2px' }}>
                   {[actor, when].filter(Boolean).join(' · ')}
                 </div>
                 {event.reason && !looksLikeCode(event.reason) && (
-                  <div style={{ fontSize: '14px', color: colors.textBody, marginTop: '4px', overflowWrap: 'anywhere' }}>
+                  <div style={{ fontSize: textSize.body, color: colors.textBody, marginTop: '4px', overflowWrap: 'anywhere' }}>
                     Reason: {event.reason}
                   </div>
                 )}
                 {event.quickbooksInvoiceId && (
-                  <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '4px' }}>
+                  <div style={{ fontSize: textSize.note, color: colors.textSoft, marginTop: '4px' }}>
                     QuickBooks invoice {event.quickbooksInvoiceId}
                   </div>
                 )}

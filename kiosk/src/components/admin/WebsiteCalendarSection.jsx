@@ -1,3 +1,4 @@
+import { textSize } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
@@ -21,7 +22,7 @@ const rowGrid = {
   gap: '8px',
   alignItems: 'center'
 };
-const columnHead = { fontSize: '12px', fontWeight: 600, color: colors.textSoft, textAlign: 'left' };
+const columnHead = { fontSize: textSize.small, fontWeight: 600, color: colors.textSoft, textAlign: 'left' };
 
 const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, onSuccess }) => {
   const [label, setLabel] = useState(initialCalendar.label);
@@ -71,7 +72,7 @@ const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, onSucce
   return (
     <section style={cardStyle} aria-labelledby="website-calendar-title">
       <h2 id="website-calendar-title" style={{ ...cardHeaderTitleStyle, margin: 0 }}>School calendar</h2>
-      <p style={{ ...helpTextStyle, fontSize: '14px', marginTop: '6px' }}>
+      <p style={{ ...helpTextStyle, fontSize: textSize.body, marginTop: '6px' }}>
         The first day, holidays, breaks and last day on the website&apos;s contact page. Leave the end date empty for a
         single day.
         {!saved && ' The website is using its built-in calendar until you save here.'}
@@ -80,12 +81,12 @@ const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, onSucce
       {saveError && <Notice tone="error" style={{ marginTop: '12px' }}>{saveError}</Notice>}
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '12px' }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontWeight: 600, fontSize: '14px' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontWeight: 600, fontSize: textSize.body }}>
           School year
           <input value={label} onChange={(e) => { touch(); setLabel(e.target.value); }} style={{ ...smallInputStyle, width: '180px' }} />
           {fieldErrors.label && <span role="alert" style={errorTextStyle}>{fieldErrors.label}</span>}
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontWeight: 600, fontSize: '14px' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontWeight: 600, fontSize: textSize.body }}>
           First month shown
           <input type="month" value={firstMonth} onChange={(e) => { touch(); setFirstMonth(e.target.value); }} style={{ ...smallInputStyle, width: '180px' }} />
           {fieldErrors.firstMonth && <span role="alert" style={errorTextStyle}>{fieldErrors.firstMonth}</span>}
@@ -127,7 +128,7 @@ const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, onSucce
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '12px', flexWrap: 'wrap' }}>
         <Button variant="secondary" onClick={add}>Add a date</Button>
         <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save calendar'}</Button>
-        {justSaved && <span role="status" style={{ color: colors.success, fontSize: '14px' }}>Calendar saved</span>}
+        {justSaved && <span role="status" style={{ color: colors.success, fontSize: textSize.body }}>Calendar saved</span>}
       </div>
     </section>
   );

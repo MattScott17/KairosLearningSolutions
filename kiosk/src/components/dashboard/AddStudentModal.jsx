@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import Modal from '../Modal';
 import Notice from '../ui/Notice';
 import { colors } from '@shared/colors.mjs';
@@ -8,7 +9,7 @@ const AddStudentModal = ({ isOpen, onClose, onSubmit, firstName, setFirstName, l
     <form onSubmit={onSubmit}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
         <div>
-          <label htmlFor="new-student-first-name" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: colors.textBody, marginBottom: '4px' }}>First Name *</label>
+          <label htmlFor="new-student-first-name" style={{ display: 'block', fontSize: textSize.note, fontWeight: 600, color: colors.textBody, marginBottom: '4px' }}>First Name *</label>
           <input
             id="new-student-first-name"
             type="text"
@@ -16,18 +17,18 @@ const AddStudentModal = ({ isOpen, onClose, onSubmit, firstName, setFirstName, l
             onChange={(e) => setFirstName(e.target.value)}
             placeholder="First name"
             autoFocus
-            style={{ width: '100%', padding: '12px 16px', border: `1px solid ${colors.border}`, borderRadius: '12px', fontSize: '16px', boxSizing: 'border-box' }}
+            style={{ width: '100%', padding: '12px 16px', border: `1px solid ${colors.border}`, borderRadius: radius.card, fontSize: textSize.input, boxSizing: 'border-box' }}
           />
         </div>
         <div>
-          <label htmlFor="new-student-last-name" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: colors.textBody, marginBottom: '4px' }}>Last Name *</label>
+          <label htmlFor="new-student-last-name" style={{ display: 'block', fontSize: textSize.note, fontWeight: 600, color: colors.textBody, marginBottom: '4px' }}>Last Name *</label>
           <input
             id="new-student-last-name"
             type="text"
             value={lastName}
             onChange={(e) => setLastName(e.target.value)}
             placeholder="Last name"
-            style={{ width: '100%', padding: '12px 16px', border: `1px solid ${colors.border}`, borderRadius: '12px', fontSize: '16px', boxSizing: 'border-box' }}
+            style={{ width: '100%', padding: '12px 16px', border: `1px solid ${colors.border}`, borderRadius: radius.card, fontSize: textSize.input, boxSizing: 'border-box' }}
           />
         </div>
       </div>

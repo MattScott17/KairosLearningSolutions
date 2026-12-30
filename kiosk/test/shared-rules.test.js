@@ -40,13 +40,22 @@ const RULES = [
     left: { 'src/components/rooms/FloorPlan.jsx': 1 } }, // where each room is drawn
   // What is left draws something a plain button can't be: a day, a room, a
   // time slot, a whole row, a menu line. The parent portal has its own look.
+  { name: 'an email page of its own', find: /<html>|&lt;'\)/g, use: 'brandedEmailHtml, escapeHtml (shared/email-layout.mjs)' },
+  { name: 'a PDF or spreadsheet of its own', find: /import\('jspdf'\)|replace\(\/"\/g/g, use: 'startPdf, toCsv (services/reports.js)',
+    left: { 'src/services/reports.js': 2 } },
+  { name: 'a raw error on the screen', find: /\b(err|error)\??\.message\b/g, use: 'errorText (services/callableErrors.js)', only: 'src/',
+    left: {
+      'src/pages/AddPaymentMethod.jsx': 1, // the card form's own words
+      'src/pages/SignWaiver.jsx': 1, // tells "expired" from "already signed"
+      'src/services/callableErrors.js': 1
+    } },
   { name: 'the size of the screen', find: /inner(Width|Height)/g, use: 'useBreakpoint (hooks/useBreakpoint.js)',
     left: { 'src/hooks/useBreakpoint.js': 2 } },
   { name: 'words only a screen reader sees', find: /clip: 'rect/g, use: 'VisuallyHidden (components/ui)',
     left: { 'src/components/ui/VisuallyHidden.jsx': 1 } },
   { name: 'a hand made dollar box', find: />\s*\$\s*<\/span>/g, use: 'MoneyInput (components/ui)',
     left: { 'src/components/ui/MoneyInput.jsx': 1 } },
-  { name: 'a hand made pill', find: /borderRadius: '999px'/g, use: 'Badge or CountPill (components/ui)',
+  { name: 'a hand made pill', find: /radius\.pill/g, use: 'Badge or CountPill (components/ui)',
     left: {
       'src/components/admin/SettingsTab.jsx': 1, // a subject with its remove button
       'src/components/classes/ClassRosterModal.jsx': 1, // the seats bar
@@ -78,12 +87,15 @@ const RULES = [
       'src/pages/ParentPortalSchedule.jsx': 5
     } },
   { name: 'a color typed into the code', find: /#(?:[0-9a-f]{6}|[0-9a-f]{3})\b(?!;)|rgb\(/gi, use: 'colors (shared/colors.mjs)' },
+  { name: 'a text size, corner or shadow of its own', find: /(fontSize|borderRadius|boxShadow): [^,\n]*?['`][^'`,\n]*\d(px|%|em)/g, use: 'textSize, radius, shadow (styles/scale.js)', only: 'src/',
+    left: { 'src/components/rooms/FloorPlan.jsx': 2, 'src/components/classes/ClassFormModal.jsx': 1 } }, // map labels that grow with the map, and a focus ring
   { name: 'grades', find: /'Pre-K'/g, use: 'GRADE_LEVELS (shared/lists.mjs)' }
 ];
 
 for (const rule of RULES) {
   test(`only the shared files do this: ${rule.name}`, () => {
     const found = Object.fromEntries(files
+      .filter(({ path }) => path.startsWith(rule.only || ''))
       .map(({ path, text }) => [path, (text.match(rule.find) || []).length])
       .filter(([, count]) => count > 0));
     assert.deepEqual(found, rule.left || {}, `Use ${rule.use}. If a listed count went down, lower it here.`);

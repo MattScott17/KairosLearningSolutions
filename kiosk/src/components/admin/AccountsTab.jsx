@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
@@ -14,6 +15,7 @@ import useBusinessZone from '../../hooks/useBusinessZone';
 import { PIN_LENGTH, PIN_RULE, isPin } from '@shared/lists.mjs';
 import { dayText } from '@shared/format.mjs';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 const clickableTextProps = (onActivate) => ({
   onClick: onActivate,
@@ -58,7 +60,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await reloadAccounts();
       onSuccess('Account deactivated successfully!');
     } catch (err) {
-      onError(err.message || 'Failed to deactivate account');
+      onError(errorText(err, 'Failed to deactivate account'));
     }
   };
 
@@ -68,7 +70,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await reloadAccounts();
       onSuccess('Account reactivated successfully!');
     } catch (err) {
-      onError(err.message || 'Failed to reactivate account');
+      onError(errorText(err, 'Failed to reactivate account'));
     }
   };
 
@@ -78,7 +80,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await reloadAccounts();
       onSuccess(currentlyTutor ? 'Removed tutor status.' : 'Marked as tutor.');
     } catch (err) {
-      onError(err.message || 'Failed to update tutor status');
+      onError(errorText(err, 'Failed to update tutor status'));
     }
   };
 
@@ -95,7 +97,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await reloadAccounts();
       onSuccess('Account name updated.');
     } catch (err) {
-      onError(err.message || 'Failed to update account name');
+      onError(errorText(err, 'Failed to update account name'));
     } finally {
       setSavingAccountNameId(null);
     }
@@ -121,7 +123,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await reloadAccounts();
       onSuccess('Email updated.');
     } catch (err) {
-      onError(err.message || 'Failed to update email');
+      onError(errorText(err, 'Failed to update email'));
     }
   };
 
@@ -140,7 +142,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await resetUserPin(accountId, newPin.trim(), user);
       onSuccess(`PIN updated for ${accountName || 'account'}.`);
     } catch (err) {
-      onError(err.message || 'Failed to reset PIN');
+      onError(errorText(err, 'Failed to reset PIN'));
     }
   };
 
@@ -172,7 +174,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
             <div key={account.id} style={{
               display: 'flex', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center',
               flexDirection: isMobile ? 'column' : 'row', gap: '10px',
-              padding: '12px 16px', backgroundColor: colors.panel, borderRadius: '8px',
+              padding: '12px 16px', backgroundColor: colors.panel, borderRadius: radius.box,
               border: `1px solid ${colors.line}`
             }}>
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -190,7 +192,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
                     <span
                       {...clickableTextProps(startNameEdit)}
                       aria-label={`Edit name, ${account.name}`}
-                      style={{ fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
+                      style={{ fontSize: textSize.body, fontWeight: 600, cursor: 'pointer' }}
                     >
                       {account.name}
                     </span>
@@ -199,7 +201,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
                     {!isActive && <Badge tone="danger">Inactive</Badge>}
                   </div>
                 )}
-                <div style={{ fontSize: '12px', color: colors.textSoft, marginTop: '2px' }}>
+                <div style={{ fontSize: textSize.small, color: colors.textSoft, marginTop: '2px' }}>
                   Created {account.createdAt ? dayText(account.createdAt, zone) : 'N/A'}
                 </div>
                 {editingEmailId === account.id ? (
@@ -218,7 +220,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
                   <div
                     {...clickableTextProps(startEmailEdit)}
                     aria-label={account.email ? `Edit email, ${account.email}` : 'No email — click to add'}
-                    style={{ fontSize: '12px', color: account.email ? colors.textBody : colors.textFaint, marginTop: '4px', cursor: 'pointer' }}
+                    style={{ fontSize: textSize.small, color: account.email ? colors.textBody : colors.textFaint, marginTop: '4px', cursor: 'pointer' }}
                   >
                     {account.email || 'No email — click to add'}
                   </div>

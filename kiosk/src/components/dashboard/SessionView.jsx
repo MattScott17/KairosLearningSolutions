@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import { timeText } from '@shared/format.mjs';
 import { WORK_TYPES } from '@shared/lists.mjs';
 import { colors } from '@shared/colors.mjs';
@@ -9,7 +10,7 @@ const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) =
       width: '96px',
       height: '96px',
       margin: '0 auto 24px',
-      borderRadius: '50%',
+      borderRadius: radius.round,
       backgroundColor: 'rgba(143, 188, 63, 0.2)',
       display: 'flex',
       alignItems: 'center',
@@ -18,18 +19,18 @@ const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) =
       <div style={{
         width: '16px',
         height: '16px',
-        borderRadius: '50%',
+        borderRadius: radius.round,
         backgroundColor: colors.brand,
         animation: 'pulse 2s infinite'
       }} />
     </div>
-    <h2 style={{ fontSize: '24px', fontWeight: 600, color: colors.text, marginBottom: '8px' }}>
+    <h2 style={{ fontSize: textSize.number, fontWeight: 600, color: colors.text, marginBottom: '8px' }}>
       Session in Progress
     </h2>
     <p style={{ color: colors.textSoft, textTransform: 'capitalize', marginBottom: '4px' }}>
       {activeEntry.type}{activeEntry.studentName && ` with ${activeEntry.studentName}`}
     </p>
-    <p style={{ color: colors.textSoft, fontSize: '14px', marginBottom: '32px' }}>
+    <p style={{ color: colors.textSoft, fontSize: textSize.body, marginBottom: '32px' }}>
       Started at {timeText(activeEntry.clockIn, timezone)}
     </p>
     <Button variant="danger" size="xl" fullWidth onClick={() => onClockOut()} disabled={loading}>
@@ -37,7 +38,7 @@ const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) =
     </Button>
 
     <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: `1px solid ${colors.line}` }}>
-      <p style={{ color: colors.textSoft, fontSize: '14px', marginBottom: '12px' }}>
+      <p style={{ color: colors.textSoft, fontSize: textSize.body, marginBottom: '12px' }}>
         or switch to
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

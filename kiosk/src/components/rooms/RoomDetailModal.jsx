@@ -1,3 +1,4 @@
+import { textSize, radius } from '../../styles/scale';
 import Modal from '../Modal';
 import {
   getHourStatus
@@ -27,7 +28,7 @@ const RoomDetailModal = ({
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={roomLabel} size="lg">
-      <div style={{ marginBottom: '16px', color: colors.textSoft, fontSize: '14px' }}>
+      <div style={{ marginBottom: '16px', color: colors.textSoft, fontSize: textSize.body }}>
         Tap a free hour to reserve it. Tap your booked hour to cancel it with your PIN.
       </div>
 
@@ -55,7 +56,7 @@ const RoomDetailModal = ({
                 gap: '12px',
                 width: '100%',
                 padding: '14px 16px',
-                borderRadius: '12px',
+                borderRadius: radius.card,
                 border: `1px solid ${colors.line}`,
                 backgroundColor: isInteractive ? 'white' : colors.panel,
                 cursor: isInteractive ? 'pointer' : 'default',
@@ -64,10 +65,10 @@ const RoomDetailModal = ({
               }}
             >
               <div>
-                <div style={{ fontSize: '15px', fontWeight: 600, color: colors.text }}>
+                <div style={{ fontSize: textSize.roomy, fontWeight: 600, color: colors.text }}>
                   {hourRangeText(hour)}
                 </div>
-                <div style={{ marginTop: '4px', color: colors.textSoft, fontSize: '13px' }}>
+                <div style={{ marginTop: '4px', color: colors.textSoft, fontSize: textSize.note }}>
                   {hourStatus.status === 'free'
                     ? 'Available for a 1-hour reservation'
                     : hourStatus.status === 'booked'

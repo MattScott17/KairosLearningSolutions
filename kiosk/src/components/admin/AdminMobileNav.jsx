@@ -1,3 +1,4 @@
+import { textSize, radius, shadow } from '../../styles/scale';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { periodText } from '@shared/format.mjs';
 import { ADMIN_SECTIONS } from './adminSections';
@@ -18,15 +19,15 @@ const fade = (side) => ({
   justifyContent: side === 'right' ? 'flex-end' : 'flex-start',
   boxSizing: 'border-box',
   color: colors.textSoft,
-  fontSize: '22px',
+  fontSize: textSize.pageTitle,
   fontWeight: 700,
   padding: '0 8px'
 });
 
 const chevron = {
-  width: '26px', height: '26px', borderRadius: '50%', backgroundColor: 'white', border: `1px solid ${colors.border}`,
-  boxShadow: '0 1px 3px rgba(0,0,0,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-  color: colors.textBody, fontSize: '18px', lineHeight: 1, paddingBottom: '2px'
+  width: '26px', height: '26px', borderRadius: radius.round, backgroundColor: 'white', border: `1px solid ${colors.border}`,
+  boxShadow: shadow.card, display: 'flex', alignItems: 'center', justifyContent: 'center',
+  color: colors.textBody, fontSize: textSize.heading, lineHeight: 1, paddingBottom: '2px'
 };
 
 // Phone/small-tablet navigation: compact green header (Back + title + pay
@@ -67,7 +68,7 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
           type="button"
           onClick={onBack}
           style={{
-            background: 'none', border: 'none', color: 'white', fontSize: '14px', fontWeight: 500,
+            background: 'none', border: 'none', color: 'white', fontSize: textSize.body, fontWeight: 500,
             fontFamily: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px',
             minHeight: '44px', minWidth: '64px', padding: 0
           }}
@@ -78,8 +79,8 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
           Back
         </button>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: '14px', fontWeight: 600 }}>Admin Panel</div>
-          <div style={{ fontSize: '11px', opacity: 0.8 }}>
+          <div style={{ fontSize: textSize.body, fontWeight: 600 }}>Admin Panel</div>
+          <div style={{ fontSize: textSize.tiny, opacity: 0.8 }}>
             {periodText(payPeriod)}
           </div>
         </div>
@@ -102,7 +103,7 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
                 aria-current={active ? 'page' : undefined}
                 onClick={() => onNavigate(section.id)}
                 style={{
-                  padding: '8px 16px', minHeight: '44px', borderRadius: '8px', border: 'none', fontSize: '14px',
+                  padding: '8px 16px', minHeight: '44px', borderRadius: radius.box, border: 'none', fontSize: textSize.body,
                   fontWeight: active ? 700 : 500, fontFamily: 'inherit', cursor: 'pointer',
                   backgroundColor: active ? colors.brand : colors.page, color: active ? 'white' : colors.textMuted,
                   whiteSpace: 'nowrap', flexShrink: 0, scrollSnapAlign: 'start',
