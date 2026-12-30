@@ -10,7 +10,12 @@ import { billingWeek, tutoringBill } from '@shared/tutoring-bill.mjs';
 import { getActiveStudents } from '../services/studentsService';
 import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV, billFileName } from '../services/customerEmailService';
 import { downloadCSV } from '../services/emailService';
-import { cardStyle, inputStyle } from '../styles/common';
+import { cardStyle, inputStyle, tableStyle, tableHeadCellStyle, tableCellStyle } from '../styles/common';
+import { colors } from '@shared/colors.mjs';
+import Button from './ui/Button';
+import StatTile from './ui/StatTile';
+import MoneyInput from './ui/MoneyInput';
+import Badge from './ui/Badge';
 
 const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
   const confirm = useConfirm();
@@ -187,37 +192,11 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     }
   };
 
-  const weekBtnStyle = (off) => ({
-    padding: '10px 16px',
-    borderRadius: '8px',
-    border: '1px solid rgba(255,255,255,0.5)',
-    background: 'transparent',
-    color: 'white',
-    fontSize: '14px',
-    fontWeight: 600,
-    cursor: off ? 'default' : 'pointer',
-    opacity: off ? 0.5 : 1
-  });
-
-  const actionBtnStyle = (bg, off = loading) => ({
-    padding: '10px 16px',
-    borderRadius: '8px',
-    border: 'none',
-    fontSize: '14px',
-    fontWeight: 600,
-    cursor: 'pointer',
-    backgroundColor: bg,
-    color: 'white',
-    flex: 1,
-    textAlign: 'center',
-    opacity: off ? 0.6 : 1
-  });
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Header */}
       <div style={{
-        backgroundColor: '#4e6b35',
+        backgroundColor: colors.brand,
         color: 'white',
         padding: '20px 24px',
         borderRadius: '12px'
@@ -227,12 +206,12 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
           Week of {periodText(week, 'MMM d', 'MMM d, yyyy')}
         </p>
         <div style={{ display: 'flex', gap: '10px', marginTop: '14px' }}>
-          <button onClick={() => setWeeksAgo(weeksAgo + 1)} style={weekBtnStyle(false)}>
+          <Button variant="onBrand" onClick={() => setWeeksAgo(weeksAgo + 1)}>
             Previous week
-          </button>
-          <button onClick={() => setWeeksAgo(weeksAgo - 1)} disabled={weeksAgo === 0} style={weekBtnStyle(weeksAgo === 0)}>
+          </Button>
+          <Button variant="onBrand" onClick={() => setWeeksAgo(weeksAgo - 1)} disabled={weeksAgo === 0}>
             Next week
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -242,39 +221,30 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
       {/* Summary Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
-        <div style={cardStyle}>
-          <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Students</div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: '#2563eb' }}>{bill.students.length}</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Hours</div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>{hoursText(bill.hours)}</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Billing</div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: '#16a34a' }}>{formatUsd(bill.cents)}</div>
-        </div>
+        <StatTile label="Total Students" value={bill.students.length} color={colors.info} />
+        <StatTile label="Total Hours" value={hoursText(bill.hours)} color={colors.accent} />
+        <StatTile label="Total Billing" value={formatUsd(bill.cents)} color={colors.success} />
       </div>
 
       {/* Action Buttons */}
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-        <button onClick={handleSendEmail} disabled={loading || !loaded} style={actionBtnStyle('#4e6b35')}>
+        <Button onClick={handleSendEmail} disabled={loading || !loaded}>
           Email Report
-        </button>
-        <button onClick={handleDownloadPDF} disabled={!loaded} style={actionBtnStyle('#059669', !loaded)}>
+        </Button>
+        <Button variant="secondary" onClick={handleDownloadPDF} disabled={!loaded}>
           Download PDF
-        </button>
-        <button onClick={handleExportCSV} disabled={!loaded} style={actionBtnStyle('#6b7280', !loaded)}>
+        </Button>
+        <Button variant="secondary" onClick={handleExportCSV} disabled={!loaded}>
           Export CSV
-        </button>
-        <button onClick={() => setShowRatesModal(true)} style={actionBtnStyle('#d97706')}>
+        </Button>
+        <Button variant="secondary" onClick={() => setShowRatesModal(true)}>
           Manage Rates
-        </button>
+        </Button>
       </div>
 
       {/* Student Billing List */}
       {bill.students.length === 0 ? (
-        <div style={{ ...cardStyle, textAlign: 'center', color: '#6b7280', padding: '48px 20px' }}>
+        <div style={{ ...cardStyle, textAlign: 'center', color: colors.textSoft, padding: '48px 20px' }}>
           {!loaded && (loading ? 'Loading…' : 'This week could not be loaded.')}
           {loaded && (weeksAgo === 0 ? 'No tutoring sessions this week yet.' : 'No tutoring sessions that week.')}
         </div>
@@ -283,7 +253,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
           <div key={student.id} style={{ backgroundColor: 'white', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
             {/* Student Header */}
             <div style={{
-              background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+              backgroundColor: colors.brand,
               color: 'white',
               padding: '16px 20px',
               display: 'flex',
@@ -296,18 +266,9 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                   <div style={{ fontSize: '13px', opacity: 0.8, marginTop: '2px' }}>{student.parentEmail}</div>
                 )}
                 {student.rateCents === null && (
-                  <div style={{
-                    marginTop: '4px',
-                    display: 'inline-block',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '999px',
-                    backgroundColor: '#fef3c7',
-                    color: '#92400e'
-                  }}>
+                  <Badge tone="warning" style={{ marginTop: '4px' }}>
                     No rate set — not billed
-                  </div>
+                  </Badge>
                 )}
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -320,20 +281,11 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
             {/* Sessions Table */}
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <table style={tableStyle}>
                 <thead>
-                  <tr style={{ borderBottom: '2px solid #e5e7eb' }}>
+                  <tr>
                     {['Date & Time', 'Tutor', 'Hours', 'Amount', 'Notes'].map(header => (
-                      <th key={header} style={{
-                        textAlign: 'left',
-                        padding: '10px 16px',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: '#6b7280',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px',
-                        backgroundColor: '#f9fafb'
-                      }}>
+                      <th key={header} scope="col" style={tableHeadCellStyle}>
                         {header}
                       </th>
                     ))}
@@ -342,21 +294,21 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                 <tbody>
                   {student.sessions.map((session, idx) => (
                     <tr key={idx} style={{
-                      borderBottom: idx < student.sessions.length - 1 ? '1px solid #f3f4f6' : 'none'
+                      borderBottom: idx < student.sessions.length - 1 ? `1px solid ${colors.page}` : 'none'
                     }}>
-                      <td style={{ padding: '10px 16px', fontSize: '14px', whiteSpace: 'nowrap' }}>
+                      <td style={{ ...tableCellStyle, whiteSpace: 'nowrap' }}>
                         {dayText(session.at, timezone)} {timeText(session.at, timezone)}
                       </td>
-                      <td style={{ padding: '10px 16px', fontSize: '14px' }}>
+                      <td style={tableCellStyle}>
                         {session.tutor}
                       </td>
-                      <td style={{ padding: '10px 16px', fontSize: '14px', fontWeight: 600 }}>
+                      <td style={{ ...tableCellStyle, fontWeight: 600 }}>
                         {hoursText(session.hours)}
                       </td>
-                      <td style={{ padding: '10px 16px', fontSize: '14px', fontWeight: 600, color: '#16a34a' }}>
+                      <td style={{ ...tableCellStyle, fontWeight: 600, color: colors.success }}>
                         {formatUsd(session.cents)}
                       </td>
-                      <td style={{ padding: '10px 16px', fontSize: '13px', color: '#6b7280' }}>
+                      <td style={{ ...tableCellStyle, color: colors.textSoft }}>
                         {session.notes || '-'}
                       </td>
                     </tr>
@@ -376,7 +328,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         size="lg"
       >
         {(!students || students.length === 0) && (
-          <p style={{ margin: 0, color: '#6b7280' }}>
+          <p style={{ margin: 0, color: colors.textSoft }}>
             {students && 'No active students yet.'}
             {!students && (loading ? 'Loading students…' : 'Students could not be loaded. Close this and open Billing again.')}
           </p>
@@ -396,32 +348,28 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
             .filter((student) => student.name.toLowerCase().includes(rateSearch.trim().toLowerCase()))
             .map(student => (
             <div key={student.id} style={{
-              backgroundColor: '#f9fafb',
+              backgroundColor: colors.panel,
               padding: '14px 16px',
               borderRadius: '10px',
-              border: '1px solid #e5e7eb'
+              border: `1px solid ${colors.line}`
             }}>
               <div style={{ fontSize: '15px', fontWeight: 600, marginBottom: '10px' }}>{student.name}</div>
               <div style={{ display: 'flex', gap: '12px' }}>
                 <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', fontSize: '12px', color: '#6b7280', fontWeight: 500, marginBottom: '4px' }}>
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textSoft, fontWeight: 500, marginBottom: '4px' }}>
                     Rate ($/hour)
                   </label>
-                  <div style={{ position: 'relative' }}>
-                    <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', fontSize: '14px', pointerEvents: 'none' }}>$</span>
-                    <input
+                  <MoneyInput
                       type="number"
                       step="0.01"
                       min="0"
                       value={rateFor(student.id).rate}
                       placeholder="Not set"
                       onChange={(e) => handleRateChange(student.id, 'rate', e.target.value)}
-                      style={{ ...inputStyle, paddingLeft: '24px' }}
-                    />
-                  </div>
+                        />
                 </div>
                 <div style={{ flex: 2 }}>
-                  <label style={{ display: 'block', fontSize: '12px', color: '#6b7280', fontWeight: 500, marginBottom: '4px' }}>
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textSoft, fontWeight: 500, marginBottom: '4px' }}>
                     Parent Email (optional)
                   </label>
                   <input
@@ -438,39 +386,12 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         </div>
 
         <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-          <button
-            onClick={closeRatesModal}
-            style={{
-              flex: 1,
-              padding: '12px',
-              border: '1px solid #d1d5db',
-              borderRadius: '10px',
-              background: 'white',
-              fontSize: '15px',
-              fontWeight: 500,
-              cursor: 'pointer'
-            }}
-          >
+          <Button variant="secondary" onClick={closeRatesModal} style={{ flex: 1 }}>
             Cancel
-          </button>
-          <button
-            onClick={handleSaveRates}
-            disabled={loading || !students}
-            style={{
-              flex: 1,
-              padding: '12px',
-              border: 'none',
-              borderRadius: '10px',
-              backgroundColor: '#4e6b35',
-              color: 'white',
-              fontSize: '15px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              opacity: loading || !students ? 0.6 : 1
-            }}
-          >
+          </Button>
+          <Button onClick={handleSaveRates} disabled={loading || !students} style={{ flex: 1 }}>
             Save All Rates
-          </button>
+          </Button>
         </div>
       </Modal>
     </div>

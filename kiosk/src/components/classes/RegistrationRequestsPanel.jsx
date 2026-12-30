@@ -9,23 +9,25 @@ import { getCallableErrorInfo } from '../../services/callableErrors';
 import ApproveRequestModal from './ApproveRequestModal';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { dateTimeText } from '@shared/format.mjs';
+import { colors } from '@shared/colors.mjs';
+import VisuallyHidden from '../ui/VisuallyHidden';
 
 const rowStyle = {
-  backgroundColor: '#f9fafb',
-  border: '1px solid #e5e7eb',
+  backgroundColor: colors.panel,
+  border: `1px solid ${colors.line}`,
   borderRadius: '8px',
   padding: '14px'
 };
 
-const mutedStyle = { fontSize: '13px', color: '#4b5563', margin: 0, lineHeight: 1.5 };
+const mutedStyle = { fontSize: '13px', color: colors.textMuted, margin: 0, lineHeight: 1.5 };
 
 const SkeletonRows = () => (
   <div aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
     {[0, 1, 2].map((i) => (
       <div key={i} style={{ ...rowStyle, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <div style={{ height: '14px', width: '40%', backgroundColor: '#e5e7eb', borderRadius: '4px' }} />
-        <div style={{ height: '12px', width: '65%', backgroundColor: '#e5e7eb', borderRadius: '4px' }} />
-        <div style={{ height: '12px', width: '30%', backgroundColor: '#e5e7eb', borderRadius: '4px' }} />
+        <div style={{ height: '14px', width: '40%', backgroundColor: colors.line, borderRadius: '4px' }} />
+        <div style={{ height: '12px', width: '65%', backgroundColor: colors.line, borderRadius: '4px' }} />
+        <div style={{ height: '12px', width: '30%', backgroundColor: colors.line, borderRadius: '4px' }} />
       </div>
     ))}
   </div>
@@ -116,7 +118,7 @@ const RegistrationRequestsPanel = ({
   if (loading && !hasData) {
     return (
       <div role="status">
-        <span style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>Loading registrations</span>
+        <VisuallyHidden>Loading registrations</VisuallyHidden>
         <SkeletonRows />
       </div>
     );
@@ -155,8 +157,8 @@ const RegistrationRequestsPanel = ({
                 return (
           <li key={request.id} style={rowStyle}>
             {received && <p style={{ ...mutedStyle, marginBottom: '4px' }}>Received {received}</p>}
-            <div style={{ fontSize: '15px', fontWeight: 600, color: '#111827', overflowWrap: 'anywhere' }}>{contact}</div>
-            <div style={{ fontSize: '14px', color: '#374151', margin: '4px 0 8px' }}>Student: {request.studentName}</div>
+            <div style={{ fontSize: '15px', fontWeight: 600, color: colors.text, overflowWrap: 'anywhere' }}>{contact}</div>
+            <div style={{ fontSize: '14px', color: colors.textBody, margin: '4px 0 8px' }}>Student: {request.studentName}</div>
 
             {(request.classes || []).length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
@@ -165,12 +167,12 @@ const RegistrationRequestsPanel = ({
             )}
 
             {request.reasonText && (
-              <p style={{ fontSize: '13px', fontWeight: 600, color: '#92400e', margin: '0 0 10px' }}>{request.reasonText}</p>
+              <p style={{ fontSize: '13px', fontWeight: 600, color: colors.warning, margin: '0 0 10px' }}>{request.reasonText}</p>
             )}
 
             {known.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
-                <span style={{ fontSize: '14px', color: '#374151' }}>Did you mean:</span>
+                <span style={{ fontSize: '14px', color: colors.textBody }}>Did you mean:</span>
                 {known.map((student) => (
                   <Button
                     key={student.id}

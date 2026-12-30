@@ -4,13 +4,10 @@ import {
 } from '../../services/roomsService';
 import { OPERATING_HOURS } from '@shared/rooms.mjs';
 import { hourRangeText } from '@shared/format.mjs';
+import { colors } from '@shared/colors.mjs';
+import Badge from '../ui/Badge';
 
-const statusPillStyles = {
-  free: { backgroundColor: '#ecfdf5', color: '#166534', border: '1px solid #bbf7d0' },
-  booked: { backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' },
-  blocked: { backgroundColor: '#f3f4f6', color: '#4b5563', border: '1px solid #d1d5db' },
-  past: { backgroundColor: '#f9fafb', color: '#6b7280', border: '1px solid #e5e7eb' }
-};
+const STATUS_TONES = { free: 'success', booked: 'danger', blocked: 'neutral', past: 'neutral' };
 
 const RoomDetailModal = ({
   isOpen,
@@ -30,7 +27,7 @@ const RoomDetailModal = ({
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={roomLabel} size="lg">
-      <div style={{ marginBottom: '16px', color: '#6b7280', fontSize: '14px' }}>
+      <div style={{ marginBottom: '16px', color: colors.textSoft, fontSize: '14px' }}>
         Tap a free hour to reserve it. Tap your booked hour to cancel it with your PIN.
       </div>
 
@@ -59,18 +56,18 @@ const RoomDetailModal = ({
                 width: '100%',
                 padding: '14px 16px',
                 borderRadius: '12px',
-                border: '1px solid #e5e7eb',
-                backgroundColor: isInteractive ? 'white' : '#f9fafb',
+                border: `1px solid ${colors.line}`,
+                backgroundColor: isInteractive ? 'white' : colors.panel,
                 cursor: isInteractive ? 'pointer' : 'default',
                 textAlign: 'left',
                 opacity: isInteractive ? 1 : 0.9
               }}
             >
               <div>
-                <div style={{ fontSize: '15px', fontWeight: 600, color: '#111827' }}>
+                <div style={{ fontSize: '15px', fontWeight: 600, color: colors.text }}>
                   {hourRangeText(hour)}
                 </div>
-                <div style={{ marginTop: '4px', color: '#6b7280', fontSize: '13px' }}>
+                <div style={{ marginTop: '4px', color: colors.textSoft, fontSize: '13px' }}>
                   {hourStatus.status === 'free'
                     ? 'Available for a 1-hour reservation'
                     : hourStatus.status === 'booked'
@@ -81,16 +78,9 @@ const RoomDetailModal = ({
                 </div>
               </div>
 
-              <span style={{
-                ...statusPillStyles[hourStatus.status],
-                borderRadius: '999px',
-                padding: '7px 12px',
-                fontSize: '12px',
-                fontWeight: 600,
-                whiteSpace: 'nowrap'
-              }}>
+              <Badge tone={STATUS_TONES[hourStatus.status]} style={{ padding: '7px 12px', whiteSpace: 'nowrap' }}>
                 {statusLabel}
-              </span>
+              </Badge>
             </button>
           );
         })}

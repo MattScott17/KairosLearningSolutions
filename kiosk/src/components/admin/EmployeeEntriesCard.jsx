@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import { dayText, formatInZone, hoursText, timeText } from '@shared/format.mjs';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
-import { cardStyle } from '../../styles/common';
+import { cardStyle, tableStyle, tableHeadCellStyle, tableCellStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
+import { colors } from '@shared/colors.mjs';
 
 const TH_LABELS = ['Date', 'Type', 'Student', 'Clock In', 'Clock Out', 'Hours', 'Status', 'Actions'];
-const cell = { padding: '12px 16px', fontSize: '14px' };
 
 const toggleChipStyle = (active, colors) => ({
   display: 'inline-block',
@@ -34,7 +34,7 @@ const EditHistory = ({ entry, timezone }) => (
     {entry.edits.map((edit, idx) => (
       <div key={idx} style={{
         backgroundColor: 'white', padding: '10px 12px', borderRadius: '8px',
-        border: '1px solid #fde68a', fontSize: '13px'
+        border: `1px solid ${colors.warningBorder}`, fontSize: '13px'
       }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginBottom: edit.changes || edit.previous ? '8px' : 0 }}>
           <div><strong>Edited By:</strong> {edit.editedBy}</div>
@@ -42,29 +42,29 @@ const EditHistory = ({ entry, timezone }) => (
           <div><strong>Comment:</strong> {edit.comment}</div>
         </div>
         {(edit.changes?.clockIn || edit.changes?.clockOut) && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', padding: '6px 8px', backgroundColor: '#fefce8', borderRadius: '6px', fontSize: '12px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', padding: '6px 8px', backgroundColor: colors.warningTint, borderRadius: '6px', fontSize: '12px' }}>
             {edit.changes.clockIn && (
               <div>
                 <strong>Clock In:</strong>{' '}
                 {edit.previous?.clockIn ? (
-                  <><span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{timeText(edit.previous.clockIn, timezone)}</span> → </>
+                  <><span style={{ textDecoration: 'line-through', color: colors.textFaint }}>{timeText(edit.previous.clockIn, timezone)}</span> → </>
                 ) : null}
-                <span style={{ color: '#16a34a', fontWeight: 500 }}>{timeText(edit.changes.clockIn, timezone)}</span>
+                <span style={{ color: colors.success, fontWeight: 500 }}>{timeText(edit.changes.clockIn, timezone)}</span>
               </div>
             )}
             {edit.changes.clockOut && (
               <div>
                 <strong>Clock Out:</strong>{' '}
                 {edit.previous?.clockOut ? (
-                  <><span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{timeText(edit.previous.clockOut, timezone)}</span> → </>
+                  <><span style={{ textDecoration: 'line-through', color: colors.textFaint }}>{timeText(edit.previous.clockOut, timezone)}</span> → </>
                 ) : null}
-                <span style={{ color: '#16a34a', fontWeight: 500 }}>{timeText(edit.changes.clockOut, timezone)}</span>
+                <span style={{ color: colors.success, fontWeight: 500 }}>{timeText(edit.changes.clockOut, timezone)}</span>
               </div>
             )}
             {edit.previous?.totalHours != null && (
               <div>
                 <strong>Hours:</strong>{' '}
-                <span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{hoursText(edit.previous.totalHours)}</span> → <span style={{ color: '#16a34a', fontWeight: 500 }}>{hoursText(hoursAfterEdit(entry.edits, idx, entry.totalHours))}</span>
+                <span style={{ textDecoration: 'line-through', color: colors.textFaint }}>{hoursText(edit.previous.totalHours)}</span> → <span style={{ color: colors.success, fontWeight: 500 }}>{hoursText(hoursAfterEdit(entry.edits, idx, entry.totalHours))}</span>
               </div>
             )}
           </div>
@@ -87,7 +87,7 @@ const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry
         onClick={onToggle}
         aria-expanded={expanded}
         style={{
-          width: '100%', backgroundColor: '#4e6b35', color: 'white', padding: '16px 24px', border: 'none',
+          width: '100%', backgroundColor: colors.brand, color: 'white', padding: '16px 24px', border: 'none',
           cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
           textAlign: 'left', fontFamily: 'inherit'
         }}
@@ -108,14 +108,11 @@ const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry
 
       {expanded && (
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse' }}>
+          <table style={{ ...tableStyle, minWidth: '760px' }}>
             <thead>
-              <tr style={{ backgroundColor: '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
+              <tr>
                 {TH_LABELS.map((header) => (
-                  <th key={header} scope="col" style={{
-                    padding: '12px 16px', textAlign: 'left', fontSize: '12px', fontWeight: 600,
-                    color: '#6b7280', textTransform: 'uppercase'
-                  }}>
+                  <th key={header} scope="col" style={tableHeadCellStyle}>
                     {header}
                   </th>
                 ))}
@@ -131,42 +128,42 @@ const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry
                 return (
                   <React.Fragment key={entry.id}>
                     <tr style={{
-                      borderBottom: (isExpanded || isNotesExpanded) ? 'none' : '1px solid #e5e7eb',
-                      backgroundColor: hasEdits ? '#fffbeb' : 'white'
+                      borderBottom: (isExpanded || isNotesExpanded) ? 'none' : `1px solid ${colors.line}`,
+                      backgroundColor: hasEdits ? colors.warningTint : 'white'
                     }}>
-                      <td style={cell}>{dayText(entry.clockIn, timezone)}</td>
-                      <td style={{ ...cell, textTransform: 'capitalize' }}>{entry.type}</td>
-                      <td style={cell}>{entry.studentName || 'N/A'}</td>
-                      <td style={cell}>{timeText(entry.clockIn, timezone)}</td>
-                      <td style={cell}>{entry.clockOut ? timeText(entry.clockOut, timezone) : '-'}</td>
-                      <td style={{ ...cell, fontWeight: 600 }}>{hoursText(entry.totalHours)}</td>
-                      <td style={cell}>
+                      <td style={tableCellStyle}>{dayText(entry.clockIn, timezone)}</td>
+                      <td style={{ ...tableCellStyle, textTransform: 'capitalize' }}>{entry.type}</td>
+                      <td style={tableCellStyle}>{entry.studentName || 'N/A'}</td>
+                      <td style={tableCellStyle}>{timeText(entry.clockIn, timezone)}</td>
+                      <td style={tableCellStyle}>{entry.clockOut ? timeText(entry.clockOut, timezone) : '-'}</td>
+                      <td style={{ ...tableCellStyle, fontWeight: 600 }}>{hoursText(entry.totalHours)}</td>
+                      <td style={tableCellStyle}>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                           {hasEdits && (
                             <button
                               type="button"
                               aria-expanded={isExpanded}
                               onClick={() => setExpandedEditId(isExpanded ? null : entry.id)}
-                              style={toggleChipStyle(isExpanded, { bg: '#fef3c7', fg: '#92400e', activeBg: '#92400e' })}
+                              style={toggleChipStyle(isExpanded, { bg: colors.warningTint, fg: colors.warning, activeBg: colors.warning })}
                             >
                               Edited ({entry.edits.length}) {isExpanded ? '▲' : '▼'}
                             </button>
                           )}
-                          {entry.isAutoClockOut && <Badge style={{ backgroundColor: '#ffedd5', color: '#9a3412', fontWeight: 500 }}>Auto</Badge>}
-                          {entry.isManualEntry && <Badge tone="info" style={{ color: '#1e40af', fontWeight: 500 }}>Manual</Badge>}
+                          {entry.isAutoClockOut && <Badge style={{ backgroundColor: colors.warningTint, color: colors.warning, fontWeight: 500 }}>Auto</Badge>}
+                          {entry.isManualEntry && <Badge tone="info" style={{ color: colors.info, fontWeight: 500 }}>Manual</Badge>}
                           {hasNotes && (
                             <button
                               type="button"
                               aria-expanded={isNotesExpanded}
                               onClick={() => setExpandedNotesId(isNotesExpanded ? null : entry.id)}
-                              style={toggleChipStyle(isNotesExpanded, { bg: '#d1fae5', fg: '#065f46', activeBg: '#065f46' })}
+                              style={toggleChipStyle(isNotesExpanded, { bg: colors.successTint, fg: colors.success, activeBg: colors.success })}
                             >
                               Notes {isNotesExpanded ? '▲' : '▼'}
                             </button>
                           )}
                         </div>
                       </td>
-                      <td style={cell}>
+                      <td style={tableCellStyle}>
                         <Button
                           variant="secondary"
                           size={btnSize}
@@ -178,20 +175,20 @@ const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry
                       </td>
                     </tr>
                     {isExpanded && (
-                      <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-                        <td colSpan={8} style={{ padding: '0 16px 12px', backgroundColor: '#fffbeb' }}>
+                      <tr style={{ borderBottom: `1px solid ${colors.line}` }}>
+                        <td colSpan={8} style={{ padding: '0 16px 12px', backgroundColor: colors.warningTint }}>
                           <EditHistory entry={entry} timezone={timezone} />
                         </td>
                       </tr>
                     )}
                     {isNotesExpanded && (
-                      <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-                        <td colSpan={8} style={{ padding: '0 16px 12px', backgroundColor: '#f0fdf4' }}>
+                      <tr style={{ borderBottom: `1px solid ${colors.line}` }}>
+                        <td colSpan={8} style={{ padding: '0 16px 12px', backgroundColor: colors.successTint }}>
                           <div style={{
                             backgroundColor: 'white', padding: '12px 16px', borderRadius: '8px',
-                            border: '1px solid #bbf7d0', fontSize: '13px', color: '#374151'
+                            border: `1px solid ${colors.successBorder}`, fontSize: '13px', color: colors.textBody
                           }}>
-                            <div style={{ fontSize: '11px', fontWeight: 600, color: '#065f46', textTransform: 'uppercase', marginBottom: '6px' }}>
+                            <div style={{ fontSize: '11px', fontWeight: 600, color: colors.success, textTransform: 'uppercase', marginBottom: '6px' }}>
                               Employee Notes
                             </div>
                             <div style={{ whiteSpace: 'pre-wrap' }}>{entry.notes}</div>

@@ -4,11 +4,12 @@ import PaymentMethodFields from '../components/PaymentMethodFields';
 import PublicShell, { PublicCard } from '../components/PublicShell';
 import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
+import { colors } from '@shared/colors.mjs';
 
-const BRAND = '#4e6b35';
+const BRAND = colors.brand;
 const MAX_WIDTH = 520;
 
-const paragraphStyle = { fontSize: '14px', color: '#374151', lineHeight: 1.6, marginBottom: '12px' };
+const paragraphStyle = { fontSize: '14px', color: colors.textBody, lineHeight: 1.6, marginBottom: '12px' };
 
 const LockIcon = () => (
   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
@@ -134,7 +135,7 @@ const AddPaymentMethod = () => {
     return (
       <PublicShell maxWidth={MAX_WIDTH}>
         <div role="status" style={{ textAlign: 'center' }}>
-          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#f0f5ec', color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
+          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: colors.brandTint, color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
           <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND }}>Thank you!</h1>
           <p style={paragraphStyle}>Your payment method has been securely saved on file.</p>
           <p style={{ ...paragraphStyle, margin: 0 }}>You can close this page.</p>
@@ -147,7 +148,7 @@ const AddPaymentMethod = () => {
     const completed = status === 'already_completed';
     return (
       <PublicShell maxWidth={MAX_WIDTH} tone={completed ? 'default' : 'amber'}>
-        <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: completed ? BRAND : '#92400e' }}>
+        <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: completed ? BRAND : colors.warning }}>
           {completed ? 'Payment method already added' : 'This link can\'t be used'}
         </h1>
         <p style={paragraphStyle}>{STATUS_MESSAGES[status] || STATUS_MESSAGES.not_found}</p>
@@ -168,7 +169,7 @@ const AddPaymentMethod = () => {
 
         <PublicCard maxWidth={MAX_WIDTH}>
           <div
-            style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 14px', marginBottom: '16px', borderRadius: '10px', backgroundColor: '#f0f5ec', border: '1px solid #c9d8bb', color: '#3b5228', fontWeight: 700, fontSize: '15px' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 14px', marginBottom: '16px', borderRadius: '10px', backgroundColor: colors.brandTint, border: `1px solid ${colors.brandBorder}`, color: colors.brandDark, fontWeight: 700, fontSize: '15px' }}
           >
             <LockIcon />
             <span>No charge today. Your payment details are saved securely.</span>

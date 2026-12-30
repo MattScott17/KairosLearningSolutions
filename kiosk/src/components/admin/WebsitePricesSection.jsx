@@ -1,25 +1,21 @@
 import { useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
-import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common';
-import { helpTextStyle } from './adminStyles';
+import { cardStyle, cardHeaderTitleStyle, helpTextStyle, errorTextStyle } from '../../styles/common';
 import { PRICE_GROUPS, HOMESCHOOL_LEVELS, HOMESCHOOL_HOURS, updateWebsiteContent } from '../../services/websiteService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
+import { colors } from '@shared/colors.mjs';
+import MoneyInput from '../ui/MoneyInput';
 
 // Admin > Website > Prices: every program price the website shows. One box
 // per price (dollars), never free text, so an edit can't break a page.
 
-const priceInput = { ...inputStyle, padding: '8px 10px', fontSize: '15px', width: '120px' };
-const errorText = { color: '#b91c1c', fontSize: '13px', margin: '4px 0 0' };
 
 const DollarInput = ({ label, value, onChange, error }) => (
   <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '14px' }}>
     <span style={{ fontWeight: 600 }}>{label}</span>
-    <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-      <span aria-hidden="true">$</span>
-      <input inputMode="decimal" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} style={priceInput} />
-    </span>
-    {error && <span role="alert" style={errorText}>{error}</span>}
+    <MoneyInput width="130px" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} invalid={Boolean(error)} />
+    {error && <span role="alert" style={errorTextStyle}>{error}</span>}
   </label>
 );
 
@@ -74,7 +70,7 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }
       {saveError && <Notice tone="error" style={{ marginTop: '12px' }}>{saveError}</Notice>}
 
       {PRICE_GROUPS.map((group) => (
-        <fieldset key={group.title} style={{ border: 'none', borderTop: '1px solid #f3f4f6', padding: '12px 0 4px', margin: '12px 0 0' }}>
+        <fieldset key={group.title} style={{ border: 'none', borderTop: `1px solid ${colors.page}`, padding: '12px 0 4px', margin: '12px 0 0' }}>
           <legend style={{ fontWeight: 700, fontSize: '15px', padding: 0 }}>{group.title}</legend>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', marginTop: '8px' }}>
             {group.fields.map((f) => (
@@ -84,15 +80,15 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }
         </fieldset>
       ))}
 
-      <fieldset style={{ border: 'none', borderTop: '1px solid #f3f4f6', padding: '12px 0 4px', margin: '12px 0 0' }}>
+      <fieldset style={{ border: 'none', borderTop: `1px solid ${colors.page}`, padding: '12px 0 4px', margin: '12px 0 0' }}>
         <legend style={{ fontWeight: 700, fontSize: '15px', padding: 0 }}>Homeschool Support, per month</legend>
         <div style={{ overflowX: 'auto', marginTop: '8px' }}>
           <table style={{ borderCollapse: 'collapse', fontSize: '14px' }}>
             <thead>
               <tr>
-                <th scope="col" style={{ textAlign: 'left', padding: '4px 8px', color: '#6b7280' }}>Hours a month</th>
+                <th scope="col" style={{ textAlign: 'left', padding: '4px 8px', color: colors.textSoft }}>Hours a month</th>
                 {HOMESCHOOL_LEVELS.map((level) => (
-                  <th key={level} scope="col" style={{ textAlign: 'left', padding: '4px 8px', color: '#6b7280' }}>Level {level}</th>
+                  <th key={level} scope="col" style={{ textAlign: 'left', padding: '4px 8px', color: colors.textSoft }}>Level {level}</th>
                 ))}
               </tr>
             </thead>
@@ -104,17 +100,14 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }
                     const bad = Boolean(fieldErrors[`homeschool.${level}.${i}`]);
                     return (
                       <td key={level} style={{ padding: '4px 8px' }}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <span aria-hidden="true">$</span>
-                          <input
-                            inputMode="decimal"
+                        <MoneyInput
+                          width="110px"
+                          invalid={bad}
                             aria-label={`Level ${level}, ${hours} hours`}
                             aria-invalid={bad || undefined}
                             value={prices.homeschool[level][i] ?? ''}
                             onChange={(e) => setCell(level, i, e.target.value)}
-                            style={{ ...priceInput, width: '96px', ...(bad ? { borderColor: '#b91c1c' } : {}) }}
-                          />
-                        </span>
+                        />
                       </td>
                     );
                   })}
@@ -123,12 +116,12 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }
             </tbody>
           </table>
         </div>
-        {tableErrors.map(([k, msg]) => <p key={k} role="alert" style={errorText}>{msg}</p>)}
+        {tableErrors.map(([k, msg]) => <p key={k} role="alert" style={errorTextStyle}>{msg}</p>)}
       </fieldset>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '16px' }}>
         <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save prices'}</Button>
-        {justSaved && <span role="status" style={{ color: '#166534', fontSize: '14px' }}>Prices saved</span>}
+        {justSaved && <span role="status" style={{ color: colors.success, fontSize: '14px' }}>Prices saved</span>}
       </div>
     </section>
   );

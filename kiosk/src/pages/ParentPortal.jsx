@@ -142,7 +142,7 @@ const SignIn = ({ initialError }) => {
             onChange={(e) => setEmail(e.target.value)}
           />
         </div>
-        <button type="submit" className="pp-btn pp-btn-primary pp-btn-block" disabled={busy}>{busy ? 'Sending...' : 'Email me a sign-in link'}</button>
+        <button type="submit" className="pp-btn pp-btn-primary pp-btn-block" disabled={busy}>{busy ? 'Sending…' : 'Email me a sign-in link'}</button>
       </form>
       <p className="pp-small">No password. We email you a link each time you sign in.</p>
     </AuthFrame>
@@ -179,7 +179,7 @@ const ConfirmEmail = ({ onDone }) => {
           <label className="pp-label" htmlFor="portal-confirm-email">Email</label>
           <input id="portal-confirm-email" type="email" inputMode="email" autoComplete="email" className="pp-input" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
-        <button type="submit" className="pp-btn pp-btn-primary pp-btn-block" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
+        <button type="submit" className="pp-btn pp-btn-primary pp-btn-block" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
     </AuthFrame>
   );
@@ -417,7 +417,7 @@ const ParentPortal = () => {
     );
   }
   return (
-    <div className="pp"><main className="pp-auth"><p className="pp-quiet" role="status">Loading...</p></main></div>
+    <div className="pp"><main className="pp-auth"><p className="pp-quiet" role="status">Loading…</p></main></div>
   );
 };
 

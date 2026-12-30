@@ -34,6 +34,10 @@ import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 import EmptyState from '../components/ui/EmptyState';
 import { cardStyle, inputStyle, labelStyle } from '../styles/common';
+import { colors } from '@shared/colors.mjs';
+import ToggleButton from '../components/ui/ToggleButton';
+import CountPill from '../components/ui/CountPill';
+import Badge from '../components/ui/Badge';
 
 const STATUS_LABELS = {
   new: 'New Lead',
@@ -994,11 +998,11 @@ const ClientIntake = ({ user, onBack }) => {
   const scriptLines = phoneScript.split('\n').filter((line) => line.trim());
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', padding: isMobile ? '12px' : '24px' }}>
+    <div style={{ minHeight: '100vh', backgroundColor: colors.page, padding: isMobile ? '12px' : '24px' }}>
       <div style={{ maxWidth: '1100px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
         <div style={{
-          backgroundColor: '#4e6b35',
+          backgroundColor: colors.brand,
           color: 'white',
           padding: '20px 24px',
           borderRadius: '12px',
@@ -1033,9 +1037,9 @@ const ClientIntake = ({ user, onBack }) => {
             zIndex: 20,
             padding: '12px 16px',
             borderRadius: '8px',
-            backgroundColor: error ? '#fef2f2' : '#f0fdf4',
-            border: error ? '1px solid #fecaca' : '1px solid #bbf7d0',
-            color: error ? '#dc2626' : '#16a34a',
+            backgroundColor: error ? colors.dangerTint : colors.successTint,
+            border: error ? `1px solid ${colors.dangerBorder}` : `1px solid ${colors.successBorder}`,
+            color: error ? colors.danger : colors.success,
             fontSize: '14px',
             fontWeight: 600,
             boxShadow: '0 2px 8px rgba(0,0,0,0.08)'
@@ -1068,16 +1072,9 @@ const ClientIntake = ({ user, onBack }) => {
               >
                 {tab.label}
                 {tab.badge && (
-                  <span style={{
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    padding: '1px 8px',
-                    borderRadius: '999px',
-                    backgroundColor: selected ? 'rgba(255,255,255,0.25)' : '#e5e7eb',
-                    color: selected ? 'white' : '#374151'
-                  }}>
+                  <CountPill selected={selected}>
                     {tab.badge}
-                  </span>
+                  </CountPill>
                 )}
               </Button>
             );
@@ -1135,7 +1132,7 @@ const ClientIntake = ({ user, onBack }) => {
                     value={scriptDraft}
                     onChange={(e) => setScriptDraft(e.target.value)}
                   />
-                  <p style={{ fontSize: '12px', color: '#4b5563', margin: '6px 0 0' }}>One step per line.</p>
+                  <p style={{ fontSize: '12px', color: colors.textMuted, margin: '6px 0 0' }}>One step per line.</p>
                   <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
                     <Button variant="secondary" size={btnSize} type="button" onClick={async () => { if (scriptDraft !== phoneScript && !(await confirm({ title: 'Discard script changes?', message: 'Discard your changes to the phone script?', tone: 'discard' }))) { return; } setEditingScript(false); }}>
                       Cancel
@@ -1148,7 +1145,7 @@ const ClientIntake = ({ user, onBack }) => {
               ) : (
                 <ol style={{ margin: 0, paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {scriptLines.map((line, idx) => (
-                    <li key={idx} style={{ fontSize: '14px', color: '#374151', lineHeight: 1.5 }}>{line}</li>
+                    <li key={idx} style={{ fontSize: '14px', color: colors.textBody, lineHeight: 1.5 }}>{line}</li>
                   ))}
                 </ol>
               )}
@@ -1156,11 +1153,11 @@ const ClientIntake = ({ user, onBack }) => {
               )}
             </div>
 
-            <div style={isTablet ? stickyCard : { ...stickyCard, borderTop: '1px solid #e5e7eb' }}>
+            <div style={isTablet ? stickyCard : { ...stickyCard, borderTop: `1px solid ${colors.line}` }}>
               <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 12px' }}>What To Do</h3>
               <ol style={{ margin: 0, paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {OPERATIONS_CHECKLIST.map((step, idx) => (
-                  <li key={idx} style={{ fontSize: '14px', color: '#374151', lineHeight: 1.5 }}>{step}</li>
+                  <li key={idx} style={{ fontSize: '14px', color: colors.textBody, lineHeight: 1.5 }}>{step}</li>
                 ))}
               </ol>
             </div>
@@ -1227,7 +1224,7 @@ const ClientIntake = ({ user, onBack }) => {
                     ))}
                   </select>
                   {SUBJECTS_NEEDING_NOTES_DETAIL.includes(intakeForm.subject) && (
-                    <p style={{ fontSize: '12px', color: '#d97706', fontWeight: 600, margin: '6px 0 0' }}>
+                    <p style={{ fontSize: '12px', color: colors.warning, fontWeight: 600, margin: '6px 0 0' }}>
                       {intakeForm.subject === 'Math'
                         ? 'If this isn\'t grade-level math, name the exact course (e.g. "Algebra 2", "Pre-Calc") in Notes below.'
                         : 'Since you selected "Other," specify exactly what\'s needed in Notes below.'}
@@ -1288,7 +1285,7 @@ const ClientIntake = ({ user, onBack }) => {
                   <label style={labelStyle} htmlFor="intake-notes">
                     Notes
                     {SUBJECTS_NEEDING_NOTES_DETAIL.includes(intakeForm.subject) && (
-                      <span style={{ color: '#d97706' }}> — specify the {intakeForm.subject === 'Math' ? 'exact math course' : 'specific subject/need'} here</span>
+                      <span style={{ color: colors.warning }}> — specify the {intakeForm.subject === 'Math' ? 'exact math course' : 'specific subject/need'} here</span>
                     )}
                   </label>
                   <textarea
@@ -1298,7 +1295,7 @@ const ClientIntake = ({ user, onBack }) => {
                       minHeight: '70px',
                       resize: 'vertical',
                       border: SUBJECTS_NEEDING_NOTES_DETAIL.includes(intakeForm.subject) && !intakeForm.notes.trim()
-                        ? '1px solid #d97706'
+                        ? `1px solid ${colors.warning}`
                         : inputStyle.border
                     }}
                     value={intakeForm.notes}
@@ -1318,15 +1315,15 @@ const ClientIntake = ({ user, onBack }) => {
                   marginTop: '14px',
                   padding: '10px 12px',
                   borderRadius: '8px',
-                  backgroundColor: '#f0fdf4',
-                  border: '1px solid #16a34a',
+                  backgroundColor: colors.successTint,
+                  border: `1px solid ${colors.success}`,
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   gap: '10px',
                   flexWrap: 'wrap'
                 }}>
-                  <span style={{ fontSize: '13px', color: '#166534', fontWeight: 600 }}>
+                  <span style={{ fontSize: '13px', color: colors.success, fontWeight: 600 }}>
                     Will tentatively book with {pickedTutor.name} — {DAYS.find((d) => d.key === availabilityDay)?.short} {hourRangeText(Number(availabilityHour))}
                   </span>
                   <Button variant="secondary" size={btnSize} type="button" onClick={() => { setPickedTutor(null); setPickedAt(''); }}>
@@ -1343,13 +1340,13 @@ const ClientIntake = ({ user, onBack }) => {
 
         <div style={cardStyle}>
           <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 4px' }}>Find a Tutor</h3>
-          <p style={{ fontSize: '13px', color: '#6b7280', margin: '0 0 12px' }}>
+          <p style={{ fontSize: '13px', color: colors.textSoft, margin: '0 0 12px' }}>
             Updates live as you fill in the form's Subject and Availability above.
           </p>
           {!intakeForm.subject && !availabilityDay ? (
-            <p style={{ fontSize: '13px', color: '#4b5563', margin: 0 }}>Pick a subject or availability above to search.</p>
+            <p style={{ fontSize: '13px', color: colors.textMuted, margin: 0 }}>Pick a subject or availability above to search.</p>
           ) : findTutorResults.length === 0 ? (
-            <p style={{ fontSize: '13px', color: '#4b5563', margin: 0 }}>No tutors match. Try broadening the search.</p>
+            <p style={{ fontSize: '13px', color: colors.textMuted, margin: 0 }}>No tutors match. Try broadening the search.</p>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '10px' }}>
               {findTutorResults.map(({ tutor, availability }) => {
@@ -1368,23 +1365,23 @@ const ClientIntake = ({ user, onBack }) => {
                     } : undefined}
                     aria-pressed={canPickSlot ? isPicked : undefined}
                     style={{
-                      border: isPicked ? '2px solid #16a34a' : '1px solid #e5e7eb',
+                      border: isPicked ? `2px solid ${colors.success}` : `1px solid ${colors.line}`,
                       borderRadius: '8px',
                       padding: '10px 12px',
                       cursor: canPickSlot ? 'pointer' : 'default',
-                      backgroundColor: isPicked ? '#f0fdf4' : 'white'
+                      backgroundColor: isPicked ? colors.successTint : 'white'
                     }}
                   >
                     <div style={{ fontSize: '14px', fontWeight: 600 }}>{tutor.name}</div>
-                    <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>
+                    <div style={{ fontSize: '12px', color: colors.textSoft, marginTop: '2px' }}>
                       {(availability?.subjects || []).map((row) => `${row.subject} (${row.gradeMin}–${row.gradeMax})`).join(', ') || 'No subjects set'}
                     </div>
                     {canPickSlot ? (
-                      <div style={{ fontSize: '12px', color: isPicked ? '#16a34a' : '#4e6b35', marginTop: '6px', fontWeight: 600 }}>
+                      <div style={{ fontSize: '12px', color: isPicked ? colors.success : colors.brand, marginTop: '6px', fontWeight: 600 }}>
                         {isPicked ? '✓ Picked for this slot' : `Click to book ${DAYS.find((d) => d.key === availabilityDay)?.short} ${hourRangeText(Number(availabilityHour))}`}
                       </div>
                     ) : (
-                      <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '6px' }}>
+                      <div style={{ fontSize: '12px', color: colors.textMuted, marginTop: '6px' }}>
                         Pick a day &amp; time above to book this tutor
                       </div>
                     )}
@@ -1419,41 +1416,22 @@ const ClientIntake = ({ user, onBack }) => {
             {STATUS_ORDER.map((status) => {
               const active = statusView === status;
               return (
-                <button
-                  key={status}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setStatusView(status)}
-                  style={{
-                    flex: '0 0 auto',
-                    minHeight: '44px',
-                    padding: '8px 14px',
-                    borderRadius: '999px',
-                    border: active ? '1px solid #4e6b35' : '1px solid #d1d5db',
-                    backgroundColor: active ? '#4e6b35' : 'white',
-                    color: active ? 'white' : '#374151',
-                    fontSize: '14px',
-                    fontWeight: 600,
-                    fontFamily: 'inherit',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap'
-                  }}
-                >
+                <ToggleButton key={status} selected={active} onClick={() => setStatusView(status)} style={{ flex: '0 0 auto' }}>
                   {STATUS_LABELS[status]} ({getVisibleLeads(status).length})
-                </button>
+                </ToggleButton>
               );
             })}
           </div>
         )}
 
         {showBoardLoading && (
-          <div role="status" style={{ ...cardStyle, textAlign: 'center', color: '#4b5563', fontSize: '14px' }}>
+          <div role="status" style={{ ...cardStyle, textAlign: 'center', color: colors.textMuted, fontSize: '14px' }}>
             Loading leads…
           </div>
         )}
 
         {isTablet && !isMobile && showBoard && (
-          <p style={{ fontSize: '12px', color: '#4b5563', margin: '0 0 -8px' }}>Swipe sideways to see every stage →</p>
+          <p style={{ fontSize: '12px', color: colors.textMuted, margin: '0 0 -8px' }}>Swipe sideways to see every stage →</p>
         )}
 
         {showBoard && (
@@ -1474,7 +1452,7 @@ const ClientIntake = ({ user, onBack }) => {
           return (
           <div key={status} style={isTablet && !isMobile ? { ...cardStyle, flex: '0 0 300px', minWidth: '260px', scrollSnapAlign: 'start' } : cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
-              <h3 style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: '#111827' }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: colors.text }}>
                 {STATUS_LABELS[status]} ({visibleLeads.length}{paymentStatusFilter !== 'all' && status === 'scheduled' ? ` of ${leadsByStatus[status].length}` : ''})
               </h3>
               {status === 'scheduled' && leadsByStatus[status].length > 0 && (
@@ -1482,7 +1460,7 @@ const ClientIntake = ({ user, onBack }) => {
                   aria-label="Filter scheduled leads by payment status"
                   value={paymentStatusFilter}
                   onChange={(e) => setPaymentStatusFilter(e.target.value)}
-                  style={{ fontSize: '13px', padding: '6px 10px', borderRadius: '8px', border: '1px solid #d1d5db' }}
+                  style={{ fontSize: '13px', padding: '6px 10px', borderRadius: '8px', border: `1px solid ${colors.border}` }}
                 >
                   <option value="all">All payment statuses</option>
                   <option value="not_sent">No Payment Method on File</option>
@@ -1503,7 +1481,7 @@ const ClientIntake = ({ user, onBack }) => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {visibleLeads.map((lead) => (
                   <div key={lead.id} style={{
-                    border: '1px solid #e5e7eb',
+                    border: `1px solid ${colors.line}`,
                     borderRadius: '10px',
                     padding: '14px 16px',
                     display: 'flex',
@@ -1514,45 +1492,36 @@ const ClientIntake = ({ user, onBack }) => {
                   }}>
                     <div>
                       <div style={{ fontSize: '15px', fontWeight: 600 }}>{lead.studentName} — {lead.subject || 'Subject not set'}</div>
-                      <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '2px' }}>
+                      <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '2px' }}>
                         {lead.contactName} · {lead.contactPhone} · {lead.contactEmail}
                       </div>
                       {lead.availability && (
-                        <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '2px' }}>Availability: {lead.availability}</div>
+                        <div style={{ fontSize: '12px', color: colors.textMuted, marginTop: '2px' }}>Availability: {lead.availability}</div>
                       )}
                       {status === 'scheduled' && (
-                        <div style={{ fontSize: '12px', color: '#16a34a', marginTop: '4px', fontWeight: 600 }}>
+                        <div style={{ fontSize: '12px', color: colors.success, marginTop: '4px', fontWeight: 600 }}>
                           Tutor: {lead.scheduledTutor} · {wallDateTimeText(lead.scheduledAt)}
                         </div>
                       )}
                       {status === 'tour_scheduled' && (
-                        <div style={{ fontSize: '12px', color: '#2563eb', marginTop: '4px', fontWeight: 600 }}>
+                        <div style={{ fontSize: '12px', color: colors.info, marginTop: '4px', fontWeight: 600 }}>
                           Tour: {wallDateTimeText(lead.tourAt)}
                         </div>
                       )}
                       {status === 'waiver_sent' && (
-                        <div style={{ fontSize: '12px', color: '#d97706', marginTop: '4px' }}>
+                        <div style={{ fontSize: '12px', color: colors.warning, marginTop: '4px' }}>
                           Reminders sent: {lead.reminderCount || 0}
                         </div>
                       )}
                       {status === 'canceled' && (
-                        <div style={{ fontSize: '12px', color: '#dc2626', marginTop: '4px', fontWeight: 600 }}>
+                        <div style={{ fontSize: '12px', color: colors.danger, marginTop: '4px', fontWeight: 600 }}>
                           Canceled{lead.canceledAt ? ` ${dayText(lead.canceledAt, zone)}` : ''} — {lead.cancelReason || 'waiver not signed in time'}
                         </div>
                       )}
                       {!lead.waiverSigned && (
-                        <div style={{
-                          display: 'inline-block',
-                          marginTop: '6px',
-                          padding: '3px 10px',
-                          borderRadius: '999px',
-                          backgroundColor: '#fef2f2',
-                          color: '#dc2626',
-                          fontSize: '12px',
-                          fontWeight: 700
-                        }}>
+                        <Badge tone="danger" style={{ marginTop: '6px' }}>
                           ⚠ Waiver Not Signed
-                        </div>
+                        </Badge>
                       )}
                       {status === 'scheduled' && (() => {
                         const paymentInfo = getPaymentInfoForLead(lead);
@@ -1565,20 +1534,9 @@ const ClientIntake = ({ user, onBack }) => {
                           && (!paymentInfo.paymentLinkSentAt || paymentInfo.lastPaymentErrorAt > paymentInfo.paymentLinkSentAt);
                         return (
                           <>
-                            <div style={{
-                              display: 'inline-block',
+                            <Badge tone={{ completed: 'success', declined_note: 'neutral' }[paymentInfo.status] || 'warning'} style={{
                               marginTop: '6px',
                               marginLeft: '6px',
-                              padding: '3px 10px',
-                              borderRadius: '999px',
-                              backgroundColor: paymentInfo.status === 'completed'
-                                ? '#f0fdf4'
-                                : paymentInfo.status === 'declined_note' ? '#f3f4f6' : '#fffbeb',
-                              color: paymentInfo.status === 'completed'
-                                ? '#16a34a'
-                                : paymentInfo.status === 'declined_note' ? '#6b7280' : '#d97706',
-                              fontSize: '12px',
-                              fontWeight: 700,
                               // declinedNote is free-text staff typed in (no maxLength on
                               // that input), so — same reasoning as the lastPaymentError
                               // badge below — this needs its own wrap/width constraint or
@@ -1595,14 +1553,14 @@ const ClientIntake = ({ user, onBack }) => {
                                   : paymentInfo.status === 'sent'
                                     ? '💳 Payment Method Link Sent'
                                     : '💳 No Payment Method on File'}
-                            </div>
+                            </Badge>
                             {paymentInfo.status === 'completed' && paymentInfo.paymentCompletedAt && (
-                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: '#4b5563' }}>
+                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: colors.textMuted }}>
                                 Added {formatDistanceToNow(new Date(paymentInfo.paymentCompletedAt), { addSuffix: true })}
                               </div>
                             )}
                             {paymentInfo.status === 'sent' && paymentInfo.paymentLinkSentAt && (
-                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: '#4b5563' }}>
+                              <div style={{ marginTop: '2px', marginLeft: '6px', fontSize: '11px', color: colors.textMuted }}>
                                 Sent {formatDistanceToNow(new Date(paymentInfo.paymentLinkSentAt), { addSuffix: true })}
                               </div>
                             )}
@@ -1611,7 +1569,7 @@ const ClientIntake = ({ user, onBack }) => {
                                 marginTop: '2px',
                                 marginLeft: '6px',
                                 fontSize: '11px',
-                                color: '#dc2626',
+                                color: colors.danger,
                                 maxWidth: '320px',
                                 // lastPaymentError is raw text from an external API/JS
                                 // error (up to 500 chars) — it can contain an unbroken
@@ -1722,7 +1680,7 @@ const ClientIntake = ({ user, onBack }) => {
         })}
         </div>
         {isTablet && !isMobile && (
-          <div aria-hidden="true" style={{ position: 'absolute', top: 0, right: 0, bottom: '8px', width: '32px', pointerEvents: 'none', background: 'linear-gradient(to right, rgba(243,244,246,0), #f3f4f6)' }} />
+          <div aria-hidden="true" style={{ position: 'absolute', top: 0, right: 0, bottom: '8px', width: '32px', pointerEvents: 'none', background: `linear-gradient(to right, rgba(243,244,246,0), ${colors.page})` }} />
         )}
         </div>
         )}
@@ -1733,7 +1691,7 @@ const ClientIntake = ({ user, onBack }) => {
       <Modal isOpen={!!tourLead} onClose={closeTourModal} title="Schedule Tour" size="sm">
         <form onSubmit={handleScheduleTour}>
           {tourError && (
-            <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{tourError}</div>
+            <div role="alert" style={{ color: colors.danger, fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{tourError}</div>
           )}
           <label style={labelStyle} htmlFor="tour-at">Tour Date &amp; Time</label>
           <input
@@ -1759,9 +1717,9 @@ const ClientIntake = ({ user, onBack }) => {
           <div style={{
             padding: '12px 14px',
             borderRadius: '8px',
-            backgroundColor: '#fef2f2',
-            border: '2px solid #dc2626',
-            color: '#dc2626',
+            backgroundColor: colors.dangerTint,
+            border: `2px solid ${colors.danger}`,
+            color: colors.danger,
             fontSize: '14px',
             fontWeight: 700,
             marginBottom: '16px'
@@ -1771,7 +1729,7 @@ const ClientIntake = ({ user, onBack }) => {
         )}
         <form onSubmit={handleMarkScheduled}>
           {scheduleError && (
-            <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{scheduleError}</div>
+            <div role="alert" style={{ color: colors.danger, fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{scheduleError}</div>
           )}
           <div style={{ marginBottom: '14px' }}>
             <label style={labelStyle} htmlFor="schedule-tutor">Tutor</label>
@@ -1796,7 +1754,7 @@ const ClientIntake = ({ user, onBack }) => {
             />
           </div>
           {scheduleTimeWarning && (
-            <p style={{ fontSize: '12px', color: '#d97706', fontWeight: 600, margin: '8px 0 0' }}>
+            <p style={{ fontSize: '12px', color: colors.warning, fontWeight: 600, margin: '8px 0 0' }}>
               This tutor's stored availability doesn't cover the chosen time — you can still schedule if you've confirmed with them by phone.
             </p>
           )}
@@ -1816,7 +1774,7 @@ const ClientIntake = ({ user, onBack }) => {
       <Modal isOpen={!!confirmLead} onClose={closeConfirmModal} title="Confirm Session With Tutor" size="sm">
         {confirmLead && (
           <div>
-            <p style={{ fontSize: '14px', color: '#374151', margin: '0 0 16px' }}>
+            <p style={{ fontSize: '14px', color: colors.textBody, margin: '0 0 16px' }}>
               Call {selectedConfirmTutorOption?.tutor.name || 'the tutor'} to confirm they can take{' '}
               <strong>{confirmLead.studentName}</strong> at <strong>{wallDateTimeText(confirmAt)}</strong>. Once confirmed, press Confirm below —
               this emails both {confirmLead.contactName} and the tutor.
@@ -1853,7 +1811,7 @@ const ClientIntake = ({ user, onBack }) => {
               </div>
             ) : (
               <div style={{
-                border: '1px solid #e5e7eb',
+                border: `1px solid ${colors.line}`,
                 borderRadius: '8px',
                 padding: '12px 14px',
                 marginBottom: '4px',
@@ -1864,7 +1822,7 @@ const ClientIntake = ({ user, onBack }) => {
               }}>
                 <div>
                   <div style={{ fontSize: '14px', fontWeight: 600 }}>{selectedConfirmTutorOption?.tutor.name || 'No tutor selected'}</div>
-                  <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>{wallDateTimeText(confirmAt)}</div>
+                  <div style={{ fontSize: '12px', color: colors.textSoft, marginTop: '2px' }}>{wallDateTimeText(confirmAt)}</div>
                 </div>
                 <Button variant="secondary" size={btnSize} type="button" onClick={() => setConfirmEditing(true)}>
                   Edit
@@ -1873,7 +1831,7 @@ const ClientIntake = ({ user, onBack }) => {
             )}
 
             {confirmError && (
-              <p style={{ fontSize: '13px', color: '#dc2626', fontWeight: 600, margin: '12px 0 0' }}>{confirmError}</p>
+              <p style={{ fontSize: '13px', color: colors.danger, fontWeight: 600, margin: '12px 0 0' }}>{confirmError}</p>
             )}
 
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
@@ -1901,9 +1859,9 @@ const ClientIntake = ({ user, onBack }) => {
         {phoneEntryLead && (
           <form onSubmit={handlePhoneEntrySubmit}>
             {phoneEntryError && (
-              <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{phoneEntryError}</div>
+              <div role="alert" style={{ color: colors.danger, fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{phoneEntryError}</div>
             )}
-            <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '14px' }}>
+            <p style={{ fontSize: '13px', color: colors.textSoft, marginBottom: '14px' }}>
               For {phoneEntryLead.contactName} — while on the phone, read back each field before submitting.
               Let them know this only saves a payment method on file — they will not be charged today.
             </p>
@@ -1955,9 +1913,9 @@ const ClientIntake = ({ user, onBack }) => {
         {altPaymentLead && (
           <form onSubmit={handleAltPaymentSubmit}>
             {altPaymentError && (
-              <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{altPaymentError}</div>
+              <div role="alert" style={{ color: colors.danger, fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{altPaymentError}</div>
             )}
-            <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '14px' }}>
+            <p style={{ fontSize: '13px', color: colors.textSoft, marginBottom: '14px' }}>
               For {altPaymentLead.contactName} — a family can pay a different way, but we still note it so
               staff know something's arranged.
             </p>
@@ -1994,7 +1952,7 @@ const ClientIntake = ({ user, onBack }) => {
         {editLead && (
           <form onSubmit={handleSaveEdit}>
             {editError && (
-              <div role="alert" style={{ color: '#dc2626', fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{editError}</div>
+              <div role="alert" style={{ color: colors.danger, fontWeight: 600, marginBottom: '12px', fontSize: '13px' }}>{editError}</div>
             )}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '14px' }}>
               <div>

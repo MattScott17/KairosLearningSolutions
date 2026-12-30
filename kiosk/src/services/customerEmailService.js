@@ -5,6 +5,7 @@ import { escapeHtml, escapeCsvCell, loadPdfLibs } from './emailUtils';
 import { EMAIL_LOGO_URL } from '@shared/contact.mjs';
 import { dayText, hoursText, periodText, timeText } from '@shared/format.mjs';
 import { formatUsd, toInputString } from '@shared/money.mjs';
+import { colors } from '@shared/colors.mjs';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
 
@@ -20,11 +21,11 @@ export const generateCustomerBillingPDF = async (bill, centerInfo) => {
   const doc = new jsPDF();
   // Title
   doc.setFontSize(20);
-  doc.setTextColor(78, 107, 53); // Brand green
+  doc.setTextColor(colors.brand);
   doc.text('Weekly Tutoring Summary', 14, 20);
 
   doc.setFontSize(12);
-  doc.setTextColor(0, 0, 0);
+  doc.setTextColor(colors.text);
   doc.text(weekText(bill), 14, 28);
 
   if (centerInfo?.name) {
@@ -35,7 +36,7 @@ export const generateCustomerBillingPDF = async (bill, centerInfo) => {
   let yPos = 45;
 
   // Summary section
-  doc.setFillColor(243, 244, 246);
+  doc.setFillColor(colors.page);
   doc.rect(14, yPos, 182, 25, 'F');
 
   doc.setFontSize(14);
@@ -59,8 +60,8 @@ export const generateCustomerBillingPDF = async (bill, centerInfo) => {
     }
 
     // Student header
-    doc.setFillColor(78, 107, 53); // Brand green
-    doc.setTextColor(255, 255, 255);
+    doc.setFillColor(colors.brand);
+    doc.setTextColor(colors.white);
     doc.rect(14, yPos, 182, 10, 'F');
 
     doc.setFontSize(12);
@@ -70,16 +71,16 @@ export const generateCustomerBillingPDF = async (bill, centerInfo) => {
     yPos += 15;
 
     // Student details
-    doc.setTextColor(0, 0, 0);
+    doc.setTextColor(colors.text);
     doc.setFontSize(10);
     doc.setFont(undefined, 'normal');
     doc.text(`Total Hours: ${hoursText(student.hours)}`, 18, yPos);
     // A student with no billing rate on file must not read as a plain
     // $0.00 bill — this PDF is what gets forwarded to parents.
     if (student.rateCents === null) {
-      doc.setTextColor(185, 28, 28);
+      doc.setTextColor(colors.danger);
       doc.text('Rate: NOT SET - not billed', 80, yPos);
-      doc.setTextColor(0, 0, 0);
+      doc.setTextColor(colors.text);
     } else {
       doc.text(`Rate: ${formatUsd(student.rateCents)}/hour`, 80, yPos);
       doc.text(`Total: ${formatUsd(student.cents)}`, 140, yPos);
@@ -102,7 +103,7 @@ export const generateCustomerBillingPDF = async (bill, centerInfo) => {
       head: [['Date', 'Time', 'Tutor', 'Hours', 'Amount', 'Notes']],
       body: sessionData,
       theme: 'striped',
-      headStyles: { fillColor: [78, 107, 53] },
+      headStyles: { fillColor: colors.brand },
       margin: { left: 14, right: 14 },
       styles: { fontSize: 9 }
     });
@@ -147,23 +148,23 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, bill, currentU
           <style>
             body {
               font-family: Arial, sans-serif;
-              color: #333;
+              color: ${colors.text};
               line-height: 1.6;
             }
             .logo-header {
-              background-color: #ffffff;
+              background-color: ${colors.white};
               padding: 16px 20px 8px;
               text-align: center;
             }
             .header {
-              background-color: #4e6b35;
+              background-color: ${colors.brand};
               color: white;
               padding: 20px;
               border-radius: 5px;
               text-align: center;
             }
             .summary {
-              background-color: #f3f4f6;
+              background-color: ${colors.page};
               padding: 15px;
               margin: 20px 0;
               border-radius: 5px;
@@ -171,7 +172,7 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, bill, currentU
             .student {
               margin: 20px 0;
               padding: 15px;
-              border: 1px solid #e5e7eb;
+              border: 1px solid ${colors.line};
               border-radius: 5px;
             }
             table {
@@ -182,14 +183,14 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, bill, currentU
             th, td {
               padding: 8px;
               text-align: left;
-              border-bottom: 1px solid #e5e7eb;
+              border-bottom: 1px solid ${colors.line};
             }
             th {
-              background-color: #4e6b35;
+              background-color: ${colors.brand};
               color: white;
             }
             .total {
-              background-color: #dcfce7;
+              background-color: ${colors.successTint};
               padding: 10px;
               border-radius: 5px;
               font-weight: bold;
@@ -220,7 +221,7 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, bill, currentU
               <h3>${escapeHtml(student.name)}</h3>
               <p><strong>Total Hours:</strong> ${hoursText(student.hours)}</p>
               ${student.rateCents === null
-                ? `<p style="color: #b91c1c; font-weight: bold;">Warning: no billing rate is set for this student &mdash; these hours were not billed. Set a rate before forwarding this to parents.</p>`
+                ? `<p style="color: ${colors.danger}; font-weight: bold;">Warning: no billing rate is set for this student &mdash; these hours were not billed. Set a rate before forwarding this to parents.</p>`
                 : `<p><strong>Rate:</strong> ${formatUsd(student.rateCents)}/hour</p>
               <p class="total">Total Amount: ${formatUsd(student.cents)}</p>`}
               ${student.parentEmail ? `<p><strong>Parent Email:</strong> ${escapeHtml(student.parentEmail)}</p>` : ''}
@@ -252,7 +253,7 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, bill, currentU
             )
             .join('')}
 
-          <p style="margin-top: 30px; color: #6b7280; font-size: 14px;">
+          <p style="margin-top: 30px; color: ${colors.textSoft}; font-size: 14px;">
             See attached PDF for complete details. You can forward individual billing to parents.
           </p>
         </body>

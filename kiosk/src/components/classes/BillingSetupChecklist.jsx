@@ -1,6 +1,7 @@
 import Button from '../ui/Button';
 import useAdminLayout from '../admin/useAdminLayout';
 import { cardStyle, cardHeaderTitleStyle } from '../../styles/common';
+import { colors } from '@shared/colors.mjs';
 
 const Step = ({ number, done, title, detail, action }) => (
   <li
@@ -10,8 +11,8 @@ const Step = ({ number, done, title, detail, action }) => (
       gap: '12px',
       flexWrap: 'wrap',
       padding: '10px 12px',
-      backgroundColor: '#f9fafb',
-      border: '1px solid #e5e7eb',
+      backgroundColor: colors.panel,
+      border: `1px solid ${colors.line}`,
       borderRadius: '8px'
     }}
   >
@@ -20,27 +21,27 @@ const Step = ({ number, done, title, detail, action }) => (
       style={{
         width: '28px',
         height: '28px',
-        borderRadius: '999px',
+        borderRadius: '50%',
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
         fontSize: '14px',
         fontWeight: 700,
         flexShrink: 0,
-        backgroundColor: done ? '#f0fdf4' : '#f3f4f6',
-        color: done ? '#166534' : '#374151'
+        backgroundColor: done ? colors.successTint : colors.page,
+        color: done ? colors.success : colors.textBody
       }}
     >
       {done ? '✓' : number}
     </span>
     <div style={{ flex: 1, minWidth: '160px' }}>
-      <div style={{ fontSize: '14px', fontWeight: 600, color: '#111827' }}>
+      <div style={{ fontSize: '14px', fontWeight: 600, color: colors.text }}>
         {title}
-        <span style={{ fontWeight: 500, color: done ? '#166534' : '#4b5563' }}>
+        <span style={{ fontWeight: 500, color: done ? colors.success : colors.textMuted }}>
           {' '}— {done ? 'done' : 'not done yet'}
         </span>
       </div>
-      {detail && <div style={{ fontSize: '13px', color: '#4b5563', overflowWrap: 'anywhere' }}>{detail}</div>}
+      {detail && <div style={{ fontSize: '13px', color: colors.textMuted, overflowWrap: 'anywhere' }}>{detail}</div>}
     </div>
     {action}
   </li>

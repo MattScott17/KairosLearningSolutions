@@ -6,45 +6,19 @@ import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 import EmptyState from '../components/ui/EmptyState';
 import useBreakpoint from '../hooks/useBreakpoint';
-import { inputStyle, labelStyle } from '../styles/common';
+import { stepLabelStyle, errorTextStyle } from '../styles/common';
 import { isEmail } from '@shared/contact.mjs';
+import { colors } from '@shared/colors.mjs';
+import VisuallyHidden from '../components/ui/VisuallyHidden';
+import Field from '../components/ui/Field';
 
-const BRAND = '#4e6b35';
-const ERROR_COLOR = '#991b1b';
+const BRAND = colors.brand;
+const ERROR_COLOR = colors.danger;
 const MAX_CLASSES = 5;
 const SMALL_SCREEN = 480;
 
-const visuallyHidden = {
-  position: 'absolute',
-  width: '1px',
-  height: '1px',
-  overflow: 'hidden',
-  clip: 'rect(0 0 0 0)',
-  whiteSpace: 'nowrap'
-};
-
-const stepLabelStyle = { fontSize: '12px', fontWeight: 700, color: BRAND, textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 4px' };
 const sectionTitleStyle = { fontSize: '18px', fontWeight: 700, margin: '0 0 12px' };
-const mutedStyle = { fontSize: '14px', color: '#4b5563', lineHeight: 1.5, margin: 0 };
-
-// Label + input + inline error, wired with aria-invalid / aria-describedby.
-const Field = ({ id, label, error, hint, inputProps }) => {
-  const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(' ') || undefined;
-  return (
-    <div style={{ marginBottom: '14px' }}>
-      <label style={labelStyle} htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        style={{ ...inputStyle, ...(error ? { border: '1px solid #b91c1c' } : null) }}
-        aria-invalid={error ? 'true' : undefined}
-        aria-describedby={describedBy}
-        {...inputProps}
-      />
-      {hint && <p id={`${id}-hint`} style={{ fontSize: '13px', color: '#4b5563', margin: '6px 0 0' }}>{hint}</p>}
-      {error && <p id={`${id}-error`} style={{ fontSize: '13px', color: ERROR_COLOR, fontWeight: 600, margin: '6px 0 0' }}>{error}</p>}
-    </div>
-  );
-};
+const mutedStyle = { fontSize: '14px', color: colors.textMuted, lineHeight: 1.5, margin: 0 };
 
 const classCardStyle = (selected, disabled) => ({
   display: 'flex',
@@ -52,11 +26,11 @@ const classCardStyle = (selected, disabled) => ({
   gap: '12px',
   minHeight: '44px',
   padding: '12px 14px',
-  border: selected ? `2px solid ${BRAND}` : '1px solid #d1d5db',
-  backgroundColor: selected ? '#f0f5ec' : 'white',
+  border: selected ? `2px solid ${BRAND}` : `1px solid ${colors.border}`,
+  backgroundColor: selected ? colors.brandTint : 'white',
   borderRadius: '8px',
   fontSize: '15px',
-  color: '#374151',
+  color: colors.textBody,
   cursor: disabled ? 'not-allowed' : 'pointer',
   opacity: disabled ? 0.6 : 1
 });
@@ -295,12 +269,12 @@ const RegisterForClass = () => {
                   width: '36px',
                   height: '36px',
                   borderRadius: '50%',
-                  border: '4px solid #d9e4cc',
+                  border: `4px solid ${colors.brandBorder}`,
                   borderTopColor: BRAND,
                   animation: 'kiosk-spin 0.8s linear infinite'
                 }}
               />
-              <span style={visuallyHidden}>Loading</span>
+              <VisuallyHidden>Loading</VisuallyHidden>
               <style>{'@keyframes kiosk-spin { to { transform: rotate(360deg); } }'}</style>
             </>
           )}
@@ -313,9 +287,9 @@ const RegisterForClass = () => {
     return (
       <PublicShell>
         <div role="status" style={{ textAlign: 'center' }}>
-          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#f0f5ec', color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
+          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: colors.brandTint, color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
           <h1 ref={successHeadingRef} tabIndex={-1} style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND, outline: 'none' }}>Registration received</h1>
-          <p style={{ fontSize: '15px', color: '#374151', lineHeight: 1.6, margin: '0 0 20px' }}>
+          <p style={{ fontSize: '15px', color: colors.textBody, lineHeight: 1.6, margin: '0 0 20px' }}>
             Thanks, {submitted.parentFirst} — we&rsquo;ve received your registration for {submitted.student}. Our office
             reviews every registration and will follow up within 1–2 business days about your spot and any fees.
           </p>
@@ -329,9 +303,9 @@ const RegisterForClass = () => {
     const rateLimited = loadStatus === 'rate_limited';
     return (
       <PublicShell tone="amber">
-        <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: '#92400e' }}>Something went wrong</h1>
+        <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: colors.warning }}>Something went wrong</h1>
         {rateLimited ? (
-          <p style={{ ...mutedStyle, color: '#374151', fontSize: '15px' }}>
+          <p style={{ ...mutedStyle, color: colors.textBody, fontSize: '15px' }}>
             Too many attempts from this connection. Please wait a few minutes, then reload this page.
           </p>
         ) : (
@@ -410,7 +384,7 @@ const RegisterForClass = () => {
             style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}
             aria-describedby={['reg-classes-help', fieldErrors.classIds ? 'reg-classes-error' : null].filter(Boolean).join(' ')}
           >
-            <legend style={visuallyHidden}>Choose classes</legend>
+            <VisuallyHidden as="legend">Choose classes</VisuallyHidden>
             <p id="reg-classes-help" style={{ ...mutedStyle, marginBottom: '12px' }}>
               Pick up to {MAX_CLASSES} classes. The cost of each is shown below.
             </p>
@@ -431,17 +405,17 @@ const RegisterForClass = () => {
                       style={{ accentColor: BRAND, width: '20px', height: '20px', flexShrink: 0, marginTop: '2px' }}
                     />
                     <span style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                      <span style={{ fontWeight: 700, color: '#111827' }}>{cls.name}</span>
+                      <span style={{ fontWeight: 700, color: colors.text }}>{cls.name}</span>
                       {cls.grades && <span style={{ fontSize: '14px' }}>{cls.grades}</span>}
                       {detail && <span style={{ fontSize: '14px' }}>{detail}</span>}
                       {cls.price && <span style={{ fontSize: '14px', fontWeight: 600 }}>{cls.price}</span>}
                       {cls.registrationFee && (
-                        <span style={{ fontSize: '13px', color: '#4b5563' }}>
+                        <span style={{ fontSize: '13px', color: colors.textMuted }}>
                           Registration fee: {cls.registrationFee} one-time per school year
                         </span>
                       )}
                       {cls.isFull && (
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#92400e' }}>Full — join the waitlist</span>
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: colors.warning }}>Full — join the waitlist</span>
                       )}
                     </span>
                   </label>
@@ -454,7 +428,7 @@ const RegisterForClass = () => {
               </p>
             )}
             {fieldErrors.classIds && (
-              <p id="reg-classes-error" style={{ fontSize: '13px', color: ERROR_COLOR, fontWeight: 600, margin: '8px 0 0' }}>
+              <p id="reg-classes-error" style={errorTextStyle}>
                 {fieldErrors.classIds}
               </p>
             )}
@@ -465,6 +439,7 @@ const RegisterForClass = () => {
           <p style={stepLabelStyle}>Step 2 of 3</p>
           <h2 style={sectionTitleStyle}>About you</h2>
           <Field
+            style={{ marginBottom: '14px' }}
             id="reg-contact-name"
             label="Your full name *"
             error={fieldErrors.contactName}
@@ -477,6 +452,7 @@ const RegisterForClass = () => {
             }}
           />
           <Field
+            style={{ marginBottom: '14px' }}
             id="reg-email"
             label="Email *"
             hint={invoicing ? 'We’ll send the registration-fee invoice here.' : 'We’ll use this to contact you about registration.'}
@@ -490,6 +466,7 @@ const RegisterForClass = () => {
             }}
           />
           <Field
+            style={{ marginBottom: '14px' }}
             id="reg-phone"
             label="Phone (optional)"
             error={fieldErrors.contactPhone}
@@ -507,6 +484,7 @@ const RegisterForClass = () => {
           <p style={stepLabelStyle}>Step 3 of 3</p>
           <h2 style={sectionTitleStyle}>About your student</h2>
           <Field
+            style={{ marginBottom: '14px' }}
             id="reg-student-name"
             label="Student's full name *"
             error={fieldErrors.studentName}
@@ -541,17 +519,17 @@ const RegisterForClass = () => {
               margin: '0 -16px -16px',
               padding: '12px 16px',
               backgroundColor: 'white',
-              borderTop: '1px solid #e5e7eb',
+              borderTop: `1px solid ${colors.line}`,
               boxShadow: '0 -2px 6px rgba(0,0,0,0.06)',
               zIndex: 10
             }}
           >
-            <p aria-live="polite" style={{ fontSize: '13px', fontWeight: 600, color: '#374151', margin: '0 0 8px' }}>{countLabel}</p>
+            <p aria-live="polite" style={{ fontSize: '13px', fontWeight: 600, color: colors.textBody, margin: '0 0 8px' }}>{countLabel}</p>
             {submitBlock}
           </div>
         ) : (
           <PublicCard>
-            <p aria-live="polite" style={{ fontSize: '13px', fontWeight: 600, color: '#374151', margin: '0 0 8px', textAlign: 'center' }}>{countLabel}</p>
+            <p aria-live="polite" style={{ fontSize: '13px', fontWeight: 600, color: colors.textBody, margin: '0 0 8px', textAlign: 'center' }}>{countLabel}</p>
             {submitBlock}
           </PublicCard>
         )}

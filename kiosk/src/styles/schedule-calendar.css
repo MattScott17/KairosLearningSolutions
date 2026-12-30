@@ -8,11 +8,11 @@
 .schedule-calendar .rbc-toolbar .rbc-toolbar-label { font-size: 17px; font-weight: 700; }
 
 .schedule-calendar .rbc-header { padding: 10px 6px; font-size: 13px; font-weight: 600; }
-.schedule-calendar .rbc-today { background-color: #f4f8ef; }
+.schedule-calendar .rbc-today { background-color: var(--brand-tint); }
 
 /* Week/day view: taller hour rows, readable time labels */
 .schedule-calendar .rbc-timeslot-group { min-height: 64px; }
-.schedule-calendar .rbc-time-slot { font-size: 12px; color: #6b7280; }
+.schedule-calendar .rbc-time-slot { font-size: 12px; color: var(--text-soft); }
 .schedule-calendar .rbc-label { padding: 0 10px; }
 
 /* Events */
@@ -23,7 +23,7 @@
 .schedule-calendar .rbc-month-row { min-height: 110px; }
 .schedule-calendar .rbc-date-cell { padding: 6px 8px; font-size: 13px; }
 .schedule-calendar .rbc-row-segment { padding: 0 4px 2px; }
-.schedule-calendar .rbc-show-more { padding: 2px 6px; font-size: 12px; font-weight: 600; color: #4e6b35; }
+.schedule-calendar .rbc-show-more { padding: 2px 6px; font-size: 12px; font-weight: 600; color: var(--brand); }
 
 /* Agenda view */
 .schedule-calendar .rbc-agenda-view table.rbc-agenda-table td,

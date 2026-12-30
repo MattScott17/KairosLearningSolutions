@@ -1,6 +1,7 @@
 import KairosLogo from './KairosLogo';
 import useBreakpoint from '../hooks/useBreakpoint';
 import { OFFICE } from '@shared/contact.mjs';
+import { colors } from '@shared/colors.mjs';
 
 // Shared wrapper for the parent-facing public pages (SignWaiver,
 // AddPaymentMethod). Office contact values mirror EMAIL_FOOTER_* in
@@ -10,7 +11,7 @@ const SMALL_SCREEN = 480;
 
 const TONES = {
   default: { backgroundColor: 'white', border: '1px solid transparent' },
-  amber: { backgroundColor: '#fffbeb', border: '1px solid #fde68a' }
+  amber: { backgroundColor: colors.warningTint, border: `1px solid ${colors.warningBorder}` }
 };
 
 export const PublicCard = ({ tone = 'default', maxWidth = 680, style, children, ...rest }) => {
@@ -36,7 +37,7 @@ export const PublicCard = ({ tone = 'default', maxWidth = 680, style, children, 
   );
 };
 
-const linkStyle = { color: '#4e6b35', fontWeight: 600 };
+const linkStyle = { color: colors.brand, fontWeight: 600 };
 
 export const OfficeContact = () => (
   <>
@@ -51,7 +52,7 @@ const PublicShell = ({ children, card = true, tone = 'default', maxWidth = 680, 
   const { width } = useBreakpoint();
   const small = width < SMALL_SCREEN;
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', padding: small ? '16px' : '24px', boxSizing: 'border-box' }}>
+    <div style={{ minHeight: '100vh', backgroundColor: colors.page, padding: small ? '16px' : '24px', boxSizing: 'border-box' }}>
       <div style={{ maxWidth: `${maxWidth}px`, margin: '0 auto' }}>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
           <KairosLogo size="sm" />
@@ -59,7 +60,7 @@ const PublicShell = ({ children, card = true, tone = 'default', maxWidth = 680, 
         <main style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {card ? <PublicCard tone={tone} maxWidth={maxWidth}>{children}</PublicCard> : children}
         </main>
-        <footer style={{ textAlign: 'center', fontSize: '13px', color: '#4b5563', lineHeight: 1.6, marginTop: '24px' }}>
+        <footer style={{ textAlign: 'center', fontSize: '13px', color: colors.textMuted, lineHeight: 1.6, marginTop: '24px' }}>
           <div>Questions? Contact the office: <OfficeContact /></div>
           {showLegalLinks && (
             <div style={{ marginTop: '6px' }}>

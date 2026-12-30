@@ -14,6 +14,7 @@ import MoreMenu from '../admin/MoreMenu';
 import ClassFormModal from './ClassFormModal';
 import CancelSessionModal from './CancelSessionModal';
 import { CLASS_STATUS } from './statusLabels';
+import { colors } from '@shared/colors.mjs';
 
 const FILTER_OPTIONS = ['active', 'closed', 'archived', 'all'];
 const FILTER_LABELS = { active: 'Active', closed: 'Closed', archived: 'Archived', all: 'All' };
@@ -35,15 +36,15 @@ const SkeletonRow = () => (
     aria-hidden="true"
     style={{
       padding: '12px 16px',
-      backgroundColor: '#f9fafb',
+      backgroundColor: colors.panel,
       borderRadius: '8px',
-      border: '1px solid #e5e7eb',
+      border: `1px solid ${colors.line}`,
       minHeight: '72px',
       boxSizing: 'border-box'
     }}
   >
-    <div style={{ width: '40%', height: '14px', backgroundColor: '#e5e7eb', borderRadius: '4px', marginBottom: '10px' }} />
-    <div style={{ width: '70%', height: '12px', backgroundColor: '#e5e7eb', borderRadius: '4px' }} />
+    <div style={{ width: '40%', height: '14px', backgroundColor: colors.line, borderRadius: '4px', marginBottom: '10px' }} />
+    <div style={{ width: '70%', height: '12px', backgroundColor: colors.line, borderRadius: '4px' }} />
   </div>
 );
 
@@ -178,9 +179,9 @@ const ClassesPanel = ({
           flexDirection: isMobile ? 'column' : 'row',
           gap: '10px',
           padding: '12px 16px',
-          backgroundColor: '#f9fafb',
+          backgroundColor: colors.panel,
           borderRadius: '8px',
-          border: '1px solid #e5e7eb'
+          border: `1px solid ${colors.line}`
         }}
       >
         <div style={{ minWidth: 0, flex: 1 }}>
@@ -196,7 +197,7 @@ const ClassesPanel = ({
                 fontFamily: 'inherit',
                 fontSize: '14px',
                 fontWeight: 600,
-                color: '#111827',
+                color: colors.text,
                 textAlign: 'left',
                 cursor: 'pointer',
                 overflowWrap: 'anywhere'
@@ -209,7 +210,7 @@ const ClassesPanel = ({
             {cls.waitlistCount > 0 && <Badge tone="info">{`${cls.waitlistCount} on waitlist`}</Badge>}
           </div>
           {detail && (
-            <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px', overflowWrap: 'anywhere' }}>{detail}</div>
+            <div style={{ fontSize: '12px', color: colors.textSoft, marginTop: '2px', overflowWrap: 'anywhere' }}>{detail}</div>
           )}
         </div>
 
@@ -221,8 +222,8 @@ const ClassesPanel = ({
             minWidth: 0
           }}
         >
-          {summary.seats && <div style={{ fontSize: '14px', fontWeight: 600, color: '#111827' }}>{summary.seats}</div>}
-          {priceLine && <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>{priceLine}</div>}
+          {summary.seats && <div style={{ fontSize: '14px', fontWeight: 600, color: colors.text }}>{summary.seats}</div>}
+          {priceLine && <div style={{ fontSize: '12px', color: colors.textSoft, marginTop: '2px' }}>{priceLine}</div>}
         </div>
 
         <div
@@ -234,7 +235,7 @@ const ClassesPanel = ({
             justifyContent: isMobile ? 'flex-start' : 'flex-end'
           }}
         >
-          {busy && <span style={{ fontSize: '12px', color: '#6b7280' }}>Updating…</span>}
+          {busy && <span style={{ fontSize: '12px', color: colors.textSoft }}>Updating…</span>}
           <Button variant="secondary" size={btnSize} onClick={() => onOpenRoster(cls)} aria-label={`Open roster for ${cls.name}`}>
             Roster
           </Button>
@@ -306,7 +307,7 @@ const ClassesPanel = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search classes..."
+              placeholder="Search classes…"
               aria-label="Search classes"
               style={{ ...inputStyle, flex: 1, minWidth: 0 }}
             />
@@ -325,7 +326,7 @@ const ClassesPanel = ({
         </>
       )}
 
-      <div role="status" style={{ fontSize: '12px', color: '#6b7280', minHeight: refreshing ? undefined : 0, marginBottom: refreshing ? '8px' : 0 }}>
+      <div role="status" style={{ fontSize: '12px', color: colors.textSoft, minHeight: refreshing ? undefined : 0, marginBottom: refreshing ? '8px' : 0 }}>
         {refreshing ? 'Updating…' : ''}
       </div>
 

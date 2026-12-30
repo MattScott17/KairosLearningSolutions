@@ -1,9 +1,10 @@
 import KairosLogo from '../KairosLogo';
 import { clockText } from '@shared/format.mjs';
-import { isAdmin } from '../../services/authService';
+import { navItemsFor } from './navItems';
 import { navItemStyle } from './styles';
+import { colors } from '@shared/colors.mjs';
 
-const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDesktop, currentView, setCurrentView, onViewSchedule, onViewAdmin, onViewClientIntake }) => {
+const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDesktop, ...nav }) => {
   const clock = clockText(now, timezone);
 
   return (
@@ -11,7 +12,7 @@ const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDeskto
   <div style={{
     width: isMobile ? '100%' : isDesktop ? '400px' : '300px',
     height: isMobile ? 'auto' : '100vh',
-    backgroundColor: '#4e6b35',
+    backgroundColor: colors.brand,
     color: 'white',
     padding: isMobile ? '20px' : isDesktop ? '32px' : '24px',
     display: 'flex',
@@ -48,7 +49,7 @@ const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDeskto
           borderRadius: '12px',
           textAlign: 'right'
         }}>
-          <div style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '1px', color: '#8fbc3f' }}>
+          <div style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '1px', color: colors.brandLight }}>
             Clocked In
           </div>
           <div style={{ fontSize: '24px', fontWeight: 300, fontFamily: 'monospace', marginTop: '4px' }}>
@@ -66,7 +67,7 @@ const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDeskto
         backgroundColor: 'rgba(255,255,255,0.1)',
         borderRadius: '12px'
       }}>
-        <div style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '1px', color: '#8fbc3f' }}>
+        <div style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '1px', color: colors.brandLight }}>
           Clocked In
         </div>
         <div style={{ fontSize: isDesktop ? '36px' : '32px', fontWeight: 300, fontFamily: 'monospace', marginTop: '8px' }}>
@@ -81,54 +82,17 @@ const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDeskto
     {/* Quick Actions */}
     {!isMobile && (
       <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        <button
-          onClick={() => setCurrentView('floorplan')} aria-current={currentView === 'floorplan' ? 'page' : undefined}
-          style={navItemStyle(currentView === 'floorplan')}
-        >
-          Room Availability
-        </button>
-        <button
-          onClick={() => setCurrentView('payPeriod')} aria-current={currentView === 'payPeriod' ? 'page' : undefined}
-          style={navItemStyle(currentView === 'payPeriod')}
-        >
-          View Pay Period
-        </button>
-        <button
-          onClick={() => setCurrentView('calendar')} aria-current={currentView === 'calendar' ? 'page' : undefined}
-          style={navItemStyle(currentView === 'calendar')}
-        >
-          View Calendar
-        </button>
-        <button
-          onClick={onViewSchedule}
-          style={navItemStyle(false)}
-        >
-          Company Schedule
-        </button>
-        {user.isTutor && (
+        {navItemsFor(user, nav).map((item) => (
           <button
-          onClick={() => setCurrentView('availability')} aria-current={currentView === 'availability' ? 'page' : undefined}
-          style={navItemStyle(currentView === 'availability')}
-        >
-            My Availability
+            key={item.key}
+            type="button"
+            onClick={item.onClick}
+            aria-current={item.current ? 'page' : undefined}
+            style={navItemStyle(item.current)}
+          >
+            {item.label}
           </button>
-        )}
-        {isAdmin(user) && (
-          <button
-          onClick={onViewAdmin}
-          style={navItemStyle(false)}
-        >
-            Admin Panel
-          </button>
-        )}
-        {isAdmin(user) && (
-          <button
-          onClick={onViewClientIntake}
-          style={navItemStyle(false)}
-        >
-            Client Intake
-          </button>
-        )}
+        ))}
       </div>
     )}
 

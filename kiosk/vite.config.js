@@ -11,6 +11,9 @@ export default defineConfig({
     alias: { '@shared': fileURLToPath(new URL('./functions/shared', import.meta.url)) },
     dedupe: ['luxon'],
   },
+  // Loaded on the first PDF. Without this the dev server finds them mid-click
+  // and reloads the page.
+  optimizeDeps: { include: ['jspdf', 'jspdf-autotable'] },
   build: {
     rollupOptions: {
       output: {

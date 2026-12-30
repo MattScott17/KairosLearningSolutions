@@ -24,6 +24,7 @@ const { timeText, wallDateTimeText } = require('./shared/format.mjs');
 const { OPERATING_HOURS, BOOKING_GRACE_MINUTES, BOOKABLE_ROOMS } = require('./shared/rooms.mjs');
 const { DEFAULT_TUTOR_SUBJECTS, GRADE_LEVELS, TUTOR_HOURS, WORK_TYPES, isPin } = require('./shared/lists.mjs');
 const { WEEKDAYS } = require('./shared/weekdays.mjs');
+const { EVENT_TYPE_COLORS, colors } = require('./shared/colors.mjs');
 const { EMAIL_LOGO_URL, KIOSK_URL, OFFICE, cleanEmail, isEmail } = require('./shared/contact.mjs');
 const websiteContent = require('./websiteContent');
 const { createClassStore, StoreError } = require('./classStore');
@@ -76,14 +77,12 @@ const CALENDAR_EVENTS_COLLECTION = 'calendarEvents';
 const CALENDAR_EVENT_SERIES_COLLECTION = 'calendarEventSeries';
 const CALENDAR_EVENT_WINDOW_DAYS_PAST = 31;
 const CALENDAR_EVENT_WINDOW_DAYS_FUTURE = 120;
-const CALENDAR_COLORS = { session: '#4e6b35', tour: '#2563eb', freeform: '#7c3aed' };
 const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
 // Branding for outbound transactional email (see buildBrandedEmailHtml below).
 // Logo is served from public/kairos-logo.png — a copy of functions/assets/
 // kairos-logo.png (already the canonical, already-correctly-sized logo the
 // waiver PDFs embed), not src/assets/kairos-logo.png, which is 28x larger and
 // sized for the app UI, not an email header.
-const EMAIL_BRAND_COLOR = '#4e6b35';
 const EMAIL_BUSINESS_NAME = 'Kairos Learning Solutions';
 const WAIVER_SIGN_TOKEN_TTL_DAYS = 15;
 const STUDENTS_WAIVERS_COLLECTION = 'studentWaivers';
@@ -1116,8 +1115,8 @@ const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) 
     ? `
       <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 28px 0;">
         <tr>
-          <td style="border-radius: 6px; background-color: ${EMAIL_BRAND_COLOR};">
-            <a href="${ctaUrl}" style="display: inline-block; padding: 12px 28px; font-size: 16px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 6px;">${ctaText}</a>
+          <td style="border-radius: 6px; background-color: ${colors.brand};">
+            <a href="${ctaUrl}" style="display: inline-block; padding: 12px 28px; font-size: 16px; font-weight: 600; color: ${colors.white}; text-decoration: none; border-radius: 6px;">${ctaText}</a>
           </td>
         </tr>
       </table>
@@ -1134,7 +1133,7 @@ const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) 
   // cramped, all four lines packed tight with no breathing room.
   const signOffHtml = variant === 'full'
     ? `
-      <div style="margin-top: 32px; padding-top: 24px; border-top: 1px solid #e5e7eb;">
+      <div style="margin-top: 32px; padding-top: 24px; border-top: 1px solid ${colors.line};">
         <p style="margin: 0 0 8px;">The ${EMAIL_BUSINESS_NAME} Team</p>
         <p style="margin: 0 0 4px;">${OFFICE.email}</p>
         <p style="margin: 0 0 4px;">${OFFICE.phone}</p>
@@ -1146,13 +1145,13 @@ const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) 
   return `
     <html>
       <head><meta charset="utf-8" /></head>
-      <body style="margin: 0; padding: 24px 16px; background-color: #f4f6f2; font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
-        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width: 560px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb;">
+      <body style="margin: 0; padding: 24px 16px; background-color: ${colors.page}; font-family: Arial, sans-serif; color: ${colors.textBody}; line-height: 1.6;">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width: 560px; margin: 0 auto; background-color: ${colors.white}; border-radius: 8px; overflow: hidden; border: 1px solid ${colors.line};">
           <tr>
-            <td style="height: 6px; background-color: ${EMAIL_BRAND_COLOR}; font-size: 0; line-height: 0;">&nbsp;</td>
+            <td style="height: 6px; background-color: ${colors.brand}; font-size: 0; line-height: 0;">&nbsp;</td>
           </tr>
           <tr>
-            <td style="padding: 24px 32px 20px; background-color: #ffffff; text-align: center;">
+            <td style="padding: 24px 32px 20px; background-color: ${colors.white}; text-align: center;">
               <img src="${EMAIL_LOGO_URL}" alt="${EMAIL_BUSINESS_NAME}" style="height: 40px; width: auto;" />
             </td>
           </tr>
@@ -3882,7 +3881,7 @@ const upsertLeadCalendarEvent = async (leadId, lead, type) => {
         : `${lead.studentName} — ${lead.scheduledTutor || 'Tutor TBD'}`,
       start: startIso,
       end: endIso,
-      color: CALENDAR_COLORS[type],
+      color: EVENT_TYPE_COLORS[type],
       visibility: assignedUserId ? 'personal' : 'company',
       assignedUserId,
       sourceLeadId: leadId,
@@ -4092,7 +4091,7 @@ exports.createCalendarEvent = onCall(async (request) => {
 
   const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
   const timezone = await getAppTimezone();
-  const trimmedColor = String(color || '').trim() || CALENDAR_COLORS.freeform;
+  const trimmedColor = String(color || '').trim() || EVENT_TYPE_COLORS.freeform;
 
   if (!rruleString) {
     const startDt = DateTime.fromFormat(trimmedStartDate, 'yyyy-MM-dd', { zone: timezone })
@@ -5409,7 +5408,7 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
   const timeChanged = trimmedScheduledAt !== (lead.tentativeAt || '');
   const tutorChanged = trimmedTutor !== (lead.tentativeTutor || '');
   const changedNotice = (timeChanged || tutorChanged)
-    ? `<p style="color:#d97706; font-weight:600;">This is a different ${tutorChanged ? 'tutor and/or time' : 'time'} than originally discussed —
+    ? `<p style="color:${colors.warning}; font-weight:600;">This is a different ${tutorChanged ? 'tutor and/or time' : 'time'} than originally discussed —
        your session is now with <strong>${escapeHtml(trimmedTutor)}</strong> at <strong>${displayScheduledAt}</strong>.
        If this doesn't work, please call the office and we'll find a new time.</p>`
     : '';

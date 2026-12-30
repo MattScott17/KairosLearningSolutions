@@ -13,6 +13,7 @@ import MoreMenu from './MoreMenu';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { PIN_LENGTH, PIN_RULE, isPin } from '@shared/lists.mjs';
 import { dayText } from '@shared/format.mjs';
+import { colors } from '@shared/colors.mjs';
 
 const clickableTextProps = (onActivate) => ({
   onClick: onActivate,
@@ -157,7 +158,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
         type="text"
         value={accountSearch}
         onChange={(e) => setAccountSearch(e.target.value)}
-        placeholder="Search accounts..."
+        placeholder="Search accounts…"
         aria-label="Search accounts"
         style={{ ...inputStyle, marginBottom: '12px' }}
       />
@@ -171,8 +172,8 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
             <div key={account.id} style={{
               display: 'flex', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center',
               flexDirection: isMobile ? 'column' : 'row', gap: '10px',
-              padding: '12px 16px', backgroundColor: '#f9fafb', borderRadius: '8px',
-              border: '1px solid #e5e7eb'
+              padding: '12px 16px', backgroundColor: colors.panel, borderRadius: '8px',
+              border: `1px solid ${colors.line}`
             }}>
               <div style={{ minWidth: 0, flex: 1 }}>
                 {editingAccountNameId === account.id ? (
@@ -198,7 +199,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
                     {!isActive && <Badge tone="danger">Inactive</Badge>}
                   </div>
                 )}
-                <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>
+                <div style={{ fontSize: '12px', color: colors.textSoft, marginTop: '2px' }}>
                   Created {account.createdAt ? dayText(account.createdAt, zone) : 'N/A'}
                 </div>
                 {editingEmailId === account.id ? (
@@ -217,7 +218,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
                   <div
                     {...clickableTextProps(startEmailEdit)}
                     aria-label={account.email ? `Edit email, ${account.email}` : 'No email — click to add'}
-                    style={{ fontSize: '12px', color: account.email ? '#374151' : '#9ca3af', marginTop: '4px', cursor: 'pointer' }}
+                    style={{ fontSize: '12px', color: account.email ? colors.textBody : colors.textFaint, marginTop: '4px', cursor: 'pointer' }}
                   >
                     {account.email || 'No email — click to add'}
                   </div>

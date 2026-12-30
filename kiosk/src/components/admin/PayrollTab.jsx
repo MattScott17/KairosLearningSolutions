@@ -14,38 +14,39 @@ import EditEntryModal from './EditEntryModal';
 import AddEntryModal from './AddEntryModal';
 import PayPeriodHistory from './PayPeriodHistory';
 import EmployeeEntriesCard from './EmployeeEntriesCard';
+import { colors } from '@shared/colors.mjs';
 
 const AutoLogoutAlerts = ({ entries, timezone, onFix }) => {
   const { btnSize } = useAdminLayout();
   const autoLogoutEntries = entries.filter((e) => e.isAutoClockOut);
   if (autoLogoutEntries.length === 0) return null;
   return (
-    <div style={{ marginBottom: '20px', padding: '16px 20px', backgroundColor: '#fff7ed', border: '2px solid #fb923c', borderRadius: '12px' }}>
+    <div style={{ marginBottom: '20px', padding: '16px 20px', backgroundColor: colors.warningTint, border: `2px solid ${colors.warningBorder}`, borderRadius: '12px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
         <span aria-hidden="true" style={{ fontSize: '20px' }}>&#9888;</span>
-        <span style={{ fontSize: '16px', fontWeight: 700, color: '#9a3412' }}>
+        <span style={{ fontSize: '16px', fontWeight: 700, color: colors.warning }}>
           Auto-Logout Alerts ({autoLogoutEntries.length})
         </span>
       </div>
-      <p style={{ fontSize: '13px', color: '#9a3412', marginBottom: '12px' }}>
+      <p style={{ fontSize: '13px', color: colors.warning, marginBottom: '12px' }}>
         The following employees were automatically clocked out {AUTO_CLOCK_OUT_RULE} and need review:
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {autoLogoutEntries.map((entry) => (
           <div key={entry.id} style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap',
-            padding: '10px 14px', backgroundColor: 'white', borderRadius: '8px', border: '1px solid #fed7aa'
+            padding: '10px 14px', backgroundColor: 'white', borderRadius: '8px', border: `1px solid ${colors.warningBorder}`
           }}>
             <div>
-              <span style={{ fontWeight: 600, fontSize: '14px', color: '#111827' }}>{entry.employeeName}</span>
-              <span style={{ color: '#6b7280', fontSize: '13px', marginLeft: '12px' }}>
+              <span style={{ fontWeight: 600, fontSize: '14px', color: colors.text }}>{entry.employeeName}</span>
+              <span style={{ color: colors.textSoft, fontSize: '13px', marginLeft: '12px' }}>
                 {shortDayText(entry.clockIn, timezone)} — {entry.type}
               </span>
             </div>
             <Button
               size={btnSize}
               variant="secondary"
-              style={{ borderColor: '#fb923c', backgroundColor: '#fff7ed', color: '#9a3412' }}
+              style={{ borderColor: colors.warningBorder, backgroundColor: colors.warningTint, color: colors.warning }}
               onClick={() => onFix(entry)}
             >
               Fix Hours
@@ -145,14 +146,14 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
       }}>
         <div>
           <h2 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Time entries</h2>
-          <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '2px' }}>
+          <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '2px' }}>
             Pay period {periodText(displayPeriod)}
           </div>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <Button size={btnSize} onClick={() => setShowAddEntryModal(true)}>Add Entry</Button>
           <Button size={btnSize} variant="secondary" onClick={handleSendEmail} disabled={loading || sending || !loadedPeriod}>
-            {sending ? 'Sending...' : 'Email Report'}
+            {sending ? 'Sending…' : 'Email Report'}
           </Button>
           <Button size={btnSize} variant="secondary" onClick={handleExportCSV} disabled={loading || !loadedPeriod}>Export CSV</Button>
         </div>
@@ -167,7 +168,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
           type="text"
           value={employeeSearch}
           onChange={(e) => setEmployeeSearch(e.target.value)}
-          placeholder="Search employees..."
+          placeholder="Search employees…"
           aria-label="Search employees"
           style={{ ...inputStyle, padding: '12px 16px', backgroundColor: 'white' }}
         />
@@ -203,7 +204,10 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
       )}
 
       {showAddEntryModal && (
+        // Starts over if the settings arrive after it opens, so the date is the
+        // business's today and not the default zone's.
         <AddEntryModal
+          key={settings?.timezone}
           user={user}
           employees={employees}
           timezone={settings?.timezone}

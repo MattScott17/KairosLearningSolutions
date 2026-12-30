@@ -1,15 +1,17 @@
+import { colors } from '@shared/colors.mjs';
+
 const TONES = {
-  neutral: { backgroundColor: '#f3f4f6', color: '#374151' },
-  success: { backgroundColor: '#f0fdf4', color: '#166534' },
-  warning: { backgroundColor: '#fffbeb', color: '#92400e' },
-  danger: { backgroundColor: '#fef2f2', color: '#b91c1c' },
-  info: { backgroundColor: '#eff6ff', color: '#1d4ed8' },
-  brand: { backgroundColor: '#f0f5e8', color: '#3d5429' }
+  neutral: { backgroundColor: colors.page, color: colors.textBody },
+  success: { backgroundColor: colors.successTint, color: colors.success },
+  warning: { backgroundColor: colors.warningTint, color: colors.warning },
+  danger: { backgroundColor: colors.dangerTint, color: colors.danger },
+  info: { backgroundColor: colors.infoTint, color: colors.info },
+  brand: { backgroundColor: colors.brandTint, color: colors.brandDark }
 };
 
 // Non-interactive status pill. Use this instead of a button-looking element
 // that does nothing (e.g. the "Tutor ✓" pill).
-const Badge = ({ tone = 'neutral', style, children }) => (
+const Badge = ({ tone = 'neutral', style, children, ...rest }) => (
   <span
     style={{
       display: 'inline-block',
@@ -20,6 +22,7 @@ const Badge = ({ tone = 'neutral', style, children }) => (
       ...TONES[tone],
       ...style
     }}
+    {...rest}
   >
     {children}
   </span>

@@ -4,8 +4,7 @@ import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import useConfirm from '../../hooks/useConfirm';
 import useAdminLayout from '../admin/useAdminLayout';
-import { autoFitGrid, helpTextStyle } from '../admin/adminStyles';
-import { inputStyle, labelStyle } from '../../styles/common';
+import { labelStyle, autoFitGrid, helpTextStyle, errorTextStyle } from '../../styles/common';
 import { createClass, updateClass, previewClassBilling } from '../../services/classesService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import { BOOKABLE_ROOMS, ROOMS } from '@shared/rooms.mjs';
@@ -15,9 +14,14 @@ import {
   BILLING_TIMING_OPTIONS,
   PER_SESSION_FREQUENCY_OPTIONS
 } from './statusLabels';
+import { colors } from '@shared/colors.mjs';
+import ToggleButton from '../ui/ToggleButton';
+import MoneyInput from '../ui/MoneyInput';
+import Field from '../ui/Field';
+import { fieldProps } from '../ui/fieldProps';
 
-const BRAND = '#4e6b35';
-const ERROR_COLOR = '#991b1b';
+const BRAND = colors.brand;
+const ERROR_COLOR = colors.danger;
 const DESCRIPTION_SOFT_LIMIT = 500;
 const DESCRIPTION_HARD_LIMIT = 2000;
 
@@ -117,21 +121,8 @@ const withCurrent = (options, value, label) => (
     : options
 );
 
-const sectionTitleStyle = { fontSize: '16px', fontWeight: 700, color: '#111827', margin: '0 0 12px' };
-const errorTextStyle = { fontSize: '13px', color: ERROR_COLOR, fontWeight: 600, margin: '6px 0 0' };
-
-const Field = ({ id, label, error, hint, children }) => (
-  <div style={{ minWidth: 0 }}>
-    <label htmlFor={id} style={labelStyle}>{label}</label>
-    {children}
-    {hint && <div id={`${id}-hint`} style={helpTextStyle}>{hint}</div>}
-    {error && <p id={`${id}-error`} style={errorTextStyle}>{error}</p>}
-  </div>
-);
-
-const describedBy = (id, error, hint) => (
-  [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(' ') || undefined
-);
+const lockedStyle = { backgroundColor: colors.page, color: colors.textSoft };
+const sectionTitleStyle = { fontSize: '16px', fontWeight: 700, color: colors.text, margin: '0 0 12px' };
 
 const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile, onSaved }) => {
   const confirm = useConfirm();
@@ -301,21 +292,10 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
 
   const timingOptions = draft.model ? BILLING_TIMING_OPTIONS[draft.model] : [];
 
-  const selectStyle = (key) => ({
-    ...inputStyle,
-    backgroundColor: 'white',
-    ...(errors[key] ? { border: '1px solid #b91c1c' } : null)
-  });
-  const inputProps = (key, { hint = false, disabled = false } = {}) => ({
-    id: fieldId(key),
+  const inputProps = (key, { hint = false, disabled = false, style } = {}) => ({
+    ...fieldProps({ id: fieldId(key), error: errors[key], hint, style: { ...style, ...(disabled ? lockedStyle : null) } }),
     value: draft[key],
-    disabled: disabled || busy,
-    'aria-invalid': errors[key] ? 'true' : undefined,
-    'aria-describedby': describedBy(fieldId(key), errors[key], hint),
-    style: {
-      ...selectStyle(key),
-      ...(disabled ? { backgroundColor: '#f3f4f6', color: '#6b7280' } : null)
-    }
+    disabled: disabled || busy
   });
   const text = (key) => (e) => setField(key, e.target.value);
 
@@ -328,11 +308,11 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
     gap: '12px',
     minHeight: '44px',
     padding: '10px 14px',
-    border: selected ? `2px solid ${BRAND}` : '1px solid #d1d5db',
-    backgroundColor: selected ? '#f0f5ec' : 'white',
+    border: selected ? `2px solid ${BRAND}` : `1px solid ${colors.border}`,
+    backgroundColor: selected ? colors.brandTint : 'white',
     borderRadius: '8px',
     fontSize: '15px',
-    color: '#374151',
+    color: colors.textBody,
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.7 : 1
   });
@@ -378,17 +358,16 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
               label="Description (optional)"
               error={errors.description}
               hint={(
-                <span style={descriptionLength > DESCRIPTION_SOFT_LIMIT ? { color: '#92400e', fontWeight: 600 } : undefined}>
+                <span style={descriptionLength > DESCRIPTION_SOFT_LIMIT ? { color: colors.warning, fontWeight: 600 } : undefined}>
                   {descriptionLength} / {DESCRIPTION_SOFT_LIMIT}
                 </span>
               )}
             >
               <textarea
-                {...inputProps('description', { hint: true })}
+                {...inputProps('description', { hint: true, style: { resize: 'vertical' } })}
                 onChange={text('description')}
                 rows={4}
                 maxLength={DESCRIPTION_HARD_LIMIT}
-                style={{ ...selectStyle('description'), fontFamily: 'inherit', resize: 'vertical' }}
               />
             </Field>
             <div style={grid}>
@@ -413,7 +392,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                       <option key={option.value} value={option.value}>{option.label}</option>
                     ))}
                   </select>
-                  <span style={{ fontSize: '14px', color: '#4b5563' }}>to</span>
+                  <span style={{ fontSize: '14px', color: colors.textMuted }}>to</span>
                   <select
                     {...inputProps('gradeMax')}
                     aria-label="Highest grade"
@@ -454,17 +433,17 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                 padding: '4px',
                 margin: '-4px',
                 borderRadius: '10px',
-                boxShadow: weekdaysFocused ? `0 0 0 2px ${BRAND}` : errors.weekdays ? '0 0 0 1px #b91c1c' : 'none'
+                boxShadow: weekdaysFocused ? `0 0 0 2px ${BRAND}` : errors.weekdays ? `0 0 0 1px ${colors.danger}` : 'none'
               }}
             >
               {WEEKDAYS.map((day) => {
                 const selected = draft.weekdays.includes(day.iso);
                 const disabled = locked || busy;
                 return (
-                  <button
+                  <ToggleButton
+                    small={!touch}
                     key={day.iso}
-                    type="button"
-                    aria-pressed={selected}
+                    selected={selected}
                     aria-label={day.long}
                     disabled={disabled}
                     onClick={() => setField(
@@ -473,23 +452,9 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                         ? draft.weekdays.filter((value) => value !== day.iso)
                         : [...draft.weekdays, day.iso].sort((a, b) => a - b)
                     )}
-                    style={{
-                      padding: '6px 12px',
-                      minWidth: '52px',
-                      minHeight: touch ? '44px' : '36px',
-                      borderRadius: '8px',
-                      border: selected ? `1px solid ${BRAND}` : '1px solid #d1d5db',
-                      fontSize: '14px',
-                      fontWeight: 600,
-                      fontFamily: 'inherit',
-                      cursor: disabled ? 'not-allowed' : 'pointer',
-                      backgroundColor: selected ? BRAND : '#f3f4f6',
-                      color: selected ? 'white' : '#4b5563',
-                      opacity: disabled && !selected ? 0.7 : 1
-                    }}
                   >
                     {day.short}
-                  </button>
+                  </ToggleButton>
                 );
               })}
             </div>
@@ -595,7 +560,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                     />
                     <span>
                       <span style={{ display: 'block', fontWeight: 600 }}>{option.label}</span>
-                      <span style={{ display: 'block', fontSize: '13px', color: '#6b7280' }}>{option.example}</span>
+                      <span style={{ display: 'block', fontSize: '13px', color: colors.textSoft }}>{option.example}</span>
                     </span>
                   </label>
                 );
@@ -610,30 +575,14 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
               label={{ flat: 'Price for the class', per_session: 'Price per session', monthly: 'Price per month' }[draft.model] || 'Price'}
               error={errors.amount}
             >
-              <div style={{ position: 'relative' }}>
-                <span
-                  aria-hidden="true"
-                  style={{
-                    position: 'absolute',
-                    left: '14px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    fontSize: '16px',
-                    color: '#4b5563'
-                  }}
-                >
-                  $
-                </span>
-                <input
+              <MoneyInput
                   type="text"
                   inputMode="decimal"
                   autoComplete="off"
                   placeholder="0.00"
                   {...inputProps('amount', { disabled: locked })}
                   onChange={text('amount')}
-                  style={{ ...inputProps('amount', { disabled: locked }).style, paddingLeft: '30px' }}
-                />
-              </div>
+              />
             </Field>
           </div>
 
@@ -684,11 +633,11 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
             role="status"
             style={previewHasContent ? {
               padding: '12px 14px',
-              border: '1px solid #e5e7eb',
-              backgroundColor: '#f9fafb',
+              border: `1px solid ${colors.line}`,
+              backgroundColor: colors.panel,
               borderRadius: '8px',
               fontSize: '14px',
-              color: '#374151',
+              color: colors.textBody,
               lineHeight: 1.5,
               minHeight: touchHeight
             } : undefined}
@@ -697,21 +646,21 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
               <>
                 {previewResult.sessions && <div style={{ fontWeight: 600 }}>{previewResult.sessions}</div>}
                 {previewResult.sentence && <div>{previewResult.sentence}</div>}
-                {previewResult.firstInvoice && <div style={{ color: '#6b7280' }}>{previewResult.firstInvoice}</div>}
+                {previewResult.firstInvoice && <div style={{ color: colors.textSoft }}>{previewResult.firstInvoice}</div>}
               </>
             )}
             {previewMissing && (
-              <span style={{ color: '#6b7280' }}>Choose meeting days, times, dates and a price to see a preview.</span>
+              <span style={{ color: colors.textSoft }}>Choose meeting days, times, dates and a price to see a preview.</span>
             )}
             {previewFailed && (
-              <span style={{ color: '#6b7280' }}>
+              <span style={{ color: colors.textSoft }}>
                 {previewUnavailableNotice
                   ? 'Preview unavailable until the highlighted fields are fixed.'
                   : 'Choose meeting days, times, dates and a price to see a preview.'}
               </span>
             )}
             {!previewResult && !previewFailed && previewChecking && (
-              <span style={{ color: '#6b7280' }}>Checking…</span>
+              <span style={{ color: colors.textSoft }}>Checking…</span>
             )}
           </div>
         </section>

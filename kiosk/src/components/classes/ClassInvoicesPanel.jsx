@@ -24,6 +24,8 @@ import DryRunResultModal from './DryRunResultModal';
 import AuditHistoryDrawer from './AuditHistoryDrawer';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { dateTimeText } from '@shared/format.mjs';
+import { colors } from '@shared/colors.mjs';
+import VisuallyHidden from '../ui/VisuallyHidden';
 
 const FILTER_OPTIONS = ['needs attention', 'awaiting payment', 'paid', 'all'];
 const AWAITING_PAYMENT = ['sent', 'pending', 'syncing'];
@@ -49,7 +51,7 @@ const SkeletonRows = () => (
     {[0, 1, 2].map((i) => (
       <div
         key={i}
-        style={{ height: '72px', backgroundColor: '#f3f4f6', border: '1px solid #e5e7eb', borderRadius: '8px' }}
+        style={{ height: '72px', backgroundColor: colors.page, border: `1px solid ${colors.line}`, borderRadius: '8px' }}
       />
     ))}
   </div>
@@ -403,8 +405,8 @@ const ClassInvoicesPanel = ({
         key={invoice.id}
         style={{
           padding: '12px',
-          backgroundColor: '#f9fafb',
-          border: '1px solid #e5e7eb',
+          backgroundColor: colors.panel,
+          border: `1px solid ${colors.line}`,
           borderRadius: '8px',
           display: 'flex',
           flexDirection: 'column',
@@ -421,12 +423,12 @@ const ClassInvoicesPanel = ({
         >
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 600, color: '#111827', overflowWrap: 'anywhere' }}>{invoice.familyEmail}</span>
+              <span style={{ fontWeight: 600, color: colors.text, overflowWrap: 'anywhere' }}>{invoice.familyEmail}</span>
               <Badge tone="neutral">{kind}</Badge>
               <Badge tone={status.tone}>{status.label}</Badge>
             </div>
             {lines[0] && (
-              <div style={{ fontSize: '14px', color: '#374151', marginTop: '4px' }}>
+              <div style={{ fontSize: '14px', color: colors.textBody, marginTop: '4px' }}>
                 {lines[0].description}
                 {extra > 0 && ` and ${extra} more`}
               </div>
@@ -436,7 +438,7 @@ const ClassInvoicesPanel = ({
             style={{
               fontWeight: 600,
               fontSize: '16px',
-              color: '#111827',
+              color: colors.text,
               textAlign: isMobile ? 'left' : 'right',
               fontVariantNumeric: 'tabular-nums',
               whiteSpace: 'nowrap'
@@ -447,18 +449,18 @@ const ClassInvoicesPanel = ({
         </div>
 
         {metaParts.length > 0 && (
-          <div style={{ fontSize: '12px', color: '#6b7280' }}>{metaParts.join(' · ')}</div>
+          <div style={{ fontSize: '12px', color: colors.textSoft }}>{metaParts.join(' · ')}</div>
         )}
         {awaitingDecision && (
-          <div style={{ fontSize: '13px', color: '#6b7280' }}>Voided — not billed again yet.</div>
+          <div style={{ fontSize: '13px', color: colors.textSoft }}>Voided — not billed again yet.</div>
         )}
         {!awaitingDecision && invoice.kind === 'tuition' && invoice.status === 'void' && invoice.rebillable && (
-          <div style={{ fontSize: '13px', color: '#6b7280' }}>
+          <div style={{ fontSize: '13px', color: colors.textSoft }}>
             Void — this period won&apos;t be billed again unless you choose Bill again.
           </div>
         )}
         {invoice.kind === 'tuition' && invoice.status === 'void' && !invoice.rebillable && invoice.rebilledAt && (
-          <div style={{ fontSize: '13px', color: '#6b7280' }}>Released for billing again.</div>
+          <div style={{ fontSize: '13px', color: colors.textSoft }}>Released for billing again.</div>
         )}
         {held && (
           <Notice tone="warning">{heldMessages.join(' ')}</Notice>
@@ -467,7 +469,7 @@ const ClassInvoicesPanel = ({
           <div
             style={{
               fontSize: '13px',
-              color: invoice.status === 'failed' ? '#991b1b' : '#6b7280',
+              color: invoice.status === 'failed' ? colors.danger : colors.textSoft,
               overflowWrap: 'anywhere'
             }}
           >
@@ -490,7 +492,7 @@ const ClassInvoicesPanel = ({
                 padding: '0 4px',
                 fontSize: '14px',
                 fontWeight: 600,
-                color: '#4e6b35'
+                color: colors.brand
               }}
             >
               Open in QuickBooks <span aria-hidden="true">&nbsp;↗</span>
@@ -553,7 +555,7 @@ const ClassInvoicesPanel = ({
     }
     return (
       <div role="status">
-        <span style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>Loading invoices</span>
+        <VisuallyHidden>Loading invoices</VisuallyHidden>
         <SkeletonRows />
       </div>
     );
@@ -616,7 +618,7 @@ const ClassInvoicesPanel = ({
           </div>
         </div>
         {buttonsDisabledReason && (
-          <p style={{ fontSize: '12px', color: '#6b7280', margin: '0 0 12px' }}>
+          <p style={{ fontSize: '12px', color: colors.textSoft, margin: '0 0 12px' }}>
             Run billing now is unavailable: {buttonsDisabledReason} You can still preview what a run would do.
           </p>
         )}
@@ -629,12 +631,9 @@ const ClassInvoicesPanel = ({
             onChange={setFilter}
           />
           <div>
-            <label
-              htmlFor="class-invoices-search"
-              style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' }}
-            >
+            <VisuallyHidden as="label" htmlFor="class-invoices-search">
               Search invoices by family email or student
-            </label>
+            </VisuallyHidden>
             <input
               id="class-invoices-search"
               type="search"

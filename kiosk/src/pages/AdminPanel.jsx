@@ -14,14 +14,13 @@ import AccountsTab from '../components/admin/AccountsTab';
 import SettingsTab from '../components/admin/SettingsTab';
 import WebsiteTab from '../components/admin/WebsiteTab';
 import { ADMIN_SECTIONS } from '../components/admin/adminSections';
-import { primaryButtonStyle, secondaryButtonStyle } from '../components/admin/adminStyles';
 import { useEmployeesAndRates, useStudentsData, useAccountsData, getChangedRateEntries } from '../components/admin/useAdminData';
 import useAdminLayout from '../components/admin/useAdminLayout';
 import { payPeriodAt } from '@shared/pay-period.mjs';
 import { getSettings } from '../services/settingsService';
 import { getClassesAttentionCounts } from '../services/classesService';
 import useConfirm from '../hooks/useConfirm';
-import { cardStyle, inputStyle } from '../styles/common';
+import { colors } from '@shared/colors.mjs';
 
 const ERROR_DISMISS_MS = 10000;
 const SUCCESS_DISMISS_MS = 5000;
@@ -184,9 +183,9 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
         />
       )}
 
-      <main style={{ flex: 1, backgroundColor: '#f9fafb', overflow: 'auto', minHeight: 0 }}>
-        <div style={{ backgroundColor: 'white', borderBottom: '1px solid #e5e7eb', padding: isMobile ? '12px 16px' : '16px 32px' }}>
-          <h1 style={{ margin: 0, fontSize: isMobile ? '18px' : '22px', fontWeight: 700, color: '#111827' }}>
+      <main style={{ flex: 1, backgroundColor: colors.panel, overflow: 'auto', minHeight: 0 }}>
+        <div style={{ backgroundColor: 'white', borderBottom: `1px solid ${colors.line}`, padding: isMobile ? '12px 16px' : '16px 32px' }}>
+          <h1 style={{ margin: 0, fontSize: isMobile ? '18px' : '22px', fontWeight: 700, color: colors.text }}>
             {activeSection?.title}
           </h1>
         </div>
@@ -275,16 +274,12 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
             <AdminRoomsTab
               user={user}
               isMobile={isMobile}
-              cardStyle={cardStyle}
-              inputStyle={inputStyle}
-              primaryButtonStyle={primaryButtonStyle}
-              secondaryButtonStyle={secondaryButtonStyle}
               timezone={settings?.timezone}
             />
           )}
 
           {activeTab === 'classes' && (
-            <Suspense fallback={<p role="status" style={{ color: '#4b5563' }}>Loading classes…</p>}>
+            <Suspense fallback={<p role="status" style={{ color: colors.textMuted }}>Loading classes…</p>}>
               <AdminClassesTab
                 user={user}
                 allStudents={allStudents}

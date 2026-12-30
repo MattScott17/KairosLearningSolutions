@@ -6,8 +6,8 @@ import Notice from '../ui/Notice';
 import useConfirm from '../../hooks/useConfirm';
 import usePrompt from '../../hooks/usePrompt';
 import { editTimeEntry, deleteTimeEntry } from '../../services/timeEntriesService';
-import { inputStyle } from '../../styles/common';
-import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
+import { inputStyle, autoFitGrid, helpTextStyle, labelStyle } from '../../styles/common';
+import { colors } from '@shared/colors.mjs';
 
 // The form shows and takes the business's wall-clock (settings.timezone),
 // not the admin's browser zone — pay periods, billing weeks and auto
@@ -121,8 +121,8 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         {error && <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>}
         <div style={{
-          padding: '12px 16px', backgroundColor: '#f9fafb', borderRadius: '8px',
-          border: '1px solid #e5e7eb', fontSize: '14px'
+          padding: '12px 16px', backgroundColor: colors.panel, borderRadius: '8px',
+          border: `1px solid ${colors.line}`, fontSize: '14px'
         }}>
           <strong>{entry.employeeName}</strong> — <span style={{ textTransform: 'capitalize' }}>{entry.type}</span>
           {entry.studentName && ` with ${entry.studentName}`}
@@ -131,19 +131,19 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
 
         <div style={autoFitGrid}>
           <div>
-            <label htmlFor="edit-in-date" style={fieldLabelStyle}>Clock In Date</label>
+            <label htmlFor="edit-in-date" style={labelStyle}>Clock In Date</label>
             <input id="edit-in-date" type="date" value={editClockInDate} onChange={(e) => setEditClockInDate(e.target.value)} style={inputStyle} />
           </div>
           <div>
-            <label htmlFor="edit-in-time" style={fieldLabelStyle}>Clock In Time</label>
+            <label htmlFor="edit-in-time" style={labelStyle}>Clock In Time</label>
             <input id="edit-in-time" type="time" value={editClockIn} onChange={(e) => setEditClockIn(e.target.value)} style={inputStyle} />
           </div>
           <div>
-            <label htmlFor="edit-out-date" style={fieldLabelStyle}>Clock Out Date</label>
+            <label htmlFor="edit-out-date" style={labelStyle}>Clock Out Date</label>
             <input id="edit-out-date" type="date" value={editClockOutDate} onChange={(e) => setEditClockOutDate(e.target.value)} style={inputStyle} />
           </div>
           <div>
-            <label htmlFor="edit-out-time" style={fieldLabelStyle}>Clock Out Time</label>
+            <label htmlFor="edit-out-time" style={labelStyle}>Clock Out Time</label>
             <input id="edit-out-time" type="time" value={editClockOut} onChange={(e) => setEditClockOut(e.target.value)} style={inputStyle} />
           </div>
         </div>
@@ -152,8 +152,8 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
         )}
 
         <div>
-          <label htmlFor="edit-reason" style={fieldLabelStyle}>
-            Reason for Edit <span style={{ color: '#dc2626' }}>*</span>
+          <label htmlFor="edit-reason" style={labelStyle}>
+            Reason for Edit <span style={{ color: colors.danger }}>*</span>
           </label>
           <textarea
             id="edit-reason"
@@ -172,7 +172,7 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
           </Button>
         </div>
 
-        <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '16px', marginTop: '4px' }}>
+        <div style={{ borderTop: `1px solid ${colors.line}`, paddingTop: '16px', marginTop: '4px' }}>
           <Button variant="dangerSoft" fullWidth onClick={handleDelete} disabled={busy}>
             Delete This Entry
           </Button>

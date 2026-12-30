@@ -38,6 +38,46 @@ const RULES = [
   { name: 'checking a PIN', find: /\^\\d\{4\}\$|\b[pP]in\.length [<=]+ \d|4-digit/g, use: 'isPin, PIN_LENGTH (shared/lists.mjs)' },
   { name: 'rooms and opening hours', find: /OPERATING_HOURS = |'room1'/g, use: 'shared/rooms.mjs',
     left: { 'src/components/rooms/FloorPlan.jsx': 1 } }, // where each room is drawn
+  // What is left draws something a plain button can't be: a day, a room, a
+  // time slot, a whole row, a menu line. The parent portal has its own look.
+  { name: 'the size of the screen', find: /inner(Width|Height)/g, use: 'useBreakpoint (hooks/useBreakpoint.js)',
+    left: { 'src/hooks/useBreakpoint.js': 2 } },
+  { name: 'words only a screen reader sees', find: /clip: 'rect/g, use: 'VisuallyHidden (components/ui)',
+    left: { 'src/components/ui/VisuallyHidden.jsx': 1 } },
+  { name: 'a hand made dollar box', find: />\s*\$\s*<\/span>/g, use: 'MoneyInput (components/ui)',
+    left: { 'src/components/ui/MoneyInput.jsx': 1 } },
+  { name: 'a hand made pill', find: /borderRadius: '999px'/g, use: 'Badge or CountPill (components/ui)',
+    left: {
+      'src/components/admin/SettingsTab.jsx': 1, // a subject with its remove button
+      'src/components/classes/ClassRosterModal.jsx': 1, // the seats bar
+      'src/components/ui/Badge.jsx': 1
+    } },
+  { name: 'a hand made button', find: /<button\b/g, use: 'Button, IconButton, ToggleButton or PinKeys (components/ui)',
+    left: {
+      'src/components/CalendarView.jsx': 1,
+      'src/components/PaymentMethodFields.jsx': 1,
+      'src/components/admin/AdminMobileNav.jsx': 2,
+      'src/components/admin/AdminSidebar.jsx': 1,
+      'src/components/admin/EmployeeEntriesCard.jsx': 3,
+      'src/components/admin/MoreMenu.jsx': 1,
+      'src/components/admin/PayPeriodHistory.jsx': 1,
+      'src/components/classes/ClassRosterModal.jsx': 1,
+      'src/components/classes/ClassesPanel.jsx': 1,
+      'src/components/dashboard/MobileBottomNav.jsx': 1,
+      'src/components/dashboard/Sidebar.jsx': 1,
+      'src/components/dashboard/StudentSelect.jsx': 1,
+      'src/components/rooms/AdminRoomsTab.jsx': 2,
+      'src/components/rooms/FloorPlan.jsx': 1,
+      'src/components/rooms/RoomDetailModal.jsx': 1,
+      'src/components/tutors/TutorAvailabilityEditor.jsx': 1,
+      'src/components/ui/Button.jsx': 1,
+      'src/components/ui/IconButton.jsx': 1,
+      'src/components/ui/PinKeys.jsx': 3,
+      'src/components/ui/ToggleButton.jsx': 1,
+      'src/pages/ParentPortal.jsx': 6,
+      'src/pages/ParentPortalSchedule.jsx': 5
+    } },
+  { name: 'a color typed into the code', find: /#(?:[0-9a-f]{6}|[0-9a-f]{3})\b(?!;)|rgb\(/gi, use: 'colors (shared/colors.mjs)' },
   { name: 'grades', find: /'Pre-K'/g, use: 'GRADE_LEVELS (shared/lists.mjs)' }
 ];
 

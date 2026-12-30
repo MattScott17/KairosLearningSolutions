@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import useBreakpoint from '../hooks/useBreakpoint';
 import Modal from '../components/Modal';
 import PINPad from '../components/PINPad';
 import PayPeriodOverview from '../components/PayPeriodOverview';
@@ -33,6 +34,7 @@ import ClockOutConfirmModal from '../components/dashboard/ClockOutConfirmModal';
 import LogoutWarning from '../components/dashboard/LogoutWarning';
 import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
+import { colors } from '@shared/colors.mjs';
 
 // Only shown after their tab/button is opened, so they stay out of the main
 // bundle that has to download before the PIN screen is usable.
@@ -81,7 +83,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [entriesLoadFailed, setEntriesLoadFailed] = useState(false);
   const [recentLoadFailed, setRecentLoadFailed] = useState(false);
   const [myEntries, setMyEntries] = useState([]);
-  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 
   const [editComment, setEditComment] = useState('');
   const [showAdminPinModal, setShowAdminPinModal] = useState(false);
@@ -122,22 +123,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setError(getAutoClockOutMessage(entry, timezone));
   }, [timezone]);
 
-  // Responsive breakpoints - tablet first (iPad portrait ~768-1024px)
-  const isDesktop = windowWidth > 1200;
-  const isMobile = windowWidth <= 600;
-  const isTablet = !isMobile && !isDesktop;
+  const { isMobile, isWide, isUprightTablet } = useBreakpoint();
 
-  // Detect portrait orientation on tablet
-  const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth);
-
-  useEffect(() => {
-    const handleResize = () => {
-      setWindowWidth(window.innerWidth);
-      setIsPortrait(window.innerHeight > window.innerWidth);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   // One unbounded history fetch feeds both the calendar and the "recent
   // students" shortcuts — they used to each run their own identical query.
@@ -775,11 +762,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
 
 
   // Show rotation prompt on tablet in portrait mode
-  if (isTablet && isPortrait) {
+  if (isUprightTablet) {
     return (
       <div style={{
         height: '100vh',
-        backgroundColor: '#4e6b35',
+        backgroundColor: colors.brand,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -830,7 +817,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         activeEntry={activeEntry}
         elapsed={getElapsedTime()}
         isMobile={isMobile}
-        isDesktop={isDesktop}
+        isDesktop={isWide}
         currentView={currentView}
         setCurrentView={setCurrentView}
         onViewSchedule={onViewSchedule}
@@ -839,7 +826,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       />
 
       {/* Right Panel */}
-      <div style={{ flex: 1, backgroundColor: '#f9fafb', display: 'flex', flexDirection: 'column', minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto', position: 'relative', paddingBottom: isMobile ? '70px' : 0 }}>
+      <div style={{ flex: 1, backgroundColor: colors.panel, display: 'flex', flexDirection: 'column', minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto', position: 'relative', paddingBottom: isMobile ? '70px' : 0 }}>
         {/* Header */}
         <div style={{
           position: 'absolute',
@@ -847,7 +834,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           left: 0,
           right: 0,
           backgroundColor: 'white',
-          borderBottom: '1px solid #e5e7eb',
+          borderBottom: `1px solid ${colors.line}`,
           padding: isMobile ? '12px 16px' : '16px 32px',
           display: 'flex',
           justifyContent: 'space-between',
@@ -855,10 +842,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           zIndex: 10
         }}>
           <div style={{ minWidth: 0 }}>
-            <h1 style={{ fontSize: '20px', fontWeight: 600, color: '#111827', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <h1 style={{ fontSize: '20px', fontWeight: 600, color: colors.text, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               Hi, {user.name.split(' ')[0]}
             </h1>
-            <p style={{ fontSize: '14px', color: '#6b7280', margin: '4px 0 0 0' }}>
+            <p style={{ fontSize: '14px', color: colors.textSoft, margin: '4px 0 0 0' }}>
               {activeEntry ? 'You are currently clocked in' : 'Ready to clock in?'}
             </p>
           </div>
@@ -945,24 +932,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           {/* Pay Period View */}
           {currentView === 'payPeriod' && (
             <div style={{ flex: 1, marginTop: isMobile ? '52px' : '40px' }}>
-              <button
-                onClick={() => setCurrentView('clockIn')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#4b5563',
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  marginBottom: '20px',
-                  padding: '0 12px 0 0', minHeight: '44px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px'
-                }}
-              >
+              <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '20px' }}>
                 ← Back to Clock In
-              </button>
-              <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#111827', marginBottom: '24px' }}>
+              </Button>
+              <h2 style={{ fontSize: '24px', fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 Pay Period Overview
               </h2>
               <PayPeriodOverview employeeId={user.id} settings={settings} />
@@ -973,23 +946,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           {currentView === 'calendar' && (
             <div style={{ flex: 1, marginTop: isMobile ? '64px' : '56px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
               <div style={{ width: '100%', maxWidth: '500px' }}>
-                <button
-                  onClick={() => setCurrentView('clockIn')}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#4b5563',
-                    fontSize: '14px',
-                    cursor: 'pointer',
-                    marginBottom: '16px',
-                    padding: '0 12px 0 0', minHeight: '44px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}
-                >
+                <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '16px' }}>
                   ← Back to Clock In
-                </button>
+                </Button>
                 <Suspense fallback={null}>
                   <CalendarView entries={myEntries} timezone={timezone} />
                 </Suspense>
@@ -1000,24 +959,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           {/* Tutor Availability View */}
           {currentView === 'availability' && user.isTutor && (
             <div style={{ flex: 1, marginTop: isMobile ? '52px' : '40px' }}>
-              <button
-                onClick={() => setCurrentView('clockIn')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#4b5563',
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  marginBottom: '20px',
-                  padding: '0 12px 0 0', minHeight: '44px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px'
-                }}
-              >
+              <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '20px' }}>
                 ← Back to Clock In
-              </button>
-              <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#111827', marginBottom: '24px' }}>
+              </Button>
+              <h2 style={{ fontSize: '24px', fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 My Availability
               </h2>
               <Suspense fallback={null}>
@@ -1032,8 +977,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', marginTop: isMobile ? '64px' : '56px' }}>
               {roomDataStale && (
                 <div style={{
-                  backgroundColor: '#fef3c7',
-                  color: '#92400e',
+                  backgroundColor: colors.warningTint,
+                  color: colors.warning,
                   padding: '10px 16px',
                   borderRadius: '10px',
                   marginBottom: '12px',
@@ -1097,7 +1042,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           <>
             {activeEntry ? getAutoClockOutMessage(activeEntry, timezone) : 'You were automatically clocked out.'}
             {verifyError && (
-              <span role="alert" style={{ display: 'block', marginTop: '8px', color: '#991b1b' }}>{verifyError}</span>
+              <span role="alert" style={{ display: 'block', marginTop: '8px', color: colors.danger }}>{verifyError}</span>
             )}
           </>
         )}
@@ -1114,7 +1059,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         {adminPinError && (
           <Notice tone="error" style={{ marginBottom: '16px' }}>{adminPinError}</Notice>
         )}
-        <PINPad onComplete={handleAdminPinSubmit} variant="kiosk" disabled={adminPinChecking} />
+        <PINPad onComplete={handleAdminPinSubmit} disabled={adminPinChecking} />
       </Modal>
 
       {/* Clock Out Confirmation Modal */}

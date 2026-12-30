@@ -3,11 +3,15 @@ import { periodText, clockText } from '@shared/format.mjs';
 import KairosLogo from '../KairosLogo';
 import { isAdmin } from '../../services/authService';
 import { ADMIN_SECTIONS } from './adminSections';
+import { colors } from '@shared/colors.mjs';
+import Button from '../ui/Button';
+import VisuallyHidden from '../ui/VisuallyHidden';
+import CountPill from '../ui/CountPill';
 
 const NAV_CSS = `
 .admin-nav-item { transition: background-color 0.15s; }
 .admin-nav-item:not([aria-current="page"]):hover { background-color: rgba(255,255,255,0.14) !important; }
-.admin-nav-item:focus-visible, .admin-side-btn:focus-visible { outline: 2px solid #ffffff; outline-offset: -2px; }
+.admin-nav-item:focus-visible, .admin-side-btn:focus-visible { outline: 2px solid ${colors.white}; outline-offset: -2px; }
 .admin-side-btn:hover { background-color: rgba(255,255,255,0.2) !important; }
 @media (max-height: 820px) {
   .admin-clock-time { font-size: 32px !important; letter-spacing: -1px !important; }
@@ -18,34 +22,6 @@ const NAV_CSS = `
   .admin-side-btn { min-height: 40px !important; padding: 6px 16px !important; margin-bottom: 6px !important; }
 }
 `;
-
-const srOnlyStyle = {
-  position: 'absolute',
-  width: '1px',
-  height: '1px',
-  overflow: 'hidden',
-  clip: 'rect(0 0 0 0)',
-  whiteSpace: 'nowrap'
-};
-
-const sideButtonStyle = {
-  width: '100%',
-  minHeight: '44px',
-  padding: '10px 16px',
-  backgroundColor: 'rgba(255,255,255,0.1)',
-  color: 'white',
-  border: 'none',
-  borderRadius: '10px',
-  fontSize: '15px',
-  fontWeight: 500,
-  fontFamily: 'inherit',
-  cursor: 'pointer',
-  marginBottom: '8px',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: '8px'
-};
 
 // Desktop navigation: clock + pay period on top, ALL admin sections in the
 // middle (solid fill + left bar + aria-current on the active one), and
@@ -65,7 +41,7 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
     <div style={{
       width: '300px',
       height: '100vh',
-      backgroundColor: '#4e6b35',
+      backgroundColor: colors.brand,
       color: 'white',
       padding: '16px 20px',
       display: 'flex',
@@ -123,10 +99,10 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
                 fontFamily: 'inherit',
                 cursor: 'pointer',
                 border: 'none',
-                borderLeft: `4px solid ${active ? '#a8c47f' : 'transparent'}`,
+                borderLeft: `4px solid ${active ? colors.brandLight : 'transparent'}`,
                 borderRadius: '8px',
                 backgroundColor: active ? 'white' : 'transparent',
-                color: active ? '#3d5429' : 'white',
+                color: active ? colors.brandDark : 'white',
                 flexShrink: 0,
                 display: 'flex',
                 alignItems: 'center',
@@ -137,20 +113,10 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
               {section.label}
               {badges[section.id] > 0 && (
                 <>
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      padding: '1px 8px',
-                      borderRadius: '999px',
-                      backgroundColor: active ? '#4e6b35' : 'white',
-                      color: active ? 'white' : '#3d5429'
-                    }}
-                  >
+                  <CountPill aria-hidden="true">
                     {badges[section.id]}
-                  </span>
-                  <span style={srOnlyStyle}>{` ${badges[section.id]} waiting`}</span>
+                  </CountPill>
+                  <VisuallyHidden>{` ${badges[section.id]} waiting`}</VisuallyHidden>
                 </>
               )}
             </button>
@@ -160,16 +126,16 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
 
       <div style={{ flexShrink: 0 }}>
         {isAdmin(user) && onViewClientIntake && (
-          <button type="button" className="admin-side-btn" onClick={onViewClientIntake} style={sideButtonStyle}>
+          <Button variant="onBrand" fullWidth className="admin-side-btn" style={{ marginBottom: '8px' }} onClick={onViewClientIntake}>
             Client Intake
-          </button>
+          </Button>
         )}
-        <button type="button" className="admin-side-btn" onClick={onBack} style={sideButtonStyle}>
+        <Button variant="onBrand" fullWidth className="admin-side-btn" style={{ marginBottom: '8px' }} onClick={onBack}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d="M15 19l-7-7 7-7" />
           </svg>
           Back to Dashboard
-        </button>
+        </Button>
         <div style={{ paddingTop: '10px' }}>
           <KairosLogo size="sm" className="brightness-0 invert" />
           <p style={{ fontSize: '12px', marginTop: '6px', marginBottom: 0, opacity: 0.7 }}>Admin Panel</p>

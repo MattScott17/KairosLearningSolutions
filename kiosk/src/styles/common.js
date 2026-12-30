@@ -1,7 +1,7 @@
-// Shared inline-style objects used across pages/components. This app has no
-// CSS framework — these were previously hand-copied into each file (some
-// byte-identical, some drifted into near-identical variants) and had to be
-// kept in sync by hand. Import from here instead of redefining locally.
+import { colors } from '@shared/colors.mjs';
+
+// The look of every card, label, box and table, once. Screens import from
+// here instead of writing their own.
 
 export const cardStyle = {
   backgroundColor: 'white',
@@ -10,34 +10,67 @@ export const cardStyle = {
   boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
 };
 
-// The <h3> title inside a cardStyle panel's header row (AdminPanel's
-// rates/students/accounts/settings tabs) — the wrapping header <div> varies
-// per tab (some right-align a button, some don't), but this inner title
-// style was byte-identical in all four before being pulled out here.
-export const cardHeaderTitleStyle = {
-  fontSize: '16px',
-  fontWeight: 600,
-  margin: 0
-};
+export const cardHeaderTitleStyle = { fontSize: '16px', fontWeight: 600, margin: 0 };
+
+// ---- Forms (ui/Field and ui/MoneyInput draw these) ----
 
 export const labelStyle = {
   display: 'block',
   fontSize: '13px',
   fontWeight: 600,
-  color: '#374151',
+  color: colors.textBody,
   marginBottom: '6px'
 };
 
-// Canonical padding ('12px 14px') was the most common
-// values across the ~6 near-identical local copies this was consolidated
-// from (Schedule.jsx, SignWaiver.jsx, PaymentMethodFields.jsx). fontSize
-// must stay 16px or larger — anything smaller triggers iOS Safari's
-// auto-zoom-on-focus behavior.
+// 16px or larger, always: anything smaller makes an iPhone or iPad zoom in
+// when the box is tapped.
 export const inputStyle = {
   width: '100%',
   padding: '12px 14px',
-  border: '1px solid #d1d5db',
+  border: `1px solid ${colors.border}`,
   borderRadius: '8px',
+  backgroundColor: 'white',
+  color: colors.text,
+  fontFamily: 'inherit',
   fontSize: '16px',
   boxSizing: 'border-box'
 };
+
+// For rows with several boxes side by side.
+export const smallInputStyle = { ...inputStyle, padding: '8px 10px' };
+
+export const inputErrorStyle = { border: `1px solid ${colors.danger}` };
+export const helpTextStyle = { fontSize: '13px', color: colors.textSoft, margin: '6px 0 0' };
+export const errorTextStyle = { fontSize: '13px', color: colors.danger, fontWeight: 600, margin: '6px 0 0' };
+
+// "Step 1 of 3" on the parent forms.
+export const stepLabelStyle = {
+  fontSize: '12px',
+  fontWeight: 700,
+  color: colors.brand,
+  textTransform: 'uppercase',
+  letterSpacing: '0.05em',
+  margin: '0 0 4px'
+};
+
+// Fits as many columns as there is room for.
+export const autoFitGrid = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+  gap: '12px'
+};
+
+// ---- Tables ----
+
+export const tableStyle = { width: '100%', borderCollapse: 'collapse' };
+export const tableHeadCellStyle = {
+  padding: '10px 16px',
+  textAlign: 'left',
+  fontSize: '12px',
+  fontWeight: 600,
+  color: colors.textSoft,
+  textTransform: 'uppercase',
+  backgroundColor: colors.panel,
+  borderBottom: `1px solid ${colors.line}`
+};
+export const tableCellStyle = { padding: '12px 16px', fontSize: '14px', color: colors.textBody };

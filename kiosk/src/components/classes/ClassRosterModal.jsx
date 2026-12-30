@@ -24,6 +24,7 @@ import {
   reissueRegistrationFee,
   enrollStudent
 } from '../../services/enrollmentService';
+import { colors } from '@shared/colors.mjs';
 
 const SECTIONS = [
   { status: 'active', title: 'Enrolled' },
@@ -338,20 +339,20 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
               <Badge tone={status.tone}>{status.label}</Badge>
               {view.isFull && <Badge tone="warning">Full</Badge>}
-              <span style={{ fontSize: '14px', color: '#6b7280' }}>
+              <span style={{ fontSize: '14px', color: colors.textSoft }}>
                 {[summary.schedule, summary.dates].filter(Boolean).join(' · ')}
               </span>
             </div>
-            <div style={{ marginTop: '10px', fontSize: '14px', color: '#374151' }}>
+            <div style={{ marginTop: '10px', fontSize: '14px', color: colors.textBody }}>
               <span style={{ fontWeight: 600 }}>{summary.seats}</span>
-              {waitlistCount > 0 && <span style={{ color: '#6b7280' }}> · {waitlistCount} on waitlist</span>}
+              {waitlistCount > 0 && <span style={{ color: colors.textSoft }}> · {waitlistCount} on waitlist</span>}
             </div>
             {hasCapacity && (
               <div
                 aria-hidden="true"
-                style={{ marginTop: '6px', height: '6px', maxWidth: '320px', borderRadius: '999px', backgroundColor: '#e5e7eb', overflow: 'hidden' }}
+                style={{ marginTop: '6px', height: '6px', maxWidth: '320px', borderRadius: '999px', backgroundColor: colors.line, overflow: 'hidden' }}
               >
-                <div style={{ width: `${fillPercent}%`, height: '100%', backgroundColor: '#4e6b35' }} />
+                <div style={{ width: `${fillPercent}%`, height: '100%', backgroundColor: colors.brand }} />
               </div>
             )}
           </div>
@@ -361,7 +362,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         {loading && (
           <div role="status" aria-busy="true" aria-label="Loading roster" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {[0, 1, 2].map((row) => (
-              <div key={row} style={{ height: '64px', borderRadius: '8px', backgroundColor: '#f3f4f6' }} />
+              <div key={row} style={{ height: '64px', borderRadius: '8px', backgroundColor: colors.page }} />
             ))}
           </div>
         )}
@@ -397,7 +398,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
                       fontSize: '15px',
                       fontWeight: 600,
                       fontFamily: 'inherit',
-                      color: '#374151',
+                      color: colors.textBody,
                       cursor: 'pointer'
                     }}
                   >
@@ -405,7 +406,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
                   </button>
                 </h4>
               ) : (
-                <h4 id={headingId} style={{ margin: '0 0 8px', fontSize: '15px', fontWeight: 600, color: '#374151' }}>
+                <h4 id={headingId} style={{ margin: '0 0 8px', fontSize: '15px', fontWeight: 600, color: colors.textBody }}>
                   {section.title} ({list.length})
                 </h4>
               )}

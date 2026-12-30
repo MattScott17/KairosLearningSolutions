@@ -5,9 +5,11 @@ import useConfirm from '../../hooks/useConfirm';
 import { updateSettings } from '../../services/settingsService';
 import { getClassBillingConfig } from '../../services/classesService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
-import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
-import { fieldLabelStyle, helpTextStyle } from './adminStyles';
+import { cardStyle, inputStyle, cardHeaderTitleStyle, helpTextStyle, labelStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
+import { colors } from '@shared/colors.mjs';
+import IconButton from '../ui/IconButton';
+import MoneyInput from '../ui/MoneyInput';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -209,13 +211,13 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
 
   return (
     <div id="classes-invoicing-settings" style={{ ...cardStyle, padding: 0, overflow: 'hidden', scrollMarginTop: '16px' }}>
-      <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
+      <div style={{ padding: '16px 20px', borderBottom: `1px solid ${colors.line}` }}>
         <h2 ref={headingRef} tabIndex={-1} style={{ ...cardHeaderTitleStyle, outline: 'none' }}>Classes &amp; invoicing</h2>
       </div>
 
       <div style={{ padding: '20px' }}>
         {loading && !config && (
-          <div aria-hidden="true" style={{ height: '120px', backgroundColor: '#f3f4f6', borderRadius: '8px' }} />
+          <div aria-hidden="true" style={{ height: '120px', backgroundColor: colors.page, borderRadius: '8px' }} />
         )}
         {loadError && !config && <Notice tone="error" onRetry={load}>Couldn&apos;t load class settings. {loadError}</Notice>}
 
@@ -228,7 +230,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
                 </Notice>
               )}
               <fieldset style={{ border: 'none', margin: 0, padding: 0, minWidth: 0 }}>
-                <legend style={{ ...fieldLabelStyle, padding: 0 }}>Registration fee levels</legend>
+                <legend style={{ ...labelStyle, padding: 0 }}>Registration fee levels</legend>
                 <p style={{ ...helpTextStyle, marginTop: 0, marginBottom: '10px' }}>
                   A one-time fee per student each school year. Each class uses one level.
                 </p>
@@ -243,43 +245,20 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
                         placeholder="Name, e.g. Standard"
                         style={{ ...inputStyle, flex: '2 1 160px', width: 'auto' }}
                       />
-                      <div style={{ position: 'relative', flex: '1 1 120px' }}>
-                        <span
-                          aria-hidden="true"
-                          style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#6b7280' }}
-                        >
-                          $
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
+                      <div style={{ flex: '1 1 120px' }}>
+                        <MoneyInput
                           aria-label={`Fee level ${index + 1} amount in dollars`}
                           value={row.amount}
                           onChange={(e) => updateTier(row.id, { amount: e.target.value })}
                           placeholder="75.00"
-                          style={{ ...inputStyle, paddingLeft: '28px', fontVariantNumeric: 'tabular-nums' }}
                         />
                       </div>
-                      <button
-                        type="button"
+                      <IconButton
+                        outlined size={parseInt(rowTarget, 10)}
                         onClick={() => removeTier(row.id)}
                         disabled={tiers.length <= 1}
-                        aria-label={`Remove fee level ${row.label || index + 1}`}
-                        style={{
-                          background: 'none',
-                          border: '1px solid #d1d5db',
-                          borderRadius: '8px',
-                          color: '#374151',
-                          fontSize: '20px',
-                          lineHeight: 1,
-                          minWidth: rowTarget,
-                          minHeight: rowTarget,
-                          cursor: tiers.length <= 1 ? 'not-allowed' : 'pointer',
-                          opacity: tiers.length <= 1 ? 0.5 : 1
-                        }}
-                      >
-                        ×
-                      </button>
+                        label={`Remove fee level ${row.label || index + 1}`}
+>×</IconButton>
                     </div>
                   ))}
                 </div>
@@ -290,7 +269,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
 
               {tiers.length > 0 && (
                 <fieldset style={{ border: 'none', margin: 0, padding: 0, minWidth: 0 }}>
-                  <legend style={{ ...fieldLabelStyle, padding: 0 }}>Default for new classes</legend>
+                  <legend style={{ ...labelStyle, padding: 0 }}>Default for new classes</legend>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     {tiers.map((row, index) => (
                       <label
@@ -311,7 +290,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
               )}
 
               <div>
-                <label htmlFor="class-school-year-month" style={fieldLabelStyle}>School year starts in</label>
+                <label htmlFor="class-school-year-month" style={labelStyle}>School year starts in</label>
                 <select
                   id="class-school-year-month"
                   value={startMonth}
@@ -330,14 +309,14 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
                   {schoolYearLocked && ' The school year start month can’t change once registration fees exist.'}
                 </p>
                 {monthError && (
-                  <p id="class-school-year-error" role="alert" style={{ margin: '4px 0 0', fontSize: '13px', color: '#b91c1c' }}>
+                  <p id="class-school-year-error" role="alert" style={{ margin: '4px 0 0', fontSize: '13px', color: colors.danger }}>
                     {monthError}
                   </p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="class-invoice-lead-days" style={fieldLabelStyle}>
+                <label htmlFor="class-invoice-lead-days" style={labelStyle}>
                   Days before each class to invoice, when invoicing in advance
                 </label>
                 <input
@@ -364,9 +343,9 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
               </div>
             </form>
 
-            <div style={{ borderTop: '1px solid #e5e7eb', marginTop: '24px', paddingTop: '20px' }}>
+            <div style={{ borderTop: `1px solid ${colors.line}`, marginTop: '24px', paddingTop: '20px' }}>
               <h3 style={{ ...cardHeaderTitleStyle, marginBottom: '8px' }}>Invoicing</h3>
-              <p style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: 600, color: invoicingOn ? '#166534' : '#374151' }}>
+              <p style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: 600, color: invoicingOn ? colors.success : colors.textBody }}>
                 {invoicingOn ? 'Invoicing is ON' : 'Invoicing is OFF'}
               </p>
               {invoicingOn && !qbConnected && (

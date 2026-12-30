@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
-import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common';
-import { helpTextStyle } from './adminStyles';
+import { cardStyle, cardHeaderTitleStyle, inputStyle, helpTextStyle } from '../../styles/common';
 import { WEEKDAYS } from '@shared/weekdays.mjs';
 import { getWebsiteContent, updateWebsiteContent } from '../../services/websiteService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import WebsiteCalendarSection from './WebsiteCalendarSection';
 import WebsitePricesSection from './WebsitePricesSection';
 import WebsiteSummerSection from './WebsiteSummerSection';
+import { colors } from '@shared/colors.mjs';
 
 // Admin > Website: what kairoslearningsolutions.com shows from the kiosk.
 // Business hours (footer, contact page, Google listing data) and the school
@@ -29,7 +29,7 @@ const rowStyle = {
   alignItems: 'center',
   gap: '12px',
   padding: '12px 0',
-  borderTop: '1px solid #f3f4f6',
+  borderTop: `1px solid ${colors.page}`,
   margin: 0,
   minWidth: 0
 };
@@ -95,7 +95,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
     return <Notice tone="error" onRetry={load}>{loadError}</Notice>;
   }
   if (!hours) {
-    return <p role="status" style={{ color: '#4b5563' }}>Loading…</p>;
+    return <p role="status" style={{ color: colors.textMuted }}>Loading…</p>;
   }
 
   return (
@@ -146,7 +146,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
                   )}
                 </span>
                 {error && (
-                  <span role="alert" style={{ gridColumn: '1 / -1', color: '#b91c1c', fontSize: '13px' }}>{error}</span>
+                  <span role="alert" style={{ gridColumn: '1 / -1', color: colors.danger, fontSize: '13px' }}>{error}</span>
                 )}
               </fieldset>
             );
@@ -155,7 +155,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '16px' }}>
           <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save hours'}</Button>
-          {justSaved && <span role="status" style={{ color: '#166534', fontSize: '14px' }}>Hours saved</span>}
+          {justSaved && <span role="status" style={{ color: colors.success, fontSize: '14px' }}>Hours saved</span>}
         </div>
       </section>
 

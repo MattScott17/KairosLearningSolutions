@@ -7,6 +7,7 @@ import { getCallableErrorInfo } from '../../services/callableErrors';
 import { ENROLLMENT_STATUS } from './statusLabels';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { dateTimeText } from '@shared/format.mjs';
+import { colors } from '@shared/colors.mjs';
 
 const EVENT_LABELS = {
   enrolled: 'Enrolled',
@@ -104,7 +105,7 @@ const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }
       {!current && (
         <div role="status" aria-busy="true" aria-label="Loading history" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {SKELETON_ROWS.map((row) => (
-            <div key={row} style={{ height: '56px', borderRadius: '8px', backgroundColor: '#f3f4f6' }} />
+            <div key={row} style={{ height: '56px', borderRadius: '8px', backgroundColor: colors.page }} />
           ))}
         </div>
       )}
@@ -125,22 +126,22 @@ const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }
                 style={{
                   listStyle: 'none',
                   padding: '10px 14px',
-                  backgroundColor: '#f9fafb',
-                  border: '1px solid #e5e7eb',
+                  backgroundColor: colors.panel,
+                  border: `1px solid ${colors.line}`,
                   borderRadius: '8px'
                 }}
               >
-                <div style={{ fontWeight: 600, color: '#111827' }}>{eventTitle(event)}</div>
-                <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '2px' }}>
+                <div style={{ fontWeight: 600, color: colors.text }}>{eventTitle(event)}</div>
+                <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '2px' }}>
                   {[actor, when].filter(Boolean).join(' · ')}
                 </div>
                 {event.reason && !looksLikeCode(event.reason) && (
-                  <div style={{ fontSize: '14px', color: '#374151', marginTop: '4px', overflowWrap: 'anywhere' }}>
+                  <div style={{ fontSize: '14px', color: colors.textBody, marginTop: '4px', overflowWrap: 'anywhere' }}>
                     Reason: {event.reason}
                   </div>
                 )}
                 {event.quickbooksInvoiceId && (
-                  <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '4px' }}>
+                  <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '4px' }}>
                     QuickBooks invoice {event.quickbooksInvoiceId}
                   </div>
                 )}

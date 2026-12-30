@@ -9,9 +9,9 @@ import { businessZone } from '@shared/time-zone.mjs';
 import { entryHours } from '@shared/hours.mjs';
 import { hoursText, isoDay } from '@shared/format.mjs';
 import { getActiveStudents } from '../../services/studentsService';
-import { inputStyle } from '../../styles/common';
-import { fieldLabelStyle, autoFitGrid } from './adminStyles';
+import { inputStyle, autoFitGrid, labelStyle } from '../../styles/common';
 import { WORK_TYPES } from '@shared/lists.mjs';
+import { colors } from '@shared/colors.mjs';
 
 // Dates/times on this form are the business's wall-clock (settings.timezone),
 // not the admin's browser zone — pay periods, billing weeks and auto
@@ -166,15 +166,15 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
   const shift = shiftTimes(form, timezone);
   const hours = shift.valid ? entryHours(shift.start.toISO(), shift.end.toISO(), form.type) : null;
   const canSubmit = !busy && form.employeeId && form.date && form.clockIn && form.clockOut;
-  const required = <span style={{ color: '#dc2626' }}>*</span>;
+  const required = <span style={{ color: colors.danger }}>*</span>;
 
   return (
     <Modal isOpen onClose={handleClose} title="Add Manual Time Entry" size="lg">
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         {error && <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>}
         <div style={{
-          padding: '12px 16px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe',
-          borderRadius: '8px', fontSize: '13px', color: '#1e40af'
+          padding: '12px 16px', backgroundColor: colors.infoTint, border: `1px solid ${colors.infoBorder}`,
+          borderRadius: '8px', fontSize: '13px', color: colors.info
         }}>
           Use this form to add hours that were not tracked through the normal clock in/out process.
           This entry will be marked as manually created for audit purposes.
@@ -182,16 +182,16 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
 
         <div style={autoFitGrid}>
           <div>
-            <label htmlFor="add-employee" style={fieldLabelStyle}>Employee {required}</label>
+            <label htmlFor="add-employee" style={labelStyle}>Employee {required}</label>
             <select id="add-employee" value={form.employeeId} onChange={(e) => handleChange('employeeId', e.target.value)} style={inputStyle}>
-              <option value="">Select an employee...</option>
+              <option value="">Select an employee…</option>
               {employees.filter((e) => e.isActive !== false).map((emp) => (
                 <option key={emp.id} value={emp.id}>{emp.name}</option>
               ))}
             </select>
           </div>
           <div>
-            <label htmlFor="add-type" style={fieldLabelStyle}>Type {required}</label>
+            <label htmlFor="add-type" style={labelStyle}>Type {required}</label>
             <select id="add-type" value={form.type} onChange={(e) => handleChange('type', e.target.value)} style={inputStyle}>
               {WORK_TYPES.map((work) => <option key={work.type} value={work.type}>{work.label}</option>)}
             </select>
@@ -200,9 +200,9 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
 
         {form.type === 'tutoring' && (
           <div>
-            <label htmlFor="add-student" style={fieldLabelStyle}>Student {required}</label>
+            <label htmlFor="add-student" style={labelStyle}>Student {required}</label>
             <select id="add-student" value={form.studentId} onChange={(e) => handleChange('studentId', e.target.value)} style={inputStyle}>
-              <option value="">Select a student...</option>
+              <option value="">Select a student…</option>
               {activeStudents.map((student) => (
                 <option key={student.id} value={student.id}>{student.name}</option>
               ))}
@@ -212,7 +212,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
 
         <div style={{ ...autoFitGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
           <div>
-            <label htmlFor="add-date" style={fieldLabelStyle}>Date {required}</label>
+            <label htmlFor="add-date" style={labelStyle}>Date {required}</label>
             <input
               id="add-date"
               type="date"
@@ -223,19 +223,19 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
             />
           </div>
           <div>
-            <label htmlFor="add-in" style={fieldLabelStyle}>Clock In Time {required}</label>
+            <label htmlFor="add-in" style={labelStyle}>Clock In Time {required}</label>
             <input id="add-in" type="time" value={form.clockIn} onChange={(e) => handleChange('clockIn', e.target.value)} style={inputStyle} />
           </div>
           <div>
-            <label htmlFor="add-out" style={fieldLabelStyle}>Clock Out Time {required}</label>
+            <label htmlFor="add-out" style={labelStyle}>Clock Out Time {required}</label>
             <input id="add-out" type="time" value={form.clockOut} onChange={(e) => handleChange('clockOut', e.target.value)} style={inputStyle} />
           </div>
         </div>
 
         {shift.valid && (
           <div style={{
-            padding: '10px 16px', backgroundColor: '#f9fafb', borderRadius: '8px',
-            border: '1px solid #e5e7eb', fontSize: '14px', color: '#374151'
+            padding: '10px 16px', backgroundColor: colors.panel, borderRadius: '8px',
+            border: `1px solid ${colors.line}`, fontSize: '14px', color: colors.textBody
           }}>
             <div><strong>Hours to pay:</strong> {hoursText(hours.totalHours)}</div>
             {hours.billedHours !== null && (
@@ -245,7 +245,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
         )}
 
         <div>
-          <label htmlFor="add-notes" style={fieldLabelStyle}>Notes</label>
+          <label htmlFor="add-notes" style={labelStyle}>Notes</label>
           <textarea
             id="add-notes"
             value={form.notes}
@@ -259,7 +259,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
         <div style={{ display: 'flex', gap: '12px' }}>
           <Button variant="secondary" onClick={handleClose} style={{ flex: 1 }}>Cancel</Button>
           <Button onClick={handleCreate} disabled={!canSubmit} style={{ flex: 1 }}>
-            {busy ? 'Creating...' : 'Create Entry'}
+            {busy ? 'Creating…' : 'Create Entry'}
           </Button>
         </div>
       </div>
