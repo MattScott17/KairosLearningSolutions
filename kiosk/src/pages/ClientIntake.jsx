@@ -939,9 +939,8 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
       // Straight into card capture rather than requiring a separate click
       // later — that later click is exactly the moment staff forget and the
-      // family's already hung up. The automatic email link still goes out
-      // as a fallback regardless, so closing this prompt (Cancel) is a safe
-      // "they'll do it themselves" skip, not a dead end.
+      // family's already hung up. No email link goes out by itself while
+      // CARD_PAGE_READY (shared/features.mjs) is false.
       openPhoneEntryModal(justScheduledLead);
     } catch (err) {
       console.error('Failed to mark lead scheduled:', err);

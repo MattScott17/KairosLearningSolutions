@@ -19,6 +19,7 @@ const money = require('./money');
 // Rules shared with the screens. See functions/shared.
 const { businessZone, isTimeZone } = require('./shared/time-zone.mjs');
 const { autoClockOut, entryHours } = require('./shared/hours.mjs');
+const { CARD_PAGE_READY } = require('./shared/features.mjs');
 const { payPeriodAt } = require('./shared/pay-period.mjs');
 const { timeText, wallDateTimeText } = require('./shared/format.mjs');
 const { OPERATING_HOURS, BOOKING_GRACE_MINUTES, BOOKABLE_ROOMS } = require('./shared/rooms.mjs');
@@ -3518,6 +3519,9 @@ exports.getFamilyPaymentStatus = onCall(async (request) => {
 // or on a mix of pre-existing and already-covered leads, is harmless.
 exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (request) => {
   await requireOwner(request);
+  if (!CARD_PAGE_READY) {
+    throw new HttpsError('failed-precondition', 'Payment method emails are turned off until the add a card page is tested.');
+  }
 
   const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'scheduled').get();
   let requested = 0;
@@ -3604,6 +3608,10 @@ const ensureFamilyPaymentMethodRequested = async (lead) => {
     } catch (customerError) {
       console.error(`Could not pre-create a QuickBooks customer for ${email} (will retry when they submit):`, customerError);
     }
+
+    // Nothing is claimed while the page is off, so the family still counts as
+    // "not asked" when it is turned on.
+    if (!CARD_PAGE_READY) return;
 
     // Claim-then-act: only ever send the automatic ask once per family.
     // Any status other than "never asked" means either a sibling's earlier

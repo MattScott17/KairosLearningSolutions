@@ -50,6 +50,21 @@ export const autoClockOut = (clockIn, settings) => {
   };
 };
 
+// When someone really left a shift the kiosk closed by itself, from the "15:30"
+// they type. Null when that isn't inside the shift. The minute the kiosk closed
+// it keeps the saved time, seconds and all, so agreeing with it changes nothing.
+export const leftAt = (entry, hhmm, settings) => {
+  if (!hhmm || !isFinished(entry)) return null;
+  const zone = businessZone(settings);
+  const start = DateTime.fromMillis(ms(entry.clockIn), { zone });
+  const closed = DateTime.fromMillis(ms(entry.clockOut), { zone });
+  const [hour, minute] = hhmm.split(':').map(Number);
+  const sameDay = start.set({ hour, minute, second: 0, millisecond: 0 });
+  const left = sameDay > start ? sameDay : sameDay.plus({ days: 1 });
+  if (left.hasSame(closed, 'minute')) return entry.clockOut;
+  return left < closed ? left.toUTC().toISO() : null;
+};
+
 export const AUTO_CLOCK_OUT_RULE = `after ${MAX_SHIFT_HOURS} hours or at 11:59 PM`;
 export const autoClockOutLabel = (reason) => (
   reason === 'end_of_day' ? '11:59 PM cutoff' : `${MAX_SHIFT_HOURS}-hour limit`

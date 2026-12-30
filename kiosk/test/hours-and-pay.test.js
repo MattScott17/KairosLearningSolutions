@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
-import { autoClockOut, billedHours, billedHoursOf, entryHours, payHours } from '../functions/shared/hours.mjs';
+import { autoClockOut, billedHours, billedHoursOf, entryHours, leftAt, payHours } from '../functions/shared/hours.mjs';
 import { payPeriodAt, payPeriodsUntil } from '../functions/shared/pay-period.mjs';
 import { estimatedPayCents, summarizeByEmployee, summarizeHours } from '../functions/shared/payroll.mjs';
 import { businessZone } from '../functions/shared/time-zone.mjs';
@@ -215,4 +215,16 @@ test('estimated pay is exact to the cent, with an exact half cent rounded up', (
 test('totals do not drift: 1,000 entries of 0.1 hours are exactly 100', () => {
   const many = Array.from({ length: 1000 }, () => entry('ana', 'Ana', 'admin', 0.1));
   assert.equal(summarizeHours(many).totalHours, 100);
+});
+
+test('the time someone types for a shift the kiosk closed', () => {
+  // 8:15:20 AM to the 12 hour limit, Salinas winter time (UTC-8).
+  const day = { clockIn: '2026-12-15T16:15:20.000Z', clockOut: '2026-12-16T04:15:20.000Z' };
+  assert.equal(leftAt(day, '15:30', SALINAS), '2026-12-15T23:30:00.000Z');
+  assert.equal(leftAt(day, '20:15', SALINAS), day.clockOut, 'the same minute keeps the saved time');
+  for (const time of ['', '08:15', '07:00', '20:16', '23:00']) assert.equal(leftAt(day, time, SALINAS), null, time);
+  // In at 11:59:30 PM, closed at 11:59 PM the next night: 1 AM is the next day.
+  const late = { clockIn: '2026-12-16T07:59:30.000Z', clockOut: '2026-12-17T07:59:00.000Z' };
+  assert.equal(leftAt(late, '01:00', SALINAS), '2026-12-16T09:00:00.000Z');
+  assert.equal(leftAt({ clockIn: day.clockIn, clockOut: null }, '15:30', SALINAS), null);
 });

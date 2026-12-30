@@ -3,8 +3,14 @@ import { hoursText, timeText } from '@shared/format.mjs';
 import Modal from '../Modal';
 import { colors } from '@shared/colors.mjs';
 import Button from '../ui/Button';
+import { entryHours, leftAt } from '@shared/hours.mjs';
+import { inputStyle, labelStyle, helpTextStyle } from '../../styles/common';
 
-const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, comment, setComment, onSubmit, submitting }) => (
+const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, leftTime, setLeftTime, comment, setComment, onSubmit, submitting }) => {
+  // The hours shown follow the time typed below, so whoever enters the PIN
+  // sees what will be paid.
+  const clockOut = activeEntry && (leftAt(activeEntry, leftTime, timezone) || activeEntry.clockOut);
+  return (
   <Modal isOpen={isOpen} onClose={onClose} title="Verify Time Entry" size="md">
     <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: colors.warningTint, border: `1px solid ${colors.warningBorder}`, borderRadius: radius.card }}>
       <p style={{ color: colors.warning, fontWeight: 500 }}>
@@ -32,15 +38,25 @@ const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, com
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${colors.page}` }}>
           <span style={{ color: colors.textSoft }}>Clock Out</span>
-          <span style={{ fontWeight: 500 }}>{timeText(activeEntry.clockOut, timezone)}</span>
+          <span style={{ fontWeight: 500 }}>{timeText(clockOut, timezone)}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0' }}>
           <span style={{ color: colors.textSoft }}>Total Hours</span>
-          <span style={{ fontWeight: 500 }}>{hoursText(activeEntry.totalHours)} hours</span>
+          <span style={{ fontWeight: 500 }}>{hoursText(clockOut === activeEntry.clockOut ? activeEntry.totalHours : entryHours(activeEntry.clockIn, clockOut, activeEntry.type).totalHours)} hours</span>
         </div>
       </div>
     )}
     <form onSubmit={onSubmit}>
+      <label htmlFor="verify-left" style={labelStyle}>What time did you leave?</label>
+      <input
+        id="verify-left"
+        type="time"
+        value={leftTime}
+        onChange={(e) => setLeftTime(e.target.value)}
+        required
+        style={inputStyle}
+      />
+      <p style={{ ...helpTextStyle, marginBottom: '16px' }}>Your hours will be changed to match. An owner has to enter their PIN.</p>
       <textarea
         value={comment}
         onChange={(e) => setComment(e.target.value)}
@@ -55,6 +71,7 @@ const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, com
       Sign Out
     </Button>
   </Modal>
-);
+  );
+};
 
 export default VerifyEntryModal;
