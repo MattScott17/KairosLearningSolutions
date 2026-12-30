@@ -50,6 +50,7 @@ npm run test:e2e            # Playwright against the Firestore + Functions emula
 | TT-22 | Auto clock-out re-closing or corrupting closed entries | `core.regression`: runs twice safely |
 | TT-20 | "Already clocked in" after an auto clock-out | `core.regression` |
 | TT-21 | App waited for the 5 minute job to show an auto clock-out | `core.regression`: checkAndAutoClockOut |
+| (VerifyEntryModal) | Confirming a shift the kiosk closed cleared the alert but left the full hours on it | `hours-and-pay`: the time someone types; `dashboard-buttons`: confirming a shift |
 | f16d900 | Pay period from the browser's timezone / trusted from the client | `core.regression`: server-side pay period |
 | (assertNoOverlappingEntry) | Overlapping manual entries double-paid hours | `core.regression` |
 | (deleteTimeEntry) | Deleting an entry left no audit trail | `core.regression`: archived copy with reason |

@@ -21,6 +21,8 @@ import { subscribeToActiveStudents, addStudent } from '../services/studentsServi
 import { verifyAdminPin, isAdmin } from '../services/authService';
 import { getSettings, subscribeToSettings } from '../services/settingsService';
 import { getTodayInTimezone, subscribeToRoomData } from '../services/roomsService';
+import { leftAt } from '@shared/hours.mjs';
+import { timeText } from '@shared/format.mjs';
 import { DEFAULT_TIME_ZONE, businessZone } from '@shared/time-zone.mjs';
 import useConfirm from '../hooks/useConfirm';
 import Sidebar from '../components/dashboard/Sidebar';
@@ -90,6 +92,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [editComment, setEditComment] = useState('');
   const [showAdminPinModal, setShowAdminPinModal] = useState(false);
   const [adminPinChecking, setAdminPinChecking] = useState(false);
+  const [leftTime, setLeftTime] = useState('');
   const [adminPinVerified, setAdminPinVerified] = useState(false);
   // The actual PIN value, kept only long enough to pass to editTimeEntry's
   // real server-side verification — adminPinVerified alone is just a local
@@ -123,6 +126,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setShowEditModal(true);
     setShowNotesModal(false);
     setVerifyError('');
+    setLeftTime('');
     setError(getAutoClockOutMessage(entry, timezone));
   }, [timezone]);
 
@@ -678,6 +682,11 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setTimeout(() => setError(''), 8000);
       return;
     }
+    const clockOutAt = leftAt(activeEntry, leftTime, timezone);
+    if (!clockOutAt) {
+      setVerifyError(`Enter a time between ${timeText(activeEntry.clockIn, timezone)} and ${timeText(activeEntry.clockOut, timezone)}. If you stayed later than that, ask an owner to fix it in Admin.`);
+      return;
+    }
     if (!adminPinVerified) {
       setAdminPinError('');
       setShowAdminPinModal(true);
@@ -691,7 +700,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setEditSubmitting(true);
     setVerifyError('');
     try {
-      await editTimeEntry(activeEntry.id, { isAutoClockOut: false }, editComment, user.name, user, verifiedAdminPin);
+      const updates = { isAutoClockOut: false };
+      if (clockOutAt !== activeEntry.clockOut) updates.clockOut = clockOutAt;
+      await editTimeEntry(activeEntry.id, updates, editComment, user.name, user, verifiedAdminPin);
       setShowEditModal(false);
       setEditComment('');
       setAdminPinVerified(false);
@@ -699,6 +710,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setError('');
       displayedAutoClockOutEntryIdRef.current = activeEntry.id;
       setActiveEntry(null);
+      // Shows the corrected hours, and asks about any older shift still waiting.
+      await loadMyEntries();
     } catch (err) {
       setVerifyError(errorText(err));
     } finally {
@@ -1009,6 +1022,14 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             )}
           </>
         )}
+        leftTime={leftTime}
+        setLeftTime={(value) => {
+          setLeftTime(value);
+          setVerifyError('');
+          // The PIN approved the time that was on the screen, not a later one.
+          setAdminPinVerified(false);
+          setVerifiedAdminPin(null);
+        }}
         comment={editComment}
         setComment={(value) => {
           setEditComment(value);

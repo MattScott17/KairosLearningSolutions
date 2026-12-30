@@ -9,7 +9,7 @@ import { formatUsd } from '@shared/money.mjs';
 import { colors } from '@shared/colors.mjs';
 import { errorText } from '../../services/callableErrors';
 
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count, word) => `${count} ${count === 1 ? word : `${word}s`.replace(/ys$/, 'ies')}`;
 
 const cell = { ...tableCellStyle, borderBottom: `1px solid ${colors.page}`, verticalAlign: 'top' };
 

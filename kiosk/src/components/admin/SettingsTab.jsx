@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import Button from '../ui/Button';
 import useConfirm from '../../hooks/useConfirm';
 import { getSettings, updateSettings, updateResendApiKey, updateQuickbooksCredentials, getQuickbooksAuthUrl } from '../../services/settingsService';
+import { CARD_PAGE_READY } from '@shared/features.mjs';
 import { backfillPaymentMethodRequests } from '../../services/paymentMethodService';
 import { DEFAULT_PAY_PERIOD_LENGTH, DEFAULT_PAY_PERIOD_START, payPeriodAt, payPeriodsFrom } from '@shared/pay-period.mjs';
 import { TIME_ZONE_CHOICES, businessZone } from '@shared/time-zone.mjs';
@@ -387,11 +388,11 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
             {settings?.hasQuickbooksConnection && (
               <>
                 <p style={{ ...helpTextStyle, marginTop: '14px', marginBottom: '6px' }}>
-                  One-time step: families already scheduled before this feature existed were never
-                  automatically asked for a payment method. Run this once to ask any of them who
-                  haven't already been asked, declined, or completed one — safe to run more than once.
+                  {CARD_PAGE_READY
+                    ? 'Emails a payment method link to every scheduled family that hasn\'t been asked, declined, or added one yet. Safe to run more than once.'
+                    : 'Payment method emails to families are turned off until the add a card page is tested.'}
                 </p>
-                <Button variant="secondary" size={btnSize} onClick={handleBackfillPaymentRequests} disabled={backfillingPaymentRequests}>
+                <Button variant="secondary" size={btnSize} onClick={handleBackfillPaymentRequests} disabled={!CARD_PAGE_READY || backfillingPaymentRequests}>
                   {backfillingPaymentRequests ? 'Sending…' : 'Ask Existing Scheduled Families for a Payment Method'}
                 </Button>
               </>

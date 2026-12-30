@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { DateTime } from 'luxon';
 import { enterPin } from './helpers.js';
-import { entriesFor, seedPerson, seedStudent, unique } from './seed.js';
+import { entriesFor, getDoc, seedEntry, seedPerson, seedStudent, unique } from './seed.js';
 
 // Every button on the employee dashboard. clock-in-out.spec.js covers the one
 // main path (tutoring, then Skip); this covers the rest, and checks what each
@@ -170,4 +171,51 @@ test('phone: the bottom bar reaches every view an owner needs', async ({ browser
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   await context.close();
+});
+
+test('confirming a shift the kiosk closed saves the time they really left', async ({ page }) => {
+  const person = await seedPerson();
+  const owner = await seedPerson({ role: 'owner' });
+  // 8:00 AM to 8:00 PM two days ago, in the zone e2e/global-setup.js stores.
+  const start = DateTime.now().setZone('America/New_York').minus({ days: 2 }).set({ hour: 8, minute: 0, second: 0, millisecond: 0 });
+  const iso = (at) => at.toUTC().toISO();
+  const id = await seedEntry(person, {
+    type: 'tutoring', studentName: 'Kid', clockIn: iso(start), clockOut: iso(start.set({ hour: 20 })),
+    totalHours: 12, billedHours: 12, isAutoClockOut: true, autoClockOutReason: 'twelve_hour_limit'
+  });
+  await page.goto('/');
+  await enterPin(page, person.pin);
+  const dialog = page.getByRole('dialog', { name: 'Verify Time Entry' });
+  const left = dialog.getByLabel('What time did you leave?');
+  const save = dialog.getByRole('button', { name: 'Confirm Time Entry' });
+  await expect(dialog).toContainText('12.00 hours');
+  await dialog.getByPlaceholder('Add a comment (required)').fill('Forgot to clock out');
+
+  // Nothing typed, or a time outside the shift: no PIN is asked for.
+  await save.click();
+  await left.fill('21:00');
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('Enter a time between 8:00 AM and 8:00 PM');
+
+  const approve = async () => {
+    await save.click();
+    const pinDialog = page.getByRole('dialog', { name: 'Admin PIN Required' });
+    for (const digit of owner.pin) await pinDialog.getByRole('button', { name: digit, exact: true }).click();
+    await expect(pinDialog).toHaveCount(0);
+  };
+  await left.fill('15:20');
+  await expect(dialog).toContainText('7.33 hours');
+  await approve();
+  // A new time after the PIN needs the PIN again.
+  await left.fill('15:40');
+  await approve();
+  expect(await getDoc('timeEntries', id)).toMatchObject({ totalHours: 12, isAutoClockOut: true });
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+
+  // 8:00 AM to 3:40 PM: 7.67 hours paid, 7.5 billed.
+  const saved = await getDoc('timeEntries', id);
+  expect(saved).toMatchObject({ totalHours: 7.67, billedHours: 7.5, isAutoClockOut: false, clockOut: iso(start.set({ hour: 15, minute: 40 })) });
+  expect(saved.edits).toHaveLength(1);
+  expect(saved.edits[0]).toMatchObject({ comment: 'Forgot to clock out', previous: { totalHours: 12 } });
 });
