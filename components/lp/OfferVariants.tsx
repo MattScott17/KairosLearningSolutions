@@ -19,8 +19,10 @@ import {
   SectionTitle,
 } from "@/components/lp/OfferBlocks";
 import { site } from "@/lib/site";
+import { getPrices } from "@/lib/prices";
 import {
   programOffers,
+  priceOffer,
   variantSlugs,
   type ProgramOffer,
   type ProgramSlug,
@@ -325,8 +327,8 @@ export function variantMetadata(program: ProgramSlug, variant: string): Metadata
   };
 }
 
-export function VariantPage({ program, variant }: { program: ProgramSlug; variant: string }) {
+export async function VariantPage({ program, variant }: { program: ProgramSlug; variant: string }) {
   if (!isVariant(variant)) notFound();
   const Variant = variantComponents[variant];
-  return <Variant offer={programOffers[program]} />;
+  return <Variant offer={priceOffer(programOffers[program], await getPrices())} />;
 }

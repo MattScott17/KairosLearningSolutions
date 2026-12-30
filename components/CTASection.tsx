@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Phone } from "lucide-react";
 import { photos, type Photo } from "@/lib/photos";
 import { site } from "@/lib/site";
+import { getWeek, shortHoursRows } from "@/lib/hours";
 
 type CTASectionProps = {
   title?: string;
@@ -15,7 +16,7 @@ type CTASectionProps = {
 };
 
 /** Closing contact band: the phone number big, when we're open, and a photo in the arch. */
-export function CTASection({
+export async function CTASection({
   title = "Get in touch",
   intro = "Tell us about your student and we will suggest a tutor or a program.",
   primaryLabel = "Fill out the interest form",
@@ -71,12 +72,10 @@ export function CTASection({
           >
             <p className="font-display text-lg font-semibold text-forest-900">Hours</p>
             <dl className="mt-1 divide-y divide-forest-100">
-              {site.hours.map((h) => (
+              {shortHoursRows(await getWeek()).map((h) => (
                 <div key={h.day} className="flex items-center justify-between gap-3 py-2">
-                  <dt>{h.day.replace("Monday – Thursday", "Mon to Thu").replace("Saturday – Sunday", "Sat and Sun")}</dt>
-                  <dd className="whitespace-nowrap font-semibold text-forest-900">
-                    {h.time.replaceAll(":00", "").replace(" – ", " to ")}
-                  </dd>
+                  <dt>{h.day}</dt>
+                  <dd className="whitespace-nowrap font-semibold text-forest-900">{h.time}</dd>
                 </div>
               ))}
             </dl>

@@ -5,7 +5,8 @@
 // Deliberately absent until real ones exist: guarantees, scarcity counts,
 // dollar "values" on stack items, and named student results.
 
-import { apex, leadership, services } from "@/lib/content";
+import { apex, leadership, priced } from "@/lib/content";
+import { defaultPrices, usd, type Prices } from "@/lib/prices";
 import { site } from "@/lib/site";
 import { apexLanding, tutoringLanding, type LandingCopy } from "@/lib/landing-content";
 
@@ -46,13 +47,41 @@ export type ProgramOffer = {
 };
 
 const lead = leadership[0];
-const tutoringHighlights = services.find((s) => s.slug === "private-tutoring")!.highlights;
-const tutoringPrice = tutoringHighlights.find((h) => h.label === "Pricing")!.value;
 const money = (v: string) => v.replace(" / ", " a ");
-const hoursLine = site.hours
-  .filter((h) => h.time !== "Closed")
-  .map((h) => `${h.day}: ${h.time}`)
-  .join(" · ");
+
+// The lines that quote a price. Built from the kiosk prices by priceOffer().
+const TUTORING_COST_Q = "How much does tutoring cost?";
+const APEX_COST_Q = "How much does APEX cost?";
+function pricedLines(program: ProgramSlug, p: Prices) {
+  if (program === "tutoring") {
+    const range = priced(p).tutoringRange;
+    return {
+      costQ: TUTORING_COST_Q,
+      costA: `Sessions are ${range}, depending on the subject and tutor. For a standing weekly session, the monthly plan is ${usd(p.tutoringWeeklyMonthly)} for one session a week. Your free consultation call comes first, with no commitment.`,
+      priceSentence: `Sessions are ${range}, depending on the subject and tutor.`,
+    };
+  }
+  const { tiers, tuition } = priced(p).apex;
+  return {
+    costQ: APEX_COST_Q,
+    costA: `The full program is ${money(tiers[0].price)} for a ${tuition.term.toLowerCase()}, or ${money(tuition.annual)}. Academics only is ${money(tiers[1].price)}, and workshops only is ${money(tiers[2].price)}. Call us or book a free tour and we'll go over it with you.`,
+    priceSentence: `Full program: ${money(tiers[0].price)} for a ${tuition.term.toLowerCase()}.`,
+  };
+}
+
+/** The offer with its cost FAQ and price sentence rebuilt from these prices. */
+export function priceOffer(offer: ProgramOffer, p: Prices): ProgramOffer {
+  const lines = pricedLines(offer.slug, p);
+  return {
+    ...offer,
+    faqs: offer.faqs.map((f) => (f.q === lines.costQ ? { ...f, a: lines.costA } : f)),
+    priceSentence: lines.priceSentence,
+  };
+}
+const tutoringDefaults = pricedLines("tutoring", defaultPrices);
+const apexDefaults = pricedLines("apex", defaultPrices);
+/** Stands in for the live business hours in an FAQ answer; FaqList swaps it in. */
+export const HOURS_TOKEN = "{{hours}}";
 
 export const tutoringOffer: ProgramOffer = {
   slug: "tutoring",
@@ -115,8 +144,8 @@ export const tutoringOffer: ProgramOffer = {
   ],
   faqs: [
     {
-      q: "How much does tutoring cost?",
-      a: `Sessions are ${tutoringPrice}, depending on the subject and tutor. For a standing weekly session, the monthly plan is $360 for one session a week. Your free consultation call comes first, with no commitment.`,
+      q: TUTORING_COST_Q,
+      a: tutoringDefaults.costA,
     },
     {
       q: "How do you pick the tutor?",
@@ -124,10 +153,10 @@ export const tutoringOffer: ProgramOffer = {
     },
     {
       q: "When are you open?",
-      a: `${hoursLine}.`,
+      a: `${HOURS_TOKEN}.`,
     },
   ],
-  priceSentence: `Sessions are ${tutoringPrice}, depending on the subject and tutor.`,
+  priceSentence: tutoringDefaults.priceSentence,
   quickBullets: [
     "One-on-one, every subject, every age",
     "Tutor matched to how your student learns",
@@ -222,15 +251,15 @@ export const apexOffer: ProgramOffer = {
       a: apex.model,
     },
     {
-      q: "How much does APEX cost?",
-      a: `The full program is ${money(apex.tiers[0].price)} for a ${apex.tuition.term.toLowerCase()}, or ${money(apex.tuition.annual)}. Academics only is ${money(apex.tiers[1].price)}, and workshops only is ${money(apex.tiers[2].price)}. Call us or book a free tour and we'll go over it with you.`,
+      q: APEX_COST_Q,
+      a: apexDefaults.costA,
     },
     {
       q: "What does the rest of the day look like?",
       a: "Once core academics are mastered, students spend the day on life skills, hands-on project-based learning, and mentorship.",
     },
   ],
-  priceSentence: `Full program: ${money(apex.tiers[0].price)} for a ${apex.tuition.term.toLowerCase()}.`,
+  priceSentence: apexDefaults.priceSentence,
   qualifier: "APEX is full-time. For part-time help, see private tutoring or homeschool support.",
   quickBullets: [
     `Full-time, small-group · ${apex.gradeRange}`,

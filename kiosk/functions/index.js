@@ -16,6 +16,7 @@ const classBilling = require('./classBilling');
 const classStates = require('./classStates');
 const classViews = require('./classViews');
 const money = require('./money');
+const websiteContent = require('./websiteContent');
 const { createClassStore, StoreError } = require('./classStore');
 const { createBillingEngine } = require('./classBillingEngine');
 const { createQuickbooksInvoiceClient, QuickbooksError } = require('./quickbooksClient');
@@ -2695,6 +2696,31 @@ exports.updateSettings = onCall(async (request) => {
       type: update.classBillingEnabled ? 'billing_enabled' : 'billing_disabled'
     });
   }
+  return { success: true };
+});
+
+// Owner-only. Saves what the public website shows from the kiosk (Admin >
+// Website): business hours for now. The doc is settings/website, publicly
+// readable like the rest of settings, and the marketing site reads it
+// straight from Firestore. Everything is validated in websiteContent.js;
+// the client never writes it directly.
+exports.updateWebsiteContent = onCall(async (request) => {
+  const { content, adminPin, ownerUserId, deviceId } = request.data || {};
+  const owner = await getAuthorizedOwner({ adminPin, ownerUserId, deviceId, rateLimitKey: getRateLimitKeyFromRequest(request) });
+  let update;
+  try {
+    update = websiteContent.validateWebsiteUpdate(content);
+  } catch (error) {
+    if (error instanceof websiteContent.WebsiteContentError) {
+      throw new HttpsError('invalid-argument', error.message, { fields: error.fields });
+    }
+    throw error;
+  }
+  await db.collection(SETTINGS_COLLECTION).doc(websiteContent.WEBSITE_DOC).set({
+    ...update,
+    updatedAt: FieldValue.serverTimestamp(),
+    updatedBy: owner.id
+  }, { merge: true });
   return { success: true };
 });
 
