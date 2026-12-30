@@ -361,7 +361,7 @@ if (!EMULATOR) {
     state.today = '2026-11-01';
     const run = await engine.runBilling();
     assert.equal(run.created, 1);
-    assert.equal(run.invoices[0].totalCents, 7500, 'Oct 13, 15, 20 = 3 of 6 sessions');
+    assert.equal(run.invoices[0].totalCents, 5000, 'Oct 13, 15, 20 = 3 of the 9 sessions in a whole October');
 
     // Nothing left: the next run settles the enrollment and bills nothing.
     const again = await engine.runBilling();

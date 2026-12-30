@@ -80,6 +80,12 @@ cd .. && npm run test:e2e   # Playwright against the Firestore + Functions emula
 | (portal balance) | A waived registration fee still showed as due, with a Pay button | `parentOverview`: waived fee |
 | (portal balance) | Old unpaid invoices dropped off the list after 24 newer ones, so the balance was too low | `parentOverview`: old unpaid invoice |
 
+## Monthly class prices
+
+| Fixed in | Rule | Guarded by |
+|---|---|---|
+| (part month) | A monthly class that starts or ends mid-month charges only for the classes held, for every student | `classBilling`: starts or ends mid-month; `billing.property`: totals |
+
 ## Classes, billing and registration
 
 Already covered by the existing suites (`integration/`, `security/`,
