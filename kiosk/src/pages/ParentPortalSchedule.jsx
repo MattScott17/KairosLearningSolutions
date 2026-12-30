@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getParentCalendar } from '../services/parentPortalService';
 import useBusinessZone from '../hooks/useBusinessZone';
-import { clockTimeText, todayIn } from '@shared/format.mjs';
+import { clockTimeText, isoDay } from '@shared/format.mjs';
 import { SUNDAY_FIRST } from '@shared/weekdays.mjs';
 
 // The family's schedule on the parent portal: each kid's classes, days the
@@ -144,7 +144,7 @@ const useCalendar = (start, end) => {
 
 const ParentPortalSchedule = () => {
   const zone = useBusinessZone();
-  const today = todayIn(new Date(), zone);
+  const today = isoDay(new Date(), zone);
   const [view, setView] = useState('list');
   const [month, setMonth] = useState(monthStart(today));
   const [selected, setSelected] = useState(today);

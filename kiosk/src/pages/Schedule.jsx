@@ -19,7 +19,7 @@ import {
   getTodayInTimezone, subscribeToRoomData, getHourStatus
 } from '../services/roomsService';
 import { DEFAULT_TIME_ZONE, businessZone } from '@shared/time-zone.mjs';
-import { dateTimeText, hourRangeText, timeText, todayIn } from '@shared/format.mjs';
+import { dateTimeText, hourRangeText, timeText, isoDay } from '@shared/format.mjs';
 import { BOOKABLE_ROOMS, OPERATING_HOURS, ROOMS } from '@shared/rooms.mjs';
 import { WEEKDAYS } from '@shared/weekdays.mjs';
 import { gridDate } from '../utils/calendarClock';
@@ -327,7 +327,7 @@ const Schedule = ({ user, onBack }) => {
       setRoomAvailability({ bookings: [], blocks: [] });
       return undefined;
     }
-    const dateStr = todayIn(selectedEvent.start, timezone);
+    const dateStr = isoDay(selectedEvent.start, timezone);
     const unsubscribe = subscribeToRoomData(dateStr, ({ bookings, blocks }) => {
       setRoomAvailability({ bookings, blocks });
     });
@@ -337,7 +337,7 @@ const Schedule = ({ user, onBack }) => {
   const isRoomUnavailable = (room) => {
     const hourRange = selectedEvent ? eventHourRange(selectedEvent) : null;
     if (!hourRange) return false;
-    const dateStr = todayIn(selectedEvent.start, timezone);
+    const dateStr = isoDay(selectedEvent.start, timezone);
     for (let hour = hourRange.startHour; hour < hourRange.endHour; hour += 1) {
       const status = getHourStatus(room.id, hour, roomAvailability.bookings, roomAvailability.blocks, dateStr, timezone).status;
       if (status === 'booked' || status === 'blocked') return true;
@@ -356,7 +356,7 @@ const Schedule = ({ user, onBack }) => {
     setError('');
     try {
       const { startHour, endHour } = hourRange;
-      const dateStr = todayIn(selectedEvent.start, timezone);
+      const dateStr = isoDay(selectedEvent.start, timezone);
       await reserveEventRoomSlot({ eventId: selectedEvent.id, roomId, date: dateStr, startHour, endHour }, user);
       setSuccess('Room reserved.');
       closeDetail();

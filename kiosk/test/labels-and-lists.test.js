@@ -1,7 +1,7 @@
 // Dates, times and lists that every screen and email share.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockTimeText, dateTimeText, hourRangeText, hourText, nextWallTime, todayIn, wallDateTimeText, wallDayAndHour } from '../functions/shared/format.mjs';
+import { clockTimeText, dateTimeText, hourRangeText, hourText, nextWallTime, isoDay, wallDateTimeText, wallDayAndHour } from '../functions/shared/format.mjs';
 import { SUNDAY_FIRST, WEEKDAYS, isoDayName } from '../functions/shared/weekdays.mjs';
 import { BOOKABLE_ROOMS } from '../functions/shared/rooms.mjs';
 import { isPin } from '../functions/shared/lists.mjs';
@@ -40,7 +40,7 @@ test('the next open slot is worked out on the business clock', () => {
 
 test('a moment is shown in the business zone', () => {
   assert.equal(dateTimeText('2026-12-31T05:30:00Z', 'America/Los_Angeles'), 'Dec 30, 2026, 9:30 PM');
-  assert.equal(todayIn('2026-12-31T05:30:00Z', 'America/Los_Angeles'), '2026-12-30');
+  assert.equal(isoDay('2026-12-31T05:30:00Z', 'America/Los_Angeles'), '2026-12-30');
 });
 
 test('the three ways a day is saved name the same day', () => {

@@ -5,7 +5,7 @@ import { getSettings, updateSettings, subscribeToSettings, DEFAULT_LEAD_PHONE_SC
 import { getAllTutorAvailability } from '../services/tutorAvailabilityService';
 import { getAllAccounts } from '../services/authService';
 import { cleanEmail } from '@shared/contact.mjs';
-import { dayText, hourRangeText, nextWallTime, todayIn, wallDateTimeText, wallDayAndHour } from '@shared/format.mjs';
+import { dayText, hourRangeText, nextWallTime, isoDay, wallDateTimeText, wallDayAndHour } from '@shared/format.mjs';
 import { GRADE_LEVELS, TUTOR_HOURS as HOURS } from '@shared/lists.mjs';
 import { WEEKDAYS as DAYS } from '@shared/weekdays.mjs';
 import useBusinessZone from '../hooks/useBusinessZone';
@@ -1198,7 +1198,7 @@ const ClientIntake = ({ user, onBack }) => {
                     // studentDob at all — without a max, staff could fat-finger
                     // a future date (e.g. wrong century) and it would save
                     // silently, then show up wrong on the waiver/consent forms.
-                    max={todayIn(new Date(), zone)}
+                    max={isoDay(new Date(), zone)}
                     onChange={(e) => handleIntakeChange('studentDob', e.target.value)}
                   />
                 </div>
@@ -2020,7 +2020,7 @@ const ClientIntake = ({ user, onBack }) => {
                   type="date"
                   style={inputStyle}
                   value={editForm.studentDob}
-                  max={todayIn(new Date(), zone)}
+                  max={isoDay(new Date(), zone)}
                   onChange={(e) => handleEditChange('studentDob', e.target.value)}
                 />
               </div>

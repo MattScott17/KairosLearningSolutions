@@ -7,7 +7,7 @@ import useConfirm from '../../hooks/useConfirm';
 import { createManualEntry } from '../../services/timeEntriesService';
 import { businessZone } from '@shared/time-zone.mjs';
 import { entryHours } from '@shared/hours.mjs';
-import { hoursText, todayIn } from '@shared/format.mjs';
+import { hoursText, isoDay } from '@shared/format.mjs';
 import { getActiveStudents } from '../../services/studentsService';
 import { inputStyle } from '../../styles/common';
 import { fieldLabelStyle, autoFitGrid } from './adminStyles';
@@ -21,7 +21,7 @@ const initialForm = (timezone) => ({
   employeeId: '',
   type: 'tutoring',
   studentId: '',
-  date: todayIn(timezone),
+  date: isoDay(timezone),
   clockIn: '09:00',
   clockOut: '10:00',
   notes: ''
@@ -217,7 +217,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
               id="add-date"
               type="date"
               value={form.date}
-              max={todayIn(timezone)}
+              max={isoDay(timezone)}
               onChange={(e) => handleChange('date', e.target.value)}
               style={inputStyle}
             />

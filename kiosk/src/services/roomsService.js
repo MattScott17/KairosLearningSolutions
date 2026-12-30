@@ -11,7 +11,7 @@ import {
 import { httpsCallable } from 'firebase/functions';
 import { staffAuthArgs, ownerAuthArgs } from './authService';
 import { businessZone } from '@shared/time-zone.mjs';
-import { todayIn } from '@shared/format.mjs';
+import { isoDay } from '@shared/format.mjs';
 import { BOOKING_GRACE_MINUTES, OPERATING_HOURS, ROOMS } from '@shared/rooms.mjs';
 import { SUNDAY_FIRST } from '@shared/weekdays.mjs';
 
@@ -24,7 +24,7 @@ const cancelRoomReservationCallable = httpsCallable(functions, 'cancelRoomReserv
 const createRoomBlockRuleCallable = httpsCallable(functions, 'createRoomBlockRule');
 const deleteRoomBlockRuleCallable = httpsCallable(functions, 'deleteRoomBlockRule');
 
-export const getTodayInTimezone = (timezone) => todayIn(new Date(), timezone);
+export const getTodayInTimezone = (timezone) => isoDay(new Date(), timezone);
 
 export const getCurrentHourInTimezone = (timezone) => (
   DateTime.now().setZone(businessZone(timezone)).hour
