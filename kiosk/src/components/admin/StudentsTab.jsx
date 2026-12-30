@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { format } from 'date-fns';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
 import EmptyState from '../ui/EmptyState';
@@ -11,8 +10,11 @@ import useAdminLayout from './useAdminLayout';
 import FilterChips from './FilterChips';
 import InlineEdit from './InlineEdit';
 import MoreMenu from './MoreMenu';
+import useBusinessZone from '../../hooks/useBusinessZone';
+import { dayText } from '@shared/format.mjs';
 
 const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, onSuccess }) => {
+  const zone = useBusinessZone();
   const confirm = useConfirm();
   const { isMobile, btnSize } = useAdminLayout();
   const [downloadingWaiverKey, setDownloadingWaiverKey] = useState(null);
@@ -145,7 +147,7 @@ const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, 
                 <div style={{ fontSize: '14px', fontWeight: 600 }}>{student.name}</div>
               )}
               <div style={{ fontSize: '12px', color: '#6b7280', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
-                <span>Added {student.createdAt ? format(new Date(student.createdAt), 'MM/dd/yyyy') : 'N/A'}</span>
+                <span>Added {student.createdAt ? dayText(student.createdAt, zone) : 'N/A'}</span>
                 {!student.isActive && <Badge tone="danger">Archived</Badge>}
                 {student.hasSignedWaiver && waiverFlags[student.id]?.photoVideoConsent === false && (
                   <Badge tone="danger">📷 No Photo/Video Consent</Badge>

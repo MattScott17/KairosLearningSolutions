@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Modal from '../Modal';
 import PINPad from '../PINPad';
-import { cancelRoomReservation, formatHourLabel, reserveRoomSlot } from '../../services/roomsService';
+import { cancelRoomReservation, reserveRoomSlot } from '../../services/roomsService';
+import { hourRangeText } from '@shared/format.mjs';
 
 const BookingPINModal = ({
   isOpen,
@@ -94,7 +95,7 @@ const BookingPINModal = ({
           {roomLabel}
         </div>
         <div style={{ marginTop: '8px', color: '#6b7280', fontSize: '15px' }}>
-          {formatHourLabel(hour)}
+          {hourRangeText(hour)}
         </div>
 
         <div style={{

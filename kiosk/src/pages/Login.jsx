@@ -5,6 +5,7 @@ import FloorPlan from '../components/rooms/FloorPlan';
 import { getTodayInTimezone, subscribeToRoomData } from '../services/roomsService';
 import useBusinessZone from '../hooks/useBusinessZone';
 import { clockText } from '@shared/format.mjs';
+import { PIN_LENGTH } from '@shared/lists.mjs';
 
 
 const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
@@ -98,10 +99,10 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
     // experienced as one tap — burning two rate-limited attempts for a
     // single login. Mirrors CreateAccount.jsx's equivalent guard.
     if (loading) return;
-    if (pin.length < 4) {
+    if (pin.length < PIN_LENGTH) {
       const newPin = pin + num;
       setPin(newPin);
-      if (newPin.length === 4) {
+      if (newPin.length === PIN_LENGTH) {
         handlePinEntry(newPin);
       }
     }
@@ -324,10 +325,10 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
             aria-live="polite"
             style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}
           >
-            {pin.length} of 4 digits entered
+            {pin.length} of {PIN_LENGTH} digits entered
           </span>
           <div aria-hidden="true" style={{ display: 'flex', justifyContent: 'center', gap: isMobile ? '16px' : isSmallTablet ? '20px' : '32px', marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '48px' }}>
-            {[0, 1, 2, 3].map((i) => (
+            {Array.from({ length: PIN_LENGTH }, (_, i) => i).map((i) => (
               <div
                 key={i}
                 style={{

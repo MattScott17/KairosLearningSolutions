@@ -4,7 +4,8 @@ import { ownerAuthArgs } from './authService';
 import { AUTO_CLOCK_OUT_RULE } from '@shared/hours.mjs';
 import { hoursText, periodText } from '@shared/format.mjs';
 import { summarizeByEmployee, summarizeHours } from '@shared/payroll.mjs';
-import { escapeHtml, EMAIL_LOGO_URL, loadPdfLibs } from './emailUtils';
+import { escapeHtml, loadPdfLibs } from './emailUtils';
+import { EMAIL_LOGO_URL } from '@shared/contact.mjs';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
 

@@ -503,7 +503,7 @@ test('recognizeStudentForFamily matches normalized names exactly and never fuzzi
 
 test('summarizeClass pre-formats schedule, dates, price, invoicing and seats', () => {
   const summary = billing.summarizeClass(makeClass({ gradeMin: '3', gradeMax: '5', seatsTaken: 8 }));
-  assert.equal(summary.schedule, 'Tue & Thu · 3:30 pm–4:30 pm');
+  assert.equal(summary.schedule, 'Tue & Thu · 3:30 PM–4:30 PM');
   assert.equal(summary.dates, 'Oct 13 – Nov 12, 2026');
   assert.equal(summary.grades, 'Grades 3–5');
   assert.equal(summary.pricing, '$40.00 per session');

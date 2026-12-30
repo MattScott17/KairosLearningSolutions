@@ -3,6 +3,7 @@ import { clockText } from '@shared/format.mjs';
 import useBusinessZone from '../hooks/useBusinessZone';
 import KairosLogo from '../components/KairosLogo';
 import { createAccount } from '../services/authService';
+import { PIN_LENGTH } from '@shared/lists.mjs';
 
 const CreateAccount = ({ onSuccess, onCancel }) => {
   const [name, setName] = useState('');
@@ -84,16 +85,16 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
 
   const handleNumberClick = (num) => {
     if (loading) return;
-    if (step === 2 && pin.length < 4) {
+    if (step === 2 && pin.length < PIN_LENGTH) {
       const newPin = pin + num;
       setPin(newPin);
-      if (newPin.length === 4) {
+      if (newPin.length === PIN_LENGTH) {
         pendingAdvanceTimeoutRef.current = setTimeout(() => setStep(3), 150);
       }
-    } else if (step === 3 && confirmPin.length < 4) {
+    } else if (step === 3 && confirmPin.length < PIN_LENGTH) {
       const newConfirm = confirmPin + num;
       setConfirmPin(newConfirm);
-      if (newConfirm.length === 4) {
+      if (newConfirm.length === PIN_LENGTH) {
         pendingAdvanceTimeoutRef.current = setTimeout(() => handleSubmit(newConfirm), 150);
       }
     }
@@ -426,7 +427,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                   marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '40px',
                   fontSize: isMobile ? '14px' : isSmallTablet ? '18px' : '20px'
                 }}>
-                  {step === 2 ? `Hi ${name.split(' ')[0]}, choose a 4-digit PIN` : 'Enter your PIN again'}
+                  {step === 2 ? `Hi ${name.split(' ')[0]}, choose a ${PIN_LENGTH}-digit PIN` : 'Enter your PIN again'}
                 </p>
 
                 {/* PIN Dots */}
@@ -436,7 +437,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                   gap: isMobile ? '16px' : isSmallTablet ? '20px' : '32px',
                   marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '48px'
                 }}>
-                  {[0, 1, 2, 3].map((i) => (
+                  {Array.from({ length: PIN_LENGTH }, (_, i) => i).map((i) => (
                     <div
                       key={i}
                       style={{

@@ -2,15 +2,11 @@ import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import useConfirm from '../../hooks/useConfirm';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
-import { formatHourLabel } from '../../services/roomsService';
 import { subscribeToSettings } from '../../services/settingsService';
 import { getTutorAvailability, updateTutorAvailability } from '../../services/tutorAvailabilityService';
-import { GRADE_LEVELS } from '../../constants/gradeLevels';
-import { AVAILABILITY_DAYS as DAYS, AVAILABILITY_HOURS as HOURS } from '../../constants/schedule';
-
-const FULL_DAY_NAMES = {
-  mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday'
-};
+import { hourRangeText, hourText } from '@shared/format.mjs';
+import { GRADE_LEVELS, TUTOR_HOURS as HOURS } from '@shared/lists.mjs';
+import { WEEKDAYS as DAYS } from '@shared/weekdays.mjs';
 
 const selectStyle = { padding: '8px 10px', borderRadius: '8px', border: '1px solid #d1d5db', minHeight: '44px', fontSize: '15px' };
 
@@ -286,13 +282,13 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
             <div />
             {DAYS.map((day) => (
               <div key={day.key} style={{ textAlign: 'center', fontSize: '12px', fontWeight: 600, color: '#374151', padding: '4px 0' }}>
-                {day.label}
+                {day.short}
               </div>
             ))}
             {HOURS.map((hour) => (
               <Fragment key={hour}>
-                <div style={{ fontSize: '12px', color: '#6b7280', display: 'flex', alignItems: 'center' }} title={formatHourLabel(hour)}>
-                  {formatHourLabel(hour).split(' - ')[0]}
+                <div style={{ fontSize: '12px', color: '#6b7280', display: 'flex', alignItems: 'center' }} title={hourRangeText(hour)}>
+                  {hourText(hour)}
                 </div>
                 {DAYS.map((day) => {
                   const isSelected = (weeklyAvailability[day.key] || []).includes(hour);
@@ -302,7 +298,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
                       type="button"
                       role="checkbox"
                       aria-checked={isSelected}
-                      aria-label={`${FULL_DAY_NAMES[day.key] || day.label} ${formatHourLabel(hour).split(' - ')[0]}`}
+                      aria-label={`${day.long} ${hourText(hour)}`}
                       data-avail-cell=""
                       data-day={day.key}
                       data-hour={hour}

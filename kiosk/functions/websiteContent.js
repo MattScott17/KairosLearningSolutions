@@ -8,13 +8,13 @@
 //
 // Pure: no Firestore, so the rules are unit tested on their own.
 
+const { WEEKDAYS } = require('./shared/weekdays.mjs');
+
 const WEBSITE_DOC = 'website';
 
 // Monday first, the order the site shows them in.
-const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-const DAY_NAMES = {
-  mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday'
-};
+const DAYS = WEEKDAYS.map((day) => day.key);
+const DAY_NAMES = Object.fromEntries(WEEKDAYS.map((day) => [day.key, day.long]));
 // open: opens/closes times. appointment: "By appointment". closed: "Closed".
 const STATUSES = ['open', 'appointment', 'closed'];
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;

@@ -10,53 +10,25 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { staffAuthArgs, ownerAuthArgs } from './authService';
-import { WEEKDAY_ABBREVIATIONS } from '../constants/schedule';
 import { businessZone } from '@shared/time-zone.mjs';
+import { isoDay } from '@shared/format.mjs';
+import { BOOKING_GRACE_MINUTES, OPERATING_HOURS, ROOMS } from '@shared/rooms.mjs';
+import { SUNDAY_FIRST } from '@shared/weekdays.mjs';
 
 const ROOM_RESERVATIONS_COLLECTION = 'roomReservations';
 const ROOM_BLOCK_RULES_COLLECTION = 'roomBlockRules';
 const ROOM_BLOCK_INSTANCES_COLLECTION = 'roomBlockInstances';
-
-// KEEP IN SYNC with OPERATING_HOURS in functions/index.js, which is the
-// authoritative copy (enforced server-side in reserveRoomSlot/
-// reserveEventRoomSlot etc.) — can't be a shared import across the
-// client/Cloud-Functions deployable boundary. If they disagree, this shows/
-// allows booking slots the server will reject.
-export const OPERATING_HOURS = { start: 7, end: 21 };
-const BOOKING_GRACE_MINUTES = 30;
-
-export const ROOMS = [
-  { id: 'big', label: 'Big Room', bookable: true },
-  { id: 'room5', label: 'Room 5 - Art Room', bookable: true },
-  { id: 'room6', label: 'Storage', bookable: false },
-  { id: 'office', label: 'Office Room', bookable: true },
-  { id: 'room4', label: 'Room 4 - Tutoring Room', bookable: true },
-  { id: 'bath1', label: 'Bathroom', bookable: false },
-  { id: 'room3', label: 'Room 3 - Kinder', bookable: true },
-  { id: 'bath2', label: 'Bathroom', bookable: false },
-  { id: 'room2', label: 'Room 2 - TK Room', bookable: true },
-  { id: 'front', label: 'Front Room', bookable: true },
-  { id: 'room1', label: 'Room 1 - Play Room', bookable: true }
-];
 
 const reserveRoomSlotCallable = httpsCallable(functions, 'reserveRoomSlot');
 const cancelRoomReservationCallable = httpsCallable(functions, 'cancelRoomReservation');
 const createRoomBlockRuleCallable = httpsCallable(functions, 'createRoomBlockRule');
 const deleteRoomBlockRuleCallable = httpsCallable(functions, 'deleteRoomBlockRule');
 
-export const getTodayInTimezone = (timezone) => (
-  DateTime.now().setZone(businessZone(timezone)).toFormat('yyyy-MM-dd')
-);
+export const getTodayInTimezone = (timezone) => isoDay(new Date(), timezone);
 
 export const getCurrentHourInTimezone = (timezone) => (
   DateTime.now().setZone(businessZone(timezone)).hour
 );
-
-export const formatHourLabel = (hour) => {
-  const start = DateTime.fromObject({ hour, minute: 0 });
-  const end = start.plus({ hours: 1 });
-  return `${start.toFormat('h:mm a')} - ${end.toFormat('h:mm a')}`;
-};
 
 const compareByTime = (a, b) => {
   if (a.date !== b.date) return a.date.localeCompare(b.date);
@@ -322,7 +294,7 @@ export const describeRecurrence = (rule) => {
     case 'weekly':
       return `Weekly from ${rule.startDate}`;
     case 'custom': {
-      const days = (rule.recurrenceDays || []).map((day) => WEEKDAY_ABBREVIATIONS[day]).join(', ');
+      const days = (rule.recurrenceDays || []).map((day) => SUNDAY_FIRST[day].short).join(', ');
       return days ? `Custom: ${days}` : 'Custom';
     }
     default:

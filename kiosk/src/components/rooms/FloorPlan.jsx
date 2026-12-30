@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import BookingPINModal from './BookingPINModal';
 import RoomDetailModal from './RoomDetailModal';
-import { ROOMS, getRoomStatus } from '../../services/roomsService';
+import { ROOMS } from '@shared/rooms.mjs';
+import { getRoomStatus } from '../../services/roomsService';
 
 const roomLookup = Object.fromEntries(ROOMS.map((room) => [room.id, room]));
 

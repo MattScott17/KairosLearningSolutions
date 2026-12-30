@@ -27,7 +27,18 @@ const RULES = [
   { name: 'dollars as text', find: /\$\{?[^\n]*\.toFixed\(2\)|[aA]mount\)?\.toFixed\(/g, use: 'formatUsd (shared/money.mjs)' },
   { name: 'hours times a rate', find: /[hH]ours \* \w*\.?rate|\* \w+\.rate\b/g, use: 'sessionCents (shared/tutoring-bill.mjs)' },
   { name: 'pay period default dates', find: /['"]2025-01-26['"]/g, use: 'DEFAULT_PAY_PERIOD_START (shared/pay-period.mjs)' },
-  { name: 'the auto clock out rule in words', find: /12 hours or at|12-hour limit/g, use: 'AUTO_CLOCK_OUT_RULE (shared/hours.mjs)' }
+  { name: 'the auto clock out rule in words', find: /12 hours or at|12-hour limit/g, use: 'AUTO_CLOCK_OUT_RULE (shared/hours.mjs)' },
+  { name: "a date in the device's zone", find: /toLocale(Date|Time)String\(|from 'date-fns'/g, use: 'dayText or dateTimeText (shared/format.mjs)',
+    left: { 'src/pages/ParentPortalSchedule.jsx': 3, 'src/pages/ClientIntake.jsx': 1 } }, // plain calendar days, and "3 hours ago"
+  { name: 'turning 15:30 into 3:30 PM', find: /[hH](ours?|)\w* % 12\b|'PM'/g, use: 'clockTimeText (shared/format.mjs)' },
+  { name: 'a list of day names', find: /['"](mon|monday)['"],\s*['"]tue|(mon|label: 'Mon'|: 'Monday')[^\n]*,\s*\{?[^\n]*(tue|: 'Tuesday')/gi, use: 'WEEKDAYS (shared/weekdays.mjs)',
+    left: { 'src/services/websiteService.js': 1 } }, // which days are open by default
+  { name: 'office phone, email, address or kiosk link', find: /500-2520|operations@|836 S|time-kiosk\.vercel/g, use: 'OFFICE, KIOSK_URL (shared/contact.mjs)' },
+  { name: 'checking an email address', find: /@\]\+@|@\/\]\+@|\\S\+@/g, use: 'isEmail (shared/contact.mjs)' },
+  { name: 'checking a PIN', find: /\^\\d\{4\}\$|\b[pP]in\.length [<=]+ \d|4-digit/g, use: 'isPin, PIN_LENGTH (shared/lists.mjs)' },
+  { name: 'rooms and opening hours', find: /OPERATING_HOURS = |'room1'/g, use: 'shared/rooms.mjs',
+    left: { 'src/components/rooms/FloorPlan.jsx': 1 } }, // where each room is drawn
+  { name: 'grades', find: /'Pre-K'/g, use: 'GRADE_LEVELS (shared/lists.mjs)' }
 ];
 
 for (const rule of RULES) {

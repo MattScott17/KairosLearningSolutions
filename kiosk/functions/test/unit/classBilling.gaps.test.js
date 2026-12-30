@@ -236,11 +236,11 @@ test('summaries format noon, midnight and unsorted meeting days', () => {
   const summary = (overrides) => billing.summarizeClass(makeClass(overrides));
   assert.equal(
     summary({ schedule: { weekdays: [4, 2], startTime: '00:30', endTime: '12:00' } }).schedule,
-    'Tue & Thu · 12:30 am–12:00 pm'
+    'Tue & Thu · 12:30 AM–12:00 PM'
   );
   assert.equal(
     summary({ schedule: { weekdays: [1, 3, 5], startTime: '13:05', endTime: '23:59' } }).schedule,
-    'Mon, Wed & Fri · 1:05 pm–11:59 pm'
+    'Mon, Wed & Fri · 1:05 PM–11:59 PM'
   );
 });
 

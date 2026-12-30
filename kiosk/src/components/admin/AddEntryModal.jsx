@@ -7,21 +7,21 @@ import useConfirm from '../../hooks/useConfirm';
 import { createManualEntry } from '../../services/timeEntriesService';
 import { businessZone } from '@shared/time-zone.mjs';
 import { entryHours } from '@shared/hours.mjs';
-import { hoursText } from '@shared/format.mjs';
+import { hoursText, isoDay } from '@shared/format.mjs';
 import { getActiveStudents } from '../../services/studentsService';
 import { inputStyle } from '../../styles/common';
 import { fieldLabelStyle, autoFitGrid } from './adminStyles';
+import { WORK_TYPES } from '@shared/lists.mjs';
 
 // Dates/times on this form are the business's wall-clock (settings.timezone),
 // not the admin's browser zone — pay periods, billing weeks and auto
 // clock-out are all cut in the business zone.
-const todayIn = (timezone) => DateTime.now().setZone(businessZone(timezone)).toFormat('yyyy-MM-dd');
 
 const initialForm = (timezone) => ({
   employeeId: '',
   type: 'tutoring',
   studentId: '',
-  date: todayIn(timezone),
+  date: isoDay(new Date(), timezone),
   clockIn: '09:00',
   clockOut: '10:00',
   notes: ''
@@ -193,9 +193,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
           <div>
             <label htmlFor="add-type" style={fieldLabelStyle}>Type {required}</label>
             <select id="add-type" value={form.type} onChange={(e) => handleChange('type', e.target.value)} style={inputStyle}>
-              <option value="tutoring">Tutoring</option>
-              <option value="teaching">Teaching</option>
-              <option value="admin">Admin</option>
+              {WORK_TYPES.map((work) => <option key={work.type} value={work.type}>{work.label}</option>)}
             </select>
           </div>
         </div>
@@ -219,7 +217,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
               id="add-date"
               type="date"
               value={form.date}
-              max={todayIn(timezone)}
+              max={isoDay(new Date(), timezone)}
               onChange={(e) => handleChange('date', e.target.value)}
               style={inputStyle}
             />

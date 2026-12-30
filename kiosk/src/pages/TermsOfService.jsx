@@ -1,5 +1,6 @@
 import KairosLogo from '../components/KairosLogo';
 import { OfficeContact } from '../components/PublicShell';
+import { OFFICE } from '@shared/contact.mjs';
 
 const EFFECTIVE_DATE = 'September 17, 2026';
 
@@ -114,10 +115,10 @@ const TermsOfService = () => (
         <p>
           If you have questions about these Terms, contact us at{' '}
           <a
-            href="mailto:operations@kairoslearningsolutions.com"
+            href={`mailto:${OFFICE.email}`}
             className="legal-link"
           >
-            operations@kairoslearningsolutions.com
+            {OFFICE.email}
           </a>
           .
         </p>

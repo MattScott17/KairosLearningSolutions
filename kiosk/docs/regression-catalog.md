@@ -125,6 +125,19 @@ All of it is worked out in `functions/shared/tutoring-bill.mjs`, in whole cents.
 | CustomerBilling | Data loading a second time wiped a rate being typed | `e2e/admin-buttons` |
 | CustomerBilling | Canceling the rates window kept the typed rates | `e2e/customer-billing` |
 
+## Dates, labels and lists
+
+Day names, rooms, grades, subjects, work types, the PIN rule, the email check and the office's contact
+details each live in one file in `functions/shared`. `test/shared-rules` fails if a file keeps its own copy.
+
+| Fixed in | Bug | Guarded by |
+|---|---|---|
+| Schedule | The calendar drew events on the device's clock while the popup used business time | `e2e/rooms-schedule-buttons` |
+| ClientIntake | "Pick this slot" worked out the next Tuesday on the device's clock | `test/labels-and-lists` |
+| Accounts, Students, Leads, class history | Dates used the device's zone, so an evening could show as the next day | `test/shared-rules` |
+| SignWaiver | The date a parent saw could differ from the date on the signed PDF | `test/shared-rules` |
+| ParentPortal, RegisterForClass, EnrollStudentModal | Accepted email addresses the server then refused | `test/labels-and-lists` |
+
 ## Monthly class prices
 
 | Fixed in | Rule | Guarded by |

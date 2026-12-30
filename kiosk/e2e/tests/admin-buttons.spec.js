@@ -38,6 +38,9 @@ test('Add Entry saves the hours the form promised, and Cancel asks first', async
   const dialog = page.getByRole('dialog', { name: 'Add Manual Time Entry' });
   const create = dialog.getByRole('button', { name: 'Create Entry' });
   await expect(create).toBeDisabled();
+  const date = dialog.getByLabel('Date *');
+  await expect(date).toHaveValue(today().toFormat('yyyy-MM-dd'));
+  await expect(date).toHaveAttribute('max', today().toFormat('yyyy-MM-dd'));
   await dialog.getByLabel('Employee *').selectOption(person.id);
 
   await dialog.getByRole('button', { name: 'Cancel' }).click();

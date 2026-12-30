@@ -197,3 +197,21 @@ test('schedule: a repeating event can lose one day or the whole series', async (
   await page.getByRole('button', { name: 'Delete series' }).click();
   await expect.poll(live).toBe(0);
 });
+
+// The grid used to be drawn on the device's clock while the popup used the
+// business clock, so a laptop in another zone showed the event at two times.
+test.describe('on a device half a day away', () => {
+  test.use({ timezoneId: DateTime.now().setZone(zone).offset > 60 ? 'Etc/GMT+12' : 'Pacific/Kiritimati' });
+
+  test('schedule: the calendar shows business time', async ({ page }) => {
+    await openSchedule(page);
+    const title = `Away ${unique()}`;
+    await createEvent(page, title);
+    await page.getByRole('button', { name: 'Day', exact: true }).click();
+    await expect(page.locator('.rbc-toolbar-label')).toContainText(DateTime.now().setZone(zone).toFormat('MMM dd'));
+    const event = page.getByTitle(`2:00 PM – 3:00 PM: ${title}`);
+    await expect(event).toBeVisible();
+    await event.click();
+    await expect(page.getByRole('dialog').getByText(`${DateTime.now().setZone(zone).toFormat('MMM d, yyyy')}, 2:00 PM – 3:00 PM`)).toBeVisible();
+  });
+});

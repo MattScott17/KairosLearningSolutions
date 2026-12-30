@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useConfirm from '../../hooks/useConfirm';
 import {
-  ROOMS,
   cancelRoomReservation,
   createRoomBlockRule,
   deleteRoomBlockRule,
   describeRecurrence,
-  formatHourLabel,
   getAllBlockRules,
   getTodayInTimezone,
   getUpcomingBookings
 } from '../../services/roomsService';
-import { WEEKDAY_ABBREVIATIONS } from '../../constants/schedule';
+import { hourRangeText, hourText } from '@shared/format.mjs';
+import { BOOKABLE_ROOMS, OPERATING_HOURS, ROOMS } from '@shared/rooms.mjs';
+import { SUNDAY_FIRST } from '@shared/weekdays.mjs';
 
 const recurrenceOptions = [
   { value: 'once', label: 'Once' },
@@ -22,11 +22,7 @@ const recurrenceOptions = [
   { value: 'custom', label: 'Custom' }
 ];
 
-const bookableRooms = ROOMS.filter((room) => room.bookable);
-
-const formatSingleTime = (hour) => (
-  hour < 12 ? `${hour}:00 AM` : hour === 12 ? '12:00 PM' : `${hour - 12}:00 PM`
-);
+const HOURS = Array.from({ length: OPERATING_HOURS.end - OPERATING_HOURS.start }, (_, i) => OPERATING_HOURS.start + i);
 
 const buildSelectTriggerStyle = (inputStyle) => ({
   ...inputStyle,
@@ -174,7 +170,7 @@ const AdminRoomsTab = ({
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
-    roomId: bookableRooms[0]?.id || '',
+    roomId: BOOKABLE_ROOMS[0]?.id || '',
     title: '',
     startHour: 9,
     endHour: 10,
@@ -186,22 +182,14 @@ const AdminRoomsTab = ({
 
   const selectStyle = buildSelectTriggerStyle(inputStyle);
   const roomOptions = useMemo(() => (
-    bookableRooms.map((room) => ({ value: room.id, label: room.label }))
+    BOOKABLE_ROOMS.map((room) => ({ value: room.id, label: room.label }))
   ), []);
   const startHourOptions = useMemo(() => (
-    Array.from({ length: 14 }, (_, index) => {
-      const hour = index + 7;
-      return { value: hour, label: formatSingleTime(hour) };
-    })
+    HOURS.map((hour) => ({ value: hour, label: hourText(hour) }))
   ), []);
   const endHourOptions = useMemo(() => (
-    Array.from({ length: 14 }, (_, index) => {
-      const hour = index + 8;
-      return {
-        value: hour,
-        label: formatSingleTime(hour)
-      };
-    }).filter((option) => option.value > form.startHour)
+    HOURS.map((hour) => ({ value: hour + 1, label: hourText(hour + 1) }))
+      .filter((option) => option.value > form.startHour)
   ), [form.startHour]);
   const recurrenceDropdownOptions = useMemo(() => (
     recurrenceOptions.map((option) => ({ value: option.value, label: option.label }))
@@ -367,7 +355,7 @@ const AdminRoomsTab = ({
           fontSize: '14px'
         }}>
           <strong style={{ color: '#111827' }}>Summary:</strong>{' '}
-          {selectedRoomLabel} from {formatHourLabel(form.startHour).split(' - ')[0]} to {endHourOptions.find((option) => option.value === form.endHour)?.label} · {selectedRecurrenceLabel}
+          {selectedRoomLabel} from {hourText(form.startHour)} to {endHourOptions.find((option) => option.value === form.endHour)?.label} · {selectedRecurrenceLabel}
         </div>
 
         <form onSubmit={handleCreateRule} style={{ display: 'grid', gap: '14px' }}>
@@ -471,7 +459,7 @@ const AdminRoomsTab = ({
             <div>
               <label style={fieldLabelStyle}>Custom Days</label>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {WEEKDAY_ABBREVIATIONS.map((label, index) => {
+              {SUNDAY_FIRST.map(({ sunday: index, short: label }) => {
                 const selected = form.recurrenceDays.includes(index);
                 return (
                   <button
@@ -566,7 +554,7 @@ const AdminRoomsTab = ({
                       {room?.label || booking.roomId}
                     </div>
                     <div style={{ marginTop: '4px', color: '#6b7280', fontSize: '14px' }}>
-                      {booking.date} · {formatHourLabel(booking.startHour)}
+                      {booking.date} · {hourRangeText(booking.startHour)}
                     </div>
                     <div style={{ marginTop: '4px', color: '#374151', fontSize: '14px' }}>
                       Booked by {booking.employeeName}
@@ -632,7 +620,7 @@ const AdminRoomsTab = ({
                       )}
                     </div>
                     <div style={{ marginTop: '4px', color: '#6b7280', fontSize: '14px' }}>
-                      {formatHourLabel(rule.startHour).split(' - ')[0]} - {formatHourLabel(rule.endHour - 1).split(' - ')[1]}
+                      {hourText(rule.startHour)} - {hourText(rule.endHour)}
                     </div>
                     <div style={{ marginTop: '4px', color: '#374151', fontSize: '14px' }}>
                       {describeRecurrence(rule)}

@@ -1,11 +1,10 @@
 import KairosLogo from './KairosLogo';
 import useBreakpoint from '../hooks/useBreakpoint';
+import { OFFICE } from '@shared/contact.mjs';
 
 // Shared wrapper for the parent-facing public pages (SignWaiver,
 // AddPaymentMethod). Office contact values mirror EMAIL_FOOTER_* in
 // functions/index.js — keep the two in sync.
-export const OFFICE_PHONE = '(831) 500-2520';
-export const OFFICE_EMAIL = 'operations@kairoslearningsolutions.com';
 
 const SMALL_SCREEN = 480;
 
@@ -41,9 +40,9 @@ const linkStyle = { color: '#4e6b35', fontWeight: 600 };
 
 export const OfficeContact = () => (
   <>
-    <a href={`tel:${OFFICE_PHONE.replace(/\D/g, '')}`} style={linkStyle}>{OFFICE_PHONE}</a>
+    <a href={`tel:${OFFICE.phone.replace(/\D/g, '')}`} style={linkStyle}>{OFFICE.phone}</a>
     {' · '}
-    <a href={`mailto:${OFFICE_EMAIL}`} style={linkStyle}>{OFFICE_EMAIL}</a>
+    <a href={`mailto:${OFFICE.email}`} style={linkStyle}>{OFFICE.email}</a>
   </>
 );
 

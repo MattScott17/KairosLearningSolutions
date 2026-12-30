@@ -21,22 +21,20 @@
 // the reads and writes (integration tested against the emulator).
 
 const money = require('./money');
+const { cleanEmail, isEmail } = require('./shared/contact.mjs');
 
 const MAX_EXTRA_PARENT_EMAILS = 3;
 const MAX_INVOICES_PER_RUN = 500;
 const PAY_LINK_CONCURRENCY = 4;
 const ADJUSTMENT_DESCRIPTION = 'Tax and other adjustments';
 
-const defaultNormalizeEmail = (email) => String(email || '').trim().toLowerCase();
-const defaultIsValidEmail = (email) => /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email);
-
 // QuickBooks keeps several addresses in one field, separated by commas.
-const parseEmails = (field, normalizeEmail, isValidEmail) => {
+const parseEmails = (field) => {
   const raw = field && typeof field.Address === 'string' ? field.Address : '';
   const out = [];
   for (const part of raw.split(/[,;\s]+/)) {
-    const email = normalizeEmail(part);
-    if (email && isValidEmail(email) && !out.includes(email)) out.push(email);
+    const email = cleanEmail(part);
+    if (email && isEmail(email) && !out.includes(email)) out.push(email);
   }
   return out;
 };
@@ -88,8 +86,6 @@ const planQuickbooksImport = ({
   customers = [],
   invoices = [],
   existing = {},
-  normalizeEmail = defaultNormalizeEmail,
-  isValidEmail = defaultIsValidEmail,
   maxExtraParentEmails = MAX_EXTRA_PARENT_EMAILS
 }) => {
   const existingFamilies = existing.families || new Map();
@@ -104,7 +100,7 @@ const planQuickbooksImport = ({
     }
     return current;
   };
-  const emailsOf = (customer) => parseEmails(customer.PrimaryEmailAddr, normalizeEmail, isValidEmail);
+  const emailsOf = (customer) => parseEmails(customer.PrimaryEmailAddr);
 
   // Sub-customers (QuickBooks "jobs", often one per child) belong to their
   // top-level customer. A top-level customer with no email borrows the first
@@ -280,13 +276,11 @@ const createQuickbooksImporter = ({
   quickbooks,
   getRealmId,
   clock = () => new Date().toISOString(),
-  normalizeEmail = defaultNormalizeEmail,
-  isValidEmail = defaultIsValidEmail,
   appendAudit = async () => {},
   log = () => {}
 }) => {
-  const familyRef = (email) => db.collection('families').doc(normalizeEmail(email));
-  const loginRef = (email) => db.collection('parentLogins').doc(normalizeEmail(email));
+  const familyRef = (email) => db.collection('families').doc(cleanEmail(email));
+  const loginRef = (email) => db.collection('parentLogins').doc(cleanEmail(email));
   const invoiceDocId = (realmId, quickbooksInvoiceId) => `qbo-${String(realmId).replace(/[^A-Za-z0-9_-]/g, '')}-${String(quickbooksInvoiceId).replace(/[^A-Za-z0-9_-]/g, '')}`;
 
   const readExisting = async () => {
@@ -297,7 +291,7 @@ const createQuickbooksImporter = ({
     ]);
     return {
       families: new Map(familiesSnap.docs.map((doc) => [doc.id, doc.data()])),
-      parentLogins: new Map(loginsSnap.docs.map((doc) => [doc.id, normalizeEmail(doc.data().familyEmail)])),
+      parentLogins: new Map(loginsSnap.docs.map((doc) => [doc.id, cleanEmail(doc.data().familyEmail)])),
       knownInvoiceIds: new Set(invoicesSnap.docs.map((doc) => String(doc.data().quickbooksInvoiceId)))
     };
   };
@@ -308,7 +302,7 @@ const createQuickbooksImporter = ({
       quickbooks.listOpenInvoices(),
       readExisting()
     ]);
-    return planQuickbooksImport({ customers, invoices, existing, normalizeEmail, isValidEmail });
+    return planQuickbooksImport({ customers, invoices, existing });
   };
 
   const preview = async () => buildPlan();
@@ -329,7 +323,7 @@ const createQuickbooksImporter = ({
       for (const { email, login, other } of checks) {
         if (currentExtras.includes(email) || added.includes(email)) continue;
         if (other.exists) continue;
-        if (login.exists && normalizeEmail(login.data().familyEmail) !== family.familyEmail) continue;
+        if (login.exists && cleanEmail(login.data().familyEmail) !== family.familyEmail) continue;
         if (currentExtras.length + added.length >= MAX_EXTRA_PARENT_EMAILS) continue;
         added.push(email);
       }

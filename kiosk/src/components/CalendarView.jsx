@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { businessZone } from '@shared/time-zone.mjs';
 import { formatInZone, hoursText, timeText } from '@shared/format.mjs';
 import { summarizeHours } from '@shared/payroll.mjs';
+import { SUNDAY_FIRST } from '@shared/weekdays.mjs';
 
 // This whole component works in "the business's configured timezone"
 // (`zone`, from settings.timezone) rather than the viewer's browser-local
@@ -63,7 +64,6 @@ const CalendarView = ({ entries, timezone }) => {
   const selectedDateHours = summarizeHours(selectedEntries).totalHours;
   const selectedDateTime = selectedDateKey ? DateTime.fromFormat(selectedDateKey, DATE_KEY_FORMAT, { zone }) : null;
 
-  const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%' }}>
@@ -130,9 +130,9 @@ const CalendarView = ({ entries, timezone }) => {
           gridTemplateColumns: 'repeat(7, 1fr)',
           marginBottom: '6px'
         }}>
-          {weekDays.map((day, index) => (
+          {SUNDAY_FIRST.map((day) => (
             <div
-              key={index}
+              key={day.key}
               style={{
                 textAlign: 'center',
                 fontSize: '13px',
@@ -141,7 +141,7 @@ const CalendarView = ({ entries, timezone }) => {
                 padding: '6px 0'
               }}
             >
-              {day}
+              {day.short}
             </div>
           ))}
         </div>

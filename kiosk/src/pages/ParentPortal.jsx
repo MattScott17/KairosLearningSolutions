@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { OFFICE_EMAIL, OFFICE_PHONE } from '../components/PublicShell';
 import kairosLogo from '../assets/kairos-logo.png';
 import './ParentPortal.css';
 import ParentPortalSchedule from './ParentPortalSchedule';
@@ -13,6 +12,11 @@ import {
   signOutParent,
   watchParent
 } from '../services/parentPortalService';
+import { clockTimeText, formatInZone } from '@shared/format.mjs';
+import { isoDayName } from '@shared/weekdays.mjs';
+import { OFFICE, cleanEmail, isEmail } from '@shared/contact.mjs';
+import { formatUsd } from '@shared/money.mjs';
+import useBusinessZone from '../hooks/useBusinessZone';
 
 // Parent portal, first version: sign in with an emailed link, then one page
 // showing the family's kids, classes, invoices (with a QuickBooks Pay
@@ -20,35 +24,19 @@ import {
 // comes from getParentOverview, which only ever returns the signed-in
 // parent's own family.
 
-const formatMoney = (cents) => {
-  const amount = Number(cents || 0) / 100;
-  return `${amount < 0 ? '-' : ''}$${Math.abs(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-};
 // What is still owed on an unpaid invoice.
 const owedOn = (invoice) => invoice.balanceCents ?? invoice.totalCents;
-const formatDate = (iso) => {
-  if (!iso) return '';
-  const date = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-};
-const formatTime = (hhmm, withSuffix = true) => {
-  if (!hhmm) return '';
-  const [h, m] = hhmm.split(':').map(Number);
-  const suffix = h >= 12 ? 'PM' : 'AM';
-  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${withSuffix ? ` ${suffix}` : ''}`;
-};
-// Class schedules store ISO weekdays: 1 is Monday, 7 is Sunday.
-const ISO_WEEKDAYS = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const sentOn = (iso, zone) => (iso ? formatInZone(iso, zone, 'MMM d, yyyy') : '');
 const joinDays = (days) => (days.length <= 1 ? days.join('') : `${days.slice(0, -1).join(', ')} and ${days[days.length - 1]}`);
 const formatSchedule = (schedule) => {
   if (!schedule) return '';
-  const days = joinDays((schedule.weekdays || []).map((d) => ISO_WEEKDAYS[d]).filter(Boolean));
+  const days = joinDays((schedule.weekdays || []).map(isoDayName).filter(Boolean));
   let time = '';
   if (schedule.startTime && schedule.endTime) {
     const sameHalf = (Number(schedule.startTime.split(':')[0]) >= 12) === (Number(schedule.endTime.split(':')[0]) >= 12);
-    time = `${formatTime(schedule.startTime, !sameHalf)} to ${formatTime(schedule.endTime)}`;
+    time = `${clockTimeText(schedule.startTime).replace(sameHalf ? / [AP]M$/ : '', '')} to ${clockTimeText(schedule.endTime)}`;
   } else if (schedule.startTime) {
-    time = formatTime(schedule.startTime);
+    time = clockTimeText(schedule.startTime);
   }
   return [days, time].filter(Boolean).join(', ');
 };
@@ -72,11 +60,11 @@ const ClockIcon = (props) => <Icon {...props} path={<><circle cx="12" cy="12" r=
 
 const TONES = ['sage', 'butter', 'sky', 'rose'];
 const toneFor = (id) => TONES[Array.from(String(id)).reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % TONES.length];
-const telHref = `tel:${OFFICE_PHONE.replace(/\D/g, '')}`;
+const telHref = `tel:${OFFICE.phone.replace(/\D/g, '')}`;
 
 const Footer = () => (
   <footer className="pp-foot">
-    <p>Questions? Call <a href={telHref}>{OFFICE_PHONE}</a> or email <a href={`mailto:${OFFICE_EMAIL}`}>{OFFICE_EMAIL}</a></p>
+    <p>Questions? Call <a href={telHref}>{OFFICE.phone}</a> or email <a href={`mailto:${OFFICE.email}`}>{OFFICE.email}</a></p>
     <div className="pp-foot-links">
       <a href="/privacy-policy">Privacy Policy</a>
       <a href="/terms">Terms of Service</a>
@@ -104,7 +92,7 @@ const SignIn = ({ initialError }) => {
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (!isEmail(cleanEmail(email))) {
       setError('Enter the email address you gave us.');
       return;
     }
@@ -210,22 +198,22 @@ const PortalFrame = ({ head, children }) => (
 
 const billLabel = (invoice) => (invoice.number ? `Invoice ${invoice.number}` : 'Invoice');
 
-const DueInvoice = ({ invoice }) => (
+const DueInvoice = ({ invoice, zone }) => (
   <li className="pp-due">
     <div className="pp-due-main">
       <span className="pp-due-name">{billLabel(invoice)}</span>
-      <span className="pp-due-amount">{formatMoney(owedOn(invoice))}</span>
+      <span className="pp-due-amount">{formatUsd(owedOn(invoice))}</span>
     </div>
     <div className="pp-due-when">
       <span className="pp-chip pp-chip-due"><ClockIcon size={14} /> Due</span>
-      <span>Sent {formatDate(invoice.sentAt)}</span>
+      <span>Sent {sentOn(invoice.sentAt, zone)}</span>
     </div>
     <ul className="pp-due-lines">
       {invoice.lines.map((line, index) => (
-        <li key={index}><span>{line.description}</span><span>{formatMoney(line.amountCents)}</span></li>
+        <li key={index}><span>{line.description}</span><span>{formatUsd(line.amountCents)}</span></li>
       ))}
       {owedOn(invoice) < invoice.totalCents && (
-        <li><span>Already paid</span><span>{formatMoney(owedOn(invoice) - invoice.totalCents)}</span></li>
+        <li><span>Already paid</span><span>{formatUsd(owedOn(invoice) - invoice.totalCents)}</span></li>
       )}
     </ul>
     <div className="pp-pay">
@@ -236,9 +224,9 @@ const DueInvoice = ({ invoice }) => (
             target="_blank"
             rel="noopener noreferrer"
             className="pp-btn pp-btn-primary pp-btn-block"
-            aria-label={`Pay ${invoice.number ? `invoice ${invoice.number}` : 'invoice'}, ${formatMoney(owedOn(invoice))}`}
+            aria-label={`Pay ${invoice.number ? `invoice ${invoice.number}` : 'invoice'}, ${formatUsd(owedOn(invoice))}`}
           >
-            Pay {formatMoney(owedOn(invoice))}
+            Pay {formatUsd(owedOn(invoice))}
           </a>
         )
         : <p className="pp-small">Pay from the invoice email, or call the office.</p>}
@@ -247,6 +235,7 @@ const DueInvoice = ({ invoice }) => (
 );
 
 const Overview = ({ data, onSignOut }) => {
+  const zone = useBusinessZone();
   const unpaid = data.invoices.filter((invoice) => invoice.status === 'unpaid');
   const name = firstName(data.family.contactName);
 
@@ -271,7 +260,7 @@ const Overview = ({ data, onSignOut }) => {
           {unpaid.length > 0
             ? (
               <>
-                <ul>{unpaid.map((invoice) => <DueInvoice key={invoice.id} invoice={invoice} />)}</ul>
+                <ul>{unpaid.map((invoice) => <DueInvoice zone={zone} key={invoice.id} invoice={invoice} />)}</ul>
                 <p className="pp-small" style={{ marginTop: 16 }}>Pay opens QuickBooks' secure checkout in a new tab. It can take a few minutes to show as paid here.</p>
               </>
             )
@@ -325,12 +314,12 @@ const Overview = ({ data, onSignOut }) => {
                   <div className="pp-row-title">{billLabel(invoice)}</div>
                   <div className="pp-row-sub">
                     {invoice.status === 'paid'
-                      ? `Paid${invoice.paidAt ? ` ${formatDate(invoice.paidAt)}` : ''}`
-                      : `Sent ${formatDate(invoice.sentAt)}`}
+                      ? `Paid${invoice.paidAt ? ` ${sentOn(invoice.paidAt, zone)}` : ''}`
+                      : `Sent ${sentOn(invoice.sentAt, zone)}`}
                   </div>
                 </div>
                 <div className="pp-row-end">
-                  <span style={{ fontWeight: 600 }}>{formatMoney(invoice.status === 'paid' ? invoice.totalCents : owedOn(invoice))}</span>
+                  <span style={{ fontWeight: 600 }}>{formatUsd(invoice.status === 'paid' ? invoice.totalCents : owedOn(invoice))}</span>
                   {invoice.status === 'paid'
                     ? <span className="pp-chip pp-chip-ok"><CheckIcon size={13} /> Paid</span>
                     : <span className="pp-chip pp-chip-due">Due</span>}
@@ -421,7 +410,7 @@ const ParentPortal = () => {
     return (
       <AuthFrame>
         <div className="pp-error" role="alert">{error}</div>
-        <p className="pp-quiet">Call us at <a href={telHref}>{OFFICE_PHONE}</a> and we'll get your email linked.</p>
+        <p className="pp-quiet">Call us at <a href={telHref}>{OFFICE.phone}</a> and we'll get your email linked.</p>
         <button type="button" className="pp-btn pp-btn-primary pp-btn-block" onClick={load}>Try again</button>
         <button type="button" className="pp-btn pp-btn-secondary pp-btn-block" onClick={handleSignOut}>Sign out</button>
       </AuthFrame>

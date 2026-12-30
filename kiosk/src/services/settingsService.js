@@ -4,6 +4,7 @@ import { httpsCallable } from 'firebase/functions';
 import { ownerAuthArgs } from './authService';
 import { DEFAULT_TIME_ZONE } from '@shared/time-zone.mjs';
 import { DEFAULT_PAY_PERIOD_START, DEFAULT_PAY_PERIOD_LENGTH } from '@shared/pay-period.mjs';
+import { DEFAULT_TUTOR_SUBJECTS } from '@shared/lists.mjs';
 
 const SETTINGS_DOC = 'appSettings';
 const SETTINGS_COLLECTION = 'settings';
@@ -34,7 +35,7 @@ const DEFAULT_SETTINGS = {
   payPeriodStartDate: DEFAULT_PAY_PERIOD_START,
   payPeriodLengthDays: DEFAULT_PAY_PERIOD_LENGTH,
   timezone: DEFAULT_TIME_ZONE,
-  tutorSubjects: ['Math', 'Reading', 'Writing', 'Science', 'Test Prep', 'SAT Prep', 'School Work', 'Executive Functioning', 'Other']
+  tutorSubjects: DEFAULT_TUTOR_SUBJECTS
 };
 
 /**
