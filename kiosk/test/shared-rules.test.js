@@ -22,10 +22,10 @@ const RULES = [
   { name: 'turning milliseconds into hours', find: /\/ ?(3600000|36e5)/g, use: 'entryHours (shared/hours.mjs)',
     left: { 'src/pages/Dashboard.jsx': 1 } }, // the running timer
   { name: 'rounding hours', find: /\broundHours\b|roundToNearest15|\* 4\) \/ 4/g, use: 'entryHours (shared/hours.mjs)' },
-  { name: 'adding up hours', find: /[hH]ours \+= /g, use: 'summarizeHours (shared/payroll.mjs)',
-    left: { 'src/services/billingService.js': 2, 'src/services/customerEmailService.js': 2 } },
-  { name: 'hours as text', find: /[hH]ours\)?\.toFixed\(/g, use: 'hoursText (shared/format.mjs)',
-    left: { 'src/components/CustomerBilling.jsx': 3, 'src/services/billingService.js': 1, 'src/services/customerEmailService.js': 7 } },
+  { name: 'adding up hours', find: /[hH]ours \+= /g, use: 'summarizeHours (shared/payroll.mjs)' },
+  { name: 'hours as text', find: /[hH]ours\)?\.toFixed\(/g, use: 'hoursText (shared/format.mjs)' },
+  { name: 'dollars as text', find: /\$\{?[^\n]*\.toFixed\(2\)|[aA]mount\)?\.toFixed\(/g, use: 'formatUsd (shared/money.mjs)' },
+  { name: 'hours times a rate', find: /[hH]ours \* \w*\.?rate|\* \w+\.rate\b/g, use: 'sessionCents (shared/tutoring-bill.mjs)' },
   { name: 'pay period default dates', find: /['"]2025-01-26['"]/g, use: 'DEFAULT_PAY_PERIOD_START (shared/pay-period.mjs)' },
   { name: 'the auto clock out rule in words', find: /12 hours or at|12-hour limit/g, use: 'AUTO_CLOCK_OUT_RULE (shared/hours.mjs)' }
 ];

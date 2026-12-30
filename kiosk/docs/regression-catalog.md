@@ -111,6 +111,20 @@ Entries saved before this have no `billedHours`, so their one number is used for
 | (portal balance) | A waived registration fee still showed as due, with a Pay button | `parentOverview`: waived fee |
 | (portal balance) | Old unpaid invoices dropped off the list after 24 newer ones, so the balance was too low | `parentOverview`: old unpaid invoice |
 
+## Tutoring bill (Admin > Billing)
+
+All of it is worked out in `functions/shared/tutoring-bill.mjs`, in whole cents.
+
+| Fixed in | Bug | Guarded by |
+|---|---|---|
+| sessionCents | A session on an exact half cent was a cent low, and so was the total | `test/tutoring-bill`, `e2e/customer-billing` |
+| updateCustomerRate | Saving only a parent email set the rate to $0 and hid "No rate set" | `hoursAndPay`, `e2e/customer-billing` |
+| updateCustomerRate | A customer rate could have part cents | `hoursAndPay` |
+| billingWeek | Only this week could be billed, so Sunday's sessions were gone on Monday | `e2e/customer-billing` |
+| customerEmailService | The PDF and email listed sessions with no dollar amount | `e2e/customer-billing` |
+| CustomerBilling | Data loading a second time wiped a rate being typed | `e2e/admin-buttons` |
+| CustomerBilling | Canceling the rates window kept the typed rates | `e2e/customer-billing` |
+
 ## Monthly class prices
 
 | Fixed in | Rule | Guarded by |

@@ -89,3 +89,82 @@ test('the weekly bill, its sessions and the CSV match hand-worked amounts', asyn
     ['Nora Rateless', '1.00', '0.00', '0.00', 'NO']
   ]);
 });
+
+// $10.01 x 0.5 h = $5.005, which rounds half up to $5.01.
+// $10.01 x 3.5 h = $35.035, which rounds half up to $35.04.
+// Total $40.05.
+test('session lines, total and CSV agree to the cent when a session lands on half a cent', async ({ page }) => {
+  await db.doc('customerRates/bill-odd').set({ studentId: 'bill-odd', studentName: 'Odd Cents', rate: 10.01, parentEmail: '' });
+  await session('o1', 'bill-odd', 'Odd Cents', 0, 0.5);
+  await session('o2', 'bill-odd', 'Odd Cents', 1, 3.5);
+  await openBilling(page);
+  await expect.soft(page.getByRole('cell', { name: '$5.01' })).toBeVisible();
+  await expect.soft(page.getByRole('cell', { name: '$35.04' })).toBeVisible();
+  await expect.soft(page.getByText('$40.05', { exact: true }).first()).toBeVisible();
+  expect.soft((await csvRows(page)).map((row) => row[7]).sort()).toEqual(['35.04', '5.01']);
+});
+
+test('saving only a parent email does not hide the "No rate set" warning', async ({ page }) => {
+  await db.doc('students/bill-email').set({ name: 'Emmy Email', isActive: true });
+  await session('e1', 'bill-email', 'Emmy Email', 0, 1);
+  await openBilling(page);
+  await expect(page.getByText('No rate set — not billed')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Manage Rates' }).click();
+  await page.getByRole('dialog').getByText('Emmy Email', { exact: true }).locator('..')
+    .getByPlaceholder('parent@example.com').fill('emmy-mom@example.com');
+  await page.getByRole('button', { name: 'Save All Rates' }).click();
+  await expect(page.getByText('emmy-mom@example.com')).toBeVisible();
+  await expect(page.getByText('No rate set — not billed')).toHaveCount(1);
+});
+
+test('an earlier week can be opened, exported and emailed, with an amount on every session', async ({ page }) => {
+  await db.doc('customerRates/bill-ava').set({ studentId: 'bill-ava', studentName: 'Ava Bill', rate: 45, parentEmail: '' });
+  await session('w0', 'bill-ava', 'Ava Bill', 0, 1);
+  await session('w1', 'bill-ava', 'Ava Bill', -1, 1.25);
+  await session('w2', 'bill-ava', 'Ava Bill', -7, 0.75);
+  const before = (await db.doc('settings/appSettings').get()).data();
+  await db.doc('settings/appSettings').set({ ownerEmail: 'owner@example.com', hasResendApiKey: true }, { merge: true });
+  let sent;
+  await page.route('**/sendReportEmail', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.continue();
+    sent = route.request().postDataJSON().data;
+    return route.fulfill({ json: { result: { success: true } }, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  try {
+    await openBilling(page);
+    await expect(page.getByText('1.00 hrs × $45.00/hr')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Next week' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Previous week' }).click();
+
+    const monday = DateTime.now().setZone('America/New_York').startOf('week').minus({ weeks: 1 });
+    await expect(page.getByText(`Week of ${monday.toFormat('MMM d')} - ${monday.plus({ days: 6 }).toFormat('MMM d, yyyy')}`)).toBeVisible();
+    // 1.25 h = $56.25 and 0.75 h = $33.75.
+    await expect(page.getByText('2.00 hrs × $45.00/hr')).toBeVisible();
+    expect((await csvRows(page)).map((row) => row[7]).sort()).toEqual(['33.75', '56.25']);
+
+    await page.getByRole('button', { name: 'Email Report' }).click();
+    await expect(page.getByText('Customer billing email sent successfully!')).toBeVisible();
+    for (const text of ['<td>$56.25</td>', '<td>$33.75</td>', 'Total Amount: $90.00', monday.toFormat('MM/dd/yyyy')]) {
+      expect(sent.htmlBody).toContain(text);
+    }
+    expect(sent.pdfFilename).toBe(`customer-billing-${monday.toISODate()}.pdf`);
+
+    await page.getByRole('button', { name: 'Next week' }).click();
+    await expect(page.getByText('1.00 hrs × $45.00/hr')).toBeVisible();
+  } finally {
+    await db.doc('settings/appSettings').set(before);
+  }
+});
+
+test('canceling the rates window throws the typed rate away', async ({ page }) => {
+  await db.doc('students/bill-cancel').set({ name: 'Carl Cancel', isActive: true });
+  await openBilling(page);
+  const rate = page.getByRole('dialog').getByText('Carl Cancel', { exact: true }).locator('..').getByRole('spinbutton');
+  await page.getByRole('button', { name: 'Manage Rates' }).click();
+  await expect(rate).toHaveValue('');
+  await rate.fill('33');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('dialog', { name: 'Discard rate changes?' }).getByRole('button', { name: /Discard/ }).click();
+  await page.getByRole('button', { name: 'Manage Rates' }).click();
+  await expect(rate).toHaveValue('');
+});

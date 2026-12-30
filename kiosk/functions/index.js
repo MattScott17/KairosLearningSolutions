@@ -2734,7 +2734,8 @@ exports.updateCustomerRate = onCall(async (request) => {
   const rateData = {
     studentId: trimmedStudentId,
     studentName: String(studentName || '').trim(),
-    rate: parseBoundedRate(rate, 'Rate'),
+    // Blank means no rate yet, so the bill keeps saying so. $0 means free.
+    rate: String(rate ?? '').trim() === '' ? null : parseBoundedRate(rate, 'Rate'),
     parentEmail: trimmedParentEmail,
     updatedAt: new Date().toISOString(),
     updatedBy: ownerUserId || null

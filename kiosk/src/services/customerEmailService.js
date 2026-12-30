@@ -1,20 +1,22 @@
-import { format } from 'date-fns';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
 import { ownerAuthArgs } from './authService';
 import { escapeHtml, escapeCsvCell, EMAIL_LOGO_URL, loadPdfLibs } from './emailUtils';
+import { dayText, hoursText, periodText, timeText } from '@shared/format.mjs';
+import { formatUsd, toInputString } from '@shared/money.mjs';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
+
+// `bill` is a tutoringBill() plus the `week` it covers and the business `zone`.
+export const billFileName = (bill, extension) => `customer-billing-${bill.week.id}.${extension}`;
+const weekText = (bill) => periodText(bill.week, 'MM/dd/yyyy');
 
 /**
  * Generate customer billing PDF
  */
-export const generateCustomerBillingPDF = async (studentBilling, weekRange, centerInfo) => {
+export const generateCustomerBillingPDF = async (bill, centerInfo) => {
   const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF();
-  const { start, end } = weekRange;
-  const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(end, 'MM/dd/yyyy')}`;
-
   // Title
   doc.setFontSize(20);
   doc.setTextColor(78, 107, 53); // Brand green
@@ -22,7 +24,7 @@ export const generateCustomerBillingPDF = async (studentBilling, weekRange, cent
 
   doc.setFontSize(12);
   doc.setTextColor(0, 0, 0);
-  doc.text(dateRange, 14, 28);
+  doc.text(weekText(bill), 14, 28);
 
   if (centerInfo?.name) {
     doc.setFontSize(10);
@@ -32,14 +34,6 @@ export const generateCustomerBillingPDF = async (studentBilling, weekRange, cent
   let yPos = 45;
 
   // Summary section
-  let totalHours = 0;
-  let totalAmount = 0;
-
-  Object.values(studentBilling).forEach(student => {
-    totalHours += student.totalHours;
-    totalAmount += student.totalAmount;
-  });
-
   doc.setFillColor(243, 244, 246);
   doc.rect(14, yPos, 182, 25, 'F');
 
@@ -49,14 +43,14 @@ export const generateCustomerBillingPDF = async (studentBilling, weekRange, cent
 
   doc.setFontSize(11);
   doc.setFont(undefined, 'normal');
-  doc.text(`Total Students: ${Object.keys(studentBilling).length}`, 18, yPos + 15);
-  doc.text(`Total Hours: ${totalHours.toFixed(2)}`, 18, yPos + 22);
-  doc.text(`Total Billing: $${totalAmount.toFixed(2)}`, 100, yPos + 15);
+  doc.text(`Total Students: ${bill.students.length}`, 18, yPos + 15);
+  doc.text(`Total Hours: ${hoursText(bill.hours)}`, 18, yPos + 22);
+  doc.text(`Total Billing: ${formatUsd(bill.cents)}`, 100, yPos + 15);
 
   yPos += 35;
 
   // Student breakdown
-  Object.values(studentBilling).forEach(student => {
+  bill.students.forEach(student => {
     // Check if we need a new page
     if (yPos > 250) {
       doc.addPage();
@@ -70,7 +64,7 @@ export const generateCustomerBillingPDF = async (studentBilling, weekRange, cent
 
     doc.setFontSize(12);
     doc.setFont(undefined, 'bold');
-    doc.text(student.studentName, 18, yPos + 7);
+    doc.text(student.name, 18, yPos + 7);
 
     yPos += 15;
 
@@ -78,32 +72,33 @@ export const generateCustomerBillingPDF = async (studentBilling, weekRange, cent
     doc.setTextColor(0, 0, 0);
     doc.setFontSize(10);
     doc.setFont(undefined, 'normal');
-    doc.text(`Total Hours: ${student.totalHours.toFixed(2)}`, 18, yPos);
+    doc.text(`Total Hours: ${hoursText(student.hours)}`, 18, yPos);
     // A student with no billing rate on file must not read as a plain
     // $0.00 bill — this PDF is what gets forwarded to parents.
-    if (student.rateConfigured === false) {
+    if (student.rateCents === null) {
       doc.setTextColor(185, 28, 28);
       doc.text('Rate: NOT SET - not billed', 80, yPos);
       doc.setTextColor(0, 0, 0);
     } else {
-      doc.text(`Rate: $${student.rate.toFixed(2)}/hour`, 80, yPos);
-      doc.text(`Total: $${student.totalAmount.toFixed(2)}`, 140, yPos);
+      doc.text(`Rate: ${formatUsd(student.rateCents)}/hour`, 80, yPos);
+      doc.text(`Total: ${formatUsd(student.cents)}`, 140, yPos);
     }
 
     yPos += 8;
 
     // Sessions table
     const sessionData = student.sessions.map(session => [
-      format(new Date(session.date), 'MM/dd/yyyy'),
-      format(new Date(session.date), 'h:mm a'),
+      dayText(session.at, bill.zone),
+      timeText(session.at, bill.zone),
       session.tutor,
-      session.hours.toFixed(2),
+      hoursText(session.hours),
+      student.rateCents === null ? '-' : formatUsd(session.cents),
       session.notes || '-'
     ]);
 
     autoTable(doc, {
       startY: yPos,
-      head: [['Date', 'Time', 'Tutor', 'Hours', 'Notes']],
+      head: [['Date', 'Time', 'Tutor', 'Hours', 'Amount', 'Notes']],
       body: sessionData,
       theme: 'striped',
       headStyles: { fillColor: [78, 107, 53] },
@@ -120,13 +115,12 @@ export const generateCustomerBillingPDF = async (studentBilling, weekRange, cent
 /**
  * Send customer billing email to admin (summary of all students)
  */
-export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling, weekRange, currentUser, centerInfo) => {
+export const sendCustomerBillingSummaryEmail = async (ownerEmail, bill, currentUser, centerInfo) => {
   try {
-    const { start, end } = weekRange;
-    const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(end, 'MM/dd/yyyy')}`;
+    const dateRange = weekText(bill);
 
     // Generate PDF
-    const pdf = await generateCustomerBillingPDF(studentBilling, weekRange, centerInfo);
+    const pdf = await generateCustomerBillingPDF(bill, centerInfo);
     const pdfBlob = pdf.output('blob');
 
     // Convert blob to base64
@@ -142,15 +136,6 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
       reader.onerror = () => reject(reader.error || new Error('Failed to read PDF for email attachment'));
       reader.onabort = () => reject(new Error('Reading PDF for email attachment was aborted'));
       reader.readAsDataURL(pdfBlob);
-    });
-
-    // Calculate totals
-    let totalHours = 0;
-    let totalAmount = 0;
-
-    Object.values(studentBilling).forEach(student => {
-      totalHours += student.totalHours;
-      totalAmount += student.totalAmount;
     });
 
     // Create HTML email body
@@ -221,22 +206,22 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
 
           <div class="summary">
             <h2>Overall Summary</h2>
-            <p><strong>Total Students:</strong> ${Object.keys(studentBilling).length}</p>
-            <p><strong>Total Tutoring Hours:</strong> ${totalHours.toFixed(2)} hours</p>
-            <p><strong>Total Billing:</strong> $${totalAmount.toFixed(2)}</p>
+            <p><strong>Total Students:</strong> ${bill.students.length}</p>
+            <p><strong>Total Tutoring Hours:</strong> ${hoursText(bill.hours)} hours</p>
+            <p><strong>Total Billing:</strong> ${formatUsd(bill.cents)}</p>
           </div>
 
           <h2>Student Breakdown</h2>
-          ${Object.values(studentBilling)
+          ${bill.students
             .map(
               (student) => `
             <div class="student">
-              <h3>${escapeHtml(student.studentName)}</h3>
-              <p><strong>Total Hours:</strong> ${student.totalHours.toFixed(2)}</p>
-              ${student.rateConfigured === false
+              <h3>${escapeHtml(student.name)}</h3>
+              <p><strong>Total Hours:</strong> ${hoursText(student.hours)}</p>
+              ${student.rateCents === null
                 ? `<p style="color: #b91c1c; font-weight: bold;">Warning: no billing rate is set for this student &mdash; these hours were not billed. Set a rate before forwarding this to parents.</p>`
-                : `<p><strong>Rate:</strong> $${student.rate.toFixed(2)}/hour</p>
-              <p class="total">Total Amount: $${student.totalAmount.toFixed(2)}</p>`}
+                : `<p><strong>Rate:</strong> ${formatUsd(student.rateCents)}/hour</p>
+              <p class="total">Total Amount: ${formatUsd(student.cents)}</p>`}
               ${student.parentEmail ? `<p><strong>Parent Email:</strong> ${escapeHtml(student.parentEmail)}</p>` : ''}
 
               <table>
@@ -244,15 +229,17 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
                   <th>Date</th>
                   <th>Tutor</th>
                   <th>Hours</th>
+                  <th>Amount</th>
                   <th>Notes</th>
                 </tr>
                 ${student.sessions
                   .map(
                     (session) => `
                   <tr>
-                    <td>${format(new Date(session.date), 'MM/dd/yyyy h:mm a')}</td>
+                    <td>${dayText(session.at, bill.zone)} ${timeText(session.at, bill.zone)}</td>
                     <td>${escapeHtml(session.tutor)}</td>
-                    <td>${session.hours.toFixed(2)}</td>
+                    <td>${hoursText(session.hours)}</td>
+                    <td>${student.rateCents === null ? '-' : formatUsd(session.cents)}</td>
                     <td>${session.notes ? escapeHtml(session.notes) : '-'}</td>
                   </tr>
                 `
@@ -278,7 +265,7 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
       subject: `Customer Billing Report: ${dateRange}`,
       htmlBody,
       pdfBase64,
-      pdfFilename: `customer-billing-${format(start, 'yyyy-MM-dd')}.pdf`,
+      pdfFilename: billFileName(bill, 'pdf'),
       fromEmail: centerInfo?.fromEmail,
       ...ownerAuthArgs(currentUser)
     });
@@ -293,34 +280,33 @@ export const sendCustomerBillingSummaryEmail = async (ownerEmail, studentBilling
 /**
  * Download customer billing PDF
  */
-export const downloadCustomerBillingPDF = async (studentBilling, weekRange, centerInfo) => {
-  const pdf = await generateCustomerBillingPDF(studentBilling, weekRange, centerInfo);
-  const filename = `customer-billing-${format(weekRange.start, 'yyyy-MM-dd')}.pdf`;
-  pdf.save(filename);
+export const downloadCustomerBillingPDF = async (bill, centerInfo) => {
+  const pdf = await generateCustomerBillingPDF(bill, centerInfo);
+  pdf.save(billFileName(bill, 'pdf'));
 };
 
 /**
  * Generate CSV for customer billing
  */
-export const generateCustomerBillingCSV = (studentBilling) => {
+export const generateCustomerBillingCSV = (bill) => {
   const headers = ['Student Name', 'Parent Email', 'Date', 'Time', 'Tutor', 'Hours', 'Rate', 'Amount', 'Rate Configured', 'Notes'];
   const rows = [headers];
 
-  Object.values(studentBilling).forEach(student => {
+  bill.students.forEach(student => {
     student.sessions.forEach(session => {
       rows.push([
-        student.studentName,
+        student.name,
         student.parentEmail || '',
-        format(new Date(session.date), 'MM/dd/yyyy'),
-        format(new Date(session.date), 'h:mm a'),
+        dayText(session.at, bill.zone),
+        timeText(session.at, bill.zone),
         session.tutor,
-        session.hours.toFixed(2),
-        student.rate.toFixed(2),
-        (session.hours * student.rate).toFixed(2),
+        hoursText(session.hours),
+        toInputString(student.rateCents ?? 0),
+        toInputString(session.cents),
         // Surfaces students who have no billing rate on file at all (vs. one
         // deliberately set to $0) — otherwise their hours can be exported as
         // a silent $0.00 invoice with nothing calling out the missing rate.
-        student.rateConfigured === false ? 'NO' : 'yes',
+        student.rateCents === null ? 'NO' : 'yes',
         session.notes || ''
       ]);
     });
