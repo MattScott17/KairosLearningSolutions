@@ -8,6 +8,7 @@ import usePrompt from '../../hooks/usePrompt';
 import { editTimeEntry, deleteTimeEntry } from '../../services/timeEntriesService';
 import { inputStyle, autoFitGrid, helpTextStyle, labelStyle } from '../../styles/common';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 // The form shows and takes the business's wall-clock (settings.timezone),
 // not the admin's browser zone — pay periods, billing weeks and auto
@@ -82,7 +83,7 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
       onSuccess('Time entry updated successfully!');
       await onSaved();
     } catch (err) {
-      setError(err.message || 'Failed to update time entry');
+      setError(errorText(err, 'Failed to update time entry'));
       setBusy(false);
     }
   };
@@ -111,7 +112,7 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
       onSuccess('Time entry deleted successfully!');
       await onDeleted();
     } catch (err) {
-      setError(err.message || 'Failed to delete time entry');
+      setError(errorText(err, 'Failed to delete time entry'));
       setBusy(false);
     }
   };

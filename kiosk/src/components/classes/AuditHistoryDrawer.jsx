@@ -3,7 +3,7 @@ import Modal from '../Modal';
 import Notice from '../ui/Notice';
 import EmptyState from '../ui/EmptyState';
 import { listClassAuditEvents } from '../../services/enrollmentService';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { ENROLLMENT_STATUS } from './statusLabels';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { dateTimeText } from '@shared/format.mjs';
@@ -91,7 +91,7 @@ const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }
     listClassAuditEvents(filter, user)
       .then((events) => { if (!cancelled) setResult({ key: requestKey, events: events.filter((event) => !HIDDEN_EVENTS.includes(event.type)) }); })
       .catch((err) => {
-        if (!cancelled) setResult({ key: requestKey, error: getCallableErrorInfo(err).message });
+        if (!cancelled) setResult({ key: requestKey, error: errorText(err) });
       });
     return () => { cancelled = true; };
     // `filter` is an object literal at call sites; requestKey is its stable identity.

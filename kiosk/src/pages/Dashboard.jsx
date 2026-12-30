@@ -35,6 +35,7 @@ import LogoutWarning from '../components/dashboard/LogoutWarning';
 import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../services/callableErrors';
 
 // Only shown after their tab/button is opened, so they stay out of the main
 // bundle that has to download before the PIN screen is usable.
@@ -500,7 +501,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             setClockInType(null);
           }
         } catch (err) {
-          setError(err.message);
+          setError(errorText(err));
         } finally {
           setLoading(false);
           clockInInFlightRef.current = false;
@@ -530,7 +531,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       await loadMyEntries();
       setClockActionCompleted(true);
     } catch (err) {
-      setError(err.message);
+      setError(errorText(err));
     } finally {
       setLoading(false);
       clockInInFlightRef.current = false;
@@ -560,7 +561,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setClockActionCompleted(true);
       return true;
     } catch (err) {
-      setError(err.message);
+      setError(errorText(err));
       return false;
     } finally {
       setLoading(false);
@@ -602,7 +603,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       await loadMyEntries();
       setClockActionCompleted(true);
     } catch (err) {
-      setError(err.message);
+      setError(errorText(err));
     } finally {
       setLoading(false);
       clockInInFlightRef.current = false;
@@ -625,7 +626,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setNewStudentLastName('');
       setShowAddStudentModal(false);
     } catch (err) {
-      setAddStudentError(err.message);
+      setAddStudentError(errorText(err));
     } finally {
       setAddingStudent(false);
     }
@@ -644,7 +645,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         setAdminPinError('Invalid admin PIN');
       }
     } catch (err) {
-      setAdminPinError(err.message || 'Invalid admin PIN');
+      setAdminPinError(errorText(err, 'Invalid admin PIN'));
     } finally {
       setAdminPinChecking(false);
     }
@@ -697,7 +698,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       displayedAutoClockOutEntryIdRef.current = activeEntry.id;
       setActiveEntry(null);
     } catch (err) {
-      setVerifyError(err.message);
+      setVerifyError(errorText(err));
     } finally {
       setEditSubmitting(false);
     }
@@ -734,7 +735,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             setClockInType(null);
           }
         } catch (err) {
-          setError(err.message);
+          setError(errorText(err));
         } finally {
           setLoading(false);
           clockInInFlightRef.current = false;

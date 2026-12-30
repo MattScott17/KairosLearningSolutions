@@ -14,6 +14,7 @@ import useBusinessZone from '../../hooks/useBusinessZone';
 import { PIN_LENGTH, PIN_RULE, isPin } from '@shared/lists.mjs';
 import { dayText } from '@shared/format.mjs';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 const clickableTextProps = (onActivate) => ({
   onClick: onActivate,
@@ -58,7 +59,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await reloadAccounts();
       onSuccess('Account deactivated successfully!');
     } catch (err) {
-      onError(err.message || 'Failed to deactivate account');
+      onError(errorText(err, 'Failed to deactivate account'));
     }
   };
 
@@ -68,7 +69,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await reloadAccounts();
       onSuccess('Account reactivated successfully!');
     } catch (err) {
-      onError(err.message || 'Failed to reactivate account');
+      onError(errorText(err, 'Failed to reactivate account'));
     }
   };
 
@@ -78,7 +79,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await reloadAccounts();
       onSuccess(currentlyTutor ? 'Removed tutor status.' : 'Marked as tutor.');
     } catch (err) {
-      onError(err.message || 'Failed to update tutor status');
+      onError(errorText(err, 'Failed to update tutor status'));
     }
   };
 
@@ -95,7 +96,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await reloadAccounts();
       onSuccess('Account name updated.');
     } catch (err) {
-      onError(err.message || 'Failed to update account name');
+      onError(errorText(err, 'Failed to update account name'));
     } finally {
       setSavingAccountNameId(null);
     }
@@ -121,7 +122,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await reloadAccounts();
       onSuccess('Email updated.');
     } catch (err) {
-      onError(err.message || 'Failed to update email');
+      onError(errorText(err, 'Failed to update email'));
     }
   };
 
@@ -140,7 +141,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
       await resetUserPin(accountId, newPin.trim(), user);
       onSuccess(`PIN updated for ${accountName || 'account'}.`);
     } catch (err) {
-      onError(err.message || 'Failed to reset PIN');
+      onError(errorText(err, 'Failed to reset PIN'));
     }
   };
 

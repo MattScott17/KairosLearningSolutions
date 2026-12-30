@@ -13,6 +13,7 @@ import MoreMenu from './MoreMenu';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { dayText } from '@shared/format.mjs';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, onSuccess }) => {
   const zone = useBusinessZone();
@@ -48,7 +49,7 @@ const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, 
     } catch (err) {
       if (win && !win.closed) win.close();
       console.error('Failed to get waiver download link:', err);
-      onError(err.message || 'Failed to get download link.');
+      onError(errorText(err, 'Failed to get download link.'));
     } finally {
       setDownloadingWaiverKey(null);
     }
@@ -95,7 +96,7 @@ const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, 
       await reloadStudents();
       onSuccess('Student name updated.');
     } catch (err) {
-      onError(err.message || 'Failed to update student name');
+      onError(errorText(err, 'Failed to update student name'));
     }
   };
 

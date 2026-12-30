@@ -29,6 +29,7 @@ import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 import { EVENT_COLORS, EVENT_TYPE_COLORS, colors } from '@shared/colors.mjs';
 import Button from '../components/ui/Button';
 import ToggleButton from '../components/ui/ToggleButton';
+import { errorText } from '../services/callableErrors';
 
 // Week/day views default to operating hours instead of the full 24h, which
 // otherwise wastes ~40% of the grid on empty overnight rows. The window is
@@ -328,7 +329,7 @@ const Schedule = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to reserve room:', err);
-      setError(err.message || 'Failed to reserve room.');
+      setError(errorText(err, 'Failed to reserve room.'));
     } finally {
       setSavingRoom(false);
     }
@@ -349,7 +350,7 @@ const Schedule = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to remove room reservation:', err);
-      setError(err.message || 'Failed to remove room reservation.');
+      setError(errorText(err, 'Failed to remove room reservation.'));
     } finally {
       setSavingRoom(false);
     }
@@ -416,7 +417,7 @@ const Schedule = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to create event:', err);
-      setError(err.message || 'Failed to create event.');
+      setError(errorText(err, 'Failed to create event.'));
     } finally {
       setSaving(false);
     }
@@ -505,7 +506,7 @@ const Schedule = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to update event:', err);
-      setError(err.message || 'Failed to update event.');
+      setError(errorText(err, 'Failed to update event.'));
     } finally {
       setSaving(false);
     }
@@ -557,7 +558,7 @@ const Schedule = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to delete event:', err);
-      setError(err.message || 'Failed to delete event.');
+      setError(errorText(err, 'Failed to delete event.'));
     } finally {
       setSaving(false);
     }

@@ -8,6 +8,7 @@ import {
   updateDoc
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
+import { errorText } from './callableErrors';
 
 const USERS_COLLECTION = 'users';
 const SESSIONS_COLLECTION = 'sessions';
@@ -119,33 +120,9 @@ export const clearStoredAuth = () => {
   localStorage.removeItem('currentUser');
 };
 
-// Cloud Functions callables reject with a server-thrown HttpsError's own
-// message for validation/auth failures (e.g. "Invalid PIN or inactive
-// account.", "PIN already exists...") — those are safe and meaningful to
-// show as-is. Anything outside that known set (a dropped kiosk wifi
-// connection, a cold-start timeout, a genuine internal error) surfaces as a
-// raw SDK error whose message isn't written for an end user ("internal",
-// "deadline-exceeded", etc.) and — worse — reads just like a plain
-// wrong-PIN rejection, leaving someone unsure whether their PIN was wrong
-// or the network dropped, and prone to hammering retries that just burn
-// their attempt budget. Translate anything else into an explicit
-// "try again" prompt instead.
-const KNOWN_AUTH_ERROR_CODES = new Set([
-  'functions/invalid-argument',
-  'functions/already-exists',
-  'functions/failed-precondition',
-  'functions/not-found',
-  'functions/permission-denied',
-  'functions/resource-exhausted'
-]);
-
 const describeAuthCallError = (error, fallbackMessage) => {
-  if (KNOWN_AUTH_ERROR_CODES.has(error?.code)) {
-    return new Error(error.message || fallbackMessage);
-  }
-
   console.error('Auth call failed:', error);
-  return new Error('Unable to reach the server. Please check your connection and try again.');
+  return new Error(errorText(error, fallbackMessage));
 };
 
 export const createAccount = async (name, pin, email) => {
@@ -186,13 +163,9 @@ export const verifyAdminPin = async (pin) => {
     }
 
     console.error('Error verifying admin PIN:', error);
-    // Don't tell the admin their correct PIN was wrong when the real cause
-    // was a rate limit or network failure — that's misleading and, for a
-    // network failure, wastes their PIN-attempt budget for no reason.
-    if (error.code === 'functions/resource-exhausted') {
-      throw new Error(error.message || 'Too many attempts. Please wait before trying again.');
-    }
-    throw new Error('Unable to verify PIN right now. Please check your connection and try again.');
+    // Never say a correct PIN was wrong when the real cause was a rate limit
+    // or the network.
+    throw new Error(errorText(error, 'Unable to verify PIN right now. Please try again.'));
   }
 };
 
@@ -383,8 +356,8 @@ export const staffAuthArgs = (currentUser) => ({
 // a non-owner's id/device would just be rejected there; passing null here
 // instead keeps the client from asserting an identity the server wouldn't
 // accept. Was duplicated inline ~12 times across billingService.js,
-// ratesService.js, roomsService.js, customerEmailService.js,
-// timeEntriesService.js, settingsService.js, and resendService.js.
+// ratesService.js, roomsService.js, reports.js,
+// timeEntriesService.js, and settingsService.js.
 export const ownerAuthArgs = (currentUser) => ({
   ownerUserId: currentUser?.role === 'owner' ? currentUser.id : null,
   deviceId: currentUser?.role === 'owner' ? getCurrentDeviceId() : null

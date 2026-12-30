@@ -5,7 +5,7 @@ import Notice from '../ui/Notice';
 import EmptyState from '../ui/EmptyState';
 import useConfirm from '../../hooks/useConfirm';
 import { resolveRegistrationRequest } from '../../services/registrationRequestsService';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import ApproveRequestModal from './ApproveRequestModal';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { dateTimeText } from '@shared/format.mjs';
@@ -50,7 +50,7 @@ const RegistrationRequestsPanel = ({
       onResolved?.();
     } catch (err) {
       console.error('Failed to resolve registration request:', err);
-      onError?.(getCallableErrorInfo(err).message);
+      onError?.(errorText(err));
     } finally {
       setBusy(null);
     }

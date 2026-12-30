@@ -11,7 +11,7 @@ import EnrollmentRow from './EnrollmentRow';
 import EnrollStudentModal from './EnrollStudentModal';
 import AuditHistoryDrawer from './AuditHistoryDrawer';
 import { CLASS_STATUS } from './statusLabels';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { resendClassInvoice } from '../../services/classInvoicingService';
 import {
   listEnrollments,
@@ -64,7 +64,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
       setLoadError('');
     } catch (err) {
       if (requestRef.current !== ticket) return;
-      setLoadError(getCallableErrorInfo(err).message);
+      setLoadError(errorText(err));
     }
   }, [classId, user]);
 
@@ -102,7 +102,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
         if (onSuccess) onSuccess(message);
       }
     } catch (err) {
-      const message = getCallableErrorInfo(err).message;
+      const message = errorText(err);
       setFeedback({ tone: 'error', message });
       if (onError) onError(message);
       await refresh();
@@ -123,7 +123,7 @@ const RosterBody = ({ onClose, user, classSummary, students, isMobile, onChanged
     try {
       return await work();
     } catch (err) {
-      const message = getCallableErrorInfo(err).message;
+      const message = errorText(err);
       setFeedback({ tone: 'error', message });
       if (onError) onError(message);
       return null;

@@ -151,6 +151,18 @@ PDFs. Buttons, number pads, form boxes, dollar boxes, pills, number tiles and ta
 | CreateAccount | The PIN dots did not tell a screen reader how many digits were in | `test/shared-rules` |
 | Form boxes | Boxes under 16px made an iPad or iPhone zoom in when tapped | `test/theme` |
 
+## Who is asking, errors and reports
+
+`requireOwner` and `requireStaff` in `functions/index.js` are the only two checks for staff functions.
+Messages come from `src/services/callableErrors.js`, emails from `functions/shared/email-layout.mjs`, PDFs and
+spreadsheets from `src/services/reports.js`.
+
+| Fixed in | Bug | Guarded by |
+|---|---|---|
+| All staff functions | A new function could be shipped with no sign-in check | `functions/test/unit/access` |
+| AddPaymentMethod | A parent never saw why a card was refused (expired link, too many tries), only "Something went wrong" | `test/errors` |
+| About 35 screens | A dropped connection showed the bare word "internal" | `test/errors`, `test/shared-rules` |
+
 ## Monthly class prices
 
 | Fixed in | Rule | Guarded by |

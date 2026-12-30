@@ -3,7 +3,7 @@ import Modal from '../Modal';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import { resolveRegistrationRequest } from '../../services/registrationRequestsService';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { colors } from '@shared/colors.mjs';
 
 // What approving a registration request would do, class by class (a server
@@ -29,7 +29,7 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
     resolveRegistrationRequest(request.id, 'approve', { ...fields, dryRun: true }, user)
       .then((preview) => { if (!cancelled) setLoaded({ key: loadKey, preview }); })
       .catch((err) => {
-        if (!cancelled) setLoaded({ key: loadKey, error: getCallableErrorInfo(err).message });
+        if (!cancelled) setLoaded({ key: loadKey, error: errorText(err) });
       });
     return () => { cancelled = true; };
     // `fields` is derived from the choice, which is part of loadKey.
@@ -54,7 +54,7 @@ const ApproveBody = ({ onClose, user, request, studentId, onApproved, onError, b
       const result = await resolveRegistrationRequest(request.id, 'approve', fields, user);
       await onApproved(result);
     } catch (err) {
-      const message = getCallableErrorInfo(err).message;
+      const message = errorText(err);
       setSubmitError(message);
       if (onError) onError(message);
     } finally {

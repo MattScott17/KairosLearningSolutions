@@ -38,6 +38,7 @@ import { colors } from '@shared/colors.mjs';
 import ToggleButton from '../components/ui/ToggleButton';
 import CountPill from '../components/ui/CountPill';
 import Badge from '../components/ui/Badge';
+import { errorText } from '../services/callableErrors';
 
 const STATUS_LABELS = {
   new: 'New Lead',
@@ -443,7 +444,7 @@ const ClientIntake = ({ user, onBack }) => {
       }
     } catch (err) {
       console.error('Failed to create lead:', err);
-      setError(err.message || 'Failed to create lead.');
+      setError(errorText(err, 'Failed to create lead.'));
     } finally {
       setSavingIntake(false);
     }
@@ -490,7 +491,7 @@ const ClientIntake = ({ user, onBack }) => {
       openPhoneEntryModal(justConfirmedLead);
     } catch (err) {
       console.error('Failed to confirm lead scheduling:', err);
-      setConfirmError(err.message || 'Failed to confirm scheduling. You can retry.');
+      setConfirmError(errorText(err, 'Failed to confirm scheduling. You can retry.'));
     } finally {
       setSavingConfirm(false);
     }
@@ -505,7 +506,7 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to send waiver email:', err);
-      setError(err.message || 'Failed to send waiver email.');
+      setError(errorText(err, 'Failed to send waiver email.'));
     } finally {
       setActionLeadId(null);
     }
@@ -531,7 +532,7 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to mark lead lost:', err);
-      setError(err.message || 'Failed to update lead.');
+      setError(errorText(err, 'Failed to update lead.'));
     } finally {
       setActionLeadId(null);
     }
@@ -593,7 +594,7 @@ const ClientIntake = ({ user, onBack }) => {
       // Shown inside the modal, same reasoning as the alt-payment modal
       // above — this modal sits on a full-viewport overlay, so a
       // page-level banner underneath it would be invisible while open.
-      setEditError(err.message || 'Failed to save changes.');
+      setEditError(errorText(err, 'Failed to save changes.'));
     } finally {
       setSavingEdit(false);
     }
@@ -615,7 +616,7 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to reactivate lead:', err);
-      setError(err.message || 'Failed to reactivate lead.');
+      setError(errorText(err, 'Failed to reactivate lead.'));
     } finally {
       setActionLeadId(null);
     }
@@ -630,7 +631,7 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to resend waiver:', err);
-      setError(err.message || 'Failed to resend waiver.');
+      setError(errorText(err, 'Failed to resend waiver.'));
     } finally {
       setActionLeadId(null);
     }
@@ -696,7 +697,7 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to resend payment link:', err);
-      setError(err.message || 'Failed to resend payment link.');
+      setError(errorText(err, 'Failed to resend payment link.'));
     } finally {
       setActionLeadId(null);
     }
@@ -774,7 +775,7 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to save payment method by phone:', err);
-      setPhoneEntryError(err.message || 'Something went wrong — please double-check the information and try again.');
+      setPhoneEntryError(errorText(err, 'Something went wrong — please double-check the information and try again.'));
     } finally {
       setSavingPhoneEntry(false);
     }
@@ -813,7 +814,7 @@ const ClientIntake = ({ user, onBack }) => {
       // page-level banner — this modal renders on a full-viewport fixed
       // overlay above everything else, so a page-level error underneath
       // it is completely invisible while the modal stays open on failure.
-      setAltPaymentError(err.message || 'Failed to save note.');
+      setAltPaymentError(errorText(err, 'Failed to save note.'));
     } finally {
       setSavingAltPayment(false);
     }
@@ -851,7 +852,7 @@ const ClientIntake = ({ user, onBack }) => {
       await refresh();
     } catch (err) {
       console.error('Failed to schedule tour:', err);
-      setTourError(err.message || 'Failed to schedule tour.');
+      setTourError(errorText(err, 'Failed to schedule tour.'));
     } finally {
       setSavingTour(false);
     }
@@ -943,7 +944,7 @@ const ClientIntake = ({ user, onBack }) => {
       openPhoneEntryModal(justScheduledLead);
     } catch (err) {
       console.error('Failed to mark lead scheduled:', err);
-      setScheduleError(err.message || 'Failed to schedule session.');
+      setScheduleError(errorText(err, 'Failed to schedule session.'));
     } finally {
       setSavingSchedule(false);
     }
@@ -1881,7 +1882,7 @@ const ClientIntake = ({ user, onBack }) => {
               accountType={phoneAccountType}
               onAccountTypeChange={setPhoneAccountType}
               onReady={setPhoneFieldsHandle}
-              onError={(err) => setPhoneEntryError(err.message || 'Failed to load the payment form.')}
+              onError={(err) => setPhoneEntryError(errorText(err, 'Failed to load the payment form.'))}
               onRetry={() => setPhoneEntryError('')}
             />
 

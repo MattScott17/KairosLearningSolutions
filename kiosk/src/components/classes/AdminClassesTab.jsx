@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button';
 import useAdminLayout from '../admin/useAdminLayout';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { getClassBillingConfig, getClassesAttentionCounts, listClasses } from '../../services/classesService';
 import { listRegistrationRequests } from '../../services/registrationRequestsService';
 import ClassesPanel from './ClassesPanel';
@@ -56,7 +56,7 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, initialCounts, onOpen
       setConfig(await getClassBillingConfig(user));
     } catch (error) {
       console.error('Failed to load class billing config:', error);
-      const message = getCallableErrorInfo(error).message;
+      const message = errorText(error);
       setConfigError(message);
       onError(message);
     } finally {
@@ -81,7 +81,7 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, initialCounts, onOpen
       setClassesError('');
     } catch (error) {
       console.error('Failed to load classes:', error);
-      setClassesError(getCallableErrorInfo(error).message);
+      setClassesError(errorText(error));
     } finally {
       setLoadingClasses(false);
     }
@@ -94,7 +94,7 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, initialCounts, onOpen
       setRequestsError('');
     } catch (error) {
       console.error('Failed to load registration requests:', error);
-      setRequestsError(getCallableErrorInfo(error).message);
+      setRequestsError(errorText(error));
     } finally {
       setLoadingRequests(false);
     }

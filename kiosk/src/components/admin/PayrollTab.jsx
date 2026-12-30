@@ -6,8 +6,8 @@ import { AUTO_CLOCK_OUT_RULE, isFinished } from '@shared/hours.mjs';
 import { payPeriodAt } from '@shared/pay-period.mjs';
 import { summarizeByEmployee } from '@shared/payroll.mjs';
 import { periodText, shortDayText } from '@shared/format.mjs';
-import { generateCSV, downloadCSV } from '../../services/emailService';
-import { sendPayPeriodEmailResend } from '../../services/resendService';
+import { downloadCSV } from '../../services/reports';
+import { emailPayReport, payReportCsv } from '../../services/payReport';
 import { cardStyle, inputStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
 import EditEntryModal from './EditEntryModal';
@@ -15,6 +15,7 @@ import AddEntryModal from './AddEntryModal';
 import PayPeriodHistory from './PayPeriodHistory';
 import EmployeeEntriesCard from './EmployeeEntriesCard';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 const AutoLogoutAlerts = ({ entries, timezone, onFix }) => {
   const { btnSize } = useAdminLayout();
@@ -112,10 +113,10 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
     setSending(true);
     onError('');
     try {
-      await sendPayPeriodEmailResend(ownerEmail, entries, loadedPeriod, user);
+      await emailPayReport(ownerEmail, entries, loadedPeriod, user);
       onSuccess('Email sent successfully!');
     } catch (err) {
-      onError(err.message || 'Failed to send email');
+      onError(errorText(err, 'Failed to send email'));
     } finally {
       setSending(false);
     }
@@ -124,7 +125,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
   const handleExportCSV = () => {
     if (!loadedPeriod) return;
     try {
-      const csv = generateCSV(entries);
+      const csv = payReportCsv(entries);
       const filename = `timesheet_${loadedPeriod.id}_to_${loadedPeriod.lastDay}.csv`;
       downloadCSV(csv, filename);
       onSuccess('CSV exported successfully!');

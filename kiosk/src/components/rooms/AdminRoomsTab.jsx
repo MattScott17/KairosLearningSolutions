@@ -16,6 +16,7 @@ import { colors } from '@shared/colors.mjs';
 import ToggleButton from '../ui/ToggleButton';
 import Button from '../ui/Button';
 import { cardStyle, inputStyle, labelStyle } from '../../styles/common';
+import { errorText } from '../../services/callableErrors';
 
 const recurrenceOptions = [
   { value: 'once', label: 'Once' },
@@ -199,7 +200,7 @@ const AdminRoomsTab = ({
       setRules(nextRules);
       setError('');
     } catch (err) {
-      setError(err.message || 'Failed to load room data.');
+      setError(errorText(err, 'Failed to load room data.'));
     } finally {
       setLoading(false);
     }
@@ -262,7 +263,7 @@ const AdminRoomsTab = ({
       await loadData();
       showSuccess('Room block created.');
     } catch (err) {
-      setError(err.message || 'Failed to create room block.');
+      setError(errorText(err, 'Failed to create room block.'));
     } finally {
       setSubmitting(false);
     }
@@ -285,7 +286,7 @@ const AdminRoomsTab = ({
       await loadData();
       showSuccess('Room block deleted.');
     } catch (err) {
-      setError(err.message || 'Failed to delete room block.');
+      setError(errorText(err, 'Failed to delete room block.'));
     }
   };
 
@@ -306,7 +307,7 @@ const AdminRoomsTab = ({
       await loadData();
       showSuccess('Booking canceled.');
     } catch (err) {
-      setError(err.message || 'Failed to cancel booking.');
+      setError(errorText(err, 'Failed to cancel booking.'));
     }
   };
 

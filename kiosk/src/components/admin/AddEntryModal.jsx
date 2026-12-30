@@ -12,6 +12,7 @@ import { getActiveStudents } from '../../services/studentsService';
 import { inputStyle, autoFitGrid, labelStyle } from '../../styles/common';
 import { WORK_TYPES } from '@shared/lists.mjs';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 // Dates/times on this form are the business's wall-clock (settings.timezone),
 // not the admin's browser zone — pay periods, billing weeks and auto
@@ -158,7 +159,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
       onSuccess('Manual time entry created successfully!');
       await onCreated();
     } catch (err) {
-      setError(err.message || 'Failed to create manual time entry.');
+      setError(errorText(err, 'Failed to create manual time entry.'));
       setBusy(false);
     }
   };

@@ -10,6 +10,7 @@ import { GRADE_LEVELS, TUTOR_HOURS as HOURS } from '@shared/lists.mjs';
 import { WEEKDAYS as DAYS } from '@shared/weekdays.mjs';
 import { colors } from '@shared/colors.mjs';
 import { smallInputStyle } from '../../styles/common';
+import { errorText } from '../../services/callableErrors';
 
 const selectStyle = { ...smallInputStyle, width: 'auto' };
 
@@ -239,7 +240,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
       setSaved(true);
     } catch (err) {
       console.error('Error saving tutor availability:', err);
-      setError(err.message || 'Failed to save availability. Please try again.');
+      setError(errorText(err, 'Failed to save availability. Please try again.'));
     } finally {
       setSaving(false);
     }

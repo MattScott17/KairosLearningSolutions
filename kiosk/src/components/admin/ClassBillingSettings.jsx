@@ -4,7 +4,7 @@ import Notice from '../ui/Notice';
 import useConfirm from '../../hooks/useConfirm';
 import { updateSettings } from '../../services/settingsService';
 import { getClassBillingConfig } from '../../services/classesService';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { cardStyle, inputStyle, cardHeaderTitleStyle, helpTextStyle, labelStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
 import { colors } from '@shared/colors.mjs';
@@ -68,7 +68,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
       applyConfig(await getClassBillingConfig(user));
     } catch (err) {
       console.error('Failed to load class billing settings:', err);
-      setLoadError(getCallableErrorInfo(err).message);
+      setLoadError(errorText(err));
     } finally {
       setLoading(false);
     }
@@ -160,7 +160,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
       await load();
     } catch (err) {
       console.error('Failed to save class billing settings:', err);
-      const message = getCallableErrorInfo(err).message;
+      const message = errorText(err);
       if (onlyMonthChanged) {
         setMonthError(message);
       } else {
@@ -192,7 +192,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
       onSuccess(enabled ? 'Invoicing is now ON.' : 'Invoicing is now OFF.');
     } catch (err) {
       console.error('Failed to change invoicing setting:', err);
-      onError(getCallableErrorInfo(err).message);
+      onError(errorText(err));
     } finally {
       setSwitching(false);
       await load();

@@ -10,7 +10,7 @@ import VisuallyHidden from './components/ui/VisuallyHidden';
 // path (Login + Dashboard above), so keeping them out of the initial bundle
 // means that path doesn't pay for react-big-calendar (Schedule) or
 // jsPDF/html2canvas (AdminPanel's billing/payroll PDF export, pulled in
-// transitively via customerEmailService/resendService) on first load.
+// transitively via billingReport/payReport) on first load.
 // SignWaiver/AddPaymentMethod get the same benefit for a different reason:
 // they're reached directly via an emailed link, never through the app's own
 // navigation, so a parent opening one had no reason to download the admin

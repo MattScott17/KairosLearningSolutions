@@ -13,7 +13,7 @@ const reserveEventRoomSlotCallable = httpsCallable(functions, 'reserveEventRoomS
 
 // authArgs (imported above as staffAuthArgs): any logged-in user, not
 // gated to owner client-side — each callable enforces its own
-// authorization server-side via getAuthorizedOwner or getAuthorizedStaff.
+// authorization server-side via requireOwner or requireStaff.
 
 export const listCalendarEvents = async (currentUser) => {
   const response = await listCalendarEventsCallable(authArgs(currentUser));

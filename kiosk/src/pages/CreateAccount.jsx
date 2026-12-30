@@ -8,6 +8,7 @@ import { colors } from '@shared/colors.mjs';
 import useBreakpoint from '../hooks/useBreakpoint';
 import Button from '../components/ui/Button';
 import PinKeys, { PinDots } from '../components/ui/PinKeys';
+import { errorText } from '../services/callableErrors';
 
 const CreateAccount = ({ onSuccess, onCancel }) => {
   const [name, setName] = useState('');
@@ -106,7 +107,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
       const user = await createAccount(name.trim(), pin, email.trim());
       onSuccess(user);
     } catch (err) {
-      const message = err.message || 'Failed to create account';
+      const message = errorText(err, 'Failed to create account');
       setError(message);
       setPin('');
       setConfirmPin('');

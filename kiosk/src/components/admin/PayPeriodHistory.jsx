@@ -6,7 +6,8 @@ import { getAllEntries } from '../../services/timeEntriesService';
 import { isFinished } from '@shared/hours.mjs';
 import { payPeriodsUntil } from '@shared/pay-period.mjs';
 import { periodText } from '@shared/format.mjs';
-import { generateCSV, downloadCSV } from '../../services/emailService';
+import { downloadCSV } from '../../services/reports';
+import { payReportCsv } from '../../services/payReport';
 import { cardStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
 import { colors } from '@shared/colors.mjs';
@@ -28,7 +29,7 @@ const PayPeriodHistory = ({ settings, onError, onSuccess }) => {
         return;
       }
 
-      const csv = generateCSV(completedEntries);
+      const csv = payReportCsv(completedEntries);
       const filename = `timesheet_${period.id}_to_${period.lastDay}.csv`;
       downloadCSV(csv, filename);
       onSuccess('CSV exported successfully!');

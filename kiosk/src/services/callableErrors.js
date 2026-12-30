@@ -1,23 +1,38 @@
-// Firebase callable errors carry the server's HttpsError code as
-// "functions/<code>"; field-level validation messages ride along in
-// error.details.fields (see prepareClassValue / parsePublicRegistration in
-// functions/index.js). Codes whose SDK message is generic are mapped to a
-// plain sentence; the server's own message is kept for actionable codes.
-const FRIENDLY_MESSAGES = {
-  internal: 'Something went wrong on our side. Please try again in a moment.',
-  unknown: 'Something went wrong on our side. Please try again in a moment.',
-  'data-loss': 'Something went wrong on our side. Please try again in a moment.',
-  'deadline-exceeded': 'That took too long or the service is busy. Check the list before trying again \u2014 it may have gone through.',
-  unavailable: 'That took too long or the service is busy. Check the list before trying again \u2014 it may have gone through.',
-  unauthenticated: "You don't have permission to do that. Sign in again and retry.",
-  'permission-denied': "You don't have permission to do that. Sign in again and retry."
+// What to tell someone when a request fails. Every screen asks here.
+//
+// Our server writes its refusals as full sentences ("Invalid admin PIN."), so
+// those are shown as they are. Anything else (dropped wifi, a timeout, a crash)
+// arrives as one bare word like "internal" and gets a plain sentence instead.
+const LOST = "That didn't go through. Check your connection and try again in a moment.";
+const MAYBE = 'That took too long or the service is busy. Check the list before trying again: it may have gone through.';
+const REFUSED = "You don't have permission to do that. Sign in again and retry.";
+const PLAIN = {
+  internal: LOST,
+  unknown: LOST,
+  'data-loss': LOST,
+  'deadline-exceeded': MAYBE,
+  unavailable: MAYBE,
+  unauthenticated: REFUSED,
+  'permission-denied': REFUSED
 };
 
-export const getCallableErrorInfo = (error) => {
-  const code = String(error?.code || '').replace(/^functions\//, '');
-  return {
-    code,
-    message: FRIENDLY_MESSAGES[code] || error?.message || 'Something went wrong. Please try again.',
-    fields: (error?.details && typeof error.details === 'object' && error.details.fields) || {}
-  };
+const isSentence = (text) => /\S\s+\S/.test(text);
+
+const messageFor = (error, fallback) => {
+  const rawCode = String(error?.code || '');
+  const text = String(error?.message || '');
+  const fromServer = rawCode.startsWith('functions/');
+  // A coding mistake or a failed fetch says nothing useful to the person.
+  const ours = !rawCode && !(error instanceof TypeError || error instanceof ReferenceError);
+  if ((fromServer || ours) && isSentence(text)) return text;
+  return PLAIN[rawCode.replace(/^functions\//, '')] || fallback;
 };
+
+// The server's field by field problems ride along in error.details.fields.
+export const getCallableErrorInfo = (error, fallback = 'Something went wrong. Please try again.') => ({
+  code: String(error?.code || '').replace(/^functions\//, ''),
+  message: messageFor(error, fallback),
+  fields: (error?.details && typeof error.details === 'object' && error.details.fields) || {}
+});
+
+export const errorText = (error, fallback) => getCallableErrorInfo(error, fallback).message;

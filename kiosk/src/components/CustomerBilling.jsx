@@ -8,14 +8,15 @@ import { dayText, hoursText, periodText, timeText } from '@shared/format.mjs';
 import { formatUsd } from '@shared/money.mjs';
 import { billingWeek, tutoringBill } from '@shared/tutoring-bill.mjs';
 import { getActiveStudents } from '../services/studentsService';
-import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV, billFileName } from '../services/customerEmailService';
-import { downloadCSV } from '../services/emailService';
+import { emailBillingReport, downloadBillingReportPdf, billingReportCsv, billFileName } from '../services/billingReport';
+import { downloadCSV } from '../services/reports';
 import { cardStyle, inputStyle, tableStyle, tableHeadCellStyle, tableCellStyle } from '../styles/common';
 import { colors } from '@shared/colors.mjs';
 import Button from './ui/Button';
 import StatTile from './ui/StatTile';
 import MoneyInput from './ui/MoneyInput';
 import Badge from './ui/Badge';
+import { errorText } from '../services/callableErrors';
 
 const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
   const confirm = useConfirm();
@@ -159,7 +160,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     }
     setLoading(true);
     try {
-      await sendCustomerBillingSummaryEmail(
+      await emailBillingReport(
         ownerEmail,
         bill,
         currentUser,
@@ -167,7 +168,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       );
       onSuccess('Customer billing email sent successfully!');
     } catch (err) {
-      onError('Failed to send email: ' + err.message);
+      onError(errorText(err, 'Failed to send email'));
     } finally {
       setLoading(false);
     }
@@ -175,7 +176,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
   const handleDownloadPDF = async () => {
     try {
-      await downloadCustomerBillingPDF(bill, { name: 'Tutoring Center' });
+      await downloadBillingReportPdf(bill, { name: 'Tutoring Center' });
       onSuccess('PDF downloaded successfully!');
     } catch {
       onError('Failed to download PDF');
@@ -184,7 +185,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
   const handleExportCSV = () => {
     try {
-      const csv = generateCustomerBillingCSV(bill);
+      const csv = billingReportCsv(bill);
       downloadCSV(csv, billFileName(bill, 'csv'));
       onSuccess('CSV exported successfully!');
     } catch {

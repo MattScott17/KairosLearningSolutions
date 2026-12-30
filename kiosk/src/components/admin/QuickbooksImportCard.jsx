@@ -6,6 +6,7 @@ import { cardStyle, cardHeaderTitleStyle, helpTextStyle, tableStyle, tableHeadCe
 import useAdminLayout from './useAdminLayout';
 import { formatUsd } from '@shared/money.mjs';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -29,7 +30,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
       setPlan(await previewQuickbooksImport(user));
     } catch (err) {
       console.error('QuickBooks import preview failed:', err);
-      onError(err.message || 'Could not read QuickBooks. Try again in a minute.');
+      onError(errorText(err, 'Could not read QuickBooks. Try again in a minute.'));
     } finally {
       setBusy('');
     }
@@ -55,7 +56,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
       onSuccess(`Imported ${plural(done.familiesCreated, 'new family')}, updated ${plural(done.familiesUpdated, 'family')}, added ${plural(done.extraParentEmailsAdded, 'parent login')} and ${plural(done.invoicesImported, 'invoice')}.${more}${failed}`);
     } catch (err) {
       console.error('QuickBooks import failed:', err);
-      onError(err.message || 'The import did not finish. It is safe to run again.');
+      onError(errorText(err, 'The import did not finish. It is safe to run again.'));
     } finally {
       setBusy('');
     }

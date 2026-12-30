@@ -4,7 +4,7 @@ import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import useConfirm from '../../hooks/useConfirm';
 import { enrollStudent, getEnrollmentFamilySuggestions } from '../../services/enrollmentService';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { isEmail } from '@shared/contact.mjs';
 import { colors } from '@shared/colors.mjs';
 import Field from '../ui/Field';
@@ -89,7 +89,7 @@ const EnrollForm = ({
       }, user)
         .then((result) => { if (!cancelled) setPreview({ key: previewKey, result }); })
         .catch((err) => {
-          if (!cancelled) setPreview({ key: previewKey, error: getCallableErrorInfo(err).message });
+          if (!cancelled) setPreview({ key: previewKey, error: errorText(err) });
         });
     }, 400);
     return () => {
@@ -162,7 +162,7 @@ const EnrollForm = ({
       }
       await onEnrolled();
     } catch (err) {
-      setSubmitError(getCallableErrorInfo(err).message);
+      setSubmitError(errorText(err));
     } finally {
       setSubmitting(false);
     }

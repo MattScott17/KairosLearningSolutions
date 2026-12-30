@@ -10,6 +10,7 @@ import { cardStyle, inputStyle, cardHeaderTitleStyle, autoFitGrid, helpTextStyle
 import useAdminLayout from './useAdminLayout';
 import { colors } from '@shared/colors.mjs';
 import IconButton from '../ui/IconButton';
+import { errorText } from '../../services/callableErrors';
 const ClassBillingSettings = lazy(() => import('./ClassBillingSettings'));
 const QuickbooksImportCard = lazy(() => import('./QuickbooksImportCard'));
 
@@ -154,7 +155,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
         await updateSettings(editedFields, user);
       } catch (err) {
         console.error('Failed to save settings:', err);
-        onError(`Failed to save settings${err?.message ? `: ${err.message}` : ''}`);
+        onError(`Failed to save settings: ${errorText(err, 'please try again')}`);
         return;
       }
       // The main settings are committed now — hand them to AdminPanel
@@ -172,7 +173,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
           setResendApiKey('');
         } catch (err) {
           console.error('Failed to update Resend API key:', err);
-          failures.push(`the Resend API key could not be updated${err?.message ? ` (${err.message})` : ''}`);
+          failures.push(`the Resend API key could not be updated (${errorText(err, 'please try again')})`);
         }
       }
 
@@ -184,7 +185,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
           setQuickbooksClientSecret('');
         } catch (err) {
           console.error('Failed to update QuickBooks credentials:', err);
-          failures.push(`the QuickBooks credentials could not be updated${err?.message ? ` (${err.message})` : ''}`);
+          failures.push(`the QuickBooks credentials could not be updated (${errorText(err, 'please try again')})`);
         }
       }
 
@@ -207,7 +208,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
       window.location.href = url;
     } catch (err) {
       console.error('Failed to start QuickBooks connection:', err);
-      onError(err.message || 'Failed to start QuickBooks connection.');
+      onError(errorText(err, 'Failed to start QuickBooks connection.'));
       setConnectingQuickbooks(false);
     }
   };
@@ -233,7 +234,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
       onSuccess(`Checked ${result.totalScheduledLeads} scheduled lead(s): sent ${result.requested} new payment-method request(s), skipped ${result.skipped} already covered.${failedSuffix}`);
     } catch (err) {
       console.error('Failed to backfill payment method requests:', err);
-      onError(err.message || 'Failed to backfill payment method requests.');
+      onError(errorText(err, 'Failed to backfill payment method requests.'));
     } finally {
       setBackfillingPaymentRequests(false);
     }

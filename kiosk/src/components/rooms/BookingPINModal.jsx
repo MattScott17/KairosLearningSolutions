@@ -4,6 +4,7 @@ import PINPad from '../PINPad';
 import { cancelRoomReservation, reserveRoomSlot } from '../../services/roomsService';
 import { hourRangeText } from '@shared/format.mjs';
 import { colors } from '@shared/colors.mjs';
+import { errorText } from '../../services/callableErrors';
 
 const BookingPINModal = ({
   isOpen,
@@ -80,7 +81,7 @@ const BookingPINModal = ({
     } catch (err) {
       if (requestIdRef.current !== requestId) return;
       setLoading(false);
-      setError(err.message || 'Unable to complete that action.');
+      setError(errorText(err, 'Unable to complete that action.'));
     }
   };
 

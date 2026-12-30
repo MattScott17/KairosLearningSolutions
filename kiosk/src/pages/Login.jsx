@@ -10,6 +10,7 @@ import { colors } from '@shared/colors.mjs';
 import useBreakpoint from '../hooks/useBreakpoint';
 import Button from '../components/ui/Button';
 import PinKeys, { PinDots } from '../components/ui/PinKeys';
+import { errorText } from '../services/callableErrors';
 
 
 const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
@@ -91,7 +92,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
       const user = await loginWithPin(enteredPin);
       onLoginSuccess(user);
     } catch (err) {
-      setError(err.message || 'Invalid PIN');
+      setError(errorText(err, 'Invalid PIN'));
       setPin('');
       setTimeout(() => setError(''), 3000);
     } finally {

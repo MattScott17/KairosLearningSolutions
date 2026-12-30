@@ -5,6 +5,7 @@ import PublicShell, { PublicCard } from '../components/PublicShell';
 import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 import { colors } from '@shared/colors.mjs';
+import { getCallableErrorInfo } from '../services/callableErrors';
 
 const BRAND = colors.brand;
 const MAX_WIDTH = 520;
@@ -114,8 +115,9 @@ const AddPaymentMethod = () => {
       setSubmitted(true);
     } catch (err) {
       console.error('Failed to add payment method:', err);
-      const friendlyMessage = FAMILY_SAFE_ERROR_CODES.has(err.code) && err.message
-        ? err.message
+      const info = getCallableErrorInfo(err);
+      const friendlyMessage = FAMILY_SAFE_ERROR_CODES.has(info.code)
+        ? info.message
         : 'Something went wrong — please double-check your information and try again.';
       setError(friendlyMessage);
     } finally {

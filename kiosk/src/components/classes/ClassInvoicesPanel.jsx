@@ -17,7 +17,7 @@ import {
   refreshClassInvoiceStatuses,
   runClassBillingNow
 } from '../../services/classInvoicingService';
-import { getCallableErrorInfo } from '../../services/callableErrors';
+import { errorText } from '../../services/callableErrors';
 import { INVOICE_STATUS, INVOICE_KIND } from './statusLabels';
 import BillingSetupChecklist from './BillingSetupChecklist';
 import DryRunResultModal from './DryRunResultModal';
@@ -108,7 +108,7 @@ const ClassInvoicesPanel = ({
       });
     } catch (err) {
       console.error('Failed to load class invoices:', err);
-      setLoadError(getCallableErrorInfo(err).message);
+      setLoadError(errorText(err));
     } finally {
       setLoading(false);
     }
@@ -138,7 +138,7 @@ const ClassInvoicesPanel = ({
       }
     } catch (err) {
       console.error('Invoice action failed:', err);
-      onError(getCallableErrorInfo(err).message);
+      onError(errorText(err));
     } finally {
       setRowBusy((prev) => {
         const next = { ...prev };
@@ -231,7 +231,7 @@ const ClassInvoicesPanel = ({
       onSuccess(summarizeRefresh(summary));
     } catch (err) {
       console.error('Failed to refresh invoice statuses:', err);
-      onError(getCallableErrorInfo(err).message);
+      onError(errorText(err));
     } finally {
       setRefreshing(false);
       await reloadAfterChange();
@@ -247,7 +247,7 @@ const ClassInvoicesPanel = ({
       setDryRun({ open: true, result, canRun });
     } catch (err) {
       console.error('Billing preview failed:', err);
-      onError(getCallableErrorInfo(err).message);
+      onError(errorText(err));
     } finally {
       setPreviewing(false);
     }
@@ -282,7 +282,7 @@ const ClassInvoicesPanel = ({
     } catch (err) {
       console.error('Billing run failed:', err);
       // Shown inside the preview, which stays open: the page-level notice sits behind its backdrop.
-      const message = getCallableErrorInfo(err).message;
+      const message = errorText(err);
       setRunError(message);
       onError(message);
     } finally {
