@@ -10,6 +10,7 @@ import ApproveRequestModal from './ApproveRequestModal';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { dateTimeText } from '@shared/format.mjs';
 import { colors } from '@shared/colors.mjs';
+import VisuallyHidden from '../ui/VisuallyHidden';
 
 const rowStyle = {
   backgroundColor: colors.panel,
@@ -117,7 +118,7 @@ const RegistrationRequestsPanel = ({
   if (loading && !hasData) {
     return (
       <div role="status">
-        <span style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>Loading registrations</span>
+        <VisuallyHidden>Loading registrations</VisuallyHidden>
         <SkeletonRows />
       </div>
     );

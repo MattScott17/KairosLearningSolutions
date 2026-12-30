@@ -1,4 +1,6 @@
 import { colors } from '@shared/colors.mjs';
+import Button from '../ui/Button';
+import VisuallyHidden from '../ui/VisuallyHidden';
 
 
 
@@ -54,29 +56,12 @@ const LogoutWarning = ({ secondsLeft, onStay }) => (
         This screen will return to the PIN page in {secondsLeft} second{secondsLeft !== 1 ? 's' : ''}. Your time entry will stay active until you clock out.
       </p>
       {/* Announce only at 10s, 5s and 0-1s rather than every tick */}
-      <span
-        aria-live="polite"
-        style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}
-      >
+      <VisuallyHidden aria-live="polite">
         {[10, 5, 1, 0].includes(secondsLeft) ? `${secondsLeft} second${secondsLeft !== 1 ? 's' : ''} until this screen returns to the PIN page` : ''}
-      </span>
-      <button
-        onClick={onStay}
-        autoFocus
-        style={{
-          width: '100%',
-          padding: '14px 24px',
-          backgroundColor: colors.brand,
-          color: 'white',
-          border: 'none',
-          borderRadius: '12px',
-          fontSize: '16px',
-          fontWeight: 600,
-          cursor: 'pointer'
-        }}
-      >
+      </VisuallyHidden>
+      <Button fullWidth onClick={onStay} autoFocus>
         Stay Signed In
-      </button>
+      </Button>
     </div>
   </div>
 );

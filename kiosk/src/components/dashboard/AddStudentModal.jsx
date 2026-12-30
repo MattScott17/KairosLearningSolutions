@@ -1,6 +1,7 @@
 import Modal from '../Modal';
 import Notice from '../ui/Notice';
 import { colors } from '@shared/colors.mjs';
+import Button from '../ui/Button';
 
 const AddStudentModal = ({ isOpen, onClose, onSubmit, firstName, setFirstName, lastName, setLastName, adding, error }) => (
   <Modal isOpen={isOpen} onClose={onClose} title="Add New Student" size="sm">
@@ -34,8 +35,8 @@ const AddStudentModal = ({ isOpen, onClose, onSubmit, firstName, setFirstName, l
         <Notice tone="error" style={{ margin: '-12px 0 16px' }}>{error}</Notice>
       )}
       <div style={{ display: 'flex', gap: '12px' }}>
-        <button type="button" disabled={adding} onClick={onClose} style={{ flex: 1, padding: '12px', border: `1px solid ${colors.border}`, borderRadius: '12px', background: 'white', cursor: adding ? 'default' : 'pointer', opacity: adding ? 0.6 : 1 }}>Cancel</button>
-        <button type="submit" disabled={adding || !firstName.trim() || !lastName.trim()} style={{ flex: 1, padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: colors.brand, color: 'white', cursor: adding ? 'default' : 'pointer', opacity: (adding || !firstName.trim() || !lastName.trim()) ? 0.5 : 1 }}>{adding ? 'Adding…' : 'Add'}</button>
+        <Button variant="secondary" disabled={adding} onClick={onClose} style={{ flex: 1 }}>Cancel</Button>
+        <Button type="submit" disabled={adding || !firstName.trim() || !lastName.trim()} style={{ flex: 1 }}>{adding ? 'Adding…' : 'Add'}</Button>
       </div>
     </form>
   </Modal>

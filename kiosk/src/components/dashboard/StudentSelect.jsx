@@ -1,26 +1,32 @@
 import { colors } from '@shared/colors.mjs';
+import Button from '../ui/Button';
 
-
+const StudentRow = ({ student, recent = false, disabled, onSelect }) => (
+  <button
+    type="button"
+    onClick={() => onSelect(student)}
+    disabled={disabled}
+    style={{
+      width: '100%',
+      padding: '16px 20px',
+      textAlign: 'left',
+      backgroundColor: recent ? colors.successTint : 'white',
+      border: `1px solid ${recent ? colors.successBorder : colors.line}`,
+      borderRadius: '12px',
+      cursor: 'pointer',
+      fontSize: '16px',
+      fontWeight: 500
+    }}
+  >
+    {student.name}
+  </button>
+);
 
 const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSearch, loading, onBack, onSelect, onAddStudent }) => (
 <>
-    <button
-      onClick={onBack}
-      style={{
-        background: 'none',
-        border: 'none',
-        color: colors.textMuted,
-        fontSize: '14px',
-        cursor: 'pointer',
-        marginBottom: '16px',
-        padding: '0 12px 0 0', minHeight: '44px',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '4px'
-      }}
-    >
+    <Button variant="ghost" onClick={onBack} style={{ marginBottom: '16px' }}>
       ← Back
-    </button>
+    </Button>
     <h2 style={{
       textAlign: 'center',
       fontSize: '24px',
@@ -52,7 +58,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
         type="text"
         value={studentSearch}
         onChange={(e) => setStudentSearch(e.target.value)}
-        placeholder="Search students..."
+        placeholder="Search students…"
         aria-label="Search students"
         autoFocus
         style={{
@@ -84,25 +90,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
             </div>
           )}
           {recentFiltered.map((student) => (
-            <button
-              key={student.id}
-              onClick={() => onSelect(student)}
-              disabled={loading}
-              style={{
-                width: '100%',
-                padding: '16px 20px',
-                textAlign: 'left',
-                backgroundColor: showRecentLabel ? colors.successTint : 'white',
-                border: showRecentLabel ? `1px solid ${colors.successBorder}` : `1px solid ${colors.line}`,
-                borderRadius: '12px',
-                cursor: 'pointer',
-                fontSize: '16px',
-                fontWeight: 500,
-                transition: 'all 0.15s'
-              }}
-            >
-              {student.name}
-            </button>
+            <StudentRow key={student.id} student={student} recent={showRecentLabel} disabled={loading} onSelect={onSelect} />
           ))}
           {showRecentLabel && otherFiltered.length > 0 && (
             <div style={{ fontSize: '12px', fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '8px 4px 0' }}>
@@ -110,25 +98,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
             </div>
           )}
           {otherFiltered.map((student) => (
-            <button
-              key={student.id}
-              onClick={() => onSelect(student)}
-              disabled={loading}
-              style={{
-                width: '100%',
-                padding: '16px 20px',
-                textAlign: 'left',
-                backgroundColor: 'white',
-                border: `1px solid ${colors.line}`,
-                borderRadius: '12px',
-                cursor: 'pointer',
-                fontSize: '16px',
-                fontWeight: 500,
-                transition: 'all 0.15s'
-              }}
-            >
-              {student.name}
-            </button>
+            <StudentRow key={student.id} student={student} disabled={loading} onSelect={onSelect} />
           ))}
           {filtered.length === 0 && (
             <div style={{ textAlign: 'center', color: colors.textSoft, padding: '16px', fontSize: '14px' }}>
@@ -139,20 +109,9 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
       );
     })()}
     <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: `1px solid ${colors.line}` }}>
-      <button
-        // This only renders while currentView is already
-        // 'studentSelect' — resetting it to 'clockIn'
-        // here (as this used to) meant closing the Add
-        // Student modal dropped staff all the way back
-        // to the main dashboard mid-flow instead of the
-        // student picker they were just on, forcing an
-        // extra "Tutoring" click and re-search to find
-        // the student they just added.
-        onClick={() => onAddStudent()}
-        style={{ width: '100%', padding: '12px', background: 'none', border: 'none', color: colors.brand, fontWeight: 500, cursor: 'pointer', fontSize: '15px' }}
-      >
+      <Button variant="ghost" fullWidth onClick={() => onAddStudent()}>
         + Add New Student
-      </button>
+      </Button>
     </div>
 </>
 );

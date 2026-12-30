@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import useBreakpoint from '../../hooks/useBreakpoint';
 import useConfirm from '../../hooks/useConfirm';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
@@ -18,16 +19,6 @@ const emptyWeeklyAvailability = () => (
 // A self-contained responsive check rather than relying on the parent
 // Dashboard's isMobile/isTablet vars, since this component is also mounted
 // (read-only or owner-edit mode) from AdminTutorsTab, which has no such vars.
-const useIsMobile = () => {
-  const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' && window.innerWidth <= 600);
-  useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth <= 600);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-  return isMobile;
-};
-
 /**
  * Weekly availability grid + subjects/grade-range editor for one tutor.
  * Used both by a tutor editing their own availability (Dashboard) and by
@@ -36,7 +27,7 @@ const useIsMobile = () => {
  */
 const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, onDirtyChange }) => {
   const confirm = useConfirm();
-  const isMobile = useIsMobile();
+  const { isMobile } = useBreakpoint();
   const [weeklyAvailability, setWeeklyAvailability] = useState(emptyWeeklyAvailability());
   const [subjects, setSubjects] = useState([]);
   const [tutorSubjects, setTutorSubjects] = useState([]);
@@ -389,23 +380,9 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
             </div>
           ))}
           {!readOnly && (
-            <button
-              type="button"
-              onClick={addSubjectRow}
-              style={{
-                alignSelf: 'flex-start',
-                padding: '10px 18px',
-                minHeight: '44px',
-                borderRadius: '8px',
-                border: `1px dashed ${colors.textSoft}`,
-                backgroundColor: 'transparent',
-                color: colors.brand,
-                cursor: 'pointer',
-                fontSize: '15px'
-              }}
-            >
+            <Button variant="outline" onClick={addSubjectRow} style={{ alignSelf: 'flex-start' }}>
               + Add Subject
-            </button>
+            </Button>
           )}
           {subjects.length === 0 && readOnly && (
             <div style={{ color: colors.textSoft, fontSize: '13px' }}>No subjects set.</div>
@@ -418,25 +395,9 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
       )}
 
       {!readOnly && (
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          style={{
-            alignSelf: 'flex-start',
-            padding: '10px 24px',
-            minHeight: '44px',
-            borderRadius: '8px',
-            border: 'none',
-            backgroundColor: colors.brand,
-            color: 'white',
-            fontWeight: 600,
-            cursor: saving ? 'default' : 'pointer',
-            opacity: saving ? 0.7 : 1
-          }}
-        >
+        <Button onClick={handleSave} disabled={saving} style={{ alignSelf: 'flex-start' }}>
           {saving ? 'Saving…' : saved ? 'Saved ✓' : 'Save Availability'}
-        </button>
+        </Button>
       )}
     </div>
   );

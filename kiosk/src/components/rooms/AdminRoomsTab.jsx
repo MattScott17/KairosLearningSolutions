@@ -13,6 +13,8 @@ import { hourRangeText, hourText } from '@shared/format.mjs';
 import { BOOKABLE_ROOMS, OPERATING_HOURS, ROOMS } from '@shared/rooms.mjs';
 import { SUNDAY_FIRST } from '@shared/weekdays.mjs';
 import { colors } from '@shared/colors.mjs';
+import ToggleButton from '../ui/ToggleButton';
+import Button from '../ui/Button';
 
 const recurrenceOptions = [
   { value: 'once', label: 'Once' },
@@ -159,8 +161,6 @@ const AdminRoomsTab = ({
   isMobile,
   cardStyle,
   inputStyle,
-  primaryButtonStyle,
-  secondaryButtonStyle,
   timezone
 }) => {
   const confirm = useConfirm();
@@ -436,21 +436,13 @@ const AdminRoomsTab = ({
               {recurrenceOptions.map((option) => {
                 const selected = form.recurrenceType === option.value;
                 return (
-                  <button
+                  <ToggleButton
                     key={option.value}
-                    type="button"
-                    aria-pressed={selected}
+                    selected={selected}
                     onClick={() => setForm((current) => ({ ...current, recurrenceType: option.value, recurrenceDays: option.value === 'custom' ? current.recurrenceDays : [] }))}
-                    style={{
-                      ...secondaryButtonStyle,
-                      padding: '9px 14px',
-                      backgroundColor: selected ? colors.brand : colors.panel,
-                      borderColor: selected ? colors.brand : colors.border,
-                      color: selected ? 'white' : colors.textBody
-                    }}
                   >
                     {option.label}
-                  </button>
+                  </ToggleButton>
                 );
               })}
             </div>
@@ -463,10 +455,9 @@ const AdminRoomsTab = ({
               {SUNDAY_FIRST.map(({ sunday: index, short: label }) => {
                 const selected = form.recurrenceDays.includes(index);
                 return (
-                  <button
+                  <ToggleButton
                     key={label}
-                    type="button"
-                    aria-pressed={selected}
+                    selected={selected}
                     onClick={() => {
                       setForm((current) => ({
                         ...current,
@@ -475,15 +466,9 @@ const AdminRoomsTab = ({
                           : [...current.recurrenceDays, index].sort((a, b) => a - b)
                       }));
                     }}
-                    style={{
-                      ...secondaryButtonStyle,
-                      padding: '8px 12px',
-                      backgroundColor: selected ? colors.brand : secondaryButtonStyle.backgroundColor,
-                      color: selected ? 'white' : secondaryButtonStyle.color
-                    }}
                   >
                     {label}
-                  </button>
+                  </ToggleButton>
                 );
               })}
             </div>
@@ -515,13 +500,9 @@ const AdminRoomsTab = ({
           </div>
 
           <div>
-            <button
-              type="submit"
-              disabled={submitting}
-              style={{ ...primaryButtonStyle, opacity: submitting ? 0.7 : 1 }}
-            >
-              {submitting ? 'Saving...' : 'Create Block'}
-            </button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? 'Saving…' : 'Create Block'}
+            </Button>
           </div>
         </form>
       </div>
@@ -532,7 +513,7 @@ const AdminRoomsTab = ({
         </div>
 
         {loading ? (
-          <div style={{ color: colors.textSoft }}>Loading bookings...</div>
+          <div style={{ color: colors.textSoft }}>Loading bookings…</div>
         ) : bookings.length === 0 ? (
           <div style={{ color: colors.textSoft }}>No upcoming room bookings.</div>
         ) : (
@@ -562,13 +543,9 @@ const AdminRoomsTab = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleCancelBooking(booking.id, booking)}
-                    style={{ ...secondaryButtonStyle, color: colors.danger }}
-                  >
+                  <Button variant="dangerSoft" onClick={() => handleCancelBooking(booking.id, booking)}>
                     Cancel
-                  </button>
+                  </Button>
                 </div>
               );
             })}
@@ -582,7 +559,7 @@ const AdminRoomsTab = ({
         </div>
 
         {loading ? (
-          <div style={{ color: colors.textSoft }}>Loading room blocks...</div>
+          <div style={{ color: colors.textSoft }}>Loading room blocks…</div>
         ) : rules.length === 0 ? (
           <div style={{ color: colors.textSoft }}>No active room blocks.</div>
         ) : (
@@ -628,13 +605,9 @@ const AdminRoomsTab = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteRule(rule.id, rule)}
-                    style={{ ...secondaryButtonStyle, color: colors.danger }}
-                  >
+                  <Button variant="dangerSoft" onClick={() => handleDeleteRule(rule.id, rule)}>
                     Delete
-                  </button>
+                  </Button>
                 </div>
               );
             })}

@@ -9,20 +9,12 @@ import useBreakpoint from '../hooks/useBreakpoint';
 import { inputStyle, labelStyle } from '../styles/common';
 import { isEmail } from '@shared/contact.mjs';
 import { colors } from '@shared/colors.mjs';
+import VisuallyHidden from '../components/ui/VisuallyHidden';
 
 const BRAND = colors.brand;
 const ERROR_COLOR = colors.danger;
 const MAX_CLASSES = 5;
 const SMALL_SCREEN = 480;
-
-const visuallyHidden = {
-  position: 'absolute',
-  width: '1px',
-  height: '1px',
-  overflow: 'hidden',
-  clip: 'rect(0 0 0 0)',
-  whiteSpace: 'nowrap'
-};
 
 const stepLabelStyle = { fontSize: '12px', fontWeight: 700, color: BRAND, textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 4px' };
 const sectionTitleStyle = { fontSize: '18px', fontWeight: 700, margin: '0 0 12px' };
@@ -301,7 +293,7 @@ const RegisterForClass = () => {
                   animation: 'kiosk-spin 0.8s linear infinite'
                 }}
               />
-              <span style={visuallyHidden}>Loading</span>
+              <VisuallyHidden>Loading</VisuallyHidden>
               <style>{'@keyframes kiosk-spin { to { transform: rotate(360deg); } }'}</style>
             </>
           )}
@@ -411,7 +403,7 @@ const RegisterForClass = () => {
             style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}
             aria-describedby={['reg-classes-help', fieldErrors.classIds ? 'reg-classes-error' : null].filter(Boolean).join(' ')}
           >
-            <legend style={visuallyHidden}>Choose classes</legend>
+            <VisuallyHidden as="legend">Choose classes</VisuallyHidden>
             <p id="reg-classes-help" style={{ ...mutedStyle, marginBottom: '12px' }}>
               Pick up to {MAX_CLASSES} classes. The cost of each is shown below.
             </p>

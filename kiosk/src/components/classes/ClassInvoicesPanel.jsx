@@ -25,6 +25,7 @@ import AuditHistoryDrawer from './AuditHistoryDrawer';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { dateTimeText } from '@shared/format.mjs';
 import { colors } from '@shared/colors.mjs';
+import VisuallyHidden from '../ui/VisuallyHidden';
 
 const FILTER_OPTIONS = ['needs attention', 'awaiting payment', 'paid', 'all'];
 const AWAITING_PAYMENT = ['sent', 'pending', 'syncing'];
@@ -554,7 +555,7 @@ const ClassInvoicesPanel = ({
     }
     return (
       <div role="status">
-        <span style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>Loading invoices</span>
+        <VisuallyHidden>Loading invoices</VisuallyHidden>
         <SkeletonRows />
       </div>
     );
@@ -630,12 +631,9 @@ const ClassInvoicesPanel = ({
             onChange={setFilter}
           />
           <div>
-            <label
-              htmlFor="class-invoices-search"
-              style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' }}
-            >
+            <VisuallyHidden as="label" htmlFor="class-invoices-search">
               Search invoices by family email or student
-            </label>
+            </VisuallyHidden>
             <input
               id="class-invoices-search"
               type="search"

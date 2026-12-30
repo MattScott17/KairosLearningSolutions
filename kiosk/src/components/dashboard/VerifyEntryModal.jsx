@@ -1,6 +1,7 @@
 import { hoursText, timeText } from '@shared/format.mjs';
 import Modal from '../Modal';
 import { colors } from '@shared/colors.mjs';
+import Button from '../ui/Button';
 
 const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, comment, setComment, onSubmit, submitting }) => (
   <Modal isOpen={isOpen} onClose={onClose} title="Verify Time Entry" size="md">
@@ -47,15 +48,11 @@ const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, com
         required
         style={{ width: '100%', padding: '12px 16px', border: `1px solid ${colors.border}`, borderRadius: '12px', fontSize: '16px', marginBottom: '16px', resize: 'none', boxSizing: 'border-box' }}
       />
-      <button type="submit" disabled={submitting} style={{ width: '100%', padding: '12px', border: 'none', borderRadius: '12px', backgroundColor: colors.brand, color: 'white', cursor: submitting ? 'default' : 'pointer', fontWeight: 500, opacity: submitting ? 0.6 : 1 }}>{submitting ? 'Saving…' : 'Confirm Time Entry'}</button>
+      <Button fullWidth type="submit" disabled={submitting}>{submitting ? 'Saving…' : 'Confirm Time Entry'}</Button>
     </form>
-    <button
-      type="button"
-      onClick={onClose}
-      style={{ width: '100%', marginTop: '12px', padding: '12px', border: 'none', background: 'none', color: colors.textSoft, cursor: 'pointer', fontWeight: 500 }}
-    >
+    <Button variant="ghost" fullWidth onClick={onClose} style={{ marginTop: '12px' }}>
       Sign Out
-    </button>
+    </Button>
   </Modal>
 );
 

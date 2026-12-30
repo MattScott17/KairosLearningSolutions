@@ -5,6 +5,7 @@ import { formatInZone, hoursText, timeText } from '@shared/format.mjs';
 import { summarizeHours } from '@shared/payroll.mjs';
 import { SUNDAY_FIRST } from '@shared/weekdays.mjs';
 import { colors } from '@shared/colors.mjs';
+import IconButton from './ui/IconButton';
 
 // This whole component works in "the business's configured timezone"
 // (`zone`, from settings.timezone) rather than the viewer's browser-local
@@ -82,47 +83,11 @@ const CalendarView = ({ entries, timezone }) => {
           justifyContent: 'space-between',
           marginBottom: '16px'
         }}>
-          <button
-            onClick={goToPreviousMonth}
-            aria-label="Previous month"
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '50%',
-              border: 'none',
-              backgroundColor: colors.page,
-              color: colors.textBody,
-              fontSize: '16px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <span aria-hidden="true">‹</span>
-          </button>
+          <IconButton round onClick={goToPreviousMonth} label="Previous month">‹</IconButton>
           <div style={{ fontSize: '18px', fontWeight: 700, color: colors.text }}>
             {currentMonthStart.toFormat('LLLL yyyy')}
           </div>
-          <button
-            onClick={goToNextMonth}
-            aria-label="Next month"
-            style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '50%',
-              border: 'none',
-              backgroundColor: colors.page,
-              color: colors.textBody,
-              fontSize: '16px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <span aria-hidden="true">›</span>
-          </button>
+          <IconButton round onClick={goToNextMonth} label="Next month">›</IconButton>
         </div>
 
         {/* Week Day Headers */}

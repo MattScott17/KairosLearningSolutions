@@ -3,6 +3,7 @@ import useConfirm from '../../hooks/useConfirm';
 import TutorAvailabilityEditor from './TutorAvailabilityEditor';
 import { cardStyle } from '../../styles/common';
 import { colors } from '@shared/colors.mjs';
+import Button from '../ui/Button';
 
 /**
  * Owner-only view of every active tutor's availability and subjects, so an
@@ -63,7 +64,8 @@ const AdminTutorsTab = ({ allAccounts, user, dirtyRef }) => {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                 <div style={{ fontSize: '14px', fontWeight: 600 }}>{tutor.name}</div>
                 <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
+                  <Button
+                    variant="secondary" size="sm"
                     onClick={async () => {
                       const nextExpandedId = isExpanded ? null : tutor.id;
                       if (!(await confirmDiscardIfDirty(nextExpandedId))) return;
@@ -72,14 +74,11 @@ const AdminTutorsTab = ({ allAccounts, user, dirtyRef }) => {
                     }}
                     aria-expanded={isExpanded}
                     aria-label={`${isExpanded ? 'Hide' : 'View'} availability for ${tutor.name}`}
-                    style={{
-                      padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
-                      cursor: 'pointer', border: `1px solid ${colors.border}`, backgroundColor: colors.panel, color: colors.textBody
-                    }}
                   >
                     {isExpanded ? 'Hide' : 'View'}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="secondary" size="sm"
                     onClick={async () => {
                       if (!(await confirmDiscardIfDirty(tutor.id))) return;
                       if (isEditing && dirtyTutorId === tutor.id) {
@@ -94,13 +93,9 @@ const AdminTutorsTab = ({ allAccounts, user, dirtyRef }) => {
                       setEditingTutorId(isEditing ? null : tutor.id);
                       setExpandedTutorId(tutor.id);
                     }}
-                    style={{
-                      padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
-                      cursor: 'pointer', border: `1px solid ${colors.infoBorder}`, backgroundColor: colors.infoTint, color: colors.info
-                    }}
                   >
                     {isEditing ? 'Done Editing' : 'Edit'}
-                  </button>
+                  </Button>
                 </div>
               </div>
               {isExpanded && (

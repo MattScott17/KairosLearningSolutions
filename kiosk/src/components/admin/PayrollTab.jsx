@@ -153,7 +153,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <Button size={btnSize} onClick={() => setShowAddEntryModal(true)}>Add Entry</Button>
           <Button size={btnSize} variant="secondary" onClick={handleSendEmail} disabled={loading || sending || !loadedPeriod}>
-            {sending ? 'Sending...' : 'Email Report'}
+            {sending ? 'Sending…' : 'Email Report'}
           </Button>
           <Button size={btnSize} variant="secondary" onClick={handleExportCSV} disabled={loading || !loadedPeriod}>Export CSV</Button>
         </div>
@@ -168,7 +168,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
           type="text"
           value={employeeSearch}
           onChange={(e) => setEmployeeSearch(e.target.value)}
-          placeholder="Search employees..."
+          placeholder="Search employees…"
           aria-label="Search employees"
           style={{ ...inputStyle, padding: '12px 16px', backgroundColor: 'white' }}
         />

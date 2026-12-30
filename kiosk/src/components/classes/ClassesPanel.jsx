@@ -307,7 +307,7 @@ const ClassesPanel = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search classes..."
+              placeholder="Search classes…"
               aria-label="Search classes"
               style={{ ...inputStyle, flex: 1, minWidth: 0 }}
             />

@@ -8,6 +8,7 @@ import { formatUsd } from '@shared/money.mjs';
 import { getEmployeeRates } from '../services/ratesService';
 import { cardStyle } from '../styles/common';
 import { colors } from '@shared/colors.mjs';
+import StatTile from './ui/StatTile';
 
 // `settings` is passed down from Dashboard.jsx, which already keeps it
 // live via subscribeToSettings — this component used to do its own
@@ -98,48 +99,14 @@ const PayPeriodOverview = ({ employeeId, settings }) => {
           gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
           gap: '14px'
         }}>
-          <div style={cardStyle}>
-            <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '4px' }}>Total Hours</div>
-            <div style={{ fontSize: '28px', fontWeight: 700, color: colors.brand }}>
-              {hoursText(stats.totalHours)}
-            </div>
-          </div>
-
-          <div style={cardStyle}>
-            <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '4px' }}>Tutoring</div>
-            <div style={{ fontSize: '28px', fontWeight: 700, color: colors.success }}>
-              {hoursText(stats.tutoringHours)}
-            </div>
-          </div>
-
-          <div style={cardStyle}>
-            <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '4px' }}>Teaching</div>
-            <div style={{ fontSize: '28px', fontWeight: 700, color: colors.accent }}>
-              {hoursText(stats.teachingHours)}
-            </div>
-          </div>
-
-          <div style={cardStyle}>
-            <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '4px' }}>Admin</div>
-            <div style={{ fontSize: '28px', fontWeight: 700, color: colors.textMuted }}>
-              {hoursText(stats.adminHours)}
-            </div>
-          </div>
-
-          <div style={cardStyle}>
-            <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '4px' }}>Sessions</div>
-            <div style={{ fontSize: '28px', fontWeight: 700, color: colors.textBody }}>
-              {stats.sessions}
-            </div>
-          </div>
+          <StatTile label="Total Hours" value={hoursText(stats.totalHours)} color={colors.brand} />
+          <StatTile label="Tutoring" value={hoursText(stats.tutoringHours)} color={colors.success} />
+          <StatTile label="Teaching" value={hoursText(stats.teachingHours)} color={colors.accent} />
+          <StatTile label="Admin" value={hoursText(stats.adminHours)} color={colors.textMuted} />
+          <StatTile label="Sessions" value={stats.sessions} color={colors.textBody} />
 
           {stats.payCents > 0 && (
-            <div style={{ ...cardStyle, gridColumn: 'span 2' }}>
-              <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '4px' }}>Estimated Pay</div>
-              <div style={{ fontSize: '28px', fontWeight: 700, color: colors.success }}>
-                {formatUsd(stats.payCents)}
-              </div>
-            </div>
+            <StatTile label="Estimated Pay" value={formatUsd(stats.payCents)} color={colors.success} style={{ gridColumn: 'span 2' }} />
           )}
         </div>
       </div>

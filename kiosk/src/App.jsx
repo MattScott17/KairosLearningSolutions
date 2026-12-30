@@ -4,6 +4,7 @@ import Dashboard from './pages/Dashboard';
 import KairosLogo from './components/KairosLogo';
 import { logout, restoreSession, subscribeToAuthState } from './services/authService';
 import { colors } from '@shared/colors.mjs';
+import VisuallyHidden from './components/ui/VisuallyHidden';
 
 // Lazy-loaded: none of these are needed for the everyday kiosk clock-in/out
 // path (Login + Dashboard above), so keeping them out of the initial bundle
@@ -51,7 +52,7 @@ const LoadingFallback = ({ label = 'Loading' }) => (
         animation: 'kiosk-spin 0.8s linear infinite'
       }}
     />
-    <span style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{label}</span>
+    <VisuallyHidden>{label}</VisuallyHidden>
     <style>{`@keyframes kiosk-spin { to { transform: rotate(360deg); } }`}</style>
   </div>
 );

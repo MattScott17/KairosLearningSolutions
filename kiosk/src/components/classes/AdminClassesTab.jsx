@@ -9,21 +9,13 @@ import ClassRosterModal from './ClassRosterModal';
 import ClassInvoicesPanel from './ClassInvoicesPanel';
 import RegistrationRequestsPanel from './RegistrationRequestsPanel';
 import { colors } from '@shared/colors.mjs';
+import VisuallyHidden from '../ui/VisuallyHidden';
 
 const TABS = [
   { key: 'classes', label: 'Classes' },
   { key: 'registrations', label: 'Registrations' },
   { key: 'invoices', label: 'Invoices' }
 ];
-
-const srOnlyStyle = {
-  position: 'absolute',
-  width: '1px',
-  height: '1px',
-  overflow: 'hidden',
-  clip: 'rect(0 0 0 0)',
-  whiteSpace: 'nowrap'
-};
 
 const badgeStyle = (selected) => ({
   fontSize: '12px',
@@ -200,7 +192,7 @@ const AdminClassesTab = ({ user, allStudents, allAccounts, initialCounts, onOpen
               {badge && (
                 <>
                   <span aria-hidden="true" style={badgeStyle(selected)}>{badge}</span>
-                  <span style={srOnlyStyle}>{` ${badge} waiting`}</span>
+                  <VisuallyHidden>{` ${badge} waiting`}</VisuallyHidden>
                 </>
               )}
             </Button>

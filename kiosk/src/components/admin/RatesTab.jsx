@@ -70,7 +70,7 @@ const RatesTab = ({ user, employees, editingRates, setEditingRates, originalRate
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '16px 20px', borderBottom: `1px solid ${colors.line}` }}>
         <h2 style={cardHeaderTitleStyle}>Hourly rates by employee</h2>
         <Button size={btnSize} onClick={handleSaveRates} disabled={saving}>
-          {saving ? 'Saving...' : 'Save Rates'}
+          {saving ? 'Saving…' : 'Save Rates'}
         </Button>
       </div>
       {employees.length === 0 && <EmptyState title="No employees yet" />}

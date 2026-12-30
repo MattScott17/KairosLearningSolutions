@@ -2,15 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { periodText } from '@shared/format.mjs';
 import { ADMIN_SECTIONS } from './adminSections';
 import { colors } from '@shared/colors.mjs';
-
-const srOnlyStyle = {
-  position: 'absolute',
-  width: '1px',
-  height: '1px',
-  overflow: 'hidden',
-  clip: 'rect(0 0 0 0)',
-  whiteSpace: 'nowrap'
-};
+import VisuallyHidden from '../ui/VisuallyHidden';
 
 const fade = (side) => ({
   position: 'absolute',
@@ -129,7 +121,7 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
                     >
                       {badges[section.id]}
                     </span>
-                    <span style={srOnlyStyle}>{` ${badges[section.id]} waiting`}</span>
+                    <VisuallyHidden>{` ${badges[section.id]} waiting`}</VisuallyHidden>
                   </>
                 )}
               </button>

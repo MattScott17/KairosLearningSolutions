@@ -7,13 +7,18 @@ const VARIANTS = {
   secondary: { backgroundColor: 'white', color: colors.textBody, border: `1px solid ${colors.border}` },
   danger: { backgroundColor: colors.danger, color: 'white', border: `1px solid ${colors.danger}` },
   dangerSoft: { backgroundColor: colors.dangerTint, color: colors.danger, border: `1px solid ${colors.dangerBorder}` },
-  ghost: { backgroundColor: 'transparent', color: colors.textBody, border: '1px solid transparent' }
+  ghost: { backgroundColor: 'transparent', color: colors.textBody, border: '1px solid transparent' },
+  outline: { backgroundColor: 'white', color: colors.brand, border: `1px solid ${colors.brand}` },
+  // On the green bars.
+  onBrand: { backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: '1px solid rgba(255,255,255,0.3)' }
 };
 
 const SIZES = {
   sm: { padding: '6px 12px', fontSize: '13px', minHeight: '36px', borderRadius: '8px' },
   md: { padding: '10px 18px', fontSize: '15px', minHeight: '44px', borderRadius: '10px' },
-  lg: { padding: '16px 24px', fontSize: '18px', minHeight: '56px', borderRadius: '12px' }
+  lg: { padding: '16px 24px', fontSize: '18px', minHeight: '56px', borderRadius: '12px' },
+  // The big clock in and clock out buttons.
+  xl: { padding: '28px 24px', fontSize: '28px', minHeight: '88px', borderRadius: '16px' }
 };
 
 const Button = ({
@@ -22,11 +27,14 @@ const Button = ({
   fullWidth = false,
   type = 'button',
   disabled = false,
+  className,
   style,
   children,
   ...rest
 }) => {
-  const disabledStyle = disabled
+  const disabledStyle = disabled && variant === 'onBrand'
+    ? { opacity: 0.5, cursor: 'not-allowed' }
+    : disabled
     ? { backgroundColor: colors.line, color: colors.textSoft, border: `1px solid ${colors.line}`, cursor: 'not-allowed' }
     : { cursor: 'pointer' };
 
@@ -34,7 +42,7 @@ const Button = ({
     <button
       type={type}
       disabled={disabled}
-      className="ui-btn"
+      className={className ? `ui-btn ${className}` : 'ui-btn'}
       style={{
         display: 'inline-flex',
         alignItems: 'center',

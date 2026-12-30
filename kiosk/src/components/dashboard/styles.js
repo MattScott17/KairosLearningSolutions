@@ -18,14 +18,3 @@ export const navItemStyle = (active) => ({
   transition: 'background-color 0.15s'
 });
 
-export const buttonStyle = {
-  width: '100%',
-  padding: '28px 24px',
-  borderRadius: '16px',
-  border: 'none',
-  fontSize: '28px',
-  fontWeight: 600,
-  cursor: 'pointer',
-  transition: 'background-color 0.15s',
-  WebkitTapHighlightColor: 'transparent'
-};

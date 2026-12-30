@@ -5,6 +5,9 @@ import KairosLogo from '../components/KairosLogo';
 import { createAccount } from '../services/authService';
 import { PIN_LENGTH } from '@shared/lists.mjs';
 import { colors } from '@shared/colors.mjs';
+import useBreakpoint from '../hooks/useBreakpoint';
+import Button from '../components/ui/Button';
+import PinKeys, { PinDots } from '../components/ui/PinKeys';
 
 const CreateAccount = ({ onSuccess, onCancel }) => {
   const [name, setName] = useState('');
@@ -17,55 +20,20 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
   const [now, setNow] = useState(new Date());
   const submittingRef = useRef(false);
   const pendingAdvanceTimeoutRef = useRef(null);
-  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
-  const [windowHeight, setWindowHeight] = useState(window.innerHeight);
 
-  // Responsive breakpoints - match Login/Dashboard
-  const isDesktop = windowWidth > 1200;
-  const isMobile = windowWidth <= 600;
-  const isTablet = !isMobile && !isDesktop;
+  const { isMobile, isWide, isUprightTablet, isShortTablet, height } = useBreakpoint();
 
-  // Dynamic sizing based on viewport height for tablets
-  const isSmallTablet = isTablet && windowHeight < 800;
 
   // Calculate dynamic button size based on available height
   const getButtonSize = () => {
     if (isMobile) return 64;
-    if (isSmallTablet) return Math.min(80, Math.floor((windowHeight - 350) / 5));
+    if (isShortTablet) return Math.min(80, Math.floor((height - 350) / 5));
     return 100;
   };
   const buttonSize = getButtonSize();
 
   // Detect portrait orientation on tablet
   const timezone = useBusinessZone();
-  const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth);
-
-  useEffect(() => {
-    const handleOrientationChange = () => {
-      setIsPortrait(window.innerHeight > window.innerWidth);
-    };
-    window.addEventListener('resize', handleOrientationChange);
-    window.addEventListener('orientationchange', handleOrientationChange);
-    if (window.screen?.orientation) {
-      window.screen.orientation.addEventListener('change', handleOrientationChange);
-    }
-    return () => {
-      window.removeEventListener('resize', handleOrientationChange);
-      window.removeEventListener('orientationchange', handleOrientationChange);
-      if (window.screen?.orientation) {
-        window.screen.orientation.removeEventListener('change', handleOrientationChange);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    const handleResize = () => {
-      setWindowWidth(window.innerWidth);
-      setWindowHeight(window.innerHeight);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -169,7 +137,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
   const clock = clockText(now, timezone);
 
   // Show rotation prompt on tablet in portrait mode
-  if (isTablet && isPortrait) {
+  if (isUprightTablet) {
     return (
       <div style={{
         height: '100vh',
@@ -218,11 +186,11 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
     }}>
       {/* Left Panel - Time & Branding (matches Login) */}
       <div style={{
-        width: isMobile ? '100%' : isDesktop ? '400px' : '300px',
+        width: isMobile ? '100%' : isWide ? '400px' : '300px',
         height: isMobile ? 'auto' : '100vh',
         backgroundColor: colors.brand,
         color: 'white',
-        padding: isMobile ? '20px' : isDesktop ? '32px' : '24px',
+        padding: isMobile ? '20px' : isWide ? '32px' : '24px',
         display: 'flex',
         flexDirection: 'column',
         flexShrink: 0,
@@ -237,14 +205,14 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
           flex: isMobile ? 'none' : 1
         }}>
           <div>
-            <div style={{ fontSize: isMobile ? '16px' : isDesktop ? '20px' : '18px', opacity: 0.8 }}>
+            <div style={{ fontSize: isMobile ? '16px' : isWide ? '20px' : '18px', opacity: 0.8 }}>
               {clock.day}
             </div>
             <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
-              <span style={{ fontSize: isMobile ? '56px' : isDesktop ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
+              <span style={{ fontSize: isMobile ? '56px' : isWide ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
                 {clock.time}
               </span>
-              <span style={{ fontSize: isMobile ? '22px' : isDesktop ? '36px' : '28px', marginLeft: '8px', opacity: 0.8 }}>
+              <span style={{ fontSize: isMobile ? '22px' : isWide ? '36px' : '28px', marginLeft: '8px', opacity: 0.8 }}>
                 {clock.ampm}
               </span>
             </div>
@@ -275,45 +243,32 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
           top: 0,
           left: 0,
           right: 0,
-          padding: isMobile ? '12px 16px' : isSmallTablet ? '14px 24px' : '20px 32px',
+          padding: isMobile ? '12px 16px' : isShortTablet ? '14px 24px' : '20px 32px',
           display: 'flex',
           alignItems: 'center',
           zIndex: 10
         }}>
-          <button
-            onClick={onCancel}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: colors.textSoft,
-              fontWeight: 500,
-              cursor: 'pointer',
-              fontSize: isMobile ? '14px' : isSmallTablet ? '18px' : '20px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px'
-            }}
-          >
-            <svg width={isMobile ? 20 : isSmallTablet ? 24 : 28} height={isMobile ? 20 : isSmallTablet ? 24 : 28} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <Button variant="ghost" onClick={onCancel}>
+            <svg width={isMobile ? 20 : isShortTablet ? 24 : 28} height={isMobile ? 20 : isShortTablet ? 24 : 28} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M15 19l-7-7 7-7" />
             </svg>
             Back
-          </button>
+          </Button>
         </div>
 
         {/* Error - Absolute positioned below header */}
         {error && (
           <div style={{
             position: 'absolute',
-            top: isMobile ? '50px' : isSmallTablet ? '55px' : '70px',
-            left: isMobile ? '16px' : isSmallTablet ? '24px' : '32px',
-            right: isMobile ? '16px' : isSmallTablet ? '24px' : '32px',
-            padding: isMobile ? '12px' : isSmallTablet ? '14px 16px' : '16px 20px',
+            top: isMobile ? '50px' : isShortTablet ? '55px' : '70px',
+            left: isMobile ? '16px' : isShortTablet ? '24px' : '32px',
+            right: isMobile ? '16px' : isShortTablet ? '24px' : '32px',
+            padding: isMobile ? '12px' : isShortTablet ? '14px 16px' : '16px 20px',
             backgroundColor: colors.dangerTint,
             border: `1px solid ${colors.dangerBorder}`,
             borderRadius: '12px',
             color: colors.danger,
-            fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '18px',
+            fontSize: isMobile ? '14px' : isShortTablet ? '16px' : '18px',
             textAlign: 'center',
             zIndex: 10
           }}>
@@ -327,15 +282,15 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: isMobile ? '16px' : isSmallTablet ? '20px' : '32px',
+          padding: isMobile ? '16px' : isShortTablet ? '20px' : '32px',
           overflow: 'hidden',
           height: '100%'
         }}>
-          <div style={{ width: '100%', maxWidth: isMobile ? '320px' : isSmallTablet ? '400px' : '520px' }}>
+          <div style={{ width: '100%', maxWidth: isMobile ? '320px' : isShortTablet ? '400px' : '520px' }}>
             {step === 1 && (
               <div>
                 <h1 style={{
-                  fontSize: isMobile ? '22px' : isSmallTablet ? '32px' : '40px',
+                  fontSize: isMobile ? '22px' : isShortTablet ? '32px' : '40px',
                   fontWeight: 600,
                   color: colors.text,
                   textAlign: 'center',
@@ -346,8 +301,8 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                 <p style={{
                   color: colors.textSoft,
                   textAlign: 'center',
-                  marginBottom: isMobile ? '24px' : isSmallTablet ? '28px' : '40px',
-                  fontSize: isMobile ? '14px' : isSmallTablet ? '18px' : '20px'
+                  marginBottom: isMobile ? '24px' : isShortTablet ? '28px' : '40px',
+                  fontSize: isMobile ? '14px' : isShortTablet ? '18px' : '20px'
                 }}>
                   Enter your name to get started
                 </p>
@@ -366,11 +321,11 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                     autoFocus
                     style={{
                       width: '100%',
-                      padding: isMobile ? '14px' : isSmallTablet ? '16px' : '20px',
-                      fontSize: isMobile ? '18px' : isSmallTablet ? '22px' : '24px',
+                      padding: isMobile ? '14px' : isShortTablet ? '16px' : '20px',
+                      fontSize: isMobile ? '18px' : isShortTablet ? '22px' : '24px',
                       border: `2px solid ${colors.border}`,
                       borderRadius: '16px',
-                      marginBottom: isMobile ? '12px' : isSmallTablet ? '16px' : '20px',
+                      marginBottom: isMobile ? '12px' : isShortTablet ? '16px' : '20px',
                       textAlign: 'center',
                       boxSizing: 'border-box'
                     }}
@@ -382,31 +337,18 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                     placeholder="Email (optional — needed for tutors)"
                     style={{
                       width: '100%',
-                      padding: isMobile ? '14px' : isSmallTablet ? '16px' : '20px',
-                      fontSize: isMobile ? '16px' : isSmallTablet ? '18px' : '20px',
+                      padding: isMobile ? '14px' : isShortTablet ? '16px' : '20px',
+                      fontSize: isMobile ? '16px' : isShortTablet ? '18px' : '20px',
                       border: `2px solid ${colors.border}`,
                       borderRadius: '16px',
-                      marginBottom: isMobile ? '20px' : isSmallTablet ? '24px' : '32px',
+                      marginBottom: isMobile ? '20px' : isShortTablet ? '24px' : '32px',
                       textAlign: 'center',
                       boxSizing: 'border-box'
                     }}
                   />
-                  <button
-                    type="submit"
-                    style={{
-                      width: '100%',
-                      padding: isMobile ? '14px' : isSmallTablet ? '16px' : '20px',
-                      backgroundColor: colors.brand,
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '16px',
-                      fontSize: isMobile ? '18px' : isSmallTablet ? '22px' : '24px',
-                      fontWeight: 600,
-                      cursor: 'pointer'
-                    }}
-                  >
+                  <Button size="lg" fullWidth type="submit">
                     Continue
-                  </button>
+                  </Button>
                 </form>
               </div>
             )}
@@ -414,7 +356,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
             {(step === 2 || step === 3) && (
               <div>
                 <h1 style={{
-                  fontSize: isMobile ? '22px' : isSmallTablet ? '32px' : '40px',
+                  fontSize: isMobile ? '22px' : isShortTablet ? '32px' : '40px',
                   fontWeight: 600,
                   color: colors.text,
                   textAlign: 'center',
@@ -425,116 +367,29 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                 <p style={{
                   color: colors.textSoft,
                   textAlign: 'center',
-                  marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '40px',
-                  fontSize: isMobile ? '14px' : isSmallTablet ? '18px' : '20px'
+                  marginBottom: isMobile ? '24px' : isShortTablet ? '24px' : '40px',
+                  fontSize: isMobile ? '14px' : isShortTablet ? '18px' : '20px'
                 }}>
                   {step === 2 ? `Hi ${name.split(' ')[0]}, choose a ${PIN_LENGTH}-digit PIN` : 'Enter your PIN again'}
                 </p>
 
-                {/* PIN Dots */}
-                <div style={{
-                  display: 'flex',
-                  justifyContent: 'center',
-                  gap: isMobile ? '16px' : isSmallTablet ? '20px' : '32px',
-                  marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '48px'
-                }}>
-                  {Array.from({ length: PIN_LENGTH }, (_, i) => i).map((i) => (
-                    <div
-                      key={i}
-                      style={{
-                        width: isMobile ? '16px' : isSmallTablet ? '20px' : '28px',
-                        height: isMobile ? '16px' : isSmallTablet ? '20px' : '28px',
-                        borderRadius: '50%',
-                        border: isMobile ? '2px solid' : '3px solid',
-                        borderColor: i < currentPin.length ? colors.brand : colors.border,
-                        backgroundColor: i < currentPin.length ? colors.brand : 'white',
-                        transition: 'all 0.15s'
-                      }}
-                    />
-                  ))}
+                <div style={{ marginBottom: isMobile || isShortTablet ? '24px' : '48px' }}>
+                  <PinDots count={currentPin.length} size={isMobile ? 16 : isShortTablet ? 20 : 28} gap={isMobile ? 16 : isShortTablet ? 20 : 32} />
                 </div>
-
-                {/* Number Pad */}
-                <div style={{ display: 'flex', justifyContent: 'center' }}>
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
-                    gap: isMobile ? '12px' : isSmallTablet ? '12px' : '24px'
-                  }}>
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
-                      <button
-                        key={num}
-                        onClick={() => handleNumberClick(num.toString())}
-                        disabled={loading}
-                        style={{
-                          width: `${buttonSize}px`,
-                          height: `${buttonSize}px`,
-                          borderRadius: '50%',
-                          backgroundColor: colors.page,
-                          border: 'none',
-                          fontSize: `${Math.round(buttonSize * 0.4)}px`,
-                          fontWeight: 500,
-                          color: colors.textBody,
-                          cursor: 'pointer',
-                          transition: 'background-color 0.15s'
-                        }}
-                        onMouseOver={(e) => e.target.style.backgroundColor = colors.line}
-                        onMouseOut={(e) => e.target.style.backgroundColor = colors.page}
-                      >
-                        {num}
-                      </button>
-                    ))}
-                    <div style={{ width: `${buttonSize}px`, height: `${buttonSize}px` }} />
-                    <button
-                      onClick={() => handleNumberClick('0')}
-                      disabled={loading}
-                      style={{
-                        width: `${buttonSize}px`,
-                        height: `${buttonSize}px`,
-                        borderRadius: '50%',
-                        backgroundColor: colors.page,
-                        border: 'none',
-                        fontSize: `${Math.round(buttonSize * 0.4)}px`,
-                        fontWeight: 500,
-                        color: colors.textBody,
-                        cursor: 'pointer',
-                        transition: 'background-color 0.15s'
-                      }}
-                      onMouseOver={(e) => e.target.style.backgroundColor = colors.line}
-                      onMouseOut={(e) => e.target.style.backgroundColor = colors.page}
-                    >
-                      0
-                    </button>
-                    <button
-                      onClick={handleBackspace}
-                      disabled={loading}
-                      aria-label="Delete last digit"
-                      style={{
-                        width: `${buttonSize}px`,
-                        height: `${buttonSize}px`,
-                        borderRadius: '50%',
-                        backgroundColor: 'transparent',
-                        border: 'none',
-                        color: colors.textSoft,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center'
-                      }}
-                    >
-                      <svg width={Math.round(buttonSize * 0.4)} height={Math.round(buttonSize * 0.4)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414-6.414a2 2 0 011.414-.586H19a2 2 0 012 2v10a2 2 0 01-2 2h-8.172a2 2 0 01-1.414-.586L3 12z" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
+                <PinKeys
+                  onDigit={handleNumberClick}
+                  onDelete={handleBackspace}
+                  disabled={loading}
+                  size={buttonSize}
+                  gap={isMobile || isShortTablet ? 12 : 24}
+                />
 
                 {loading && (
                   <div style={{
-                    marginTop: isMobile ? '24px' : isSmallTablet ? '16px' : '40px',
+                    marginTop: isMobile ? '24px' : isShortTablet ? '16px' : '40px',
                     textAlign: 'center',
                     color: colors.textSoft,
-                    fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '18px'
+                    fontSize: isMobile ? '14px' : isShortTablet ? '16px' : '18px'
                   }}>
                     Creating account...
                   </div>

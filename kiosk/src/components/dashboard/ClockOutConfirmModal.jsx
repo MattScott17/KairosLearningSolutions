@@ -1,5 +1,6 @@
 import Modal from '../Modal';
 import { colors } from '@shared/colors.mjs';
+import Button from '../ui/Button';
 
 const ClockOutConfirmModal = ({ isOpen, onClose, onConfirm, activeEntry, elapsed }) => (
   <Modal isOpen={isOpen} onClose={() => onClose()} title="Clock Out" size="sm">
@@ -23,37 +24,12 @@ const ClockOutConfirmModal = ({ isOpen, onClose, onConfirm, activeEntry, elapsed
       </div>
     )}
     <div style={{ display: 'flex', gap: '12px' }}>
-      <button
-        onClick={() => onClose()}
-        style={{
-          flex: 1,
-          padding: '14px',
-          border: `1px solid ${colors.border}`,
-          borderRadius: '12px',
-          background: 'white',
-          cursor: 'pointer',
-          fontSize: '16px',
-          fontWeight: 500
-        }}
-      >
+      <Button variant="secondary" onClick={() => onClose()} style={{ flex: 1 }}>
         Cancel
-      </button>
-      <button
-        onClick={onConfirm}
-        style={{
-          flex: 1,
-          padding: '14px',
-          border: 'none',
-          borderRadius: '12px',
-          backgroundColor: colors.danger,
-          color: 'white',
-          cursor: 'pointer',
-          fontSize: '16px',
-          fontWeight: 600
-        }}
-      >
+      </Button>
+      <Button variant="danger" onClick={onConfirm} style={{ flex: 1 }}>
         Clock Out
-      </button>
+      </Button>
     </div>
   </Modal>
 );

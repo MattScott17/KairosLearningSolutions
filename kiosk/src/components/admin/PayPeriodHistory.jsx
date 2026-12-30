@@ -88,7 +88,7 @@ const PayPeriodHistory = ({ settings, onError, onSuccess }) => {
                     {isCurrent && <Badge tone="brand">Current</Badge>}
                   </div>
                   <Button variant="secondary" size={btnSize} onClick={() => handleDownloadHistoricalCSV(period)} disabled={busy}>
-                    {busy ? 'Loading...' : 'Download CSV'}
+                    {busy ? 'Loading…' : 'Download CSV'}
                   </Button>
                 </div>
               );

@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
+import PinKeys, { PinDots } from './ui/PinKeys';
 import { PIN_LENGTH } from '@shared/lists.mjs';
 
 const PINPad = ({
   onComplete,
-  maxLength = PIN_LENGTH,
-  disabled = false
+    disabled = false
 }) => {
   const [pin, setPin] = useState('');
   // Handle for the 150ms auto-submit timeout armed once the last digit is
@@ -23,11 +23,11 @@ const PINPad = ({
 
   const handleNumberClick = (num) => {
     if (disabled) return;
-    if (pin.length < maxLength) {
+    if (pin.length < PIN_LENGTH) {
       const newPin = pin + num;
       setPin(newPin);
 
-      if (newPin.length === maxLength) {
+      if (newPin.length === PIN_LENGTH) {
         pendingSubmitTimeoutRef.current = setTimeout(() => {
           onComplete(newPin);
           setPin('');
@@ -42,54 +42,9 @@ const PINPad = ({
   };
 
   return (
-    <div className="w-full">
-      <span className="sr-only" role="status" aria-live="polite">{pin.length} of {maxLength} digits entered</span>
-      {/* PIN Dots */}
-      <div className="flex justify-center gap-4 mb-8">
-        {[...Array(maxLength)].map((_, index) => (
-          <div
-            key={index}
-            className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${
-              index < pin.length
-                ? 'bg-kairos border-kairos'
-                : 'border-gray-300 bg-white'
-            }`}
-          />
-        ))}
-      </div>
-
-      <div className="flex justify-center">
-        <div className="grid grid-cols-3 gap-4">
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
-            <button
-              key={num}
-              onClick={() => handleNumberClick(num.toString())}
-              disabled={disabled}
-              className="w-16 h-16 rounded-full bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-2xl font-medium text-gray-800 transition-colors"
-            >
-              {num}
-            </button>
-          ))}
-          <div className="w-16 h-16" /> {/* Empty space */}
-          <button
-            onClick={() => handleNumberClick('0')}
-            disabled={disabled}
-            className="w-16 h-16 rounded-full bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-2xl font-medium text-gray-800 transition-colors"
-          >
-            0
-          </button>
-          <button
-            onClick={handleBackspace}
-            disabled={disabled}
-            aria-label="Delete last digit"
-            className="w-16 h-16 rounded-full bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-600 transition-colors flex items-center justify-center"
-          >
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414-6.414a2 2 0 011.414-.586H19a2 2 0 012 2v10a2 2 0 01-2 2h-8.172a2 2 0 01-1.414-.586L3 12z" />
-            </svg>
-          </button>
-        </div>
-      </div>
+    <div>
+      <div style={{ marginBottom: '32px' }}><PinDots count={pin.length} /></div>
+      <PinKeys onDigit={handleNumberClick} onDelete={handleBackspace} disabled={disabled} />
     </div>
   );
 };

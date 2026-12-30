@@ -35,6 +35,7 @@ import Notice from '../components/ui/Notice';
 import EmptyState from '../components/ui/EmptyState';
 import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 import { colors } from '@shared/colors.mjs';
+import ToggleButton from '../components/ui/ToggleButton';
 
 const STATUS_LABELS = {
   new: 'New Lead',
@@ -1420,28 +1421,9 @@ const ClientIntake = ({ user, onBack }) => {
             {STATUS_ORDER.map((status) => {
               const active = statusView === status;
               return (
-                <button
-                  key={status}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setStatusView(status)}
-                  style={{
-                    flex: '0 0 auto',
-                    minHeight: '44px',
-                    padding: '8px 14px',
-                    borderRadius: '999px',
-                    border: active ? `1px solid ${colors.brand}` : `1px solid ${colors.border}`,
-                    backgroundColor: active ? colors.brand : 'white',
-                    color: active ? 'white' : colors.textBody,
-                    fontSize: '14px',
-                    fontWeight: 600,
-                    fontFamily: 'inherit',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap'
-                  }}
-                >
+                <ToggleButton key={status} selected={active} onClick={() => setStatusView(status)} style={{ flex: '0 0 auto' }}>
                   {STATUS_LABELS[status]} ({getVisibleLeads(status).length})
-                </button>
+                </ToggleButton>
               );
             })}
           </div>

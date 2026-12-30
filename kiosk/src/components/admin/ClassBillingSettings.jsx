@@ -9,6 +9,7 @@ import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common
 import { fieldLabelStyle, helpTextStyle } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
 import { colors } from '@shared/colors.mjs';
+import IconButton from '../ui/IconButton';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -261,26 +262,12 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
                           style={{ ...inputStyle, paddingLeft: '28px', fontVariantNumeric: 'tabular-nums' }}
                         />
                       </div>
-                      <button
-                        type="button"
+                      <IconButton
+                        outlined size={parseInt(rowTarget, 10)}
                         onClick={() => removeTier(row.id)}
                         disabled={tiers.length <= 1}
-                        aria-label={`Remove fee level ${row.label || index + 1}`}
-                        style={{
-                          background: 'none',
-                          border: `1px solid ${colors.border}`,
-                          borderRadius: '8px',
-                          color: colors.textBody,
-                          fontSize: '20px',
-                          lineHeight: 1,
-                          minWidth: rowTarget,
-                          minHeight: rowTarget,
-                          cursor: tiers.length <= 1 ? 'not-allowed' : 'pointer',
-                          opacity: tiers.length <= 1 ? 0.5 : 1
-                        }}
-                      >
-                        ×
-                      </button>
+                        label={`Remove fee level ${row.label || index + 1}`}
+>×</IconButton>
                     </div>
                   ))}
                 </div>

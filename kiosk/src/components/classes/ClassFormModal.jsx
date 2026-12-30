@@ -16,6 +16,7 @@ import {
   PER_SESSION_FREQUENCY_OPTIONS
 } from './statusLabels';
 import { colors } from '@shared/colors.mjs';
+import ToggleButton from '../ui/ToggleButton';
 
 const BRAND = colors.brand;
 const ERROR_COLOR = colors.danger;
@@ -462,10 +463,10 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                 const selected = draft.weekdays.includes(day.iso);
                 const disabled = locked || busy;
                 return (
-                  <button
+                  <ToggleButton
+                    small={!touch}
                     key={day.iso}
-                    type="button"
-                    aria-pressed={selected}
+                    selected={selected}
                     aria-label={day.long}
                     disabled={disabled}
                     onClick={() => setField(
@@ -474,23 +475,9 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                         ? draft.weekdays.filter((value) => value !== day.iso)
                         : [...draft.weekdays, day.iso].sort((a, b) => a - b)
                     )}
-                    style={{
-                      padding: '6px 12px',
-                      minWidth: '52px',
-                      minHeight: touch ? '44px' : '36px',
-                      borderRadius: '8px',
-                      border: selected ? `1px solid ${BRAND}` : `1px solid ${colors.border}`,
-                      fontSize: '14px',
-                      fontWeight: 600,
-                      fontFamily: 'inherit',
-                      cursor: disabled ? 'not-allowed' : 'pointer',
-                      backgroundColor: selected ? BRAND : colors.page,
-                      color: selected ? 'white' : colors.textMuted,
-                      opacity: disabled && !selected ? 0.7 : 1
-                    }}
                   >
                     {day.short}
-                  </button>
+                  </ToggleButton>
                 );
               })}
             </div>

@@ -14,7 +14,6 @@ import AccountsTab from '../components/admin/AccountsTab';
 import SettingsTab from '../components/admin/SettingsTab';
 import WebsiteTab from '../components/admin/WebsiteTab';
 import { ADMIN_SECTIONS } from '../components/admin/adminSections';
-import { primaryButtonStyle, secondaryButtonStyle } from '../components/admin/adminStyles';
 import { useEmployeesAndRates, useStudentsData, useAccountsData, getChangedRateEntries } from '../components/admin/useAdminData';
 import useAdminLayout from '../components/admin/useAdminLayout';
 import { payPeriodAt } from '@shared/pay-period.mjs';
@@ -278,8 +277,6 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
               isMobile={isMobile}
               cardStyle={cardStyle}
               inputStyle={inputStyle}
-              primaryButtonStyle={primaryButtonStyle}
-              secondaryButtonStyle={secondaryButtonStyle}
               timezone={settings?.timezone}
             />
           )}

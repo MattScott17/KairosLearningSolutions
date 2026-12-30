@@ -1,5 +1,5 @@
 import useAdminLayout from './useAdminLayout';
-import { colors } from '@shared/colors.mjs';
+import ToggleButton from '../ui/ToggleButton';
 
 // Segmented filter (All / Active / Archived...). aria-pressed marks the
 // current choice; chips are 44px tall on touch.
@@ -17,25 +17,9 @@ const FilterChips = ({ options, value, onChange, label, labels }) => {
       {options.map((option) => {
         const selected = value === option;
         return (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={selected}
-            onClick={() => onChange(option)}
-            style={{
-              padding: '6px 14px',
-              minHeight: touch ? '44px' : '36px',
-              borderRadius: '8px',
-              border: 'none',
-              fontSize: '13px',
-              fontWeight: 500,
-              cursor: 'pointer',
-              backgroundColor: selected ? colors.brand : colors.page,
-              color: selected ? 'white' : colors.textMuted
-            }}
-          >
+          <ToggleButton small={!touch} key={option} selected={selected} onClick={() => onChange(option)}>
             {(labels && labels[option]) || defaultLabel(option)}
-          </button>
+          </ToggleButton>
         );
       })}
     </div>

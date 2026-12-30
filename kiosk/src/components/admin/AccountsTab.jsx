@@ -158,7 +158,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
         type="text"
         value={accountSearch}
         onChange={(e) => setAccountSearch(e.target.value)}
-        placeholder="Search accounts..."
+        placeholder="Search accounts…"
         aria-label="Search accounts"
         style={{ ...inputStyle, marginBottom: '12px' }}
       />

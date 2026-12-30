@@ -10,6 +10,7 @@ import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common
 import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
 import { colors } from '@shared/colors.mjs';
+import IconButton from '../ui/IconButton';
 const ClassBillingSettings = lazy(() => import('./ClassBillingSettings'));
 const QuickbooksImportCard = lazy(() => import('./QuickbooksImportCard'));
 
@@ -302,17 +303,11 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
                   }}
                 >
                   {subject}
-                  <button
-                    type="button"
+                  <IconButton
+                    size={touch ? 36 : 28} color={colors.brandDark}
                     onClick={() => setTutorSubjects((prev) => prev.filter((s) => s !== subject))}
-                    style={{
-                      background: 'none', border: 'none', cursor: 'pointer', color: colors.brandDark, fontWeight: 700,
-                      lineHeight: 1, fontSize: '16px', minWidth: touch ? '36px' : '28px', minHeight: touch ? '36px' : '28px'
-                    }}
-                    aria-label={`Remove ${subject}`}
-                  >
-                    ×
-                  </button>
+                    label={`Remove ${subject}`}
+>×</IconButton>
                 </span>
               ))}
             </div>
@@ -457,7 +452,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
         <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
           <Button variant="secondary" size="md" onClick={onCancel} style={{ flex: 1 }}>Cancel</Button>
           <Button type="submit" size="md" disabled={saving} style={{ flex: 1 }}>
-            {saving ? 'Saving...' : 'Save Settings'}
+            {saving ? 'Saving…' : 'Save Settings'}
           </Button>
         </div>
       </form>

@@ -185,7 +185,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
           <div>
             <label htmlFor="add-employee" style={fieldLabelStyle}>Employee {required}</label>
             <select id="add-employee" value={form.employeeId} onChange={(e) => handleChange('employeeId', e.target.value)} style={inputStyle}>
-              <option value="">Select an employee...</option>
+              <option value="">Select an employee…</option>
               {employees.filter((e) => e.isActive !== false).map((emp) => (
                 <option key={emp.id} value={emp.id}>{emp.name}</option>
               ))}
@@ -203,7 +203,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
           <div>
             <label htmlFor="add-student" style={fieldLabelStyle}>Student {required}</label>
             <select id="add-student" value={form.studentId} onChange={(e) => handleChange('studentId', e.target.value)} style={inputStyle}>
-              <option value="">Select a student...</option>
+              <option value="">Select a student…</option>
               {activeStudents.map((student) => (
                 <option key={student.id} value={student.id}>{student.name}</option>
               ))}
@@ -260,7 +260,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
         <div style={{ display: 'flex', gap: '12px' }}>
           <Button variant="secondary" onClick={handleClose} style={{ flex: 1 }}>Cancel</Button>
           <Button onClick={handleCreate} disabled={!canSubmit} style={{ flex: 1 }}>
-            {busy ? 'Creating...' : 'Create Entry'}
+            {busy ? 'Creating…' : 'Create Entry'}
           </Button>
         </div>
       </div>

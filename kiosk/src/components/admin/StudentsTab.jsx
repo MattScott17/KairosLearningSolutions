@@ -123,7 +123,7 @@ const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, 
         type="text"
         value={studentSearch}
         onChange={(e) => setStudentSearch(e.target.value)}
-        placeholder="Search students..."
+        placeholder="Search students…"
         aria-label="Search students"
         style={{ ...inputStyle, marginBottom: '12px' }}
       />

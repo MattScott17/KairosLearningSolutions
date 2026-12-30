@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import Button from './Button';
 import { colors } from '@shared/colors.mjs';
+import IconButton from './IconButton';
 
 const TONES = {
   error: { bg: colors.dangerTint, border: colors.dangerBorder, color: colors.danger, icon: '⚠' },
@@ -48,23 +49,7 @@ const Notice = ({ tone = 'error', onRetry, onDismiss, style, scrollIntoView = tr
         <Button size="sm" variant="secondary" onClick={onRetry}>Retry</Button>
       )}
       {onDismiss && (
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="Dismiss"
-          style={{
-            background: 'none',
-            border: 'none',
-            color: 'inherit',
-            fontSize: '20px',
-            lineHeight: 1,
-            cursor: 'pointer',
-            minWidth: '36px',
-            minHeight: '36px'
-          }}
-        >
-          ×
-        </button>
+        <IconButton size={36} color="inherit" onClick={onDismiss} label="Dismiss">×</IconButton>
       )}
     </div>
   );

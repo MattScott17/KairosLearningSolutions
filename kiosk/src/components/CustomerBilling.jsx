@@ -12,6 +12,8 @@ import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCu
 import { downloadCSV } from '../services/emailService';
 import { cardStyle, inputStyle } from '../styles/common';
 import { colors } from '@shared/colors.mjs';
+import Button from './ui/Button';
+import StatTile from './ui/StatTile';
 
 const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
   const confirm = useConfirm();
@@ -188,32 +190,6 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     }
   };
 
-  const weekBtnStyle = (off) => ({
-    padding: '10px 16px',
-    borderRadius: '8px',
-    border: '1px solid rgba(255,255,255,0.5)',
-    background: 'transparent',
-    color: 'white',
-    fontSize: '14px',
-    fontWeight: 600,
-    cursor: off ? 'default' : 'pointer',
-    opacity: off ? 0.5 : 1
-  });
-
-  const actionBtnStyle = (bg, off = loading) => ({
-    padding: '10px 16px',
-    borderRadius: '8px',
-    border: 'none',
-    fontSize: '14px',
-    fontWeight: 600,
-    cursor: 'pointer',
-    backgroundColor: bg,
-    color: 'white',
-    flex: 1,
-    textAlign: 'center',
-    opacity: off ? 0.6 : 1
-  });
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Header */}
@@ -228,12 +204,12 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
           Week of {periodText(week, 'MMM d', 'MMM d, yyyy')}
         </p>
         <div style={{ display: 'flex', gap: '10px', marginTop: '14px' }}>
-          <button onClick={() => setWeeksAgo(weeksAgo + 1)} style={weekBtnStyle(false)}>
+          <Button variant="onBrand" onClick={() => setWeeksAgo(weeksAgo + 1)}>
             Previous week
-          </button>
-          <button onClick={() => setWeeksAgo(weeksAgo - 1)} disabled={weeksAgo === 0} style={weekBtnStyle(weeksAgo === 0)}>
+          </Button>
+          <Button variant="onBrand" onClick={() => setWeeksAgo(weeksAgo - 1)} disabled={weeksAgo === 0}>
             Next week
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -243,34 +219,25 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
       {/* Summary Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
-        <div style={cardStyle}>
-          <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '4px' }}>Total Students</div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: colors.info }}>{bill.students.length}</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '4px' }}>Total Hours</div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: colors.accent }}>{hoursText(bill.hours)}</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={{ fontSize: '12px', color: colors.textSoft, marginBottom: '4px' }}>Total Billing</div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: colors.success }}>{formatUsd(bill.cents)}</div>
-        </div>
+        <StatTile label="Total Students" value={bill.students.length} color={colors.info} />
+        <StatTile label="Total Hours" value={hoursText(bill.hours)} color={colors.accent} />
+        <StatTile label="Total Billing" value={formatUsd(bill.cents)} color={colors.success} />
       </div>
 
       {/* Action Buttons */}
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-        <button onClick={handleSendEmail} disabled={loading || !loaded} style={actionBtnStyle(colors.brand)}>
+        <Button onClick={handleSendEmail} disabled={loading || !loaded}>
           Email Report
-        </button>
-        <button onClick={handleDownloadPDF} disabled={!loaded} style={actionBtnStyle(colors.success, !loaded)}>
+        </Button>
+        <Button variant="secondary" onClick={handleDownloadPDF} disabled={!loaded}>
           Download PDF
-        </button>
-        <button onClick={handleExportCSV} disabled={!loaded} style={actionBtnStyle(colors.textSoft, !loaded)}>
+        </Button>
+        <Button variant="secondary" onClick={handleExportCSV} disabled={!loaded}>
           Export CSV
-        </button>
-        <button onClick={() => setShowRatesModal(true)} style={actionBtnStyle(colors.warning)}>
+        </Button>
+        <Button variant="secondary" onClick={() => setShowRatesModal(true)}>
           Manage Rates
-        </button>
+        </Button>
       </div>
 
       {/* Student Billing List */}
@@ -284,7 +251,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
           <div key={student.id} style={{ backgroundColor: 'white', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
             {/* Student Header */}
             <div style={{
-              background: `linear-gradient(135deg, ${colors.info}, ${colors.info})`,
+              backgroundColor: colors.brand,
               color: 'white',
               padding: '16px 20px',
               display: 'flex',
@@ -439,39 +406,12 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         </div>
 
         <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
-          <button
-            onClick={closeRatesModal}
-            style={{
-              flex: 1,
-              padding: '12px',
-              border: `1px solid ${colors.border}`,
-              borderRadius: '10px',
-              background: 'white',
-              fontSize: '15px',
-              fontWeight: 500,
-              cursor: 'pointer'
-            }}
-          >
+          <Button variant="secondary" onClick={closeRatesModal} style={{ flex: 1 }}>
             Cancel
-          </button>
-          <button
-            onClick={handleSaveRates}
-            disabled={loading || !students}
-            style={{
-              flex: 1,
-              padding: '12px',
-              border: 'none',
-              borderRadius: '10px',
-              backgroundColor: colors.brand,
-              color: 'white',
-              fontSize: '15px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              opacity: loading || !students ? 0.6 : 1
-            }}
-          >
+          </Button>
+          <Button onClick={handleSaveRates} disabled={loading || !students} style={{ flex: 1 }}>
             Save All Rates
-          </button>
+          </Button>
         </div>
       </Modal>
     </div>

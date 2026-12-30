@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import useBreakpoint from '../hooks/useBreakpoint';
 import { colors } from '@shared/colors.mjs';
+import IconButton from './ui/IconButton';
 
 // Shared stack of currently-open modal instances so that when several are
 // stacked (e.g. a booking modal opened from a room-detail modal), Escape
@@ -164,23 +165,7 @@ const Modal = ({ isOpen, onClose, title, children, footer, size = 'md', zIndex =
               overflowWrap: 'anywhere',
               minWidth: 0
             }}>{title}</h3>
-            <button
-              onClick={onClose}
-              aria-label="Close dialog"
-              style={{
-                background: 'none',
-                border: 'none',
-                color: colors.textMuted,
-                fontSize: '28px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                minWidth: '44px',
-                minHeight: '44px',
-                lineHeight: 1
-              }}
-            >
-              ×
-            </button>
+            <IconButton onClick={onClose} label="Close dialog">×</IconButton>
           </div>
         )}
 

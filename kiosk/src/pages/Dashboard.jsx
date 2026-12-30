@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import useBreakpoint from '../hooks/useBreakpoint';
 import Modal from '../components/Modal';
 import PINPad from '../components/PINPad';
 import PayPeriodOverview from '../components/PayPeriodOverview';
@@ -82,7 +83,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [entriesLoadFailed, setEntriesLoadFailed] = useState(false);
   const [recentLoadFailed, setRecentLoadFailed] = useState(false);
   const [myEntries, setMyEntries] = useState([]);
-  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 
   const [editComment, setEditComment] = useState('');
   const [showAdminPinModal, setShowAdminPinModal] = useState(false);
@@ -123,22 +123,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setError(getAutoClockOutMessage(entry, timezone));
   }, [timezone]);
 
-  // Responsive breakpoints - tablet first (iPad portrait ~768-1024px)
-  const isDesktop = windowWidth > 1200;
-  const isMobile = windowWidth <= 600;
-  const isTablet = !isMobile && !isDesktop;
+  const { isMobile, isWide, isUprightTablet } = useBreakpoint();
 
-  // Detect portrait orientation on tablet
-  const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth);
-
-  useEffect(() => {
-    const handleResize = () => {
-      setWindowWidth(window.innerWidth);
-      setIsPortrait(window.innerHeight > window.innerWidth);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   // One unbounded history fetch feeds both the calendar and the "recent
   // students" shortcuts — they used to each run their own identical query.
@@ -776,7 +762,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
 
 
   // Show rotation prompt on tablet in portrait mode
-  if (isTablet && isPortrait) {
+  if (isUprightTablet) {
     return (
       <div style={{
         height: '100vh',
@@ -831,7 +817,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         activeEntry={activeEntry}
         elapsed={getElapsedTime()}
         isMobile={isMobile}
-        isDesktop={isDesktop}
+        isDesktop={isWide}
         currentView={currentView}
         setCurrentView={setCurrentView}
         onViewSchedule={onViewSchedule}
@@ -946,23 +932,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           {/* Pay Period View */}
           {currentView === 'payPeriod' && (
             <div style={{ flex: 1, marginTop: isMobile ? '52px' : '40px' }}>
-              <button
-                onClick={() => setCurrentView('clockIn')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: colors.textMuted,
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  marginBottom: '20px',
-                  padding: '0 12px 0 0', minHeight: '44px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px'
-                }}
-              >
+              <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '20px' }}>
                 ← Back to Clock In
-              </button>
+              </Button>
               <h2 style={{ fontSize: '24px', fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 Pay Period Overview
               </h2>
@@ -974,23 +946,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           {currentView === 'calendar' && (
             <div style={{ flex: 1, marginTop: isMobile ? '64px' : '56px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
               <div style={{ width: '100%', maxWidth: '500px' }}>
-                <button
-                  onClick={() => setCurrentView('clockIn')}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: colors.textMuted,
-                    fontSize: '14px',
-                    cursor: 'pointer',
-                    marginBottom: '16px',
-                    padding: '0 12px 0 0', minHeight: '44px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}
-                >
+                <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '16px' }}>
                   ← Back to Clock In
-                </button>
+                </Button>
                 <Suspense fallback={null}>
                   <CalendarView entries={myEntries} timezone={timezone} />
                 </Suspense>
@@ -1001,23 +959,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           {/* Tutor Availability View */}
           {currentView === 'availability' && user.isTutor && (
             <div style={{ flex: 1, marginTop: isMobile ? '52px' : '40px' }}>
-              <button
-                onClick={() => setCurrentView('clockIn')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: colors.textMuted,
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  marginBottom: '20px',
-                  padding: '0 12px 0 0', minHeight: '44px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px'
-                }}
-              >
+              <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '20px' }}>
                 ← Back to Clock In
-              </button>
+              </Button>
               <h2 style={{ fontSize: '24px', fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 My Availability
               </h2>

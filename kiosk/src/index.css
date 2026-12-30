@@ -58,6 +58,17 @@ textarea:focus-visible {
   filter: brightness(0.95);
 }
 
+/* The number pad (ui/PinKeys). */
+.pin-button {
+  display: flex; align-items: center; justify-content: center; padding: 0;
+  border: none; border-radius: 50%; background: var(--page); color: var(--text-body);
+  font-family: inherit; font-weight: 500; cursor: pointer; transition: background-color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.pin-button:hover { background: var(--line); }
+.pin-button:active { background: var(--border); transform: scale(0.95); }
+.pin-button:disabled { cursor: not-allowed; }
+
 /* Legal pages (privacy/terms). Plain CSS: most Tailwind utilities used here
    before (py-10, max-w-3xl, bg-white, ...) are not emitted by this build's
    Tailwind setup, which left these pages edge-to-edge and unstyled. */

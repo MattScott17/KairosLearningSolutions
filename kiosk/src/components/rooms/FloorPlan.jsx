@@ -4,6 +4,7 @@ import RoomDetailModal from './RoomDetailModal';
 import { ROOMS } from '@shared/rooms.mjs';
 import { getRoomStatus } from '../../services/roomsService';
 import { colors } from '@shared/colors.mjs';
+import Button from '../ui/Button';
 
 const roomLookup = Object.fromEntries(ROOMS.map((room) => [room.id, room]));
 
@@ -162,21 +163,9 @@ const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack, backLabel = 
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onBack}
-            style={{
-              padding: '10px 14px',
-              borderRadius: '10px',
-              border: `1px solid ${colors.border}`,
-              backgroundColor: 'white',
-              color: colors.textBody,
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
-          >
+          <Button variant="secondary" onClick={onBack}>
             {backLabel}
-          </button>
+          </Button>
         </div>
 
         <div style={{

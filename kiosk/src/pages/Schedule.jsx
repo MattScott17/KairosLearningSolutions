@@ -27,6 +27,8 @@ import { getSettings } from '../services/settingsService';
 import { isAdmin } from '../services/authService';
 import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 import { EVENT_COLORS, EVENT_TYPE_COLORS, colors } from '@shared/colors.mjs';
+import Button from '../components/ui/Button';
+import ToggleButton from '../components/ui/ToggleButton';
 
 // Week/day views default to operating hours instead of the full 24h, which
 // otherwise wastes ~40% of the grid on empty overnight rows. The window is
@@ -72,38 +74,6 @@ const HOURS = Array.from(
 );
 
 const COLOR_CHOICES = Object.entries(EVENT_COLORS).map(([name, value]) => ({ value, label: name[0].toUpperCase() + name.slice(1) }));
-
-const primaryButtonStyle = (disabled) => ({
-  padding: '14px 18px',
-  borderRadius: '10px',
-  border: 'none',
-  fontSize: '15px',
-  fontWeight: 600,
-  cursor: disabled ? 'default' : 'pointer',
-  backgroundColor: colors.brand,
-  color: 'white',
-  opacity: disabled ? 0.6 : 1,
-  minHeight: '48px'
-});
-
-const secondaryButtonStyle = {
-  padding: '12px 16px',
-  borderRadius: '10px',
-  border: `1px solid ${colors.border}`,
-  background: 'white',
-  fontSize: '14px',
-  fontWeight: 600,
-  cursor: 'pointer',
-  color: colors.textBody,
-  minHeight: '48px'
-};
-
-const dangerButtonStyle = {
-  ...secondaryButtonStyle,
-  border: 'none',
-  background: colors.danger,
-  color: 'white'
-};
 
 const EMPTY_FORM = {
   title: '',
@@ -616,19 +586,19 @@ const Schedule = ({ user, onBack }) => {
           </div>
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             {owner && (
-              <button
+              <Button
+                variant="secondary"
                 onClick={() => {
                   setCreateForm((prev) => ({ ...prev, startDate: getTodayInTimezone(timezone) }));
                   setShowCreateModal(true);
                 }}
-                style={{ ...secondaryButtonStyle, backgroundColor: 'white', color: colors.brand }}
               >
                 + New Event
-              </button>
+              </Button>
             )}
-            <button onClick={onBack} style={{ ...secondaryButtonStyle, backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: 'none' }}>
+            <Button variant="onBrand" onClick={onBack}>
               Back to Dashboard
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -702,9 +672,9 @@ const Schedule = ({ user, onBack }) => {
                   <span style={{ fontSize: '14px', fontWeight: 600 }}>
                     {ROOMS.find((r) => r.id === selectedEvent.roomId)?.label || selectedEvent.roomId}
                   </span>
-                  <button onClick={handleRemoveRoom} disabled={savingRoom} style={dangerButtonStyle}>
+                  <Button variant="danger" onClick={handleRemoveRoom} disabled={savingRoom}>
                     {savingRoom ? 'Removing…' : 'Remove Room'}
-                  </button>
+                  </Button>
                 </div>
               ) : !eventHourRange(selectedEvent) ? (
                 <p style={{ fontSize: '13px', color: colors.textSoft, margin: 0 }}>
@@ -723,19 +693,19 @@ const Schedule = ({ user, onBack }) => {
                       );
                     })}
                   </select>
-                  <button onClick={handleReserveRoom} disabled={savingRoom || !roomId} style={primaryButtonStyle(savingRoom || !roomId)}>
+                  <Button onClick={handleReserveRoom} disabled={savingRoom || !roomId}>
                     {savingRoom ? 'Reserving…' : 'Reserve Room'}
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
 
             {owner && selectedEvent.type === 'freeform' && (
               <div style={{ display: 'flex', gap: '10px', borderTop: `1px solid ${colors.line}`, paddingTop: '16px' }}>
-                <button onClick={startEditingOccurrence} disabled={saving} style={{ ...secondaryButtonStyle, flex: 1 }}>Edit</button>
-                <button onClick={handleDeleteClick} disabled={saving} style={{ ...dangerButtonStyle, flex: 1 }}>
+                <Button variant="secondary" onClick={startEditingOccurrence} disabled={saving} style={{ flex: 1 }}>Edit</Button>
+                <Button variant="danger" onClick={handleDeleteClick} disabled={saving} style={{ flex: 1 }}>
                   {saving ? 'Deleting…' : 'Delete'}
-                </button>
+                </Button>
               </div>
             )}
 
@@ -745,8 +715,8 @@ const Schedule = ({ user, onBack }) => {
                   This is part of a recurring series. Delete just this occurrence, or the whole series?
                 </p>
                 <div style={{ display: 'flex', gap: '10px' }}>
-                  <button onClick={() => submitDelete('occurrence')} disabled={saving} style={{ ...secondaryButtonStyle, flex: 1 }}>Just this one</button>
-                  <button onClick={() => submitDelete('series')} disabled={saving} style={{ ...dangerButtonStyle, flex: 1 }}>Whole series</button>
+                  <Button variant="secondary" onClick={() => submitDelete('occurrence')} disabled={saving} style={{ flex: 1 }}>Just this one</Button>
+                  <Button variant="danger" onClick={() => submitDelete('series')} disabled={saving} style={{ flex: 1 }}>Whole series</Button>
                 </div>
               </div>
             )}
@@ -787,15 +757,15 @@ const Schedule = ({ user, onBack }) => {
                   This is part of a recurring series. Save just this occurrence, or the whole series?
                 </p>
                 <div style={{ display: 'flex', gap: '10px' }}>
-                  <button type="button" onClick={() => submitEdit('occurrence')} disabled={saving} style={{ ...secondaryButtonStyle, flex: 1 }}>Just this one</button>
-                  <button type="button" onClick={() => submitEdit('series')} disabled={saving} style={{ ...primaryButtonStyle(saving), flex: 1 }}>Whole series</button>
+                  <Button variant="secondary" onClick={() => submitEdit('occurrence')} disabled={saving} style={{ flex: 1 }}>Just this one</Button>
+                  <Button onClick={() => submitEdit('series')} disabled={saving} style={{ flex: 1 }}>Whole series</Button>
                 </div>
               </div>
             )}
 
             <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-              <button
-                type="button"
+              <Button
+                variant="secondary"
                 onClick={async () => {
                   const isDirty = editBaseline && (
                     editForm.title.trim() !== editBaseline.title
@@ -812,14 +782,14 @@ const Schedule = ({ user, onBack }) => {
                   setEditingOccurrence(false);
                   setPendingSeriesAction(null);
                 }}
-                style={{ ...secondaryButtonStyle, flex: 1 }}
+                style={{ flex: 1 }}
               >
                 Cancel
-              </button>
+              </Button>
               {!pendingSeriesAction && (
-                <button type="submit" disabled={saving} style={{ ...primaryButtonStyle(saving), flex: 1 }}>
+                <Button type="submit" disabled={saving} style={{ flex: 1 }}>
                   {saving ? 'Saving…' : 'Save'}
-                </button>
+                </Button>
               )}
             </div>
           </form>
@@ -870,26 +840,16 @@ const Schedule = ({ user, onBack }) => {
                   {WEEKDAY_OPTIONS.map((d) => {
                     const active = createForm.recurrenceDays.includes(d.key);
                     return (
-                      <button
-                        type="button"
+                      <ToggleButton
                         key={d.key}
                         onClick={() => setCreateForm((p) => ({
                           ...p,
                           recurrenceDays: active ? p.recurrenceDays.filter((k) => k !== d.key) : [...p.recurrenceDays, d.key]
                         }))}
-                        style={{
-                          padding: '10px 14px',
-                          borderRadius: '8px',
-                          border: active ? `2px solid ${colors.brand}` : `1px solid ${colors.border}`,
-                          backgroundColor: active ? colors.successTint : 'white',
-                          color: active ? colors.success : colors.textBody,
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          minHeight: '44px'
-                        }}
+                        selected={active}
                       >
                         {d.label}
-                      </button>
+                      </ToggleButton>
                     );
                   })}
                 </div>
@@ -903,10 +863,10 @@ const Schedule = ({ user, onBack }) => {
             )}
           </div>
           <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-            <button type="button" onClick={closeCreateModal} style={{ ...secondaryButtonStyle, flex: 1 }}>Cancel</button>
-            <button type="submit" disabled={saving} style={{ ...primaryButtonStyle(saving), flex: 1 }}>
+            <Button variant="secondary" onClick={closeCreateModal} style={{ flex: 1 }}>Cancel</Button>
+            <Button type="submit" disabled={saving} style={{ flex: 1 }}>
               {saving ? 'Creating…' : 'Create Event'}
-            </button>
+            </Button>
           </div>
         </form>
       </Modal>

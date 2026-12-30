@@ -4,6 +4,8 @@ import KairosLogo from '../KairosLogo';
 import { isAdmin } from '../../services/authService';
 import { ADMIN_SECTIONS } from './adminSections';
 import { colors } from '@shared/colors.mjs';
+import Button from '../ui/Button';
+import VisuallyHidden from '../ui/VisuallyHidden';
 
 const NAV_CSS = `
 .admin-nav-item { transition: background-color 0.15s; }
@@ -19,34 +21,6 @@ const NAV_CSS = `
   .admin-side-btn { min-height: 40px !important; padding: 6px 16px !important; margin-bottom: 6px !important; }
 }
 `;
-
-const srOnlyStyle = {
-  position: 'absolute',
-  width: '1px',
-  height: '1px',
-  overflow: 'hidden',
-  clip: 'rect(0 0 0 0)',
-  whiteSpace: 'nowrap'
-};
-
-const sideButtonStyle = {
-  width: '100%',
-  minHeight: '44px',
-  padding: '10px 16px',
-  backgroundColor: 'rgba(255,255,255,0.1)',
-  color: 'white',
-  border: 'none',
-  borderRadius: '10px',
-  fontSize: '15px',
-  fontWeight: 500,
-  fontFamily: 'inherit',
-  cursor: 'pointer',
-  marginBottom: '8px',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: '8px'
-};
 
 // Desktop navigation: clock + pay period on top, ALL admin sections in the
 // middle (solid fill + left bar + aria-current on the active one), and
@@ -151,7 +125,7 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
                   >
                     {badges[section.id]}
                   </span>
-                  <span style={srOnlyStyle}>{` ${badges[section.id]} waiting`}</span>
+                  <VisuallyHidden>{` ${badges[section.id]} waiting`}</VisuallyHidden>
                 </>
               )}
             </button>
@@ -161,16 +135,16 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
 
       <div style={{ flexShrink: 0 }}>
         {isAdmin(user) && onViewClientIntake && (
-          <button type="button" className="admin-side-btn" onClick={onViewClientIntake} style={sideButtonStyle}>
+          <Button variant="onBrand" fullWidth className="admin-side-btn" style={{ marginBottom: '8px' }} onClick={onViewClientIntake}>
             Client Intake
-          </button>
+          </Button>
         )}
-        <button type="button" className="admin-side-btn" onClick={onBack} style={sideButtonStyle}>
+        <Button variant="onBrand" fullWidth className="admin-side-btn" style={{ marginBottom: '8px' }} onClick={onBack}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d="M15 19l-7-7 7-7" />
           </svg>
           Back to Dashboard
-        </button>
+        </Button>
         <div style={{ paddingTop: '10px' }}>
           <KairosLogo size="sm" className="brightness-0 invert" />
           <p style={{ fontSize: '12px', marginTop: '6px', marginBottom: 0, opacity: 0.7 }}>Admin Panel</p>

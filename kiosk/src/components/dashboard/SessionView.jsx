@@ -1,7 +1,7 @@
 import { timeText } from '@shared/format.mjs';
-import { buttonStyle } from './styles';
 import { WORK_TYPES } from '@shared/lists.mjs';
 import { colors } from '@shared/colors.mjs';
+import Button from '../ui/Button';
 
 const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) => (
   <div style={{ textAlign: 'center' }}>
@@ -32,18 +32,9 @@ const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) =
     <p style={{ color: colors.textSoft, fontSize: '14px', marginBottom: '32px' }}>
       Started at {timeText(activeEntry.clockIn, timezone)}
     </p>
-    <button
-      onClick={() => onClockOut()}
-      disabled={loading}
-      style={{
-        ...buttonStyle,
-        backgroundColor: colors.danger,
-        color: 'white',
-        opacity: loading ? 0.7 : 1
-      }}
-    >
+    <Button variant="danger" size="xl" fullWidth onClick={() => onClockOut()} disabled={loading}>
       {loading ? 'Please Wait…' : 'Clock Out'}
-    </button>
+    </Button>
 
     <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: `1px solid ${colors.line}` }}>
       <p style={{ color: colors.textSoft, fontSize: '14px', marginBottom: '12px' }}>
@@ -51,19 +42,9 @@ const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) =
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {WORK_TYPES.filter(t => t.type !== activeEntry.type).map(t => (
-          <button
-            key={t.type}
-            onClick={() => onSwitch(t.type)}
-            disabled={loading}
-            style={{
-              ...buttonStyle,
-              backgroundColor: colors.brand,
-              color: 'white',
-              opacity: loading ? 0.7 : 1
-            }}
-          >
+          <Button size="xl" fullWidth key={t.type} onClick={() => onSwitch(t.type)} disabled={loading}>
             {loading ? 'Please Wait…' : t.label}
-          </button>
+          </Button>
         ))}
       </div>
     </div>
