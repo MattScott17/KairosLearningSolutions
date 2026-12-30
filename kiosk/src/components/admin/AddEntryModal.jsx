@@ -21,7 +21,7 @@ const initialForm = (timezone) => ({
   employeeId: '',
   type: 'tutoring',
   studentId: '',
-  date: isoDay(timezone),
+  date: isoDay(new Date(), timezone),
   clockIn: '09:00',
   clockOut: '10:00',
   notes: ''
@@ -217,7 +217,7 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
               id="add-date"
               type="date"
               value={form.date}
-              max={isoDay(timezone)}
+              max={isoDay(new Date(), timezone)}
               onChange={(e) => handleChange('date', e.target.value)}
               style={inputStyle}
             />
