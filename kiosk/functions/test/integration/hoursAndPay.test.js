@@ -4,9 +4,6 @@
 // hand-worked answers in kiosk/test/hours-answer-sheet.json (the same sheet the
 // screen-side tests use).
 //
-// A `todo` test is a known bug: it fails today and is listed in
-// docs/regression-catalog.md. When it is fixed, remove the `todo`.
-//
 // EMULATOR ONLY (npm run test:integration).
 
 const test = require('node:test');
@@ -75,7 +72,9 @@ if (!EMULATOR) {
         await expectCode(manual(shift), 'invalid-argument');
       } else {
         const created = await manual(shift);
-        assert.equal((await read(created.id)).totalHours, shift.hours, shift.why);
+        const saved = await read(created.id);
+        assert.equal(saved.totalHours, shift.hours, shift.why);
+        assert.equal(saved.billedHours, shift.billed ?? null, shift.why);
       }
     }
   });
@@ -90,6 +89,7 @@ if (!EMULATOR) {
       await edit(ref.id, { clockIn: shift.in, clockOut: shift.out });
       const saved = await read(ref.id);
       assert.equal(saved.totalHours, shift.hours, shift.why);
+      assert.equal(saved.billedHours, shift.billed ?? null, shift.why);
       assert.equal(saved.edits[0].previous.totalHours, 2);
     }
   });
@@ -98,10 +98,12 @@ if (!EMULATOR) {
     await seed();
     const deviceId = await login();
     // Each length sits well clear of a rounding edge, so test speed cannot matter.
-    for (const [type, minutes, hours] of [['tutoring', 50, 0.75], ['tutoring', 5, 0], ['teaching', 90, 1.5], ['admin', 126, 2.1]]) {
+    for (const [type, minutes, hours, billed] of [['tutoring', 51, 0.85, 0.75], ['tutoring', 6, 0.1, 0], ['teaching', 90, 1.5, null], ['admin', 126, 2.1, null]]) {
       const ref = await openEntry(minutesAgo(minutes), type);
       await call('clockOut', { entryId: ref.id, deviceId });
-      assert.equal((await ref.get()).data().totalHours, hours, `${type} ${minutes} min`);
+      const saved = (await ref.get()).data();
+      assert.equal(saved.totalHours, hours, `${type} ${minutes} min`);
+      assert.equal(saved.billedHours, billed, `${type} ${minutes} min`);
     }
   });
 
@@ -125,6 +127,7 @@ if (!EMULATOR) {
       const saved = (await refs[i].get()).data();
       assert.equal(saved.clockOut, c.out, c.why);
       assert.equal(saved.totalHours, c.hours, c.why);
+      assert.equal(saved.billedHours, c.billed ?? null, c.why);
       assert.equal(saved.autoClockOutReason, c.reason, c.why);
     }
   });
@@ -151,16 +154,16 @@ if (!EMULATOR) {
     assert.equal((await db.collection('rates').doc('sam_tutor').get()).data().tutoringRate, 22.5);
   });
 
-  // --- known bugs -------------------------------------------------------------------
+  // --- bugs fixed 2026-12-30 ---------------------------------------------------------
 
-  test('bug: with no timezone saved, the day should end at 11:59 PM in Salinas', { todo: 'defaults to New York, so shifts are cut off at 8:59 PM' }, async () => {
+  test('fixed: with no timezone saved, the day should end at 11:59 PM in Salinas', async () => {
     await seed({});
     const ref = await openEntry('2026-12-02T23:00:00.000Z');
     await fns.autoClockOutTimeEntries.run({});
     assert.equal((await ref.get()).data().clockOut, '2026-12-03T07:59:00.000Z');
   });
 
-  test('bug: an owner edit that crosses a live clock out should not wipe the hours', { todo: 'hours are saved as 0 for the whole shift' }, async () => {
+  test('fixed: an owner edit that crosses a live clock out should not wipe the hours', async () => {
     await seed();
     const deviceId = await login();
     // Signed in rather than PIN, so the edit's only transaction is its save.
@@ -187,27 +190,58 @@ if (!EMULATOR) {
     assert.ok(Math.abs(saved.totalHours - real) < 0.02, `worked ${real.toFixed(2)} h, saved ${saved.totalHours} h`);
   });
 
-  test('bug: moving an open clock in back over a finished shift should be refused', { todo: 'the overlap is not checked, so the same time is paid twice' }, async () => {
+  test('fixed: moving an open clock in back over a finished shift should be refused', async () => {
     await seed();
     await manual({ type: 'teaching', in: minutesAgo(240), out: minutesAgo(120) });
     const ref = await openEntry(minutesAgo(60));
     await expectCode(edit(ref.id, { clockIn: minutesAgo(180) }), 'already-exists');
   });
 
-  test('bug: clocking in during time already on the timesheet should be refused', { todo: 'both entries are paid' }, async () => {
+  test('fixed: clocking in during time already on the timesheet should be refused', async () => {
     await seed();
     const deviceId = await login();
     await manual({ type: 'teaching', in: minutesAgo(60), out: minutesAgo(-60) });
     await expectCode(call('clockIn', { ...SAM, type: 'admin', deviceId }), 'already-exists');
   });
 
-  test('bug: an edit that rounds to 0 hours should be refused, like a new entry is', { todo: 'saves a 0 hour shift with no warning' }, async () => {
+  test('fixed: an edit that rounds to 0 hours should be refused, like a new entry is', async () => {
     await seed();
     const created = await manual(sheet.shifts[0]);
-    await expectCode(edit(created.id, { clockOut: '2026-12-02T23:10:00.000Z' }), 'invalid-argument');
+    await expectCode(edit(created.id, { clockOut: '2026-12-02T23:00:10.000Z' }), 'invalid-argument');
   });
 
-  test('bug: moving an entry to another pay period should update its period', { todo: 'payPeriodId keeps the old period' }, async () => {
+  test('clocking out and straight back in, and clocking in before a later shift, both work', async () => {
+    await seed();
+    const deviceId = await login();
+    const first = await call('clockIn', { ...SAM, type: 'teaching', deviceId });
+    await call('clockOut', { entryId: first.id, deviceId });
+    await manual({ type: 'teaching', in: minutesAgo(-120), out: minutesAgo(-180) });
+    const second = await call('clockIn', { ...SAM, type: 'admin', deviceId });
+    assert.equal((await read(second.id)).clockOut, null);
+  });
+
+  test('an open clock in cannot be moved into the future', async () => {
+    await seed();
+    const ref = await openEntry(minutesAgo(60));
+    await expectCode(edit(ref.id, { clockIn: minutesAgo(-60) }), 'invalid-argument');
+  });
+
+  test('changing only the type works out billed hours again', async () => {
+    await seed();
+    const created = await manual({ type: 'teaching', in: '2026-12-14T18:00:00.000Z', out: '2026-12-14T18:44:00.000Z' });
+    await edit(created.id, { type: 'tutoring' });
+    const saved = await read(created.id);
+    assert.deepEqual([saved.totalHours, saved.billedHours], [0.73, 0.5]);
+  });
+
+  test('settings: an owner can save the time zone, and a made up one is refused', async () => {
+    await seed({ timezone: 'America/New_York' });
+    await call('updateSettings', { settings: { timezone: SALINAS }, ...OWNER });
+    assert.equal((await db.collection('settings').doc('appSettings').get()).data().timezone, SALINAS);
+    await expectCode(call('updateSettings', { settings: { timezone: 'Mars/Base' }, ...OWNER }), 'invalid-argument');
+  });
+
+  test('fixed: moving an entry to another pay period should update its period', async () => {
     await seed();
     const created = await manual({ type: 'teaching', in: '2026-12-14T18:00:00.000Z', out: '2026-12-14T20:00:00.000Z' });
     assert.equal(created.payPeriodId, '2026-12-13');
@@ -215,7 +249,7 @@ if (!EMULATOR) {
     assert.equal((await read(created.id)).payPeriodId, '2026-11-29');
   });
 
-  test('bug: a blank or part-cent pay rate should be refused', { todo: 'blank saves as $0 and $20.555 is kept as typed' }, async () => {
+  test('fixed: a blank or part-cent pay rate should be refused', async () => {
     await seed();
     for (const rate of ['', null, '20.555']) {
       await expectCode(call('updateEmployeeRate', { employeeId: 'sam_tutor', tutoringRate: rate, teachingRate: 0, adminRate: 0, ...OWNER }), 'invalid-argument');

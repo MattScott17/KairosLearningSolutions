@@ -3,7 +3,9 @@ import Button from '../ui/Button';
 import useConfirm from '../../hooks/useConfirm';
 import { getSettings, updateSettings, updateResendApiKey, updateQuickbooksCredentials, getQuickbooksAuthUrl } from '../../services/settingsService';
 import { backfillPaymentMethodRequests } from '../../services/paymentMethodService';
-import { getCurrentPayPeriod, addPayPeriodLength, formatInTimezone } from '../../services/timeEntriesService';
+import { DEFAULT_PAY_PERIOD_LENGTH, DEFAULT_PAY_PERIOD_START, payPeriodAt, payPeriodsFrom } from '@shared/pay-period.mjs';
+import { TIME_ZONE_CHOICES, businessZone } from '@shared/time-zone.mjs';
+import { periodText } from '@shared/format.mjs';
 import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
 import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
@@ -11,36 +13,23 @@ const ClassBillingSettings = lazy(() => import('./ClassBillingSettings'));
 const QuickbooksImportCard = lazy(() => import('./QuickbooksImportCard'));
 
 const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
+  let periods;
   try {
-    const current = getCurrentPayPeriod(startDate, lengthDays, timezone);
-    const len = Number(lengthDays) || 14;
-    // Same fixed day-count step, in the business timezone, that payroll
-    // itself uses (getCurrentPayPeriod/getPayPeriodStartServer) — "Monthly"
-    // is 30 days there, not a calendar month, so the preview must be too.
-    const stepForward = (d) => addPayPeriodLength(d, len, timezone);
-    const lastDay = (end) => addPayPeriodLength(end, -1, timezone);
-    const periods = [{ start: current.start, end: current.end, label: 'Current' }];
-    let nextStart = current.end;
-    for (let i = 0; i < 3; i++) {
-      const nextEnd = stepForward(nextStart);
-      periods.push({ start: new Date(nextStart), end: new Date(nextEnd) });
-      nextStart = nextEnd;
-    }
-    return periods.map((p, i) => (
-      <div key={i} style={{ fontSize: '13px', color: '#374151', padding: '4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <span style={{ fontWeight: 500 }}>
-          {formatInTimezone(p.start, timezone, 'MMM d, yyyy')} — {formatInTimezone(lastDay(p.end), timezone, 'MMM d, yyyy')}
-        </span>
-        {p.label && (
-          <span style={{ fontSize: '10px', fontWeight: 600, padding: '1px 6px', backgroundColor: '#4e6b35', color: 'white', borderRadius: '8px' }}>
-            {p.label}
-          </span>
-        )}
-      </div>
-    ));
+    const settings = { payPeriodStartDate: startDate, payPeriodLengthDays: Number(lengthDays), timezone };
+    periods = payPeriodsFrom(payPeriodAt(new Date(), settings), 4, settings);
   } catch {
     return <div style={{ fontSize: '13px', color: '#dc2626' }}>Invalid date</div>;
   }
+  return periods.map((period, i) => (
+    <div key={period.id} style={{ fontSize: '13px', color: '#374151', padding: '4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <span style={{ fontWeight: 500 }}>{periodText(period, 'MMM d, yyyy')}</span>
+      {i === 0 && (
+        <span style={{ fontSize: '10px', fontWeight: 600, padding: '1px 6px', backgroundColor: '#4e6b35', color: 'white', borderRadius: '8px' }}>
+          Current
+        </span>
+      )}
+    </div>
+  ));
 };
 
 // The form drafts live here (initialised from `settings` when the tab opens,
@@ -68,14 +57,17 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
   const [focusBilling] = useState(
     () => focusClassBilling || (typeof window !== 'undefined' && window.location.hash === '#classes-invoicing')
   );
-  const [payPeriodStartDate, setPayPeriodStartDate] = useState(settings?.payPeriodStartDate || '2025-01-26');
-  const [payPeriodLengthDays, setPayPeriodLengthDays] = useState(settings?.payPeriodLengthDays || 14);
+  const [payPeriodStartDate, setPayPeriodStartDate] = useState(settings?.payPeriodStartDate || DEFAULT_PAY_PERIOD_START);
+  const [payPeriodLengthDays, setPayPeriodLengthDays] = useState(settings?.payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH);
+
+  const [timezone, setTimezone] = useState(businessZone(settings));
 
   const isDirty = ownerEmail !== (settings?.ownerEmail || '')
     || leadNotifyEmail !== (settings?.leadNotifyEmail || '')
     || JSON.stringify(tutorSubjects) !== JSON.stringify(settings?.tutorSubjects || [])
-    || payPeriodStartDate !== (settings?.payPeriodStartDate || '2025-01-26')
-    || Number(payPeriodLengthDays) !== (settings?.payPeriodLengthDays || 14)
+    || payPeriodStartDate !== (settings?.payPeriodStartDate || DEFAULT_PAY_PERIOD_START)
+    || Number(payPeriodLengthDays) !== (settings?.payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH)
+    || timezone !== businessZone(settings)
     || resendApiKey.trim() !== ''
     || quickbooksClientId.trim() !== ''
     || quickbooksClientSecret.trim() !== '';
@@ -123,7 +115,8 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
         leadNotifyEmail,
         tutorSubjects,
         payPeriodStartDate,
-        payPeriodLengthDays: Number(payPeriodLengthDays)
+        payPeriodLengthDays: Number(payPeriodLengthDays),
+        timezone
       };
 
       // Even among the fields THIS form edits, `settings` can be stale: two
@@ -438,13 +431,24 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
             </div>
           </div>
 
+          <div>
+            <label htmlFor="settings-timezone" style={fieldLabelStyle}>Time Zone</label>
+            <select id="settings-timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} style={inputStyle}>
+              {!TIME_ZONE_CHOICES.some((choice) => choice.value === timezone) && <option value={timezone}>{timezone}</option>}
+              {TIME_ZONE_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+            </select>
+            <p style={helpTextStyle}>
+              Used for every clock, shift time, pay period and the 11:59 PM automatic clock out.
+            </p>
+          </div>
+
           {/* Live preview of calculated pay periods */}
           {payPeriodStartDate && (
             <div style={{ padding: '14px 16px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '8px' }}>
               <div style={{ fontSize: '13px', fontWeight: 600, color: '#166534', marginBottom: '10px' }}>
                 Preview — Upcoming Pay Periods
               </div>
-              <PayPeriodPreview startDate={payPeriodStartDate} lengthDays={payPeriodLengthDays} timezone={settings?.timezone} />
+              <PayPeriodPreview startDate={payPeriodStartDate} lengthDays={payPeriodLengthDays} timezone={timezone} />
             </div>
           )}
         </div>

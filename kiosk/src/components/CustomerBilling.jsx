@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import useConfirm from '../hooks/useConfirm';
-import { format } from 'date-fns';
 import Modal from './Modal';
 import Notice from './ui/Notice';
 import {
@@ -10,7 +9,8 @@ import {
   getAllCustomerRates,
   updateCustomerRate
 } from '../services/billingService';
-import { getAllEntries, formatInTimezone } from '../services/timeEntriesService';
+import { getAllEntries } from '../services/timeEntriesService';
+import { formatInZone } from '@shared/format.mjs';
 import { getActiveStudents } from '../services/studentsService';
 import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV } from '../services/customerEmailService';
 import { downloadCSV } from '../services/emailService';
@@ -220,7 +220,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   const handleExportCSV = () => {
     try {
       const csv = generateCustomerBillingCSV(studentBilling);
-      downloadCSV(csv, `customer-billing-${formatInTimezone(weekRange.start, timezone, 'yyyy-MM-dd')}.csv`);
+      downloadCSV(csv, `customer-billing-${formatInZone(weekRange.start, timezone, 'yyyy-MM-dd')}.csv`);
       onSuccess('CSV exported successfully!');
     } catch {
       onError('Failed to export CSV');
@@ -254,7 +254,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       }}>
         <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 4px' }}>Customer Billing</h2>
         <p style={{ fontSize: '15px', opacity: 0.85, margin: 0 }}>
-          Week of {formatInTimezone(weekRange.start, timezone, 'MMM d')} - {formatInTimezone(weekRange.end, timezone, 'MMM d, yyyy')}
+          Week of {formatInZone(weekRange.start, timezone, 'MMM d')} - {formatInZone(weekRange.end, timezone, 'MMM d, yyyy')}
         </p>
       </div>
 
@@ -366,7 +366,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                       borderBottom: idx < student.sessions.length - 1 ? '1px solid #f3f4f6' : 'none'
                     }}>
                       <td style={{ padding: '10px 16px', fontSize: '14px', whiteSpace: 'nowrap' }}>
-                        {format(new Date(session.date), 'MM/dd/yyyy h:mm a')}
+                        {formatInZone(session.date, timezone, 'MM/dd/yyyy h:mm a')}
                       </td>
                       <td style={{ padding: '10px 16px', fontSize: '14px' }}>
                         {session.tutor}

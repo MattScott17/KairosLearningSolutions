@@ -4,14 +4,15 @@
 //
 // Nothing here touches Firebase: the app is loaded in emulator mode and no
 // request is ever made.
-//
-// A `todo` test is a known bug: it fails today and is listed in
-// docs/regression-catalog.md. When it is fixed, remove the `todo`.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { autoClockOut, billedHours, billedHoursOf, entryHours, payHours } from '../functions/shared/hours.mjs';
+import { payPeriodAt, payPeriodsUntil } from '../functions/shared/pay-period.mjs';
+import { estimatedPayCents, summarizeByEmployee, summarizeHours } from '../functions/shared/payroll.mjs';
+import { businessZone } from '../functions/shared/time-zone.mjs';
 
 process.env.VITE_USE_FIREBASE_EMULATOR = 'true';
 const sheet = JSON.parse(readFileSync(new URL('./hours-answer-sheet.json', import.meta.url)));
@@ -19,7 +20,6 @@ const sheet = JSON.parse(readFileSync(new URL('./hours-answer-sheet.json', impor
 const DAY = 86400000;
 const SALINAS = 'America/Los_Angeles';
 let vite;
-let time;
 let report;
 let pdf;
 
@@ -34,13 +34,12 @@ before(async () => {
     resolve: { alias: [{ find: /^jspdf$/, replacement: 'jspdf/dist/jspdf.es.min.js' }] },
     ssr: { noExternal: ['jspdf', 'jspdf-autotable'] }
   });
-  time = await vite.ssrLoadModule('/src/services/timeEntriesService.js');
   report = await vite.ssrLoadModule('/src/services/emailService.js');
   pdf = await vite.ssrLoadModule('/src/services/resendService.js');
 });
 after(() => vite.close());
 
-const rawHours = (shift) => (Date.parse(shift.out) - Date.parse(shift.in)) / 3600000;
+const settings = (zone, start = '2025-01-26', length = 14) => ({ timezone: zone, payPeriodStartDate: start, payPeriodLengthDays: length });
 
 // The calendar date in a zone, from the browser's own Intl (not luxon).
 const dateIn = (ms, zone) => new Intl.DateTimeFormat('en-CA', {
@@ -52,33 +51,35 @@ const expectedStart = (dateStr, reference, length) => {
   return new Date(Date.parse(reference) + Math.floor(days / length) * length * DAY).toISOString().slice(0, 10);
 };
 
-test('every shift on the answer sheet gets the right hours', () => {
+test('every shift on the answer sheet gets the right pay and billed hours', () => {
   for (const shift of sheet.shifts) {
-    assert.equal(time.roundHours(rawHours(shift), shift.type), shift.hours, `${shift.type}: ${shift.why}`);
+    assert.deepEqual(entryHours(shift.in, shift.out, shift.type),
+      { totalHours: shift.hours, billedHours: shift.billed ?? null }, `${shift.type}: ${shift.why}`);
   }
 });
 
-test('tutoring is right for every length from 0 to 12 hours, second by second', () => {
+test('pay and billing are right for every length from 0 to 12 hours, second by second', () => {
   for (let s = 0; s <= 43200; s += 1) {
-    assert.equal(time.roundHours(s / 3600, 'tutoring'), Math.trunc(s / 900) / 4, `${s} seconds`);
+    // Pay: nearest hundredth of an hour (36 s), halves up. Billing: whole quarters.
+    assert.equal(payHours(0, new Date(s * 1000)), Math.floor((s + 18) / 36) / 100, `pay, ${s} seconds`);
+    assert.equal(billedHours(0, new Date(s * 1000)), Math.trunc(s / 900) / 4, `billed, ${s} seconds`);
   }
 });
 
-test('teaching and admin are right for every length from 0 to 12 hours, second by second', {
-  todo: 'a shift that lands exactly on half a hundredth, like 1 h 0 min 18 s, can lose 0.01 h'
-}, () => {
-  const wrong = [];
-  for (let s = 0; s <= 43200; s += 1) {
-    // Nearest hundredth of an hour (36 s), halves up, in whole numbers.
-    const expected = Math.floor((s + 18) / 36) / 100;
-    if (time.roundHours(s / 3600, 'teaching') !== expected) wrong.push(s);
-  }
-  assert.equal(wrong.length, 0, `${wrong.length} of 43201 lengths are wrong, first at ${wrong[0]} seconds`);
+test('an old entry with one number bills that number, and only tutoring is billed', () => {
+  assert.equal(billedHoursOf({ type: 'tutoring', totalHours: 1.75 }), 1.75);
+  assert.equal(billedHoursOf({ type: 'tutoring', totalHours: 0.17, billedHours: 0 }), 0);
+  assert.equal(billedHoursOf({ type: 'teaching', totalHours: 2 }), 0);
+});
+
+test('the business zone is the saved one, and California when none is saved', () => {
+  assert.equal(businessZone({ timezone: 'America/New_York' }), 'America/New_York');
+  for (const none of [undefined, null, {}, { timezone: '' }, { timezone: 'Mars/Base' }]) assert.equal(businessZone(none), SALINAS);
 });
 
 test('pay period starts match the answer sheet', () => {
   for (const c of sheet.payPeriods) {
-    assert.equal(time.getPayPeriodStart(new Date(c.at), '2025-01-26', 14, c.zone), c.start, c.why);
+    assert.equal(payPeriodAt(c.at, settings(c.zone)).id, c.start, c.why);
   }
 });
 
@@ -89,7 +90,7 @@ test('the pay period is right at both ends of every day for two years', () => {
       for (const offset of [4, 5, 7, 8]) {
         for (const at of [ms + offset * 3600000 - 1000, ms + offset * 3600000]) {
           const expected = expectedStart(dateIn(at, zone), '2025-01-26', length);
-          assert.equal(time.getPayPeriodStart(new Date(at), '2025-01-26', length, zone), expected,
+          assert.equal(payPeriodAt(at, settings(zone, '2025-01-26', length)).id, expected,
             `${new Date(at).toISOString()} ${zone} ${length} days`);
         }
       }
@@ -99,33 +100,34 @@ test('the pay period is right at both ends of every day for two years', () => {
 
 test('the list of pay periods has no gap and no overlap, and today is in the newest one', () => {
   for (const length of [7, 14, 30]) {
-    const periods = time.getAllPayPeriods('2025-01-26', length, SALINAS).reverse();
+    const periods = payPeriodsUntil(new Date(), settings(SALINAS, '2025-01-26', length)).reverse();
     assert.equal(periods[0].id, '2025-01-26');
     periods.forEach((period, i) => {
       assert.equal(dateIn(period.start, SALINAS), period.id);
       const next = new Date(Date.parse(period.id) + length * DAY).toISOString().slice(0, 10);
       assert.equal(dateIn(period.end, SALINAS), next);
+      assert.equal(period.lastDay, dateIn(period.end - 1000, SALINAS));
       if (periods[i + 1]) assert.equal(period.end.getTime(), periods[i + 1].start.getTime());
     });
     const last = periods.at(-1);
     assert.ok(last.start <= new Date() && new Date() < last.end);
-    const current = time.getCurrentPayPeriod('2025-01-26', length, SALINAS);
+    const current = payPeriodAt(new Date(), settings(SALINAS, '2025-01-26', length));
     assert.deepEqual(current, last);
   }
 });
 
-test('Pay Period History still lists older periods after the start date setting is changed', {
-  todo: 'the list begins at the start date setting, so moving it to this month hides every earlier period'
-}, () => {
+test('Pay Period History still lists older periods after the start date setting is changed', () => {
   const today = dateIn(Date.now(), SALINAS);
-  assert.ok(time.getAllPayPeriods(today, 14, SALINAS).length > 1);
+  const periods = payPeriodsUntil(new Date(), settings(SALINAS, today));
+  assert.equal(periods[0].id, today);
+  assert.ok(periods.at(-1).id <= '2025-01-26');
 });
 
 test('the cutoff the screen counts down to matches the answer sheet', () => {
   for (const c of sheet.autoClockOuts) {
-    const details = time.getAutoClockOutDetails(c.in, c.zone);
-    assert.equal(details.autoClockOutTime.toISOString(), c.out, c.why);
-    assert.equal(details.autoClockOutReason, c.reason, c.why);
+    const end = autoClockOut(c.in, c.zone);
+    assert.equal(end.at.toISOString(), c.out, c.why);
+    assert.equal(end.reason, c.reason, c.why);
   }
 });
 
@@ -153,12 +155,10 @@ const expectedRows = [
 ];
 
 const pdfText = async (period) => {
-  const doc = await pdf.generatePayPeriodPDF(report.generatePayPeriodReport(entries), period);
+  const doc = await pdf.generatePayPeriodPDF(entries, period);
   return [...doc.output().matchAll(/\((.*?)\) Tj/g)].map((m) => m[1]);
 };
-const decemberPeriod = (midnightHour) => ({
-  start: new Date(`2026-12-13T0${midnightHour}:00:00Z`), end: new Date(`2026-12-27T0${midnightHour}:00:00Z`)
-});
+const decemberPeriod = (zone) => payPeriodAt('2026-12-15T18:00:00Z', settings(zone));
 
 test('the CSV has the right hours per person', () => {
   const rows = report.generateCSV(entries).split('\n').slice(1).map((row) => row.slice(1, -1).split('","'));
@@ -166,14 +166,14 @@ test('the CSV has the right hours per person', () => {
 });
 
 test('the report behind the email has the same hours as the CSV', () => {
-  const rows = Object.values(report.generatePayPeriodReport(entries)).map((d) => (
+  const rows = summarizeByEmployee(entries).map((d) => (
     [d.name, d.tutoringHours, d.teachingHours, d.adminHours, d.totalHours].map((v) => (typeof v === 'number' ? v.toFixed(2) : v))
   ));
   assert.deepEqual(rows, expectedRows.map((row) => row.slice(0, 5)));
 });
 
 test('the PDF shows the right totals and a row for each person', async () => {
-  const text = await pdfText(decemberPeriod(8));
+  const text = await pdfText(decemberPeriod(SALINAS));
   assert.ok(text.includes('Total Hours \\(All Employees\\): 16.42 hours'), text.join('|'));
   assert.ok(text.includes('Total Tutoring Hours: 2.25 hours'));
   assert.ok(text.includes('Total Teaching Hours: 12.99 hours'));
@@ -193,15 +193,28 @@ const withDeviceZone = async (zone, fn) => {
 
 test('the PDF shows the right pay period dates when the device and business zones match', () => (
   withDeviceZone(SALINAS, async () => {
-    assert.ok((await pdfText(decemberPeriod(8))).includes('12/13/2026 - 12/26/2026'));
+    assert.ok((await pdfText(decemberPeriod(SALINAS))).includes('12/13/2026 - 12/26/2026'));
   })
 ));
 
-test('the PDF shows the right pay period dates on a Salinas device with the New York default', {
-  todo: 'the PDF and email use the device zone, so both dates come out a day early'
-}, () => (
+test('the PDF shows the right pay period dates on a Salinas device with the New York setting', () => (
   withDeviceZone(SALINAS, async () => {
-    const text = await pdfText(decemberPeriod(5));
+    const text = await pdfText(decemberPeriod('America/New_York'));
     assert.ok(text.includes('12/13/2026 - 12/26/2026'), text.find((line) => / - /.test(line)));
   })
 ));
+
+test('estimated pay is exact to the cent, with an exact half cent rounded up', () => {
+  const pay = (hours, rates) => estimatedPayCents({ tutoringHours: 0, teachingHours: 0, adminHours: 0, ...hours }, rates);
+  // 1.15 x 24.70 = 28.405
+  assert.equal(pay({ teachingHours: 1.15 }, { teachingRate: 24.7 }), 2841);
+  // 2.50 x 22.50 + 0.99 x 24.70 + 1.08 x 18.25 = 100.413
+  assert.equal(pay({ tutoringHours: 2.5, teachingHours: 0.99, adminHours: 1.08 }, { tutoringRate: 22.5, teachingRate: 24.7, adminRate: 18.25 }), 10041);
+  assert.equal(pay({ adminHours: 5 }, null), 0);
+  assert.equal(pay({ adminHours: 5 }, { adminRate: -10 }), 0);
+});
+
+test('totals do not drift: 1,000 entries of 0.1 hours are exactly 100', () => {
+  const many = Array.from({ length: 1000 }, () => entry('ana', 'Ana', 'admin', 0.1));
+  assert.equal(summarizeHours(many).totalHours, 100);
+});

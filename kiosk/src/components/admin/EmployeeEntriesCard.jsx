@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { format } from 'date-fns';
+import { dayText, formatInZone, hoursText, timeText } from '@shared/format.mjs';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
 import { cardStyle } from '../../styles/common';
@@ -29,7 +29,7 @@ const hoursAfterEdit = (edits, idx, currentHours) => {
   return next ? next.previous.totalHours : currentHours;
 };
 
-const EditHistory = ({ entry }) => (
+const EditHistory = ({ entry, timezone }) => (
   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
     {entry.edits.map((edit, idx) => (
       <div key={idx} style={{
@@ -38,7 +38,7 @@ const EditHistory = ({ entry }) => (
       }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginBottom: edit.changes || edit.previous ? '8px' : 0 }}>
           <div><strong>Edited By:</strong> {edit.editedBy}</div>
-          <div><strong>When:</strong> {format(new Date(edit.timestamp), 'MM/dd h:mm a')}</div>
+          <div><strong>When:</strong> {formatInZone(edit.timestamp, timezone, 'MM/dd h:mm a')}</div>
           <div><strong>Comment:</strong> {edit.comment}</div>
         </div>
         {(edit.changes?.clockIn || edit.changes?.clockOut) && (
@@ -47,24 +47,24 @@ const EditHistory = ({ entry }) => (
               <div>
                 <strong>Clock In:</strong>{' '}
                 {edit.previous?.clockIn ? (
-                  <><span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{format(new Date(edit.previous.clockIn), 'h:mm a')}</span> → </>
+                  <><span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{timeText(edit.previous.clockIn, timezone)}</span> → </>
                 ) : null}
-                <span style={{ color: '#16a34a', fontWeight: 500 }}>{format(new Date(edit.changes.clockIn), 'h:mm a')}</span>
+                <span style={{ color: '#16a34a', fontWeight: 500 }}>{timeText(edit.changes.clockIn, timezone)}</span>
               </div>
             )}
             {edit.changes.clockOut && (
               <div>
                 <strong>Clock Out:</strong>{' '}
                 {edit.previous?.clockOut ? (
-                  <><span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{format(new Date(edit.previous.clockOut), 'h:mm a')}</span> → </>
+                  <><span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{timeText(edit.previous.clockOut, timezone)}</span> → </>
                 ) : null}
-                <span style={{ color: '#16a34a', fontWeight: 500 }}>{format(new Date(edit.changes.clockOut), 'h:mm a')}</span>
+                <span style={{ color: '#16a34a', fontWeight: 500 }}>{timeText(edit.changes.clockOut, timezone)}</span>
               </div>
             )}
             {edit.previous?.totalHours != null && (
               <div>
                 <strong>Hours:</strong>{' '}
-                <span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{edit.previous.totalHours.toFixed(2)}</span> → <span style={{ color: '#16a34a', fontWeight: 500 }}>{(hoursAfterEdit(entry.edits, idx, entry.totalHours) ?? 0).toFixed(2)}</span>
+                <span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>{hoursText(edit.previous.totalHours)}</span> → <span style={{ color: '#16a34a', fontWeight: 500 }}>{hoursText(hoursAfterEdit(entry.edits, idx, entry.totalHours))}</span>
               </div>
             )}
           </div>
@@ -75,11 +75,10 @@ const EditHistory = ({ entry }) => (
 );
 
 // One collapsible card per employee with their entries for the pay period.
-const EmployeeEntriesCard = ({ group, expanded, onToggle, onEditEntry }) => {
+const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry }) => {
   const { btnSize } = useAdminLayout();
   const [expandedEditId, setExpandedEditId] = useState(null);
   const [expandedNotesId, setExpandedNotesId] = useState(null);
-  const totalHours = group.entries.reduce((sum, entry) => sum + (entry.totalHours || 0), 0);
 
   return (
     <div style={{ ...cardStyle, marginBottom: '20px', padding: 0, overflow: 'hidden' }}>
@@ -94,9 +93,9 @@ const EmployeeEntriesCard = ({ group, expanded, onToggle, onEditEntry }) => {
         }}
       >
         <div style={{ minWidth: 0 }}>
-          <h3 style={{ fontSize: '18px', fontWeight: 600, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.name}</h3>
+          <h3 style={{ fontSize: '18px', fontWeight: 600, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{person.name}</h3>
           <p style={{ fontSize: '14px', opacity: 0.8, margin: '4px 0 0' }}>
-            {totalHours.toFixed(2)} hours ({group.entries.length} {group.entries.length === 1 ? 'entry' : 'entries'})
+            {hoursText(person.totalHours)} hours ({person.sessions} {person.sessions === 1 ? 'entry' : 'entries'})
           </p>
         </div>
         <svg
@@ -123,11 +122,9 @@ const EmployeeEntriesCard = ({ group, expanded, onToggle, onEditEntry }) => {
               </tr>
             </thead>
             <tbody>
-              {group.entries.map((entry) => {
+              {person.entries.map((entry) => {
                 const hasEdits = entry.edits && entry.edits.length > 0;
                 const hasNotes = entry.notes && entry.notes.trim().length > 0;
-                const clockInDate = new Date(entry.clockIn);
-                const clockOutDate = entry.clockOut ? new Date(entry.clockOut) : null;
                 const isExpanded = expandedEditId === entry.id;
                 const isNotesExpanded = expandedNotesId === entry.id;
 
@@ -137,12 +134,12 @@ const EmployeeEntriesCard = ({ group, expanded, onToggle, onEditEntry }) => {
                       borderBottom: (isExpanded || isNotesExpanded) ? 'none' : '1px solid #e5e7eb',
                       backgroundColor: hasEdits ? '#fffbeb' : 'white'
                     }}>
-                      <td style={cell}>{format(clockInDate, 'MM/dd/yyyy')}</td>
+                      <td style={cell}>{dayText(entry.clockIn, timezone)}</td>
                       <td style={{ ...cell, textTransform: 'capitalize' }}>{entry.type}</td>
                       <td style={cell}>{entry.studentName || 'N/A'}</td>
-                      <td style={cell}>{format(clockInDate, 'h:mm a')}</td>
-                      <td style={cell}>{clockOutDate ? format(clockOutDate, 'h:mm a') : '-'}</td>
-                      <td style={{ ...cell, fontWeight: 600 }}>{entry.totalHours ? entry.totalHours.toFixed(2) : '0.00'}</td>
+                      <td style={cell}>{timeText(entry.clockIn, timezone)}</td>
+                      <td style={cell}>{entry.clockOut ? timeText(entry.clockOut, timezone) : '-'}</td>
+                      <td style={{ ...cell, fontWeight: 600 }}>{hoursText(entry.totalHours)}</td>
                       <td style={cell}>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                           {hasEdits && (
@@ -174,7 +171,7 @@ const EmployeeEntriesCard = ({ group, expanded, onToggle, onEditEntry }) => {
                           variant="secondary"
                           size={btnSize}
                           onClick={() => onEditEntry(entry)}
-                          aria-label={`Edit entry for ${entry.employeeName} on ${format(clockInDate, 'MM/dd/yyyy')}`}
+                          aria-label={`Edit entry for ${entry.employeeName} on ${dayText(entry.clockIn, timezone)}`}
                         >
                           Edit
                         </Button>
@@ -183,7 +180,7 @@ const EmployeeEntriesCard = ({ group, expanded, onToggle, onEditEntry }) => {
                     {isExpanded && (
                       <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
                         <td colSpan={8} style={{ padding: '0 16px 12px', backgroundColor: '#fffbeb' }}>
-                          <EditHistory entry={entry} />
+                          <EditHistory entry={entry} timezone={timezone} />
                         </td>
                       </tr>
                     )}

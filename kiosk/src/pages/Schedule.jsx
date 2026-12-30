@@ -15,9 +15,10 @@ import {
   reserveEventRoomSlot
 } from '../services/calendarService';
 import {
-  ROOMS, OPERATING_HOURS, formatHourLabel, cancelRoomReservation, normalizeTimezone,
+  ROOMS, OPERATING_HOURS, formatHourLabel, cancelRoomReservation,
   getTodayInTimezone, subscribeToRoomData, getHourStatus
 } from '../services/roomsService';
+import { DEFAULT_TIME_ZONE, businessZone } from '@shared/time-zone.mjs';
 import { getSettings } from '../services/settingsService';
 import { isAdmin } from '../services/authService';
 import { cardStyle, inputStyle, labelStyle } from '../styles/common';
@@ -202,15 +203,15 @@ const Schedule = ({ user, onBack }) => {
   // browser running in a different zone than the business (or the app
   // opened remotely) would otherwise silently reserve the wrong hour, or
   // create a new event on the wrong calendar day near midnight.
-  const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [timezone, setTimezone] = useState(DEFAULT_TIME_ZONE);
 
   useEffect(() => {
     let cancelled = false;
     getSettings().then((settings) => {
       if (cancelled) return;
-      setTimezone(normalizeTimezone(settings?.timezone));
+      setTimezone(businessZone(settings));
     }).catch((err) => {
-      console.error('Failed to load app timezone, defaulting to browser local:', err);
+      console.error('Failed to load app timezone, using the default:', err);
     });
     return () => { cancelled = true; };
   }, []);

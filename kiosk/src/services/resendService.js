@@ -1,7 +1,9 @@
-import { format, addDays } from 'date-fns';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
 import { ownerAuthArgs } from './authService';
+import { AUTO_CLOCK_OUT_RULE } from '@shared/hours.mjs';
+import { hoursText, periodText } from '@shared/format.mjs';
+import { summarizeByEmployee, summarizeHours } from '@shared/payroll.mjs';
 import { escapeHtml, EMAIL_LOGO_URL, loadPdfLibs } from './emailUtils';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
@@ -9,11 +11,12 @@ const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
 /**
  * Generate PDF report for pay period
  */
-export const generatePayPeriodPDF = async (employeeData, payPeriod) => {
+export const generatePayPeriodPDF = async (entries, payPeriod) => {
   const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF();
-  const { start, end } = payPeriod;
-  const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(addDays(end, -1), 'MM/dd/yyyy')}`;
+  const dateRange = periodText(payPeriod, 'MM/dd/yyyy');
+  const people = summarizeByEmployee(entries);
+  const totals = summarizeHours(entries);
 
   // Title
   doc.setFontSize(20);
@@ -23,19 +26,6 @@ export const generatePayPeriodPDF = async (employeeData, payPeriod) => {
   doc.setFontSize(12);
   doc.setTextColor(0, 0, 0);
   doc.text(dateRange, 14, 28);
-
-  // Calculate totals
-  let totalAllHours = 0;
-  let totalTutoringHours = 0;
-  let totalTeachingHours = 0;
-  let totalAdminHours = 0;
-
-  Object.values(employeeData).forEach(data => {
-    totalAllHours += data.totalHours;
-    totalTutoringHours += data.tutoringHours;
-    totalTeachingHours += data.teachingHours;
-    totalAdminHours += data.adminHours;
-  });
 
   // Summary section
   doc.setFillColor(243, 244, 246); // Gray background
@@ -47,16 +37,15 @@ export const generatePayPeriodPDF = async (employeeData, payPeriod) => {
 
   doc.setFontSize(11);
   doc.setFont(undefined, 'normal');
-  doc.text(`Total Hours (All Employees): ${totalAllHours.toFixed(2)} hours`, 18, 51);
-  doc.text(`Total Tutoring Hours: ${totalTutoringHours.toFixed(2)} hours`, 18, 58);
-  doc.text(`Total Teaching Hours: ${totalTeachingHours.toFixed(2)} hours`, 18, 65);
-  doc.text(`Total Admin Hours: ${totalAdminHours.toFixed(2)} hours`, 18, 72);
+  doc.text(`Total Hours (All Employees): ${hoursText(totals.totalHours)} hours`, 18, 51);
+  doc.text(`Total Tutoring Hours: ${hoursText(totals.tutoringHours)} hours`, 18, 58);
+  doc.text(`Total Teaching Hours: ${hoursText(totals.teachingHours)} hours`, 18, 65);
+  doc.text(`Total Admin Hours: ${hoursText(totals.adminHours)} hours`, 18, 72);
 
   let yPos = 82;
 
   // Auto-logout notices section
-  const autoLogoutEmployees = Object.entries(employeeData)
-    .filter(([, data]) => data.entries.some(e => e.isAutoClockOut));
+  const autoLogoutEmployees = people.filter((person) => person.needsReview);
 
   if (autoLogoutEmployees.length > 0) {
     if (yPos > 250) { doc.addPage(); yPos = 20; }
@@ -71,7 +60,7 @@ export const generatePayPeriodPDF = async (employeeData, payPeriod) => {
     doc.setFont(undefined, 'normal');
     yPos += 12;
 
-    autoLogoutEmployees.forEach(([, data]) => {
+    autoLogoutEmployees.forEach((data) => {
       // Without this, a period with enough auto-clocked-out employees runs
       // yPos past the page height and the remaining alerts render off-canvas
       // — silently dropping payroll-relevant review flags from the PDF.
@@ -80,7 +69,7 @@ export const generatePayPeriodPDF = async (employeeData, payPeriod) => {
         yPos = 20;
       }
       doc.setFontSize(10);
-      doc.text(`• ${data.name} - was auto-clocked out after 12 hours or at 11:59 PM (needs review)`, 18, yPos, { maxWidth: 174 });
+      doc.text(`• ${data.name} - was auto-clocked out ${AUTO_CLOCK_OUT_RULE} (needs review)`, 18, yPos, { maxWidth: 174 });
       yPos += 6;
     });
 
@@ -88,17 +77,14 @@ export const generatePayPeriodPDF = async (employeeData, payPeriod) => {
   }
 
   // Employee summary table
-  const summaryTableData = Object.entries(employeeData).map(([, data]) => {
-    const hasAutoLogout = data.entries.some(e => e.isAutoClockOut);
-    return [
-      data.name,
-      data.tutoringHours.toFixed(2),
-      data.teachingHours.toFixed(2),
-      data.adminHours.toFixed(2),
-      data.totalHours.toFixed(2),
-      hasAutoLogout ? 'YES' : 'No'
-    ];
-  });
+  const summaryTableData = people.map((person) => [
+    person.name,
+    hoursText(person.tutoringHours),
+    hoursText(person.teachingHours),
+    hoursText(person.adminHours),
+    hoursText(person.totalHours),
+    person.needsReview ? 'YES' : 'No'
+  ]);
 
   if (yPos > 250) { doc.addPage(); yPos = 20; }
 
@@ -125,13 +111,12 @@ export const generatePayPeriodPDF = async (employeeData, payPeriod) => {
 /**
  * Send email via Resend API with PDF attachment
  */
-export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod, currentUser) => {
+export const sendPayPeriodEmailResend = async (toEmail, entries, payPeriod, currentUser) => {
   try {
-    const { start, end } = payPeriod;
-    const dateRange = `${format(start, 'MM/dd/yyyy')} - ${format(addDays(end, -1), 'MM/dd/yyyy')}`;
+    const dateRange = periodText(payPeriod, 'MM/dd/yyyy');
 
     // Generate PDF
-    const pdf = await generatePayPeriodPDF(employeeData, payPeriod);
+    const pdf = await generatePayPeriodPDF(entries, payPeriod);
     const pdfBlob = pdf.output('blob');
 
     // Convert blob to base64
@@ -144,20 +129,9 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
       reader.readAsDataURL(pdfBlob);
     });
 
-    // Calculate summary
-    let totalAllHours = 0;
-    let totalTutoringHours = 0;
-    let totalTeachingHours = 0;
-    let totalAdminHours = 0;
-    let totalEdits = 0;
-
-    Object.values(employeeData).forEach(data => {
-      totalAllHours += data.totalHours;
-      totalTutoringHours += data.tutoringHours;
-      totalTeachingHours += data.teachingHours;
-      totalAdminHours += data.adminHours;
-      totalEdits += data.edits.length;
-    });
+    const people = summarizeByEmployee(entries);
+    const totals = summarizeHours(entries);
+    const totalEdits = people.reduce((sum, person) => sum + person.editCount, 0);
 
     // Create HTML email body
     const htmlBody = `
@@ -229,21 +203,20 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
 
           <div class="summary">
             <h2>Overall Summary</h2>
-            <p><strong>Total Hours (All Employees):</strong> ${totalAllHours.toFixed(2)} hours</p>
-            <p><strong>Total Tutoring Hours:</strong> ${totalTutoringHours.toFixed(2)} hours</p>
-            <p><strong>Total Teaching Hours:</strong> ${totalTeachingHours.toFixed(2)} hours</p>
-            <p><strong>Total Admin Hours:</strong> ${totalAdminHours.toFixed(2)} hours</p>
+            <p><strong>Total Hours (All Employees):</strong> ${hoursText(totals.totalHours)} hours</p>
+            <p><strong>Total Tutoring Hours:</strong> ${hoursText(totals.tutoringHours)} hours</p>
+            <p><strong>Total Teaching Hours:</strong> ${hoursText(totals.teachingHours)} hours</p>
+            <p><strong>Total Admin Hours:</strong> ${hoursText(totals.adminHours)} hours</p>
             ${totalEdits > 0 ? `<p class="warning">⚠ ${totalEdits} total edits made this period</p>` : ''}
           </div>
 
           ${(() => {
-            const autoLogoutList = Object.entries(employeeData)
-              .filter(([, data]) => data.entries.some(e => e.isAutoClockOut));
+            const autoLogoutList = people.filter((person) => person.needsReview);
             if (autoLogoutList.length === 0) return '';
             return `
               <div class="warning">
                 <strong>AUTO-LOGOUT ALERTS:</strong><br/>
-                ${autoLogoutList.map(([, data]) => `${escapeHtml(data.name)} was auto-clocked out after 12 hours or at 11:59 PM and needs review`).join('<br/>')}
+                ${autoLogoutList.map((data) => `${escapeHtml(data.name)} was auto-clocked out ${AUTO_CLOCK_OUT_RULE} and needs review`).join('<br/>')}
               </div>
             `;
           })()}
@@ -257,14 +230,14 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
               <th>Admin Hours</th>
               <th>Total Hours</th>
             </tr>
-            ${Object.entries(employeeData)
-              .map(([, data]) => `
+            ${people
+              .map((data) => `
                 <tr>
                   <td>${escapeHtml(data.name)}</td>
-                  <td>${data.tutoringHours.toFixed(2)}</td>
-                  <td>${data.teachingHours.toFixed(2)}</td>
-                  <td>${data.adminHours.toFixed(2)}</td>
-                  <td><strong>${data.totalHours.toFixed(2)}</strong></td>
+                  <td>${hoursText(data.tutoringHours)}</td>
+                  <td>${hoursText(data.teachingHours)}</td>
+                  <td>${hoursText(data.adminHours)}</td>
+                  <td><strong>${hoursText(data.totalHours)}</strong></td>
                 </tr>
               `).join('')}
           </table>
@@ -283,7 +256,7 @@ export const sendPayPeriodEmailResend = async (toEmail, employeeData, payPeriod,
       subject: `Pay Period Report: ${dateRange}`,
       htmlBody,
       pdfBase64,
-      pdfFilename: `pay-period-${format(start, 'yyyy-MM-dd')}.pdf`,
+      pdfFilename: `pay-period-${payPeriod.id}.pdf`,
       ...ownerAuthArgs(currentUser)
     });
 

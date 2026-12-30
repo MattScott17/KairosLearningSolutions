@@ -18,7 +18,8 @@ import {
 import { subscribeToActiveStudents, addStudent } from '../services/studentsService';
 import { verifyAdminPin, isAdmin } from '../services/authService';
 import { getSettings, subscribeToSettings } from '../services/settingsService';
-import { getTodayInTimezone, normalizeTimezone, subscribeToRoomData } from '../services/roomsService';
+import { getTodayInTimezone, subscribeToRoomData } from '../services/roomsService';
+import { DEFAULT_TIME_ZONE, businessZone } from '@shared/time-zone.mjs';
 import useConfirm from '../hooks/useConfirm';
 import Sidebar from '../components/dashboard/Sidebar';
 import MobileBottomNav from '../components/dashboard/MobileBottomNav';
@@ -38,7 +39,6 @@ import Notice from '../components/ui/Notice';
 const CalendarView = lazy(() => import('../components/CalendarView'));
 const TutorAvailabilityEditor = lazy(() => import('../components/tutors/TutorAvailabilityEditor'));
 
-const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 
 const RECENT_STUDENT_LIMIT = 5;
 
@@ -104,23 +104,23 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [roomBookings, setRoomBookings] = useState([]);
   const [roomDataStale, setRoomDataStale] = useState(false);
   const [roomBlocks, setRoomBlocks] = useState([]);
-  const [roomTimezone, setRoomTimezone] = useState(localTimezone);
+  const [roomTimezone, setRoomTimezone] = useState(DEFAULT_TIME_ZONE);
   const activeEntryRef = useRef(null);
   const displayedAutoClockOutEntryIdRef = useRef(null);
   // Synchronous (not state-based) re-entry guard: a rapid double-tap on a
   // clock-in button fires two event handlers before React re-renders with
   // loading=true, so a state check alone can't prevent two active entries.
   const clockInInFlightRef = useRef(false);
-  const timezone = settings?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timezone = businessZone(settings);
 
-  const showAutoClockOutNotice = (entry) => {
+  const showAutoClockOutNotice = useCallback((entry) => {
     displayedAutoClockOutEntryIdRef.current = entry.id;
     setActiveEntry(entry);
     setShowEditModal(true);
     setShowNotesModal(false);
     setVerifyError('');
-    setError(getAutoClockOutMessage(entry));
-  };
+    setError(getAutoClockOutMessage(entry, timezone));
+  }, [timezone]);
 
   // Responsive breakpoints - tablet first (iPad portrait ~768-1024px)
   const isDesktop = windowWidth > 1200;
@@ -241,7 +241,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       unmounted = true;
       unsubscribe();
     };
-  }, [user.id, timezone, loadMyEntries]);
+  }, [user.id, timezone, loadMyEntries, showAutoClockOutNotice]);
 
   useEffect(() => {
     if (activeEntry && !activeEntry.clockOut) return;
@@ -251,7 +251,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     if (displayedAutoClockOutEntryIdRef.current === latestAutoClockOut.id) return;
 
     showAutoClockOutNotice(latestAutoClockOut);
-  }, [myEntries, activeEntry]);
+  }, [myEntries, activeEntry, showAutoClockOutNotice]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -270,7 +270,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         const appSettings = await getSettings();
         if (cancelled) return;
 
-        const resolvedTimezone = normalizeTimezone(appSettings?.timezone || localTimezone);
+        const resolvedTimezone = businessZone(appSettings);
         const today = getTodayInTimezone(resolvedTimezone);
         setRoomTimezone(resolvedTimezone);
 
@@ -341,7 +341,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     // the verify modal or clear the ref for a newer entry.
     let cancelled = false;
     const runAutoClockOut = async () => {
-      const result = await checkAndAutoClockOut(activeEntry.id, timezone);
+      const result = await checkAndAutoClockOut(activeEntry.id);
       if (cancelled || !result) return;
       activeEntryRef.current = null;
       showAutoClockOutNotice(result);
@@ -360,7 +360,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [activeEntry, timezone, loadMyEntries]);
+  }, [activeEntry, timezone, loadMyEntries, showAutoClockOutNotice]);
 
   // Safety net: periodic auto clock-out checks (handles sleep/background throttling)
   useEffect(() => {
@@ -368,7 +368,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
 
     let cancelled = false;
     const runCheck = async () => {
-      const result = await checkAndAutoClockOut(activeEntry.id, timezone);
+      const result = await checkAndAutoClockOut(activeEntry.id);
       if (cancelled || !result) return;
       activeEntryRef.current = null;
       showAutoClockOutNotice(result);
@@ -389,7 +389,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       window.removeEventListener('focus', handleVisibility);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [activeEntry, timezone, loadMyEntries]);
+  }, [activeEntry, timezone, loadMyEntries, showAutoClockOutNotice]);
 
   // Countdown timer when warning is shown
   useEffect(() => {
@@ -826,6 +826,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       <Sidebar
         user={user}
         now={now}
+        timezone={timezone}
         activeEntry={activeEntry}
         elapsed={getElapsedTime()}
         isMobile={isMobile}
@@ -931,6 +932,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                 ) : (
                   <SessionView
                     activeEntry={activeEntry}
+                    timezone={timezone}
                     loading={loading}
                     onClockOut={() => setShowClockOutConfirm(true)}
                     onSwitch={handleSwitchType}
@@ -1090,9 +1092,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         isOpen={showEditModal}
         onClose={handleCloseVerifyEntryModal}
         activeEntry={activeEntry}
+        timezone={timezone}
         message={(
           <>
-            {activeEntry ? getAutoClockOutMessage(activeEntry) : 'You were automatically clocked out.'}
+            {activeEntry ? getAutoClockOutMessage(activeEntry, timezone) : 'You were automatically clocked out.'}
             {verifyError && (
               <span role="alert" style={{ display: 'block', marginTop: '8px', color: '#991b1b' }}>{verifyError}</span>
             )}

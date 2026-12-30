@@ -17,7 +17,7 @@ import { ADMIN_SECTIONS } from '../components/admin/adminSections';
 import { primaryButtonStyle, secondaryButtonStyle } from '../components/admin/adminStyles';
 import { useEmployeesAndRates, useStudentsData, useAccountsData, getChangedRateEntries } from '../components/admin/useAdminData';
 import useAdminLayout from '../components/admin/useAdminLayout';
-import { getCurrentPayPeriod } from '../services/timeEntriesService';
+import { payPeriodAt } from '@shared/pay-period.mjs';
 import { getSettings } from '../services/settingsService';
 import { getClassesAttentionCounts } from '../services/classesService';
 import useConfirm from '../hooks/useConfirm';
@@ -80,7 +80,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   }, [user]);
   const navBadges = { classes: classAttention.registrations + classAttention.invoices };
 
-  const payPeriod = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone);
+  const payPeriod = payPeriodAt(new Date(), settings);
 
   useEffect(() => {
     getSettings({ strict: true })
@@ -174,6 +174,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
       ) : (
         <AdminSidebar
           user={user}
+          timezone={settings?.timezone}
           activeTab={activeTab}
           onNavigate={requestTabChange}
           payPeriod={payPeriod}
@@ -278,7 +279,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
               inputStyle={inputStyle}
               primaryButtonStyle={primaryButtonStyle}
               secondaryButtonStyle={secondaryButtonStyle}
-              timezone={settings?.timezone || 'America/New_York'}
+              timezone={settings?.timezone}
             />
           )}
 

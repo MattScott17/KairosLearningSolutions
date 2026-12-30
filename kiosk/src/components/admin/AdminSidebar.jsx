@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { format, addDays } from 'date-fns';
+import { periodText, clockText } from '@shared/format.mjs';
 import KairosLogo from '../KairosLogo';
 import { isAdmin } from '../../services/authService';
 import { ADMIN_SECTIONS } from './adminSections';
@@ -51,7 +51,7 @@ const sideButtonStyle = {
 // middle (solid fill + left bar + aria-current on the active one), and
 // Client Intake / Back at the bottom. The clock ticks here so the rest of the
 // admin panel doesn't re-render every second.
-const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewClientIntake, badges = {} }) => {
+const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack, onViewClientIntake, badges = {} }) => {
   const [now, setNow] = useState(new Date());
 
   useEffect(() => {
@@ -59,8 +59,7 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewCl
     return () => clearInterval(timer);
   }, []);
 
-  const hour = now.getHours();
-  const minute = now.getMinutes().toString().padStart(2, '0');
+  const clock = clockText(now, timezone);
 
   return (
     <div style={{
@@ -78,20 +77,20 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, onBack, onViewCl
       <style>{NAV_CSS}</style>
       <div style={{ flexShrink: 0, padding: '0 4px' }}>
         <div style={{ fontSize: '16px', opacity: 0.8 }}>
-          {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+          {clock.day}
         </div>
         <div style={{ marginTop: '4px', display: 'flex', alignItems: 'baseline' }}>
           <span className="admin-clock-time" style={{ fontSize: '48px', fontWeight: 300, letterSpacing: '-2px' }}>
-            {hour % 12 || 12}:{minute}
+            {clock.time}
           </span>
           <span className="admin-clock-ampm" style={{ fontSize: '24px', marginLeft: '8px', opacity: 0.8 }}>
-            {hour >= 12 ? 'pm' : 'am'}
+            {clock.ampm}
           </span>
         </div>
         <div className="admin-clock-period" style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
           <div style={{ fontSize: '12px', opacity: 0.7, marginBottom: '4px' }}>Pay Period</div>
           <div style={{ fontSize: '16px', fontWeight: 500 }}>
-            {format(payPeriod.start, 'MMM d')} - {format(addDays(payPeriod.end, -1), 'MMM d')}
+            {periodText(payPeriod)}
           </div>
         </div>
       </div>

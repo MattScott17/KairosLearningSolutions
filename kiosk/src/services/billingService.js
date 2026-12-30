@@ -1,11 +1,10 @@
 import { db, functions } from '../firebase/config';
 import { collection, getDocs } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { format } from 'date-fns';
 import { DateTime } from 'luxon';
 import { ownerAuthArgs } from './authService';
-
-const DEFAULT_TIMEZONE = 'America/New_York';
+import { businessZone } from '@shared/time-zone.mjs';
+import { billedHoursOf, isFinished } from '@shared/hours.mjs';
 
 const CUSTOMER_RATES_COLLECTION = 'customerRates';
 
@@ -61,7 +60,7 @@ export const updateCustomerRate = async (studentId, studentName, rate, parentEma
  * Get current week range
  */
 export const getCurrentWeek = (timezone) => {
-  const zone = timezone || DEFAULT_TIMEZONE;
+  const zone = businessZone(timezone);
   // Week boundaries computed in the studio's configured timezone, not the
   // admin's browser-local zone — otherwise a session logged near either edge
   // of the week can land in the wrong week's billing report (or be missed
@@ -74,7 +73,7 @@ export const getCurrentWeek = (timezone) => {
   return {
     start: start.toJSDate(),
     end: end.toJSDate(),
-    id: format(start.toJSDate(), 'yyyy-MM-dd')
+    id: start.toISODate()
   };
 };
 
@@ -82,8 +81,9 @@ export const getCurrentWeek = (timezone) => {
  * Generate customer billing report by student
  */
 export const generateCustomerBillingReport = (entries, customerRates) => {
-  // Filter only completed tutoring entries with actual hours logged
-  const tutoringEntries = entries.filter(entry => entry.type === 'tutoring' && entry.studentId && entry.clockOut && entry.totalHours > 0);
+  // Only finished sessions with something to bill. Families are billed in
+  // 15 minute steps, so this is billedHours, not the hours staff are paid.
+  const tutoringEntries = entries.filter((entry) => entry.studentId && isFinished(entry) && billedHoursOf(entry) > 0);
 
   // Group by student
   const studentBilling = {};
@@ -111,7 +111,7 @@ export const generateCustomerBillingReport = (entries, customerRates) => {
     }
 
     const student = studentBilling[studentId];
-    const hours = entry.totalHours || 0;
+    const hours = billedHoursOf(entry);
     student.totalHours += hours;
     student.sessions.push({
       date: entry.clockIn,

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { format } from 'date-fns';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
-import { getCurrentPayPeriod, getAllEntries, addPayPeriodLength, formatInTimezone } from '../../services/timeEntriesService';
-import { generatePayPeriodReport, generateCSV, downloadCSV } from '../../services/emailService';
+import { getAllEntries } from '../../services/timeEntriesService';
+import { AUTO_CLOCK_OUT_RULE, isFinished } from '@shared/hours.mjs';
+import { payPeriodAt } from '@shared/pay-period.mjs';
+import { summarizeByEmployee } from '@shared/payroll.mjs';
+import { periodText, shortDayText } from '@shared/format.mjs';
+import { generateCSV, downloadCSV } from '../../services/emailService';
 import { sendPayPeriodEmailResend } from '../../services/resendService';
 import { cardStyle, inputStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
@@ -12,7 +15,7 @@ import AddEntryModal from './AddEntryModal';
 import PayPeriodHistory from './PayPeriodHistory';
 import EmployeeEntriesCard from './EmployeeEntriesCard';
 
-const AutoLogoutAlerts = ({ entries, onFix }) => {
+const AutoLogoutAlerts = ({ entries, timezone, onFix }) => {
   const { btnSize } = useAdminLayout();
   const autoLogoutEntries = entries.filter((e) => e.isAutoClockOut);
   if (autoLogoutEntries.length === 0) return null;
@@ -25,7 +28,7 @@ const AutoLogoutAlerts = ({ entries, onFix }) => {
         </span>
       </div>
       <p style={{ fontSize: '13px', color: '#9a3412', marginBottom: '12px' }}>
-        The following employees were automatically clocked out after 12 hours or at 11:59 PM and need review:
+        The following employees were automatically clocked out {AUTO_CLOCK_OUT_RULE} and need review:
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {autoLogoutEntries.map((entry) => (
@@ -36,7 +39,7 @@ const AutoLogoutAlerts = ({ entries, onFix }) => {
             <div>
               <span style={{ fontWeight: 600, fontSize: '14px', color: '#111827' }}>{entry.employeeName}</span>
               <span style={{ color: '#6b7280', fontSize: '13px', marginLeft: '12px' }}>
-                {format(new Date(entry.clockIn), 'MMM d')} — {entry.type}
+                {shortDayText(entry.clockIn, timezone)} — {entry.type}
               </span>
             </div>
             <Button
@@ -72,16 +75,16 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
   const loadEntries = useCallback(async () => {
     setLoading(true);
     try {
-      const period = getCurrentPayPeriod(settings?.payPeriodStartDate || null, settings?.payPeriodLengthDays || null, settings?.timezone);
+      const period = payPeriodAt(new Date(), settings);
       const data = await getAllEntries(period.start, period.end);
-      setEntries(data.filter((entry) => entry.clockOut));
+      setEntries(data.filter(isFinished));
       setLoadedPeriod(period);
     } catch {
       onError('Failed to load entries');
     } finally {
       setLoading(false);
     }
-  }, [settings?.payPeriodLengthDays, settings?.payPeriodStartDate, settings?.timezone, onError]);
+  }, [settings, onError]);
 
   useEffect(() => {
     // Wait for settings before the first load: with settings still null the
@@ -93,10 +96,6 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
 
   const ownerEmail = settings?.ownerEmail || '';
   const displayPeriod = loadedPeriod || payPeriod;
-  // Boundaries are business-timezone midnights — format them there, not in
-  // the browser's zone.
-  const formatBoundary = (date, pattern) => formatInTimezone(date, settings?.timezone, pattern);
-  const lastDay = (end) => addPayPeriodLength(end, -1, settings?.timezone);
 
   const handleSendEmail = async () => {
     if (!loadedPeriod) return;
@@ -112,8 +111,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
     setSending(true);
     onError('');
     try {
-      const employeeData = generatePayPeriodReport(entries, loadedPeriod);
-      await sendPayPeriodEmailResend(ownerEmail, employeeData, loadedPeriod, user);
+      await sendPayPeriodEmailResend(ownerEmail, entries, loadedPeriod, user);
       onSuccess('Email sent successfully!');
     } catch (err) {
       onError(err.message || 'Failed to send email');
@@ -126,7 +124,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
     if (!loadedPeriod) return;
     try {
       const csv = generateCSV(entries);
-      const filename = `timesheet_${formatBoundary(loadedPeriod.start, 'yyyy-MM-dd')}_to_${formatBoundary(lastDay(loadedPeriod.end), 'yyyy-MM-dd')}.csv`;
+      const filename = `timesheet_${loadedPeriod.id}_to_${loadedPeriod.lastDay}.csv`;
       downloadCSV(csv, filename);
       onSuccess('CSV exported successfully!');
     } catch {
@@ -134,19 +132,10 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
     }
   };
 
-  // Group entries by employee
-  const employeeGroups = {};
-  entries.forEach((entry) => {
-    if (!employeeGroups[entry.employeeId]) {
-      employeeGroups[entry.employeeId] = { name: entry.employeeName, entries: [] };
-    }
-    employeeGroups[entry.employeeId].entries.push(entry);
-  });
-
   const searchTerm = employeeSearch.trim().toLowerCase();
-  const sortedEmployeeGroups = Object.entries(employeeGroups)
-    .filter(([, group]) => !searchTerm || group.name.toLowerCase().includes(searchTerm))
-    .sort(([, a], [, b]) => a.name.localeCompare(b.name));
+  const people = summarizeByEmployee(entries)
+    .filter((person) => !searchTerm || person.name.toLowerCase().includes(searchTerm))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <>
@@ -157,7 +146,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         <div>
           <h2 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Time entries</h2>
           <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '2px' }}>
-            Pay period {formatBoundary(displayPeriod.start, 'MMM d')} - {formatBoundary(lastDay(displayPeriod.end), 'MMM d')}
+            Pay period {periodText(displayPeriod)}
           </div>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -169,7 +158,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         </div>
       </div>
 
-      <AutoLogoutAlerts entries={entries} onFix={setEditingEntry} />
+      <AutoLogoutAlerts entries={entries} timezone={settings?.timezone} onFix={setEditingEntry} />
 
       <PayPeriodHistory settings={settings} onError={onError} onSuccess={onSuccess} />
 
@@ -184,12 +173,13 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         />
       </div>
 
-      {sortedEmployeeGroups.map(([employeeId, group]) => (
+      {people.map((person) => (
         <EmployeeEntriesCard
-          key={employeeId}
-          group={group}
-          expanded={expandedEmployeeId === employeeId}
-          onToggle={() => setExpandedEmployeeId(expandedEmployeeId === employeeId ? null : employeeId)}
+          key={person.employeeId}
+          person={person}
+          timezone={settings?.timezone}
+          expanded={expandedEmployeeId === person.employeeId}
+          onToggle={() => setExpandedEmployeeId(expandedEmployeeId === person.employeeId ? null : person.employeeId)}
           onEditEntry={setEditingEntry}
         />
       ))}

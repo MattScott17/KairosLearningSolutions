@@ -6,9 +6,6 @@ import { OWNER_PIN } from '../global-setup.js';
 
 // Hours and pay on every screen and export, checked against answers worked out
 // by hand. Emulator only.
-//
-// test.fail() marks a known bug listed in docs/regression-catalog.md. It goes
-// red once the bug is fixed: remove the test.fail() line then.
 const require = createRequire(import.meta.url);
 const admin = require('firebase-admin');
 const { getFirestore } = require('firebase-admin/firestore');
@@ -73,8 +70,8 @@ test.beforeAll(async () => {
   const add = (person, type, days, startMinute, minutes) => callable('createManualEntry', {
     employeeId: person.id, employeeName: person.name, type, clockIn: at(days, startMinute), clockOut: at(days, startMinute + minutes)
   });
-  await add(ANA, 'tutoring', 5, 0, 119); // 1.75
-  await add(ANA, 'tutoring', 5, 180, 44); // 0.50
+  await add(ANA, 'tutoring', 5, 0, 119); // pays 1.98, bills 1.75
+  await add(ANA, 'tutoring', 5, 180, 44); // pays 0.73, bills 0.50
   await add(ANA, 'tutoring', 4, 0, 15); // 0.25
   await add(ANA, 'teaching', 3, 0, 20); // 0.33
   await add(ANA, 'teaching', 3, 60, 20); // 0.33
@@ -87,8 +84,8 @@ test.beforeAll(async () => {
     employeeId: person.id, employeeName: person.name, type, studentId: null, studentName: null, notes: '',
     clockIn: at(days), clockOut: at(days, minutes), totalHours, isAutoClockOut: false, edits: [], createdAt: at(days), ...extra
   });
-  // A 10 minute tutoring session really clocked rounds down to 0 hours.
-  await closed(ANA, 'tutoring', 1, 10, 0);
+  // A 10 minute tutoring session: paid, but too short to bill.
+  await closed(ANA, 'tutoring', 1, 10, 0.17, { billedHours: 0 });
   await closed(BEN, 'teaching', 2, 720, 12, { isAutoClockOut: true, autoClockOutReason: 'twelve_hour_limit' });
 });
 
@@ -112,9 +109,9 @@ const openDashboard = async (page, person, button) => {
 // The number in a tile, found by the tile's label.
 const tile = (page, label) => page.getByText(label, { exact: true }).locator('xpath=following-sibling::div[1]');
 
-// By hand: tutoring 1.75 + 0.50 + 0.25 = 2.50, teaching 3 x 0.33 = 0.99,
-// admin 1.08, total 4.57.
-const ANA_CSV = '"Ana Hours","2.50","0.99","1.08","4.57","No"';
+// By hand: tutoring 1.98 + 0.73 + 0.25 + 0.17 = 3.13, teaching 3 x 0.33 = 0.99,
+// admin 1.08, total 5.20.
+const ANA_CSV = '"Ana Hours","3.13","0.99","1.08","5.20","No"';
 const BEN_CSV = '"Ben Hours","0.00","12.00","0.00","12.00","YES - Needs Review"';
 
 test.describe('Salinas business, Salinas device', () => {
@@ -123,10 +120,10 @@ test.describe('Salinas business, Salinas device', () => {
   test('Payroll shows the right total and each shift for a person', async ({ page }) => {
     await openPayroll(page);
     const card = page.getByRole('button', { name: /^Ana Hours/ });
-    await expect(card).toContainText('4.57 hours');
+    await expect(card).toContainText('5.20 hours');
     await card.click();
     const hours = await page.locator('tbody tr td:nth-child(6)').allTextContents();
-    expect(hours).toEqual(['0.00', '1.08', '0.33', '0.33', '0.33', '0.25', '0.50', '1.75']);
+    expect(hours).toEqual(['0.17', '1.08', '0.33', '0.33', '0.33', '0.25', '0.73', '1.98']);
     await expect(page.getByText('Auto-Logout Alerts (1)')).toBeVisible();
   });
 
@@ -159,19 +156,19 @@ test.describe('Salinas business, Salinas device', () => {
     await page.getByRole('button', { name: 'Email Report' }).click();
     await expect(page.getByText('Email sent successfully!')).toBeVisible();
     const cells = sent.htmlBody.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-    expect(cells).toContain('Ana Hours 2.50 0.99 1.08 4.57');
+    expect(cells).toContain('Ana Hours 3.13 0.99 1.08 5.20');
     expect(cells).toContain('Ben Hours 0.00 12.00 0.00 12.00');
     expect(sent.pdfBase64.length).toBeGreaterThan(1000);
   });
 
   test('an employee sees the right hours and estimated pay', async ({ page }) => {
     await openDashboard(page, ANA, 'View Pay Period');
-    await expect(tile(page, 'Total Hours')).toHaveText('4.57');
-    await expect(tile(page, 'Tutoring')).toHaveText('2.5');
+    await expect(tile(page, 'Total Hours')).toHaveText('5.20');
+    await expect(tile(page, 'Tutoring')).toHaveText('3.13');
     await expect(tile(page, 'Teaching')).toHaveText('0.99');
     await expect(tile(page, 'Admin')).toHaveText('1.08');
-    // 2.50 x 22.50 + 0.99 x 24.70 + 1.08 x 18.25 = 56.25 + 24.453 + 19.71
-    await expect(tile(page, 'Estimated Pay')).toHaveText('$100.41');
+    // 3.13 x 22.50 + 0.99 x 24.70 + 1.08 x 18.25 = 70.425 + 24.453 + 19.71 = 114.588
+    await expect(tile(page, 'Estimated Pay')).toHaveText('$114.59');
   });
 
   test('changing a shift in the Edit window saves the right hours', async ({ page }) => {
@@ -193,24 +190,21 @@ test.describe('Salinas business, Salinas device', () => {
     await expect(page.getByRole('button', { name: /^Cal Hours/ })).toContainText('1.15 hours');
   });
 
-  test('bug: estimated pay loses a cent on an exact half cent', async ({ page }) => {
-    test.fail();
+  test('fixed: estimated pay keeps the cent on an exact half cent', async ({ page }) => {
     await openDashboard(page, CAL, 'View Pay Period');
     await expect(tile(page, 'Total Hours')).toHaveText('1.15');
     // 1.15 x 24.70 = 28.405, which rounds to 28.41.
     await expect(tile(page, 'Estimated Pay')).toHaveText('$28.41', { timeout: 2000 });
   });
 
-  test('bug: the employee and Payroll disagree on how many shifts there are', async ({ page }) => {
-    test.fail();
+  test('fixed: the employee and Payroll agree on how many shifts there are', async ({ page }) => {
     await openDashboard(page, ANA, 'View Pay Period');
-    await expect(tile(page, 'Total Hours')).toHaveText('4.57');
-    // Payroll lists 8, counting the one that rounded to 0 hours.
+    await expect(tile(page, 'Total Hours')).toHaveText('5.20');
+    // Payroll lists 8 too, counting the 10 minute one.
     await expect(tile(page, 'Sessions')).toHaveText('8', { timeout: 2000 });
   });
 
-  test('bug: the calendar rounds a 15 minute session to 0.3 hours', async ({ page }) => {
-    test.fail();
+  test('fixed: the calendar shows a 15 minute session as 0.25 hours', async ({ page }) => {
     await openDashboard(page, ANA, 'View Calendar');
     const [year, month, day] = dateIn(Date.now() - 4 * DAY, SALINAS).split('-').map(Number);
     if (month !== Number(dateIn(Date.now(), SALINAS).slice(5, 7))) await page.getByRole('button', { name: 'Previous month' }).click();
@@ -221,13 +215,12 @@ test.describe('Salinas business, Salinas device', () => {
   });
 });
 
-// The kiosk's built-in default: New York business time on a Salinas device.
+// A device whose own zone is not the business zone.
 test.describe('New York business, Salinas device', () => {
   test.use({ timezoneId: SALINAS });
   test.beforeAll(() => settingsRef().set({ timezone: NEW_YORK }, { merge: true }));
 
-  test('bug: Payroll lists clock in times 3 hours off from the Edit window', async ({ page }) => {
-    test.fail();
+  test('fixed: Payroll lists the same clock in times as the Edit window', async ({ page }) => {
     await openPayroll(page);
     await page.getByRole('button', { name: /^Ana Hours/ }).click();
     const listed = await page.locator('tbody tr td:nth-child(4)').first().textContent();
@@ -236,8 +229,7 @@ test.describe('New York business, Salinas device', () => {
     expect(listed).toBe(`${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`);
   });
 
-  test('bug: the sidebar and Payroll show different pay period dates', async ({ page }) => {
-    test.fail();
+  test('fixed: the sidebar and Payroll show the same pay period dates', async ({ page }) => {
     await openPayroll(page);
     const payroll = (await page.getByText(/^Pay period \w+ \d+ - \w+ \d+$/).textContent()).replace('Pay period ', '');
     await expect(page.locator('.admin-clock-period')).toContainText(payroll, { timeout: 2000 });
