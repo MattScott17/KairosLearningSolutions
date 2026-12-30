@@ -24,7 +24,7 @@ const DESCRIPTION_HARD_LIMIT = 2000;
 const MODEL_OPTIONS = [
   { value: 'flat', label: 'One price for the class', example: 'Example: a single invoice for the whole class.' },
   { value: 'per_session', label: 'Per session', example: 'Example: a set price for every class that meets.' },
-  { value: 'monthly', label: 'Per month', example: 'Example: a set price for each month the class runs.' }
+  { value: 'monthly', label: 'Per month', example: 'Example: a set price for each month the class runs. If it starts or ends mid-month, that month costs less.' }
 ];
 
 // Server error key -> draft key (and back). Anything not listed shows in the

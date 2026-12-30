@@ -104,6 +104,75 @@ if (!EMULATOR) {
     assert.equal(result.invoices.find((i) => i.id === 'i1').payUrl, null);
   });
 
+  // --- What the family owes ---------------------------------------------------
+  // The seeded invoice i1 is $160.00. Every expected amount below is worked
+  // out by hand from that figure, never from the code under test.
+  const invoiceById = (result, id) => result.invoices.find((invoice) => invoice.id === id);
+
+  test('a partly paid invoice shows what is still owed, not the full total', async () => {
+    await seed();
+    // $160.00 invoice, $100.00 paid in QuickBooks: $60.00 left.
+    await db.doc('invoices/i1').update({ quickbooksTotalCents: 16000, quickbooksBalanceCents: 6000 });
+    const invoice = invoiceById(await overview('mom@example.com'), 'i1');
+    assert.equal(invoice.totalCents, 16000);
+    assert.equal(invoice.balanceCents, 6000);
+  });
+
+  test('a partly paid invoice imported before the balance was tracked still shows what is owed', async () => {
+    await seed();
+    await db.doc('invoices/i1').update({ kind: 'imported', importedBalanceCents: 2550 });
+    assert.equal(invoiceById(await overview('mom@example.com'), 'i1').balanceCents, 2550);
+  });
+
+  test('an invoice never checked in QuickBooks owes its full total, and a paid one owes nothing', async () => {
+    await seed();
+    const result = await overview('mom@example.com');
+    assert.equal(invoiceById(result, 'i1').balanceCents, 16000);
+    assert.equal(invoiceById(result, 'i0').balanceCents, 0);
+    assert.equal(invoiceById(result, 'i0').totalCents, 7500);
+  });
+
+  test('when QuickBooks has a different total, the parent sees the amount QuickBooks will charge', async () => {
+    await seed();
+    // Staff took $20.00 off the $160.00 invoice in QuickBooks.
+    await db.doc('invoices/i1').update({ quickbooksTotalCents: 14000, quickbooksBalanceCents: 14000 });
+    const invoice = invoiceById(await overview('mom@example.com'), 'i1');
+    assert.equal(invoice.totalCents, 14000);
+    assert.equal(invoice.balanceCents, 14000);
+    assert.deepEqual(invoice.lines, [
+      { description: 'Writing Lab, Dec', amountCents: 16000 },
+      { description: 'Adjustment', amountCents: -2000 }
+    ]);
+  });
+
+  test('a waived registration fee is never shown as money owed', async () => {
+    await seed();
+    await db.doc('invoices/fee').set({
+      kind: 'registration', familyEmail: 'mom@example.com', status: 'sent', feeWaived: true, payUrl: PAY,
+      sentAt: '2026-12-02T00:00:00.000Z', lines: [{ description: 'Registration fee 2026-27', amountCents: 7500 }]
+    });
+    assert.equal(invoiceById(await overview('mom@example.com'), 'fee'), undefined);
+    // If they paid it anyway, it stays in their history.
+    await db.doc('invoices/fee').update({ status: 'paid', paidAt: '2026-12-03T00:00:00.000Z' });
+    assert.equal(invoiceById(await overview('mom@example.com'), 'fee').status, 'paid');
+  });
+
+  test('an old unpaid invoice is never pushed off the list by newer paid ones', async () => {
+    await seed();
+    const batch = db.batch();
+    for (let i = 0; i < 30; i += 1) {
+      batch.set(db.doc(`invoices/newer-${i}`), {
+        kind: 'tuition', familyEmail: 'mom@example.com', status: 'paid',
+        sentAt: `2026-12-${String((i % 20) + 5).padStart(2, '0')}T00:00:00.000Z`,
+        paidAt: '2026-12-28T00:00:00.000Z', lines: [{ description: 'Week', amountCents: 4000 }]
+      });
+    }
+    await batch.commit();
+    const result = await overview('mom@example.com');
+    assert.equal(result.invoices.length, 24);
+    assert.equal(invoiceById(result, 'i1').status, 'unpaid');
+  });
+
   test('card status maps to on_file / requested / none', async () => {
     await seed();
     await db.doc('families/mom@example.com').update({ paymentMethodStatus: 'sent' });

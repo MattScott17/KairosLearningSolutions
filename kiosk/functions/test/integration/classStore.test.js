@@ -561,8 +561,8 @@ if (EMULATOR) {
       todayStr: '2026-10-20', leadDays: 3, runKey: 'x', actor: 'job:test'
     });
     assert.equal(created.created, true);
-    // Oct 13 and 15 only: 2 of 6 sessions = 3333.
-    assert.equal(created.invoice.lines[0].amountCents, 3333);
+    // Oct 13 and 15 only: 2 of the 9 sessions in a whole October = 2222.
+    assert.equal(created.invoice.lines[0].amountCents, 2222);
   });
 
   test('a fee that is not settled or billing that is off produces no tuition invoice', async () => {

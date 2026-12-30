@@ -28,6 +28,12 @@ test.beforeAll(async () => {
     kind: 'tuition', familyEmail: 'portal-mom@example.com', status: 'sent', payUrl: PAY_URL, quickbooksDocNumber: '5001',
     sentAt: '2026-12-01T00:00:00.000Z', lines: [{ description: 'Writing Lab, December', amountCents: 16000 }]
   });
+  // $200.00 invoice with $150.00 already paid: $50.00 still owed.
+  await db.doc('invoices/portal-inv-2').set({
+    kind: 'tuition', familyEmail: 'portal-mom@example.com', status: 'sent', payUrl: PAY_URL, quickbooksDocNumber: '5002',
+    quickbooksTotalCents: 20000, quickbooksBalanceCents: 5000,
+    sentAt: '2026-12-02T00:00:00.000Z', lines: [{ description: 'Art, December', amountCents: 20000 }]
+  });
 });
 
 test.afterAll(async () => {
@@ -67,6 +73,11 @@ test('a parent signs in with an email link and sees only their own family', asyn
   await expect(pay).toHaveAttribute('href', PAY_URL);
   await expect(pay).toHaveAttribute('target', '_blank');
   await expect(pay).toHaveAttribute('rel', /noopener/);
+
+  // A partly paid invoice asks only for what is left.
+  await expect(page.getByRole('link', { name: 'Pay invoice 5002, $50.00' })).toHaveText('Pay $50.00');
+  await expect(page.getByText('Already paid')).toBeVisible();
+  await expect(page.getByText('-$150.00')).toBeVisible();
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Parent sign in' })).toBeVisible();
