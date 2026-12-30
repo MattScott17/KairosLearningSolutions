@@ -1,9 +1,16 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    // Rules shared with the Cloud Functions. They live in functions/ because
+    // only that folder is uploaded when functions deploy.
+    alias: { '@shared': fileURLToPath(new URL('./functions/shared', import.meta.url)) },
+    dedupe: ['luxon'],
+  },
   build: {
     rollupOptions: {
       output: {

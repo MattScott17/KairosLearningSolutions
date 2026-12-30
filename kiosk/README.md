@@ -266,7 +266,8 @@ vercel --prod
   studentName: "Student Name" | null,
   clockIn: "ISO timestamp",
   clockOut: "ISO timestamp" | null,
-  totalHours: 0,
+  totalHours: 0,          // hours to pay, exact to 0.01
+  billedHours: 0 | null,  // tutoring only: hours to bill, 15 minute steps rounded down
   payPeriodId: "2024-01-01",
   isAutoClockOut: false,
   edits: [

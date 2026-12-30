@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import KairosLogo from '../components/KairosLogo';
 import { keepLoginWarm, loginWithPin } from '../services/authService';
 import FloorPlan from '../components/rooms/FloorPlan';
-import { getSettings } from '../services/settingsService';
-import { getTodayInTimezone, normalizeTimezone, subscribeToRoomData } from '../services/roomsService';
+import { getTodayInTimezone, subscribeToRoomData } from '../services/roomsService';
+import useBusinessZone from '../hooks/useBusinessZone';
+import { clockText } from '@shared/format.mjs';
 
-const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 
 const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   const [error, setError] = useState('');
@@ -17,7 +17,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   const [rightPanel, setRightPanel] = useState('pin');
   const [roomBookings, setRoomBookings] = useState([]);
   const [roomBlocks, setRoomBlocks] = useState([]);
-  const [roomTimezone, setRoomTimezone] = useState(localTimezone);
+  const roomTimezone = useBusinessZone();
 
   // Responsive breakpoints - match Dashboard
   const isDesktop = windowWidth > 1200;
@@ -84,34 +84,10 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   useEffect(() => {
     if (rightPanel !== 'floorplan') return undefined;
 
-    let cancelled = false;
-    let unsubscribe = () => {};
-
-    const loadRoomData = async () => {
-      try {
-        const settings = await getSettings();
-        if (cancelled) return;
-
-        const timezone = normalizeTimezone(settings?.timezone || localTimezone);
-        const today = getTodayInTimezone(timezone);
-        setRoomTimezone(timezone);
-
-        unsubscribe = subscribeToRoomData(today, ({ bookings, blocks }) => {
-          if (cancelled) return;
-          setRoomBookings(bookings);
-          setRoomBlocks(blocks);
-        });
-      } catch (error) {
-        console.error('Failed to load room availability:', error);
-      }
-    };
-
-    loadRoomData();
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
+    return subscribeToRoomData(todayKey, ({ bookings, blocks }) => {
+      setRoomBookings(bookings);
+      setRoomBlocks(blocks);
+    });
   }, [rightPanel, todayKey]);
 
   const handleNumberClick = (num) => {
@@ -152,10 +128,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
     }
   };
 
-  const hour = now.getHours();
-  const minute = now.getMinutes().toString().padStart(2, '0');
-  const isPM = hour >= 12;
-  const displayHour = hour % 12 || 12;
+  const clock = clockText(now, roomTimezone);
 
   // Show rotation prompt on tablet in portrait mode
   if (isTablet && isPortrait) {
@@ -227,14 +200,14 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
         }}>
           <div>
             <div style={{ fontSize: isMobile ? '16px' : isDesktop ? '20px' : '18px', opacity: 0.9 }}>
-              {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+              {clock.day}
             </div>
             <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
               <span style={{ fontSize: isMobile ? '56px' : isDesktop ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
-                {displayHour}:{minute}
+                {clock.time}
               </span>
               <span style={{ fontSize: isMobile ? '22px' : isDesktop ? '36px' : '28px', marginLeft: '8px', opacity: 0.9 }}>
-                {isPM ? 'pm' : 'am'}
+                {clock.ampm}
               </span>
             </div>
           </div>

@@ -1,19 +1,21 @@
 {
-  "about": "Answers worked out by hand, never by running the kiosk's own code. The server tests (functions/test/integration/hoursAndPay.test.js) and the screen tests (test/hours-and-pay.test.js) both check against this one sheet, so the two copies of each rule cannot drift apart. Tutoring rounds DOWN to the quarter hour; teaching and admin round to the nearest hundredth.",
+  "about": "Answers worked out by hand, never by running the kiosk's own code. The server tests (functions/test/integration/hoursAndPay.test.js) and the screen tests (test/hours-and-pay.test.js) both check against this one sheet, so the two copies of each rule cannot drift apart. `hours` is what staff are paid: every type rounds to the nearest hundredth of an hour (36 seconds). `billed` is what the family pays for: tutoring only, rounded DOWN to the quarter hour.",
   "shifts": [
-    { "why": "1 hour exactly", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-03T00:00:00.000Z", "hours": 1 },
-    { "why": "1 second short of an hour drops to 45 minutes", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:59:59.000Z", "hours": 0.75 },
-    { "why": "15 minutes exactly", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:15:00.000Z", "hours": 0.25 },
-    { "why": "44 minutes is 2 full quarters", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:44:00.000Z", "hours": 0.5 },
-    { "why": "1 h 59 min is 7 full quarters", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-03T00:59:00.000Z", "hours": 1.75 },
-    { "why": "14 min 59 s has no full quarter", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:14:59.000Z", "hours": 0 },
+    { "why": "1 hour exactly", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-03T00:00:00.000Z", "hours": 1, "billed": 1 },
+    { "why": "1 second short of an hour drops to 45 minutes", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:59:59.000Z", "hours": 1, "billed": 0.75 },
+    { "why": "15 minutes exactly", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:15:00.000Z", "hours": 0.25, "billed": 0.25 },
+    { "why": "44 minutes is 2 full quarters", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:44:00.000Z", "hours": 0.73, "billed": 0.5 },
+    { "why": "1 h 59 min is 7 full quarters", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-03T00:59:00.000Z", "hours": 1.98, "billed": 1.75 },
+    { "why": "14 min 59 s has no full quarter", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:14:59.000Z", "hours": 0.25, "billed": 0 },
+    { "why": "10 minutes is paid but not billed", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:10:00.000Z", "hours": 0.17, "billed": 0 },
+    { "why": "1 h 0 min 18 s lands on half a hundredth and rounds up", "type": "teaching", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-03T00:00:18.000Z", "hours": 1.01 },
     { "why": "20 min = 0.3333", "type": "teaching", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:20:00.000Z", "hours": 0.33 },
     { "why": "40 min = 0.6667", "type": "teaching", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:40:00.000Z", "hours": 0.67 },
     { "why": "7 h 50 min = 7.8333", "type": "teaching", "in": "2026-12-02T16:00:00.000Z", "out": "2026-12-02T23:50:00.000Z", "hours": 7.83 },
     { "why": "1 h 5 min = 1.0833", "type": "admin", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-03T00:05:00.000Z", "hours": 1.08 },
     { "why": "10 s = 0.0028", "type": "admin", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:00:10.000Z", "hours": 0 },
     { "why": "clocks fall back: 12:30 AM PDT to 3:30 AM PST is 4 real hours", "type": "teaching", "in": "2026-11-01T07:30:00.000Z", "out": "2026-11-01T11:30:00.000Z", "hours": 4 },
-    { "why": "clocks spring forward: 1:30 AM PST to 3:30 AM PDT is 1 real hour", "type": "tutoring", "in": "2027-03-14T09:30:00.000Z", "out": "2027-03-14T10:30:00.000Z", "hours": 1 }
+    { "why": "clocks spring forward: 1:30 AM PST to 3:30 AM PDT is 1 real hour", "type": "tutoring", "in": "2027-03-14T09:30:00.000Z", "out": "2027-03-14T10:30:00.000Z", "hours": 1, "billed": 1 }
   ],
   "payPeriods": [
     { "why": "last second of a Salinas period", "zone": "America/Los_Angeles", "at": "2026-12-13T07:59:59.000Z", "start": "2026-11-29" },
@@ -28,7 +30,7 @@
     { "why": "8 AM PST reaches 12 hours first", "zone": "America/Los_Angeles", "type": "teaching", "in": "2026-12-02T16:00:00.000Z", "out": "2026-12-03T04:00:00.000Z", "reason": "twelve_hour_limit", "hours": 12 },
     { "why": "11:59 AM PST: 12 hours lands on 11:59 PM, a tie", "zone": "America/Los_Angeles", "type": "teaching", "in": "2026-12-02T19:59:00.000Z", "out": "2026-12-03T07:59:00.000Z", "reason": "end_of_day", "hours": 12 },
     { "why": "3 PM PST stops at 11:59 PM, 8 h 59 min", "zone": "America/Los_Angeles", "type": "teaching", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-03T07:59:00.000Z", "reason": "end_of_day", "hours": 8.98 },
-    { "why": "3 PM PST tutoring rounds down", "zone": "America/Los_Angeles", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-03T07:59:00.000Z", "reason": "end_of_day", "hours": 8.75 },
+    { "why": "3 PM PST tutoring rounds down", "zone": "America/Los_Angeles", "type": "tutoring", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-03T07:59:00.000Z", "reason": "end_of_day", "hours": 8.98, "billed": 8.75 },
     { "why": "fall back day, 12:30 AM PDT: 12 real hours ends 11:30 AM PST", "zone": "America/Los_Angeles", "type": "teaching", "in": "2026-11-01T07:30:00.000Z", "out": "2026-11-01T19:30:00.000Z", "reason": "twelve_hour_limit", "hours": 12 }
   ]
 }

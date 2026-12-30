@@ -1,7 +1,7 @@
-import { format } from 'date-fns';
+import { timeText } from '@shared/format.mjs';
 import { buttonStyle } from './styles';
 
-const SessionView = ({ activeEntry, loading, onClockOut, onSwitch }) => (
+const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) => (
   <div style={{ textAlign: 'center' }}>
     <div style={{
       width: '96px',
@@ -28,7 +28,7 @@ const SessionView = ({ activeEntry, loading, onClockOut, onSwitch }) => (
       {activeEntry.type}{activeEntry.studentName && ` with ${activeEntry.studentName}`}
     </p>
     <p style={{ color: '#6b7280', fontSize: '14px', marginBottom: '32px' }}>
-      Started at {format(new Date(activeEntry.clockIn), 'h:mm a')}
+      Started at {timeText(activeEntry.clockIn, timezone)}
     </p>
     <button
       onClick={() => onClockOut()}

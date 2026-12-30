@@ -11,11 +11,11 @@ import {
 import { httpsCallable } from 'firebase/functions';
 import { staffAuthArgs, ownerAuthArgs } from './authService';
 import { WEEKDAY_ABBREVIATIONS } from '../constants/schedule';
+import { businessZone } from '@shared/time-zone.mjs';
 
 const ROOM_RESERVATIONS_COLLECTION = 'roomReservations';
 const ROOM_BLOCK_RULES_COLLECTION = 'roomBlockRules';
 const ROOM_BLOCK_INSTANCES_COLLECTION = 'roomBlockInstances';
-const DEFAULT_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 
 // KEEP IN SYNC with OPERATING_HOURS in functions/index.js, which is the
 // authoritative copy (enforced server-side in reserveRoomSlot/
@@ -44,19 +44,12 @@ const cancelRoomReservationCallable = httpsCallable(functions, 'cancelRoomReserv
 const createRoomBlockRuleCallable = httpsCallable(functions, 'createRoomBlockRule');
 const deleteRoomBlockRuleCallable = httpsCallable(functions, 'deleteRoomBlockRule');
 
-export const normalizeTimezone = (timezone) => {
-  if (!timezone) return DEFAULT_TIMEZONE;
-  return DateTime.now().setZone(timezone).isValid ? timezone : DEFAULT_TIMEZONE;
-};
-
-const getZone = (timezone) => normalizeTimezone(timezone);
-
-export const getTodayInTimezone = (timezone = DEFAULT_TIMEZONE) => (
-  DateTime.now().setZone(getZone(timezone)).toFormat('yyyy-MM-dd')
+export const getTodayInTimezone = (timezone) => (
+  DateTime.now().setZone(businessZone(timezone)).toFormat('yyyy-MM-dd')
 );
 
-export const getCurrentHourInTimezone = (timezone = DEFAULT_TIMEZONE) => (
-  DateTime.now().setZone(getZone(timezone)).hour
+export const getCurrentHourInTimezone = (timezone) => (
+  DateTime.now().setZone(businessZone(timezone)).hour
 );
 
 export const formatHourLabel = (hour) => {
@@ -72,7 +65,7 @@ const compareByTime = (a, b) => {
 };
 
 const isPastSlot = (dateStr, hour, timezone) => {
-  const zone = getZone(timezone);
+  const zone = businessZone(timezone);
   const now = DateTime.now().setZone(zone);
   const slotStart = DateTime.fromISO(`${dateStr}T${String(hour).padStart(2, '0')}:00:00`, { zone });
   return slotStart.plus({ minutes: BOOKING_GRACE_MINUTES }) <= now;
@@ -94,7 +87,7 @@ const getBlockForHour = (roomId, dateStr, hour, blocks) => (
   )) || null
 );
 
-export const getHourStatus = (roomId, hour, bookings, blocks, dateStr, timezone = DEFAULT_TIMEZONE) => {
+export const getHourStatus = (roomId, hour, bookings, blocks, dateStr, timezone) => {
   const reservation = getReservationForHour(roomId, dateStr, hour, bookings);
   if (reservation) {
     return {
@@ -125,11 +118,11 @@ export const getHourStatus = (roomId, hour, bookings, blocks, dateStr, timezone 
   };
 };
 
-export const getRoomStatus = (roomId, bookings, blocks, dateStr, timezone = DEFAULT_TIMEZONE) => {
+export const getRoomStatus = (roomId, bookings, blocks, dateStr, timezone) => {
   const room = ROOMS.find((item) => item.id === roomId);
   if (!room?.bookable) return 'neutral';
 
-  const now = DateTime.now().setZone(getZone(timezone));
+  const now = DateTime.now().setZone(businessZone(timezone));
   const isToday = dateStr === getTodayInTimezone(timezone);
 
   if (
@@ -141,7 +134,7 @@ export const getRoomStatus = (roomId, bookings, blocks, dateStr, timezone = DEFA
 
   const upcomingHours = [];
   for (let hour = OPERATING_HOURS.start; hour < OPERATING_HOURS.end; hour += 1) {
-    const slotStart = DateTime.fromISO(`${dateStr}T${String(hour).padStart(2, '0')}:00:00`, { zone: getZone(timezone) });
+    const slotStart = DateTime.fromISO(`${dateStr}T${String(hour).padStart(2, '0')}:00:00`, { zone: businessZone(timezone) });
     if (isToday && slotStart.plus({ minutes: BOOKING_GRACE_MINUTES }) <= now) continue;
     upcomingHours.push(hour);
   }

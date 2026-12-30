@@ -4,7 +4,10 @@ import Modal from '../Modal';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import useConfirm from '../../hooks/useConfirm';
-import { createManualEntry, roundHours } from '../../services/timeEntriesService';
+import { createManualEntry } from '../../services/timeEntriesService';
+import { businessZone } from '@shared/time-zone.mjs';
+import { entryHours } from '@shared/hours.mjs';
+import { hoursText } from '@shared/format.mjs';
 import { getActiveStudents } from '../../services/studentsService';
 import { inputStyle } from '../../styles/common';
 import { fieldLabelStyle, autoFitGrid } from './adminStyles';
@@ -12,7 +15,7 @@ import { fieldLabelStyle, autoFitGrid } from './adminStyles';
 // Dates/times on this form are the business's wall-clock (settings.timezone),
 // not the admin's browser zone — pay periods, billing weeks and auto
 // clock-out are all cut in the business zone.
-const todayIn = (timezone) => DateTime.now().setZone(timezone).toFormat('yyyy-MM-dd');
+const todayIn = (timezone) => DateTime.now().setZone(businessZone(timezone)).toFormat('yyyy-MM-dd');
 
 const initialForm = (timezone) => ({
   employeeId: '',
@@ -24,14 +27,15 @@ const initialForm = (timezone) => ({
   notes: ''
 });
 
-// Same rounding the server applies on save (roundHours): tutoring floors to
-// 15 minutes, everything else is exact to two decimals.
-const estimateHours = (clockIn, clockOut, type) => {
-  const [inH, inM] = clockIn.split(':').map(Number);
-  const [outH, outM] = clockOut.split(':').map(Number);
-  let diff = (outH * 60 + outM) - (inH * 60 + inM);
-  if (diff <= 0) diff += 24 * 60;
-  return roundHours(diff / 60, type).toFixed(2);
+// The start and end the form describes. An end at or before the start means the
+// next day.
+const shiftTimes = ({ date, clockIn, clockOut }, timezone) => {
+  const zone = businessZone(timezone);
+  const start = DateTime.fromISO(`${date}T${clockIn}`, { zone });
+  let end = DateTime.fromISO(`${date}T${clockOut}`, { zone });
+  const overnight = end <= start;
+  if (overnight) end = end.plus({ days: 1 });
+  return { start, end, overnight, valid: start.isValid && end.isValid };
 };
 
 // Mounted only while open (fresh form each time). Loads the active-student
@@ -103,15 +107,14 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
         studentName = selectedStudent?.name || null;
       }
 
-      const clockInDate = DateTime.fromISO(`${form.date}T${form.clockIn}`, { zone: timezone });
-      let clockOutDate = DateTime.fromISO(`${form.date}T${form.clockOut}`, { zone: timezone });
-      if (!clockInDate.isValid || !clockOutDate.isValid) {
+      const { start, end, overnight, valid } = shiftTimes(form, timezone);
+      if (!valid) {
         setError('Please enter a valid date and times.');
         setBusy(false);
         return;
       }
 
-      if (clockOutDate <= clockInDate) {
+      if (overnight) {
         // A clock-out earlier than clock-in is far more often a typo (e.g.
         // meant 5pm, typed 5am) than a genuine overnight shift, so confirm
         // before silently creating a 12+ hour entry.
@@ -124,10 +127,9 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
           setBusy(false);
           return;
         }
-        clockOutDate = clockOutDate.plus({ days: 1 });
       }
 
-      if (clockInDate > DateTime.now()) {
+      if (start > DateTime.now()) {
         // A future-dated entry is almost always a typo'd date rather than a
         // deliberate pre-credit.
         const proceed = await confirm({
@@ -147,8 +149,8 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
         type: form.type,
         studentId,
         studentName,
-        clockIn: clockInDate.toUTC().toISO(),
-        clockOut: clockOutDate.toUTC().toISO(),
+        clockIn: start.toUTC().toISO(),
+        clockOut: end.toUTC().toISO(),
         notes: form.notes,
         createdBy: user.name
       }, user);
@@ -161,6 +163,8 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
     }
   };
 
+  const shift = shiftTimes(form, timezone);
+  const hours = shift.valid ? entryHours(shift.start.toISO(), shift.end.toISO(), form.type) : null;
   const canSubmit = !busy && form.employeeId && form.date && form.clockIn && form.clockOut;
   const required = <span style={{ color: '#dc2626' }}>*</span>;
 
@@ -230,15 +234,15 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
           </div>
         </div>
 
-        {form.clockIn && form.clockOut && (
+        {shift.valid && (
           <div style={{
             padding: '10px 16px', backgroundColor: '#f9fafb', borderRadius: '8px',
             border: '1px solid #e5e7eb', fontSize: '14px', color: '#374151'
           }}>
-            <strong>Estimated hours:</strong> {estimateHours(form.clockIn, form.clockOut, form.type)}
-            <span style={{ fontSize: '12px', color: '#6b7280', marginLeft: '8px' }}>
-              {form.type === 'tutoring' ? '(rounded down to 15 min)' : '(exact)'}
-            </span>
+            <div><strong>Hours to pay:</strong> {hoursText(hours.totalHours)}</div>
+            {hours.billedHours !== null && (
+              <div><strong>Hours to bill the family:</strong> {hoursText(hours.billedHours)} (rounded down to 15 minutes)</div>
+            )}
           </div>
         )}
 

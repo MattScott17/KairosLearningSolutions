@@ -16,6 +16,11 @@ const classBilling = require('./classBilling');
 const classStates = require('./classStates');
 const classViews = require('./classViews');
 const money = require('./money');
+// Rules shared with the screens. See functions/shared.
+const { businessZone, isTimeZone } = require('./shared/time-zone.mjs');
+const { autoClockOut, entryHours } = require('./shared/hours.mjs');
+const { payPeriodAt } = require('./shared/pay-period.mjs');
+const { timeText } = require('./shared/format.mjs');
 const { createClassStore, StoreError } = require('./classStore');
 const { createBillingEngine } = require('./classBillingEngine');
 const { createQuickbooksInvoiceClient, QuickbooksError } = require('./quickbooksClient');
@@ -167,14 +172,6 @@ const CUSTOMER_RATES_COLLECTION = 'customerRates';
 // legitimate rate this app would ever need is far below it.
 const MAX_SANE_HOURLY_RATE = 2000;
 
-const DEFAULT_TIMEZONE = 'America/New_York';
-// KEEP IN SYNC with MAX_HOURS_BEFORE_AUTO_CLOCKOUT in
-// src/services/timeEntriesService.js — this is the authoritative copy
-// (it's what actually closes an entry); the client copy only drives a
-// countdown/deadline display and can't be a shared import across the
-// client/Cloud-Functions deployable boundary. If they disagree, the UI
-// shows a cutoff time that doesn't match what the server enforces.
-const MAX_HOURS_BEFORE_AUTO_CLOCKOUT = 12;
 // KEEP IN SYNC with OPERATING_HOURS exported from src/services/
 // roomsService.js — same cross-deployable reasoning as above. This is
 // the authoritative copy (enforced in reserveRoomSlot/reserveEventRoomSlot
@@ -183,58 +180,6 @@ const OPERATING_HOURS = { start: 7, end: 21 };
 const BOOKING_GRACE_MINUTES = 30;
 const BLOCK_INSTANCE_WINDOW_DAYS = 90;
 const BOOKABLE_ROOM_IDS = new Set(['room1', 'room2', 'room3', 'room4', 'room5', 'office', 'big', 'front']);
-
-const roundToNearest15 = (hours) => Math.floor(hours * 4) / 4;
-const roundToTwoDecimals = (hours) => Math.round(hours * 100) / 100;
-
-const DEFAULT_PAY_PERIOD_START = '2025-01-26';
-const DEFAULT_PAY_PERIOD_LENGTH = 14;
-
-// A zero/negative length would make the while loop below step away from (or
-// never past) the target date and spin forever — mirrors the same guard in
-// the client's timeEntriesService.js.
-const resolvePayPeriodLength = (payPeriodLengthDays) => (
-  Number.isInteger(payPeriodLengthDays) && payPeriodLengthDays > 0
-    ? payPeriodLengthDays
-    : DEFAULT_PAY_PERIOD_LENGTH
-);
-
-// Server-side port of timeEntriesService.js's getPayPeriodStart (Luxon
-// instead of date-fns, since that's what's available here) — the pay period
-// a time entry belongs to is computed server-side from the app's own
-// settings, not trusted from the client, so a forged clockIn call can't
-// misattribute hours to an arbitrary period.
-const getPayPeriodStartServer = (targetDateTime, referenceStartDate, payPeriodLengthDays, timezone) => {
-  const lengthDays = resolvePayPeriodLength(payPeriodLengthDays);
-  let periodStart = DateTime.fromISO(referenceStartDate || DEFAULT_PAY_PERIOD_START, { zone: timezone }).startOf('day');
-  const target = targetDateTime.setZone(timezone).startOf('day');
-
-  if (!periodStart.isValid || !target.isValid) {
-    throw new HttpsError('internal', 'Invalid date for pay period calculation.');
-  }
-
-  if (target < periodStart) {
-    while (periodStart > target) {
-      periodStart = periodStart.minus({ days: lengthDays });
-    }
-  } else {
-    for (;;) {
-      const next = periodStart.plus({ days: lengthDays });
-      if (next > target || next.equals(target)) {
-        if (next.equals(target)) periodStart = next;
-        break;
-      }
-      periodStart = next;
-    }
-  }
-
-  return periodStart.toFormat('yyyy-MM-dd');
-};
-
-const roundHours = (hours, type) => {
-  if (type === 'tutoring') return roundToNearest15(hours);
-  return roundToTwoDecimals(hours);
-};
 
 const getSettingsRef = () => db.collection(SETTINGS_COLLECTION).doc(SETTINGS_DOC);
 const getSecureSettingsRef = () => db.collection(SECURE_SETTINGS_COLLECTION).doc(SETTINGS_DOC);
@@ -317,37 +262,9 @@ const chunkArray = (items, size) => {
   return chunks;
 };
 
-const resolveAppTimezone = (settingsData) => {
-  const rawTimezone = settingsData?.timezone || DEFAULT_TIMEZONE;
-  return DateTime.now().setZone(rawTimezone).isValid ? rawTimezone : DEFAULT_TIMEZONE;
-};
-
 const getAppTimezone = async () => {
   const settingsSnap = await getSettingsRef().get();
-  return resolveAppTimezone(settingsSnap.exists ? settingsSnap.data() : null);
-};
-
-const getAutoClockOutDetails = (clockInISO, timezone) => {
-  const tz = timezone || DEFAULT_TIMEZONE;
-  const clockInUtc = DateTime.fromISO(clockInISO, { zone: 'utc' });
-  if (!clockInUtc.isValid) return null;
-
-  const clockInLocal = clockInUtc.setZone(tz);
-  const twelveHourCutoff = clockInLocal.plus({ hours: MAX_HOURS_BEFORE_AUTO_CLOCKOUT });
-  const sameDayCutoff = clockInLocal.set({ hour: 23, minute: 59, second: 0, millisecond: 0 });
-  // A clock-in in the last minute of the day (after 23:59:00) would get a
-  // cutoff BEFORE its own start and be auto-clocked-out instantly with
-  // clockOut < clockIn — roll it to the next day's cutoff instead (the
-  // 12-hour limit then applies). KEEP IN SYNC between functions/index.js and
-  // src/services/timeEntriesService.js.
-  const endOfDay = sameDayCutoff > clockInLocal ? sameDayCutoff : sameDayCutoff.plus({ days: 1 });
-  const useTwelveHourLimit = twelveHourCutoff < endOfDay;
-  const autoLocal = useTwelveHourLimit ? twelveHourCutoff : endOfDay;
-
-  return {
-    autoUtc: autoLocal.toUTC(),
-    autoClockOutReason: useTwelveHourLimit ? 'twelve_hour_limit' : 'end_of_day'
-  };
+  return businessZone(settingsSnap.exists ? settingsSnap.data() : null);
 };
 
 const assertValidHour = (hour) => {
@@ -1475,6 +1392,22 @@ exports.syncRoomBlockInstancesDaily = onSchedule(
   }
 );
 
+// The fields written when an open entry has passed its automatic end, or null
+// when it is already closed or still has time left.
+const buildAutoCloseData = (entry, timezone, nowUtc) => {
+  if (!entry.clockIn || entry.clockOut) return null;
+  const end = autoClockOut(entry.clockIn, timezone);
+  if (!end || nowUtc.toMillis() < end.at.getTime()) return null;
+  const endISO = end.at.toISOString();
+  return buildClosedEntryData(entry, endISO, null, {
+    isAutoClockOut: true,
+    autoClockOutReason: end.reason,
+    autoClockOutDeadline: endISO,
+    clockOutReason: end.reason,
+    closedBy: 'system'
+  });
+};
+
 exports.autoClockOutTimeEntries = onSchedule(
   { schedule: 'every 5 minutes', timeZone: 'UTC' },
   async () => {
@@ -1492,59 +1425,32 @@ exports.autoClockOutTimeEntries = onSchedule(
     }
 
     let updates = 0;
-    const updatesToApply = [];
+    const due = querySnap.docs.filter((entryDoc) => buildAutoCloseData(entryDoc.data(), timezone, nowUtc));
 
-    querySnap.forEach((entryDoc) => {
-      const entry = entryDoc.data();
-      if (!entry.clockIn) return;
-
-      const autoDetails = getAutoClockOutDetails(entry.clockIn, timezone);
-      if (!autoDetails) return;
-
-      if (nowUtc.toMillis() >= autoDetails.autoUtc.toMillis()) {
-        const clockInUtc = DateTime.fromISO(entry.clockIn, { zone: 'utc' });
-        const rawHours = (autoDetails.autoUtc.toMillis() - clockInUtc.toMillis()) / 3600000;
-        const totalHours = Math.max(0, roundHours(rawHours, entry.type));
-        updatesToApply.push({
-          entryDoc,
-          entry,
-          updateData: {
-            clockOut: autoDetails.autoUtc.toISO(),
-            totalHours,
-            isAutoClockOut: true,
-            autoClockOutReason: autoDetails.autoClockOutReason,
-            autoClockOutDeadline: autoDetails.autoUtc.toISO(),
-            clockOutReason: autoDetails.autoClockOutReason,
-            closedBy: 'system'
-          },
-          appliedAt: autoDetails.autoUtc.toISO()
-        });
-      }
-    });
-
-    for (const pending of updatesToApply) {
+    for (const { ref, id } of due) {
       try {
         await db.runTransaction(async (transaction) => {
-          const latestEntrySnap = await transaction.get(pending.entryDoc.ref);
-          if (!latestEntrySnap.exists || latestEntrySnap.data().clockOut) {
-            return;
-          }
+          // Worked out again from the saved entry: the owner may have edited
+          // it, or the person clocked out, since the query above.
+          const latestEntrySnap = await transaction.get(ref);
+          const entry = latestEntrySnap.exists ? latestEntrySnap.data() : null;
+          const updateData = entry && buildAutoCloseData(entry, timezone, nowUtc);
+          if (!updateData) return;
 
           let sessionSnap = null;
-          if (pending.entry.employeeId) {
-            const sessionRef = getSessionRef(pending.entry.employeeId);
-            sessionSnap = await transaction.get(sessionRef);
+          if (entry.employeeId) {
+            sessionSnap = await transaction.get(getSessionRef(entry.employeeId));
           }
 
-          transaction.update(pending.entryDoc.ref, pending.updateData);
+          transaction.update(ref, updateData);
 
-          if (sessionSnap?.exists && sessionSnap.data().activeEntryId === pending.entryDoc.id) {
+          if (sessionSnap?.exists && sessionSnap.data().activeEntryId === id) {
             const currentVersion = sessionSnap.data().sessionVersion || 0;
             transaction.set(sessionSnap.ref, {
               sessionVersion: currentVersion + 1,
               activeEntryId: null,
               activeEntryStartedAt: null,
-              lastClockActionAt: pending.appliedAt
+              lastClockActionAt: updateData.clockOut
             }, { merge: true });
           }
 
@@ -1555,7 +1461,7 @@ exports.autoClockOutTimeEntries = onSchedule(
         // contention) block every other employee's auto-clock-out in this
         // tick — self-heals on the next scheduled run since the condition
         // re-evaluates, but only if the loop keeps going.
-        console.error(`Auto clock-out: failed to close entry ${pending.entryDoc.id}:`, err);
+        console.error(`Auto clock-out: failed to close entry ${id}:`, err);
       }
     }
 
@@ -1613,15 +1519,11 @@ exports.deleteTimeEntry = onCall(async (request) => {
   return { entryId };
 });
 
-// Mirrors timeEntriesService.js's buildClosedEntryData exactly.
+// Every way an open entry gets closed goes through here.
 const buildClosedEntryData = (entry, clockOutISO, sessionNotes, extraFields) => {
-  const clockInTime = new Date(entry.clockIn);
-  const clockOutTime = new Date(clockOutISO);
-  const rawHours = (clockOutTime - clockInTime) / 3600000;
-  const totalHours = Math.max(0, roundHours(rawHours, entry.type));
   const updateData = {
     clockOut: clockOutISO,
-    totalHours,
+    ...entryHours(entry.clockIn, clockOutISO, entry.type),
     ...extraFields
   };
 
@@ -1670,14 +1572,6 @@ exports.clockIn = onCall(async (request) => {
     getSettingsRef().get()
   ]);
   const settingsData = settingsSnap.exists ? settingsSnap.data() : {};
-  const timezone = resolveAppTimezone(settingsData);
-  const payPeriodStart = getPayPeriodStartServer(
-    DateTime.utc(),
-    settingsData.payPeriodStartDate,
-    settingsData.payPeriodLengthDays,
-    timezone
-  );
-
   const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc();
   const sessionRef = getSessionRef(employeeId);
   const nowISO = DateTime.utc().toISO();
@@ -1692,7 +1586,8 @@ exports.clockIn = onCall(async (request) => {
     clockIn: nowISO,
     clockOut: null,
     totalHours: 0,
-    payPeriodId: payPeriodStart,
+    billedHours: null,
+    payPeriodId: payPeriodAt(nowISO, settingsData).id,
     isAutoClockOut: false,
     autoClockOutReason: null,
     autoClockOutDeadline: null,
@@ -1713,6 +1608,24 @@ exports.clockIn = onCall(async (request) => {
       if (activeEntrySnap.exists && !activeEntrySnap.data().clockOut) {
         throw new HttpsError('failed-precondition', 'You are already clocked in. Please clock out first.');
       }
+    }
+
+    // A manual entry can cover the present (typed ahead, or a wrong end time).
+    // Clocking in on top of it would pay the same time twice.
+    const recentSnap = await transaction.get(db.collection(TIME_ENTRIES_COLLECTION)
+      .where('employeeId', '==', employeeId)
+      .where('clockIn', '>=', DateTime.fromISO(nowISO).toUTC().minus({ days: 2 }).toISO())
+      .orderBy('clockIn', 'desc'));
+    const nowMs = Date.parse(nowISO);
+    const covering = recentSnap.docs.map((doc) => doc.data()).find((data) => (
+      data.clockOut && Date.parse(data.clockIn) <= nowMs
+        // The spare minute allows for servers whose clocks differ slightly,
+        // so clocking out and straight back in never trips this.
+        && Date.parse(data.clockOut) > nowMs + 60000
+    ));
+    if (covering) {
+      const until = timeText(covering.clockOut, settingsData);
+      throw new HttpsError('already-exists', `Your timesheet already has hours until ${until}. Ask an owner to fix that entry, or clock in after it ends.`);
     }
 
     transaction.set(entryRef, entry);
@@ -1779,7 +1692,7 @@ exports.clockOut = onCall(async (request) => {
 
 // Employee-triggered "close my own entry right at its auto-clock-out
 // deadline" — mirrors autoClockOutTimeEntries' logic exactly (same
-// getAutoClockOutDetails helper, same closed-entry shape) so the app can
+// buildAutoCloseData helper) so the app can
 // show an immediate notice instead of waiting for the next 5-minute cron
 // tick. Verifies the caller's own session like clockIn/clockOut do; a
 // deadline that hasn't actually passed yet is a no-op, not an error.
@@ -1801,27 +1714,13 @@ exports.checkAndAutoClockOut = onCall(async (request) => {
 
     await assertActiveEmployeeSession(entry.employeeId, deviceId);
 
-    const timezone = await getAppTimezone();
-    const autoDetails = getAutoClockOutDetails(entry.clockIn, timezone);
-    if (!autoDetails || DateTime.utc() < autoDetails.autoUtc) return;
+    const updateData = buildAutoCloseData(entry, await getAppTimezone(), DateTime.utc());
+    if (!updateData) return;
 
     const sessionRef = getSessionRef(entry.employeeId);
     // Firestore transactions require all reads before any writes, so this
     // read must happen before the entry update below.
     const sessionSnap = await transaction.get(sessionRef);
-
-    const clockInUtc = DateTime.fromISO(entry.clockIn, { zone: 'utc' });
-    const rawHours = (autoDetails.autoUtc.toMillis() - clockInUtc.toMillis()) / 3600000;
-    const totalHours = Math.max(0, roundHours(rawHours, entry.type));
-    const updateData = {
-      clockOut: autoDetails.autoUtc.toISO(),
-      totalHours,
-      isAutoClockOut: true,
-      autoClockOutReason: autoDetails.autoClockOutReason,
-      autoClockOutDeadline: autoDetails.autoUtc.toISO(),
-      clockOutReason: autoDetails.autoClockOutReason,
-      closedBy: 'system'
-    };
 
     transaction.update(entryRef, updateData);
 
@@ -1829,7 +1728,7 @@ exports.checkAndAutoClockOut = onCall(async (request) => {
       transaction.set(sessionRef, {
         activeEntryId: null,
         activeEntryStartedAt: null,
-        lastClockActionAt: autoDetails.autoUtc.toISO()
+        lastClockActionAt: updateData.clockOut
       }, { merge: true });
     }
 
@@ -1845,10 +1744,9 @@ exports.checkAndAutoClockOut = onCall(async (request) => {
 // time. This looks up that employee's entries and rejects a save whose
 // [start, end) window overlaps any existing entry (an entry still clocked
 // in, with no clockOut, is treated as open-ended).
-const assertNoOverlappingEntry = async (employeeId, startMs, endMs, excludeEntryId = null) => {
-  const existingSnap = await db.collection(TIME_ENTRIES_COLLECTION)
-    .where('employeeId', '==', employeeId)
-    .get();
+const assertNoOverlappingEntry = async (employeeId, startMs, endMs, { excludeEntryId = null, transaction = null } = {}) => {
+  const query = db.collection(TIME_ENTRIES_COLLECTION).where('employeeId', '==', employeeId);
+  const existingSnap = await (transaction ? transaction.get(query) : query.get());
 
   const overlap = existingSnap.docs.find((doc) => {
     if (doc.id === excludeEntryId) return false;
@@ -1887,23 +1785,14 @@ exports.createManualEntry = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'Clock out time must be after clock in time.');
   }
 
-  const rawHours = (clockOutDate - clockInDate) / 3600000;
-  const totalHours = roundHours(rawHours, type);
-  if (totalHours <= 0) {
+  const hours = entryHours(clockInDate, clockOutDate, type);
+  if (hours.totalHours <= 0) {
     throw new HttpsError('invalid-argument', 'Duration is too short (rounds to 0 hours).');
   }
 
   await assertNoOverlappingEntry(employeeId, clockInDate.getTime(), clockOutDate.getTime());
 
-  const timezone = await getAppTimezone();
   const settingsSnap = await getSettingsRef().get();
-  const settingsData = settingsSnap.exists ? settingsSnap.data() : {};
-  const payPeriodId = getPayPeriodStartServer(
-    DateTime.fromJSDate(clockInDate),
-    settingsData.payPeriodStartDate,
-    settingsData.payPeriodLengthDays,
-    timezone
-  );
 
   const nowISO = DateTime.utc().toISO();
   const entry = {
@@ -1915,8 +1804,8 @@ exports.createManualEntry = onCall(async (request) => {
     notes: notes || '',
     clockIn: clockInDate.toISOString(),
     clockOut: clockOutDate.toISOString(),
-    totalHours,
-    payPeriodId,
+    ...hours,
+    payPeriodId: payPeriodAt(clockInDate, settingsSnap.data()).id,
     isAutoClockOut: false,
     autoClockOutReason: null,
     autoClockOutDeadline: null,
@@ -1945,50 +1834,13 @@ exports.editTimeEntry = onCall(async (request) => {
   }
 
   const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
-  const entryDoc = await entryRef.get();
-  if (!entryDoc.exists) {
-    throw new HttpsError('not-found', 'Time entry not found.');
-  }
+  const settingsSnap = await getSettingsRef().get();
+  const timesChanged = Boolean(updates.clockIn || updates.clockOut);
 
-  const entry = entryDoc.data();
-  const effectiveType = updates.type || entry.type;
-  const effectiveClockOut = updates.clockOut || entry.clockOut;
-  let totalHours = entry.totalHours;
-
-  if (effectiveClockOut && (updates.clockIn || updates.clockOut || updates.type)) {
-    const clockInValue = new Date(updates.clockIn || entry.clockIn);
-    const clockOutValue = new Date(effectiveClockOut);
-    if (Number.isNaN(clockInValue.getTime()) || Number.isNaN(clockOutValue.getTime())) {
-      throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
-    }
-    if (clockOutValue <= clockInValue) {
-      throw new HttpsError('invalid-argument', 'Clock out time must be after clock in time.');
-    }
-    if (updates.clockIn || updates.clockOut) {
-      await assertNoOverlappingEntry(entry.employeeId, clockInValue.getTime(), clockOutValue.getTime(), entryId);
-    }
-    const rawHours = (clockOutValue - clockInValue) / 3600000;
-    totalHours = roundHours(rawHours, effectiveType);
-  }
-
-  const updateDataWithoutEdits = {
-    ...updates,
-    totalHours,
-    isAutoClockOut: false,
-    autoClockOutReason: null,
-    autoClockOutDeadline: null,
-    clockOutReason: updates.clockOut || entry.clockOut ? 'admin_edit' : entry.clockOutReason || null,
-    closedBy: updates.clockOut || entry.clockOut ? 'admin' : entry.closedBy || null
-  };
-
-  // The `edits` array is this entry's audit trail. Two admins editing the
-  // same entry around the same time (e.g. both cleaning up pay-period
-  // entries) would otherwise both read entry.edits from the same stale
-  // snapshot above and write it back with only their own edit appended —
-  // the second write silently erases the first admin's audit-log entry,
-  // even though both field-level edits land fine. Re-read edits and append
-  // inside a transaction, right before the write, so a concurrent edit is
-  // never silently dropped from the trail.
+  // Everything is read and worked out inside the transaction. The person may
+  // clock out, or a second owner may edit, while this one is saving: hours
+  // worked out from an older read would be wrong, and the other edit would
+  // vanish from the audit trail.
   let finalEntry = null;
   await db.runTransaction(async (transaction) => {
     const freshSnap = await transaction.get(entryRef);
@@ -1996,6 +1848,36 @@ exports.editTimeEntry = onCall(async (request) => {
       throw new HttpsError('not-found', 'Time entry not found.');
     }
     const freshEntry = freshSnap.data();
+    const clockIn = updates.clockIn || freshEntry.clockIn;
+    const clockOut = updates.clockOut || freshEntry.clockOut;
+    const type = updates.type || freshEntry.type;
+    const derived = { totalHours: freshEntry.totalHours };
+
+    if (timesChanged || updates.type) {
+      const startMs = Date.parse(clockIn);
+      // An entry still open runs until now.
+      const endMs = clockOut ? Date.parse(clockOut) : Date.now();
+      if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+        throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
+      }
+      if (endMs <= startMs) {
+        throw new HttpsError('invalid-argument', clockOut
+          ? 'Clock out time must be after clock in time.'
+          : 'Clock in time can\'t be in the future.');
+      }
+      if (clockOut) {
+        Object.assign(derived, entryHours(clockIn, clockOut, type));
+        if (derived.totalHours <= 0) {
+          throw new HttpsError('invalid-argument', 'Duration is too short (rounds to 0 hours).');
+        }
+      }
+      if (timesChanged) {
+        await assertNoOverlappingEntry(freshEntry.employeeId, startMs, endMs, { excludeEntryId: entryId, transaction });
+      }
+      if (updates.clockIn) {
+        derived.payPeriodId = payPeriodAt(clockIn, settingsSnap.data()).id;
+      }
+    }
 
     const previousValues = {};
     for (const key of Object.keys(updates)) {
@@ -2003,8 +1885,9 @@ exports.editTimeEntry = onCall(async (request) => {
         previousValues[key] = freshEntry[key];
       }
     }
-    if (updates.clockIn || updates.clockOut || updates.type) {
+    if (timesChanged || updates.type) {
       previousValues.totalHours = freshEntry.totalHours;
+      if (freshEntry.billedHours !== undefined) previousValues.billedHours = freshEntry.billedHours;
     }
 
     const edit = {
@@ -2015,10 +1898,16 @@ exports.editTimeEntry = onCall(async (request) => {
       previous: previousValues
     };
 
-    const edits = freshEntry.edits || [];
-    edits.push(edit);
-
-    const updateData = { ...updateDataWithoutEdits, edits };
+    const updateData = {
+      ...updates,
+      ...derived,
+      isAutoClockOut: false,
+      autoClockOutReason: null,
+      autoClockOutDeadline: null,
+      clockOutReason: clockOut ? 'admin_edit' : freshEntry.clockOutReason || null,
+      closedBy: clockOut ? 'admin' : freshEntry.closedBy || null,
+      edits: [...(freshEntry.edits || []), edit]
+    };
     transaction.update(entryRef, updateData);
     finalEntry = { id: entryId, ...freshEntry, ...updateData };
   });
@@ -2586,7 +2475,7 @@ const SETTINGS_EDITABLE_VALIDATORS = {
   leadPhoneScript: (v) => typeof v === 'string' && v.length <= 20000,
   payPeriodStartDate: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && DateTime.fromISO(v).isValid,
   payPeriodLengthDays: (v) => Number.isInteger(v) && v >= 1 && v <= 366,
-  timezone: (v) => typeof v === 'string' && DateTime.now().setZone(v).isValid,
+  timezone: isTimeZone,
   tutorSubjects: (v) => Array.isArray(v) && v.length <= 200
     && v.every((subject) => typeof subject === 'string' && subject.trim() && subject.length <= 100),
   // Class invoicing (see the "Classes" section at the bottom of this file).
@@ -2754,12 +2643,17 @@ exports.updateMailchimpApiKey = onCall(async (request) => {
 // surfaces as a rejected save the admin notices immediately, instead of a
 // silently "corrected" number that doesn't match what they typed.
 const parseBoundedRate = (rawRate, label) => {
-  const rate = Number(rawRate);
+  // Number('') and Number(null) are 0, which would save a blank box as $0.
+  const blank = rawRate === null || rawRate === undefined || String(rawRate).trim() === '';
+  const rate = blank ? NaN : Number(rawRate);
   if (!Number.isFinite(rate) || rate < 0) {
     throw new HttpsError('invalid-argument', `${label} must be a non-negative number.`);
   }
   if (rate > MAX_SANE_HOURLY_RATE) {
     throw new HttpsError('invalid-argument', `${label} of $${rate} is higher than the ${MAX_SANE_HOURLY_RATE}/hr sanity limit — double-check it wasn't a typo.`);
+  }
+  if (Math.round(rate * 100) / 100 !== rate) {
+    throw new HttpsError('invalid-argument', `${label} can't have part cents. Use dollars and cents, like 22.50.`);
   }
   return rate;
 };
@@ -6596,7 +6490,7 @@ const loadClassSettings = async () => {
   const subjects = Array.isArray(raw.tutorSubjects) && raw.tutorSubjects.length > 0 ? raw.tutorSubjects : DEFAULT_TUTOR_SUBJECTS;
   return {
     raw,
-    billing: { ...classBilling.normalizeBillingSettings(raw), timezone: resolveAppTimezone(raw) },
+    billing: { ...classBilling.normalizeBillingSettings(raw), timezone: businessZone(raw) },
     tutorSubjects: subjects,
     quickbooksConnected: raw.hasQuickbooksConnection === true
   };

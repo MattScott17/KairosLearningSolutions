@@ -544,9 +544,9 @@ test('summarizeClass gives cancelled sessions a display label', () => {
 });
 
 test('an invalid stored timezone falls back to the default, and an invalid "today" is refused', () => {
-  assert.equal(billing.normalizeBillingSettings({ timezone: 'Mars/Phobos' }).timezone, 'America/New_York');
-  assert.equal(billing.normalizeBillingSettings({ timezone: 'America/Los_Angeles' }).timezone, 'America/Los_Angeles');
-  assert.equal(billing.normalizeBillingSettings({}).timezone, 'America/New_York');
+  assert.equal(billing.normalizeBillingSettings({ timezone: 'Mars/Phobos' }).timezone, 'America/Los_Angeles');
+  assert.equal(billing.normalizeBillingSettings({ timezone: 'America/New_York' }).timezone, 'America/New_York');
+  assert.equal(billing.normalizeBillingSettings({}).timezone, 'America/Los_Angeles');
   assert.throws(
     () => billing.getDueLines({ cls: makeClass(), enrollment: makeEnrollment(), todayStr: null }),
     billing.BillingDataError

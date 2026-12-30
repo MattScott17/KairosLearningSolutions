@@ -2,6 +2,8 @@ import { db, functions } from '../firebase/config';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { ownerAuthArgs } from './authService';
+import { DEFAULT_TIME_ZONE } from '@shared/time-zone.mjs';
+import { DEFAULT_PAY_PERIOD_START, DEFAULT_PAY_PERIOD_LENGTH } from '@shared/pay-period.mjs';
 
 const SETTINGS_DOC = 'appSettings';
 const SETTINGS_COLLECTION = 'settings';
@@ -29,9 +31,9 @@ const DEFAULT_SETTINGS = {
   ownerEmail: '',
   leadNotifyEmail: '',
   leadPhoneScript: DEFAULT_LEAD_PHONE_SCRIPT,
-  payPeriodStartDate: '2025-01-26',
-  payPeriodLengthDays: 14,
-  timezone: 'America/New_York',
+  payPeriodStartDate: DEFAULT_PAY_PERIOD_START,
+  payPeriodLengthDays: DEFAULT_PAY_PERIOD_LENGTH,
+  timezone: DEFAULT_TIME_ZONE,
   tutorSubjects: ['Math', 'Reading', 'Writing', 'Science', 'Test Prep', 'SAT Prep', 'School Work', 'Executive Functioning', 'Other']
 };
 

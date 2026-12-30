@@ -13,6 +13,7 @@
 
 const { DateTime } = require('luxon');
 const money = require('./money');
+const { businessZone } = require('./shared/time-zone.mjs');
 
 const LOCALE = 'en-US';
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -354,11 +355,6 @@ const DEFAULT_FEE_TIERS = [
   { id: 'extended', label: 'Extended', amountCents: 15000 }
 ];
 
-const DEFAULT_TIMEZONE = 'America/New_York';
-const isValidTimezone = (value) => (
-  typeof value === 'string' && value.length > 0 && DateTime.now().setZone(value).isValid
-);
-
 // The class-billing view of settings/appSettings, with defaults applied and
 // anything malformed ignored (the stored doc is validated on write, but old
 // or hand-edited docs must not crash a billing run).
@@ -389,7 +385,7 @@ const normalizeBillingSettings = (raw = {}) => {
     defaultRegistrationFeeTier: defaultTier,
     schoolYearStartMonth: startMonth,
     invoiceLeadDays: leadDays,
-    timezone: isValidTimezone(raw.timezone) ? raw.timezone : DEFAULT_TIMEZONE
+    timezone: businessZone(raw)
   };
 };
 

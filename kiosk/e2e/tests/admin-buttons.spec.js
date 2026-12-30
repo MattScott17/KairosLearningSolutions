@@ -51,15 +51,16 @@ test('Add Entry saves the hours the form promised, and Cancel asks first', async
   await dialog.getByLabel('Date *').fill(yesterday.toFormat('yyyy-MM-dd'));
   await dialog.getByLabel('Clock In Time *').fill('09:00');
   await dialog.getByLabel('Clock Out Time *').fill('10:40');
-  // 1 h 40 min of tutoring rounds down to the quarter hour: 1.50.
-  await expect(dialog.getByText('1.50')).toBeVisible();
+  // 1 h 40 min of tutoring: 1.67 to pay, 1.50 to bill.
+  await expect(dialog.getByText('Hours to pay: 1.67')).toBeVisible();
+  await expect(dialog.getByText('Hours to bill the family: 1.50')).toBeVisible();
   await dialog.getByLabel('Notes').fill('Kiosk was offline');
   await create.click();
   await expect(page.getByText('Manual time entry created successfully!')).toBeVisible();
 
   const [entry] = await entriesFor(person.id);
   expect(entry).toMatchObject({
-    type: 'tutoring', studentId: kid.id, totalHours: 1.5, isManualEntry: true, notes: 'Kiosk was offline'
+    type: 'tutoring', studentId: kid.id, totalHours: 1.67, billedHours: 1.5, isManualEntry: true, notes: 'Kiosk was offline'
   });
   expect(Date.parse(entry.clockIn)).toBe(Date.parse(at('09:00', yesterday)));
 });
@@ -323,4 +324,20 @@ test('Settings: adding and removing a subject saves, and leaving with unsaved ed
   await page.getByRole('button', { name: /Remove Button Subject/ }).click();
   await page.getByRole('button', { name: /^Save Settings/ }).click();
   await expect.poll(async () => (await getDoc('settings', 'appSettings')).tutorSubjects).toEqual(before);
+});
+
+test('Settings: the time zone can be changed, and every clock follows it', async ({ page }) => {
+  await openAdmin(page, 'Settings');
+  const picker = page.getByLabel('Time Zone');
+  await expect(picker).toHaveValue(ZONE);
+  await picker.selectOption('America/Los_Angeles');
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  try {
+    await expect(page.getByText('Settings saved successfully!')).toBeVisible();
+    expect((await getDoc('settings', 'appSettings')).timezone).toBe('America/Los_Angeles');
+    const now = () => DateTime.now().setZone('America/Los_Angeles').toFormat('h:mm');
+    await expect.poll(async () => (await page.locator('.admin-clock-time').innerText()) === now()).toBe(true);
+  } finally {
+    await db().collection('settings').doc('appSettings').update({ timezone: ZONE });
+  }
 });

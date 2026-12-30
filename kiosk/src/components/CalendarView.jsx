@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import { DateTime } from 'luxon';
+import { businessZone } from '@shared/time-zone.mjs';
+import { formatInZone, hoursText, timeText } from '@shared/format.mjs';
+import { summarizeHours } from '@shared/payroll.mjs';
 
 // This whole component works in "the business's configured timezone"
 // (`zone`, from settings.timezone) rather than the viewer's browser-local
@@ -18,7 +21,7 @@ const DATE_KEY_FORMAT = 'yyyy-MM-dd';
 const startOfWeekSunday = (dt) => dt.minus({ days: dt.weekday % 7 }).startOf('day');
 
 const CalendarView = ({ entries, timezone }) => {
-  const zone = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = businessZone(timezone);
   const todayKey = () => DateTime.now().setZone(zone).toFormat(DATE_KEY_FORMAT);
 
   const [currentMonthKey, setCurrentMonthKey] = useState(todayKey);
@@ -37,7 +40,7 @@ const CalendarView = ({ entries, timezone }) => {
   // calendar day when viewed from a different timezone than the kiosk.
   const entriesByDate = {};
   entries.forEach(entry => {
-    const date = DateTime.fromISO(entry.clockIn, { zone: 'utc' }).setZone(zone).toFormat(DATE_KEY_FORMAT);
+    const date = formatInZone(entry.clockIn, zone, DATE_KEY_FORMAT);
     if (!entriesByDate[date]) {
       entriesByDate[date] = [];
     }
@@ -57,7 +60,7 @@ const CalendarView = ({ entries, timezone }) => {
   };
 
   const selectedEntries = selectedDateKey ? getDayEntries(selectedDateKey) : [];
-  const selectedDateHours = selectedEntries.reduce((sum, entry) => sum + (entry.totalHours || 0), 0);
+  const selectedDateHours = summarizeHours(selectedEntries).totalHours;
   const selectedDateTime = selectedDateKey ? DateTime.fromFormat(selectedDateKey, DATE_KEY_FORMAT, { zone }) : null;
 
   const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -156,7 +159,7 @@ const CalendarView = ({ entries, timezone }) => {
             const isCurrentMonth = day.month === currentMonthStart.month && day.year === currentMonthStart.year;
             const dayEntries = getDayEntries(dateKey);
             const dayHasEntries = dayEntries.length > 0;
-            const dayHours = dayEntries.reduce((sum, e) => sum + (e.totalHours || 0), 0);
+            const dayHours = summarizeHours(dayEntries).totalHours;
 
             return (
               <button
@@ -164,7 +167,7 @@ const CalendarView = ({ entries, timezone }) => {
                 onClick={() => setSelectedDateKey(dateKey)}
                 aria-pressed={isSelected}
                 aria-current={isToday ? 'date' : undefined}
-                aria-label={`${day.toFormat('LLLL d, yyyy')}${isToday ? ' (today)' : ''}${dayHasEntries ? `, ${dayHours.toFixed(1)} hours logged` : ', no entries'}`}
+                aria-label={`${day.toFormat('LLLL d, yyyy')}${isToday ? ' (today)' : ''}${dayHasEntries ? `, ${hoursText(dayHours)} hours logged` : ', no entries'}`}
                 style={{
                   width: '100%',
                   aspectRatio: '1',
@@ -223,7 +226,7 @@ const CalendarView = ({ entries, timezone }) => {
                     bottom: '0px',
                     fontWeight: 600
                   }}>
-                    {dayHours.toFixed(1)}h
+                    {hoursText(dayHours)}
                   </div>
                 )}
               </button>
@@ -264,7 +267,7 @@ const CalendarView = ({ entries, timezone }) => {
               fontSize: '14px',
               fontWeight: 600
             }}>
-              {selectedDateHours.toFixed(1)} hrs
+              {hoursText(selectedDateHours)} hours
             </div>
           )}
         </div>
@@ -314,8 +317,8 @@ const CalendarView = ({ entries, timezone }) => {
                     )}
                   </div>
                   <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '3px' }}>
-                    {DateTime.fromISO(entry.clockIn, { zone: 'utc' }).setZone(zone).toFormat('h:mm a')}
-                    {entry.clockOut && ` – ${DateTime.fromISO(entry.clockOut, { zone: 'utc' }).setZone(zone).toFormat('h:mm a')}`}
+                    {timeText(entry.clockIn, zone)}
+                    {entry.clockOut && ` – ${timeText(entry.clockOut, zone)}`}
                   </div>
                 </div>
 
@@ -326,7 +329,7 @@ const CalendarView = ({ entries, timezone }) => {
                   color: '#4e6b35',
                   flexShrink: 0
                 }}>
-                  {entry.totalHours ? `${entry.totalHours.toFixed(1)}h` : '—'}
+                  {entry.totalHours ? `${hoursText(entry.totalHours)}` : '—'}
                 </div>
               </div>
             ))

@@ -55,33 +55,35 @@ npm run test:e2e            # Playwright against the Firestore + Functions emula
 | (deleteTimeEntry) | Deleting an entry left no audit trail | `core.regression`: archived copy with reason |
 | bdd039d | Anyone could edit pay rates and customer rates | `coreRules.security` |
 | (timeEntries rules) | Anyone could fabricate or change paid hours | `coreRules.security` |
+| Default zone was New York | Salinas shifts were cut off at 8:59 PM, and no screen could change the zone (now California, set in Settings) | `hoursAndPay`, `e2e/admin-buttons` |
+| editTimeEntry | An owner edit that crossed a live clock out saved the shift as 0 hours | `hoursAndPay` |
+| editTimeEntry | An open clock in could be moved back over a finished shift, paying that time twice | `hoursAndPay` |
+| clockIn | Staff could clock in during time already on their timesheet, paying it twice | `hoursAndPay` |
+| editTimeEntry | An edit could round a shift to 0 hours with no warning | `hoursAndPay` |
+| editTimeEntry | Moving an entry to another pay period left its `payPeriodId` on the old one | `hoursAndPay` |
+| parseBoundedRate | A blank pay rate saved as $0, and part cents were kept | `hoursAndPay` |
+| payPeriodsFrom | Moving the pay period start date hid every earlier period from Pay Period History | `test/hours-and-pay` |
+| periodText | Payroll PDF and email dates used the device zone, sometimes a day early | `test/hours-and-pay` |
+| useBusinessZone | Payroll shift times and sidebar dates used the device zone, not the business zone | `e2e/hours-and-pay` |
+| hoursText | The calendar showed a 15 minute session as 0.3 hours | `e2e/hours-and-pay` |
+| summarizeHours | The employee's session count left out 0 hour shifts that Payroll counted | `e2e/hours-and-pay` |
+| estimatedPayCents | Estimated pay lost a cent on an exact half cent | `e2e/hours-and-pay` |
+| payHours | Shifts landing exactly on half a hundredth could lose 0.01 h | `test/hours-and-pay` |
 
 Every hours and pay figure is also checked against `test/hours-answer-sheet.json`,
 a sheet of answers worked out by hand. The server (`hoursAndPay`) and the screens
 (`test/hours-and-pay.test.js`, `e2e/tests/hours-and-pay.spec.js`) use the same
-sheet, so the two copies of each rule cannot drift apart.
+sheet.
 
-### Known hours and pay bugs (tracked as `todo` or `test.fail()` tests)
+### One place for hours, pay periods, zones and pay
 
-These fail today on purpose. When one is fixed, remove its `todo` or `test.fail()`
-and move it to the table above.
+These rules live in `functions/shared/*.mjs`, and both the server and the screens
+import them (`@shared/...` in the app). `test/shared-rules.test.js` fails when a file
+starts doing its own version. Its lists of files not cleaned up yet may only shrink.
 
-| Bug | Test |
-|---|---|
-| With no timezone saved the kiosk uses New York, so Salinas shifts are cut off at 8:59 PM, and no screen can change it | `hoursAndPay` |
-| An owner edit that crosses a live clock out saves the whole shift as 0 hours | `hoursAndPay` |
-| An open clock in can be moved back over a finished shift, paying that time twice | `hoursAndPay` |
-| Staff can clock in during time already on their timesheet, paying it twice | `hoursAndPay` |
-| An edit can round a shift to 0 hours with no warning (a new entry refuses this) | `hoursAndPay` |
-| Moving an entry to another pay period leaves its `payPeriodId` on the old one (totals use the clock in time, so they are still right) | `hoursAndPay` |
-| A blank pay rate saves as $0, and part cents are kept | `hoursAndPay` |
-| Moving the pay period start date hides every earlier period from Pay Period History | `test/hours-and-pay` |
-| Payroll PDF and email dates use the device zone, a day early on a Salinas device with the New York default | `test/hours-and-pay` |
-| Payroll shift times and the sidebar dates use the device zone, not the business zone | `e2e/hours-and-pay` |
-| The calendar shows a 15 minute session as 0.3 hours | `e2e/hours-and-pay` |
-| The employee's session count leaves out 0 hour shifts that Payroll counts | `e2e/hours-and-pay` |
-| Estimated pay loses a cent on an exact half cent ($28.405 shows $28.40) | `e2e/hours-and-pay` |
-| Teaching and admin shifts landing exactly on half a hundredth can lose 0.01 h (71 of the 43,201 lengths up to 12 hours) | `test/hours-and-pay` |
+Tutoring entries hold two numbers: `totalHours` is what staff are paid (exact, to 0.01)
+and `billedHours` is what the family is billed (15 minute steps, rounded down).
+Entries saved before this have no `billedHours`, so their one number is used for both.
 
 ## Private data rules
 

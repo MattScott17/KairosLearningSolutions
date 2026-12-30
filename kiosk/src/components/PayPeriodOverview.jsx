@@ -1,5 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
-import { getEmployeeEntries, getCurrentPayPeriod, addPayPeriodLength, formatInTimezone } from '../services/timeEntriesService';
+import { getEmployeeEntries } from '../services/timeEntriesService';
+import { isFinished } from '@shared/hours.mjs';
+import { payPeriodAt } from '@shared/pay-period.mjs';
+import { estimatedPayCents, summarizeHours } from '@shared/payroll.mjs';
+import { hoursText, periodText } from '@shared/format.mjs';
+import { formatUsd } from '@shared/money.mjs';
 import { getEmployeeRates } from '../services/ratesService';
 import { cardStyle } from '../styles/common';
 
@@ -12,14 +17,7 @@ import { cardStyle } from '../styles/common';
 // Dashboard (which reacts to the live subscription) moved on — two
 // different pay-period boundaries implied on the same screen at once.
 const PayPeriodOverview = ({ employeeId, settings }) => {
-  const [stats, setStats] = useState({
-    totalHours: 0,
-    tutoringHours: 0,
-    teachingHours: 0,
-    adminHours: 0,
-    totalEntries: 0,
-    estimatedPay: 0
-  });
+  const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [payPeriod, setPayPeriod] = useState(null);
@@ -29,48 +27,15 @@ const PayPeriodOverview = ({ employeeId, settings }) => {
     setLoading(true);
     setError('');
     try {
-      const pp = getCurrentPayPeriod(settings.payPeriodStartDate || null, settings.payPeriodLengthDays || null, settings.timezone);
+      const pp = payPeriodAt(new Date(), settings);
       setPayPeriod(pp);
 
-      // Exclude still-active (not yet clocked out) entries — matches the
-      // filter AdminPanel.jsx applies for the same period, otherwise a
-      // currently-clocked-in session inflates the "Sessions" count here.
-      const rawEntries = await getEmployeeEntries(employeeId, pp.start, pp.end);
-      const entries = rawEntries.filter((entry) => entry.clockOut && entry.totalHours > 0);
-      const rates = await getEmployeeRates(employeeId);
-
-      let totalHours = 0;
-      let tutoringHours = 0;
-      let teachingHours = 0;
-      let adminHours = 0;
-      let estimatedPay = 0;
-
-      entries.forEach(entry => {
-        const hours = entry.totalHours || 0;
-        totalHours += hours;
-
-        if (entry.type === 'tutoring') {
-          tutoringHours += hours;
-          estimatedPay += hours * (rates.tutoringRate || 0);
-        } else if (entry.type === 'admin') {
-          adminHours += hours;
-          estimatedPay += hours * (rates.adminRate || 0);
-        } else {
-          teachingHours += hours;
-          estimatedPay += hours * (rates.teachingRate || 0);
-        }
-      });
-
-      setStats({
-        totalHours: parseFloat(totalHours.toFixed(2)),
-        tutoringHours: parseFloat(tutoringHours.toFixed(2)),
-        teachingHours: parseFloat(teachingHours.toFixed(2)),
-        adminHours: parseFloat(adminHours.toFixed(2)),
-        totalEntries: entries.length,
-        // Clamp defensively in case a rate was set to a negative value
-        // before validation was added (e.g. edited directly in Firestore).
-        estimatedPay: Math.max(0, parseFloat(estimatedPay.toFixed(2)))
-      });
+      const [allEntries, rates] = await Promise.all([
+        getEmployeeEntries(employeeId, pp.start, pp.end),
+        getEmployeeRates(employeeId)
+      ]);
+      const hours = summarizeHours(allEntries.filter(isFinished));
+      setStats({ ...hours, payCents: estimatedPayCents(hours, rates) });
     } catch (err) {
       console.error('Error loading pay period stats:', err);
       // Without this, a Firestore read failure left `stats` at its last
@@ -86,7 +51,7 @@ const PayPeriodOverview = ({ employeeId, settings }) => {
     loadStats();
   }, [employeeId, loadStats]);
 
-  if (loading || (!payPeriod && !error)) {
+  if (loading || (!stats && !error)) {
     return (
       <div style={{ ...cardStyle, textAlign: 'center', color: '#6b7280', padding: '32px' }}>
         Loading...
@@ -115,8 +80,7 @@ const PayPeriodOverview = ({ employeeId, settings }) => {
           Current Pay Period
         </h3>
         <p style={{ fontSize: '15px', opacity: 0.85, margin: '6px 0 0' }}>
-          {/* Business-timezone boundaries, formatted in that zone (not the browser's). */}
-          {formatInTimezone(payPeriod.start, settings?.timezone, 'MMM d')} - {formatInTimezone(addPayPeriodLength(payPeriod.end, -1, settings?.timezone), settings?.timezone, 'MMM d, yyyy')}
+          {periodText(payPeriod, 'MMM d', 'MMM d, yyyy')}
         </p>
       </div>
 
@@ -136,43 +100,43 @@ const PayPeriodOverview = ({ employeeId, settings }) => {
           <div style={cardStyle}>
             <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Hours</div>
             <div style={{ fontSize: '28px', fontWeight: 700, color: '#4e6b35' }}>
-              {stats.totalHours}
+              {hoursText(stats.totalHours)}
             </div>
           </div>
 
           <div style={cardStyle}>
             <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Tutoring</div>
             <div style={{ fontSize: '28px', fontWeight: 700, color: '#059669' }}>
-              {stats.tutoringHours}
+              {hoursText(stats.tutoringHours)}
             </div>
           </div>
 
           <div style={cardStyle}>
             <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Teaching</div>
             <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>
-              {stats.teachingHours}
+              {hoursText(stats.teachingHours)}
             </div>
           </div>
 
           <div style={cardStyle}>
             <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Admin</div>
             <div style={{ fontSize: '28px', fontWeight: 700, color: '#4b5563' }}>
-              {stats.adminHours}
+              {hoursText(stats.adminHours)}
             </div>
           </div>
 
           <div style={cardStyle}>
             <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Sessions</div>
             <div style={{ fontSize: '28px', fontWeight: 700, color: '#374151' }}>
-              {stats.totalEntries}
+              {stats.sessions}
             </div>
           </div>
 
-          {stats.estimatedPay > 0 && (
+          {stats.payCents > 0 && (
             <div style={{ ...cardStyle, gridColumn: 'span 2' }}>
               <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Estimated Pay</div>
               <div style={{ fontSize: '28px', fontWeight: 700, color: '#16a34a' }}>
-                ${stats.estimatedPay.toFixed(2)}
+                {formatUsd(stats.payCents)}
               </div>
             </div>
           )}

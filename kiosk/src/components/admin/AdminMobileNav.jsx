@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { format, addDays } from 'date-fns';
+import { periodText } from '@shared/format.mjs';
 import { ADMIN_SECTIONS } from './adminSections';
 
 const srOnlyStyle = {
@@ -86,7 +86,7 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: '14px', fontWeight: 600 }}>Admin Panel</div>
           <div style={{ fontSize: '11px', opacity: 0.8 }}>
-            {format(payPeriod.start, 'MMM d')} - {format(addDays(payPeriod.end, -1), 'MMM d')}
+            {periodText(payPeriod)}
           </div>
         </div>
         <div style={{ minWidth: '64px' }} aria-hidden="true" />

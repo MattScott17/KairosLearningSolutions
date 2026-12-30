@@ -1,7 +1,7 @@
-import { format } from 'date-fns';
+import { hoursText, timeText } from '@shared/format.mjs';
 import Modal from '../Modal';
 
-const VerifyEntryModal = ({ isOpen, onClose, activeEntry, message, comment, setComment, onSubmit, submitting }) => (
+const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, comment, setComment, onSubmit, submitting }) => (
   <Modal isOpen={isOpen} onClose={onClose} title="Verify Time Entry" size="md">
     <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: '#fefce8', border: '1px solid #fde68a', borderRadius: '12px' }}>
       <p style={{ color: '#92400e', fontWeight: 500 }}>
@@ -25,15 +25,15 @@ const VerifyEntryModal = ({ isOpen, onClose, activeEntry, message, comment, setC
         )}
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6' }}>
           <span style={{ color: '#6b7280' }}>Clock In</span>
-          <span style={{ fontWeight: 500 }}>{format(new Date(activeEntry.clockIn), 'h:mm a')}</span>
+          <span style={{ fontWeight: 500 }}>{timeText(activeEntry.clockIn, timezone)}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6' }}>
           <span style={{ color: '#6b7280' }}>Clock Out</span>
-          <span style={{ fontWeight: 500 }}>{format(new Date(activeEntry.clockOut), 'h:mm a')}</span>
+          <span style={{ fontWeight: 500 }}>{timeText(activeEntry.clockOut, timezone)}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0' }}>
           <span style={{ color: '#6b7280' }}>Total Hours</span>
-          <span style={{ fontWeight: 500 }}>{activeEntry.totalHours}h</span>
+          <span style={{ fontWeight: 500 }}>{hoursText(activeEntry.totalHours)} hours</span>
         </div>
       </div>
     )}

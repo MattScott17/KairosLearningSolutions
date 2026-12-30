@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { clockText } from '@shared/format.mjs';
+import useBusinessZone from '../hooks/useBusinessZone';
 import KairosLogo from '../components/KairosLogo';
 import { createAccount } from '../services/authService';
 
@@ -33,6 +35,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
   const buttonSize = getButtonSize();
 
   // Detect portrait orientation on tablet
+  const timezone = useBusinessZone();
   const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth);
 
   useEffect(() => {
@@ -161,10 +164,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
   };
 
   const currentPin = step === 2 ? pin : confirmPin;
-  const hour = now.getHours();
-  const minute = now.getMinutes().toString().padStart(2, '0');
-  const isPM = hour >= 12;
-  const displayHour = hour % 12 || 12;
+  const clock = clockText(now, timezone);
 
   // Show rotation prompt on tablet in portrait mode
   if (isTablet && isPortrait) {
@@ -236,14 +236,14 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
         }}>
           <div>
             <div style={{ fontSize: isMobile ? '16px' : isDesktop ? '20px' : '18px', opacity: 0.8 }}>
-              {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+              {clock.day}
             </div>
             <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
               <span style={{ fontSize: isMobile ? '56px' : isDesktop ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
-                {displayHour}:{minute}
+                {clock.time}
               </span>
               <span style={{ fontSize: isMobile ? '22px' : isDesktop ? '36px' : '28px', marginLeft: '8px', opacity: 0.8 }}>
-                {isPM ? 'pm' : 'am'}
+                {clock.ampm}
               </span>
             </div>
           </div>

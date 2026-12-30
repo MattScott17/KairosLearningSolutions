@@ -1,12 +1,10 @@
 import KairosLogo from '../KairosLogo';
+import { clockText } from '@shared/format.mjs';
 import { isAdmin } from '../../services/authService';
 import { navItemStyle } from './styles';
 
-const Sidebar = ({ user, now, activeEntry, elapsed, isMobile, isDesktop, currentView, setCurrentView, onViewSchedule, onViewAdmin, onViewClientIntake }) => {
-  const hour = now.getHours();
-  const minute = now.getMinutes().toString().padStart(2, '0');
-  const isPM = hour >= 12;
-  const displayHour = hour % 12 || 12;
+const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDesktop, currentView, setCurrentView, onViewSchedule, onViewAdmin, onViewClientIntake }) => {
+  const clock = clockText(now, timezone);
 
   return (
 
@@ -30,14 +28,14 @@ const Sidebar = ({ user, now, activeEntry, elapsed, isMobile, isDesktop, current
     }}>
       <div>
         <div style={{ fontSize: isMobile ? '16px' : isDesktop ? '20px' : '18px', opacity: 0.8 }}>
-          {now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+          {clock.day}
         </div>
         <div style={{ marginTop: '8px', display: 'flex', alignItems: 'baseline' }}>
           <span style={{ fontSize: isMobile ? '56px' : isDesktop ? '96px' : '80px', fontWeight: 300, letterSpacing: '-2px' }}>
-            {displayHour}:{minute}
+            {clock.time}
           </span>
           <span style={{ fontSize: isMobile ? '22px' : isDesktop ? '36px' : '28px', marginLeft: '8px', opacity: 0.8 }}>
-            {isPM ? 'pm' : 'am'}
+            {clock.ampm}
           </span>
         </div>
       </div>

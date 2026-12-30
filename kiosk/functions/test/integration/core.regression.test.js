@@ -238,12 +238,13 @@ if (!EMULATOR) {
     assert.ok(entry.totalHours > 0);
   });
 
-  test('tutoring hours round down to the quarter hour on auto clock-out', async () => {
+  test('tutoring auto clock-out pays the exact time and bills whole quarter hours', async () => {
     await seed();
     await login();
     const ref = await seedOpenEntry('2026-03-02T01:00:00.000Z', { type: 'tutoring' });
     await runAutoClockOut();
-    assert.equal((await ref.get()).data().totalHours, 3.75);
+    const { totalHours, billedHours } = (await ref.get()).data();
+    assert.deepEqual([totalHours, billedHours], [3.98, 3.75]);
   });
 
   test('TT-22: auto clock-out leaves an already-closed entry alone and runs safely twice', async () => {
