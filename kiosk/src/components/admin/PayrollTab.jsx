@@ -204,7 +204,10 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
       )}
 
       {showAddEntryModal && (
+        // Starts over if the settings arrive after it opens, so the date is the
+        // business's today and not the default zone's.
         <AddEntryModal
+          key={settings?.timezone}
           user={user}
           employees={employees}
           timezone={settings?.timezone}
