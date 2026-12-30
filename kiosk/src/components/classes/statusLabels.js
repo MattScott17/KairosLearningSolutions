@@ -32,16 +32,6 @@ export const INVOICE_KIND = {
   tuition: 'Tuition'
 };
 
-export const WEEKDAYS = [
-  { value: 1, short: 'Mon', long: 'Monday' },
-  { value: 2, short: 'Tue', long: 'Tuesday' },
-  { value: 3, short: 'Wed', long: 'Wednesday' },
-  { value: 4, short: 'Thu', long: 'Thursday' },
-  { value: 5, short: 'Fri', long: 'Friday' },
-  { value: 6, short: 'Sat', long: 'Saturday' },
-  { value: 7, short: 'Sun', long: 'Sunday' }
-];
-
 // Plain-language options for "when to invoice", per price model. Values are
 // what the server stores; labels are what staff read.
 export const BILLING_TIMING_OPTIONS = {

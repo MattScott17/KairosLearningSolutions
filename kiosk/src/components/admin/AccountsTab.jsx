@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { format } from 'date-fns';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
 import EmptyState from '../ui/EmptyState';
@@ -11,6 +10,9 @@ import useAdminLayout from './useAdminLayout';
 import FilterChips from './FilterChips';
 import InlineEdit from './InlineEdit';
 import MoreMenu from './MoreMenu';
+import useBusinessZone from '../../hooks/useBusinessZone';
+import { PIN_LENGTH, PIN_RULE, isPin } from '@shared/lists.mjs';
+import { dayText } from '@shared/format.mjs';
 
 const clickableTextProps = (onActivate) => ({
   onClick: onActivate,
@@ -25,6 +27,7 @@ const clickableTextProps = (onActivate) => ({
 });
 
 const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) => {
+  const zone = useBusinessZone();
   const confirm = useConfirm();
   const prompt = usePrompt();
   const { isMobile, btnSize } = useAdminLayout();
@@ -124,12 +127,12 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
   const handleResetPin = async (accountId, accountName) => {
     const newPin = await prompt({
       title: 'Reset PIN',
-      message: `Enter a new 4-digit PIN for ${accountName || 'this account'}`,
+      message: `Enter a new ${PIN_LENGTH}-digit PIN for ${accountName || 'this account'}`,
       label: 'New PIN',
       inputMode: 'numeric',
-      maxLength: 4,
+      maxLength: PIN_LENGTH,
       confirmLabel: 'Reset PIN',
-      validate: (value) => (/^\d{4}$/.test(value.trim()) ? '' : 'PIN must be exactly 4 digits.')
+      validate: (value) => (isPin(value.trim()) ? '' : PIN_RULE)
     });
     if (newPin === null) return;
     try {
@@ -196,7 +199,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
                   </div>
                 )}
                 <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>
-                  Created {account.createdAt ? format(new Date(account.createdAt), 'MM/dd/yyyy') : 'N/A'}
+                  Created {account.createdAt ? dayText(account.createdAt, zone) : 'N/A'}
                 </div>
                 {editingEmailId === account.id ? (
                   <div style={{ marginTop: '6px' }}>

@@ -2,6 +2,7 @@ import { db, functions } from '../firebase/config';
 import { doc, getDoc, getDocs, collection } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { getCurrentDeviceId } from './authService';
+import { WEEKDAYS } from '@shared/weekdays.mjs';
 
 const TUTOR_AVAILABILITY_COLLECTION = 'tutorAvailability';
 
@@ -14,7 +15,7 @@ const TUTOR_AVAILABILITY_COLLECTION = 'tutorAvailability';
 const updateTutorAvailabilityCallable = httpsCallable(functions, 'updateTutorAvailability');
 
 const DEFAULT_AVAILABILITY = {
-  weeklyAvailability: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] },
+  weeklyAvailability: Object.fromEntries(WEEKDAYS.map((day) => [day.key, []])),
   subjects: [],
   updatedAt: null
 };

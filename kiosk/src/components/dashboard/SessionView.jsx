@@ -1,5 +1,6 @@
 import { timeText } from '@shared/format.mjs';
 import { buttonStyle } from './styles';
+import { WORK_TYPES } from '@shared/lists.mjs';
 
 const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) => (
   <div style={{ textAlign: 'center' }}>
@@ -48,23 +49,19 @@ const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) =
         or switch to
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {[
-          { type: 'tutoring', color: '#4e6b35' },
-          { type: 'teaching', color: '#4e6b35' },
-          { type: 'admin', color: '#4e6b35' }
-        ].filter(t => t.type !== activeEntry.type).map(t => (
+        {WORK_TYPES.filter(t => t.type !== activeEntry.type).map(t => (
           <button
             key={t.type}
             onClick={() => onSwitch(t.type)}
             disabled={loading}
             style={{
               ...buttonStyle,
-              backgroundColor: t.color,
+              backgroundColor: '#4e6b35',
               color: 'white',
               opacity: loading ? 0.7 : 1
             }}
           >
-            {loading ? 'Please Wait…' : t.type.charAt(0).toUpperCase() + t.type.slice(1)}
+            {loading ? 'Please Wait…' : t.label}
           </button>
         ))}
       </div>

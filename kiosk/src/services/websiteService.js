@@ -2,6 +2,7 @@ import { db, functions } from '../firebase/config';
 import { doc, getDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { ownerAuthArgs } from './authService';
+import { WEEKDAYS } from '@shared/weekdays.mjs';
 
 // What the public website shows from the kiosk (Admin > Website). Stored on
 // settings/website, which the marketing site reads. Client-read-only: saves
@@ -10,19 +11,9 @@ import { ownerAuthArgs } from './authService';
 
 const updateWebsiteContentCallable = httpsCallable(functions, 'updateWebsiteContent');
 
-export const WEEK_DAYS = [
-  { day: 'mon', name: 'Monday' },
-  { day: 'tue', name: 'Tuesday' },
-  { day: 'wed', name: 'Wednesday' },
-  { day: 'thu', name: 'Thursday' },
-  { day: 'fri', name: 'Friday' },
-  { day: 'sat', name: 'Saturday' },
-  { day: 'sun', name: 'Sunday' }
-];
-
 // What the website shows until the owner saves hours here. Keep in step
 // with the site's fallback (lib/site.ts hours).
-export const DEFAULT_HOURS = WEEK_DAYS.map(({ day }) => (
+export const DEFAULT_HOURS = WEEKDAYS.map(({ key: day }) => (
   ['mon', 'tue', 'wed', 'thu'].includes(day)
     ? { day, status: 'open', opens: '09:00', closes: '18:00' }
     : { day, status: day === 'fri' ? 'appointment' : 'closed', opens: null, closes: null }

@@ -4,8 +4,9 @@ import Notice from '../ui/Notice';
 import EmptyState from '../ui/EmptyState';
 import { listClassAuditEvents } from '../../services/enrollmentService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
-import { formatInstant } from './formatInstant';
 import { ENROLLMENT_STATUS } from './statusLabels';
+import useBusinessZone from '../../hooks/useBusinessZone';
+import { dateTimeText } from '@shared/format.mjs';
 
 const EVENT_LABELS = {
   enrolled: 'Enrolled',
@@ -78,6 +79,7 @@ const SKELETON_ROWS = [0, 1, 2];
 // "History" for an enrollment, an invoice or a whole class. Filter is exactly
 // one of { enrollmentId } | { invoiceId } | { classId }.
 const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }) => {
+  const zone = useBusinessZone();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState(null);
   const requestKey = `${JSON.stringify(filter || {})}:${attempt}`;
@@ -116,7 +118,7 @@ const AuditHistoryDrawer = ({ isOpen, onClose, user, title = 'History', filter }
         <ol style={{ margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {current.events.map((event) => {
             const actor = actorLabel(event.actor);
-            const when = formatInstant(event.at);
+            const when = event.at && dateTimeText(event.at, zone);
             return (
               <li
                 key={event.id}

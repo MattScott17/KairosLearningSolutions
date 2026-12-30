@@ -7,6 +7,7 @@ import Notice from '../components/ui/Notice';
 import EmptyState from '../components/ui/EmptyState';
 import useBreakpoint from '../hooks/useBreakpoint';
 import { inputStyle, labelStyle } from '../styles/common';
+import { isEmail } from '@shared/contact.mjs';
 
 const BRAND = '#4e6b35';
 const ERROR_COLOR = '#991b1b';
@@ -215,7 +216,7 @@ const RegisterForClass = () => {
     const errs = {};
     if (classIds.length < 1) errs.classIds = 'Choose at least one class.';
     if (!contactName.trim()) errs.contactName = 'Enter your name.';
-    if (!email.trim() || !/^\S+@\S+\.\S+$/.test(email.trim())) errs.email = 'Enter a valid email address.';
+    if (!isEmail(email.trim())) errs.email = 'Enter a valid email address.';
     if (!studentName.trim()) errs.studentName = 'Enter the student’s name.';
     if (Object.keys(errs).length) {
       setFieldErrors(errs);

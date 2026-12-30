@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getParentCalendar } from '../services/parentPortalService';
+import useBusinessZone from '../hooks/useBusinessZone';
+import { clockTimeText, todayIn } from '@shared/format.mjs';
+import { SUNDAY_FIRST } from '@shared/weekdays.mjs';
 
 // The family's schedule on the parent portal: each kid's classes, days the
 // office cancelled class, and Kairos events the owner chose to show
@@ -7,7 +10,6 @@ import { getParentCalendar } from '../services/parentPortalService';
 // "what's coming up?") and a month calendar.
 
 const LIST_DAYS = 14;
-const WEEK_HEADS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const pad = (n) => String(n).padStart(2, '0');
 const toIso = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -31,11 +33,6 @@ const shiftMonth = (iso, by) => {
 };
 const monthTitle = (iso) => fromIso(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-const timeText = (hhmm) => {
-  if (!hhmm) return '';
-  const [h, m] = hhmm.split(':').map(Number);
-  return `${((h + 11) % 12) + 1}:${pad(m)} ${h >= 12 ? 'PM' : 'AM'}`;
-};
 const dayHeading = (iso, today) => {
   if (iso === today) return 'Today';
   if (iso === addDays(today, 1)) return 'Tomorrow';
@@ -54,7 +51,7 @@ const groupByDay = (items) => {
 const ItemRow = ({ item }) => (
   <li className={`pp-sched-item pp-sched-${item.kind}`}>
     <div className="pp-sched-time">
-      {item.startTime ? timeText(item.startTime) : 'All day'}
+      {item.startTime ? clockTimeText(item.startTime) : 'All day'}
     </div>
     <div className="pp-sched-what">
       <div className="pp-sched-title">
@@ -64,7 +61,7 @@ const ItemRow = ({ item }) => (
         {item.kind === 'event' && <span className="pp-chip pp-chip-event">Kairos event</span>}
         {item.kind === 'no_class' && <span className="pp-chip pp-chip-due">No class</span>}
         {item.childName && <span>{item.childName}</span>}
-        {item.kind !== 'no_class' && item.endTime && <span>Until {timeText(item.endTime)}</span>}
+        {item.kind !== 'no_class' && item.endTime && <span>Until {clockTimeText(item.endTime)}</span>}
       </div>
     </div>
   </li>
@@ -95,7 +92,7 @@ const MonthGrid = ({ month, today, byDay, selected, onSelect }) => {
   return (
     <div className="pp-month" role="grid" aria-label={monthTitle(month)}>
       <div className="pp-month-row" role="row">
-        {WEEK_HEADS.map((head) => <div key={head} className="pp-month-head" role="columnheader">{head.slice(0, 1)}<span className="pp-month-head-rest">{head.slice(1)}</span></div>)}
+        {SUNDAY_FIRST.map(({ short: head }) => <div key={head} className="pp-month-head" role="columnheader">{head.slice(0, 1)}<span className="pp-month-head-rest">{head.slice(1)}</span></div>)}
       </div>
       {Array.from({ length: cells.length / 7 }, (_, week) => (
         <div key={week} className="pp-month-row" role="row">
@@ -146,7 +143,8 @@ const useCalendar = (start, end) => {
 };
 
 const ParentPortalSchedule = () => {
-  const today = useMemo(() => toIso(new Date()), []);
+  const zone = useBusinessZone();
+  const today = todayIn(new Date(), zone);
   const [view, setView] = useState('list');
   const [month, setMonth] = useState(monthStart(today));
   const [selected, setSelected] = useState(today);

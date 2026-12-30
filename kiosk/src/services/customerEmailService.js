@@ -1,7 +1,8 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/config';
 import { ownerAuthArgs } from './authService';
-import { escapeHtml, escapeCsvCell, EMAIL_LOGO_URL, loadPdfLibs } from './emailUtils';
+import { escapeHtml, escapeCsvCell, loadPdfLibs } from './emailUtils';
+import { EMAIL_LOGO_URL } from '@shared/contact.mjs';
 import { dayText, hoursText, periodText, timeText } from '@shared/format.mjs';
 import { formatUsd, toInputString } from '@shared/money.mjs';
 

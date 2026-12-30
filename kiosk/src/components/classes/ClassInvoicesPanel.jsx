@@ -22,7 +22,8 @@ import { INVOICE_STATUS, INVOICE_KIND } from './statusLabels';
 import BillingSetupChecklist from './BillingSetupChecklist';
 import DryRunResultModal from './DryRunResultModal';
 import AuditHistoryDrawer from './AuditHistoryDrawer';
-import { formatInstant } from './formatInstant';
+import useBusinessZone from '../../hooks/useBusinessZone';
+import { dateTimeText } from '@shared/format.mjs';
 
 const FILTER_OPTIONS = ['needs attention', 'awaiting payment', 'paid', 'all'];
 const AWAITING_PAYMENT = ['sent', 'pending', 'syncing'];
@@ -68,6 +69,7 @@ const ClassInvoicesPanel = ({
   onError,
   onSuccess
 }) => {
+  const zone = useBusinessZone();
   const layout = useAdminLayout();
   const isMobile = isMobileProp ?? layout.isMobile;
   const btnSize = btnSizeProp ?? layout.btnSize;
@@ -309,7 +311,7 @@ const ClassInvoicesPanel = ({
     const lines = invoice.lines || [];
     const extra = lines.length - 1;
     const busyLabel = rowBusy[invoice.id];
-    const synced = formatInstant(invoice.lastSyncedAt);
+    const synced = invoice.lastSyncedAt && dateTimeText(invoice.lastSyncedAt, zone);
     const metaParts = [];
     if (invoice.quickbooksDocNumber) metaParts.push(`QuickBooks #${invoice.quickbooksDocNumber}`);
     if (synced) metaParts.push(`updated ${synced}`);

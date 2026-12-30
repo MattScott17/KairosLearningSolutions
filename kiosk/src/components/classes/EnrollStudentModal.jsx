@@ -6,8 +6,8 @@ import useConfirm from '../../hooks/useConfirm';
 import { enrollStudent, getEnrollmentFamilySuggestions } from '../../services/enrollmentService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import { inputStyle, labelStyle } from '../../styles/common';
+import { isEmail } from '@shared/contact.mjs';
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const SOURCE_LABELS = {
   intake: 'From intake',
@@ -64,7 +64,7 @@ const EnrollForm = ({
   const chosen = eligible.find((s) => s.id === studentId) || null;
 
   const trimmedEmail = email.trim();
-  const emailLooksValid = EMAIL_PATTERN.test(trimmedEmail);
+  const emailLooksValid = isEmail(trimmedEmail);
   const previewKey = studentId && emailLooksValid ? `${studentId}|${trimmedEmail}|${startDate}` : '';
 
   // Family suggestions for the chosen student.

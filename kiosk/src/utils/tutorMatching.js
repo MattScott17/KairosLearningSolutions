@@ -1,4 +1,4 @@
-import { GRADE_LEVELS } from '../constants/gradeLevels';
+import { GRADE_LEVELS } from '../../functions/shared/lists.mjs';
 
 // Blank or non-canonical grade values (freeform Student Grade text that
 // isn't an exact GRADE_LEVELS entry) must not silently exclude or

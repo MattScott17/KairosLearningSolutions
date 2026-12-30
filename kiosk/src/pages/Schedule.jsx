@@ -15,23 +15,25 @@ import {
   reserveEventRoomSlot
 } from '../services/calendarService';
 import {
-  ROOMS, OPERATING_HOURS, formatHourLabel, cancelRoomReservation,
+  cancelRoomReservation,
   getTodayInTimezone, subscribeToRoomData, getHourStatus
 } from '../services/roomsService';
 import { DEFAULT_TIME_ZONE, businessZone } from '@shared/time-zone.mjs';
+import { dateTimeText, hourRangeText, timeText, todayIn } from '@shared/format.mjs';
+import { BOOKABLE_ROOMS, OPERATING_HOURS, ROOMS } from '@shared/rooms.mjs';
+import { WEEKDAYS } from '@shared/weekdays.mjs';
+import { gridDate } from '../utils/calendarClock';
 import { getSettings } from '../services/settingsService';
 import { isAdmin } from '../services/authService';
 import { cardStyle, inputStyle, labelStyle } from '../styles/common';
 
 // Week/day views default to operating hours instead of the full 24h, which
 // otherwise wastes ~40% of the grid on empty overnight rows. The window is
-// widened to fit any loaded event (long events, legacy events, or a viewer
-// whose browser timezone differs from the business's — the grid lays out in
-// browser-local time) so nothing gets clipped out of the time grid.
+// widened to fit any loaded event, so nothing gets clipped out of the grid.
 const getCalendarTimeRange = (events) => {
   let startHour = OPERATING_HOURS.start;
   let endHour = OPERATING_HOURS.end;
-  events.forEach(({ start, end }) => {
+  events.forEach(({ gridStart: start, gridEnd: end }) => {
     if (start.toDateString() !== end.toDateString()) {
       startHour = 0;
       endHour = 24;
@@ -57,15 +59,11 @@ const RECURRENCE_OPTIONS = [
   { value: 'custom', label: 'Custom days' }
 ];
 
-const WEEKDAY_OPTIONS = [
-  { key: 'MO', label: 'Mon', rrule: RRule.MO },
-  { key: 'TU', label: 'Tue', rrule: RRule.TU },
-  { key: 'WE', label: 'Wed', rrule: RRule.WE },
-  { key: 'TH', label: 'Thu', rrule: RRule.TH },
-  { key: 'FR', label: 'Fri', rrule: RRule.FR },
-  { key: 'SA', label: 'Sat', rrule: RRule.SA },
-  { key: 'SU', label: 'Sun', rrule: RRule.SU }
-];
+// RRule names days 'MO', 'TU'; so do the saved repeat days.
+const WEEKDAY_OPTIONS = WEEKDAYS.map(({ key, short }) => {
+  const rruleKey = key.slice(0, 2).toUpperCase();
+  return { key: rruleKey, label: short, rrule: RRule[rruleKey] };
+});
 
 const HOURS = Array.from(
   { length: OPERATING_HOURS.end - OPERATING_HOURS.start },
@@ -115,7 +113,7 @@ const dangerButtonStyle = {
 const EMPTY_FORM = {
   title: '',
   color: EVENT_COLORS[0].value,
-  startDate: DateTime.now().toFormat('yyyy-MM-dd'),
+  startDate: '', // set to today when the form opens
   startHour: OPERATING_HOURS.start,
   durationMinutes: 60,
   recurrenceType: '',
@@ -173,7 +171,7 @@ const Schedule = ({ user, onBack }) => {
   const [success, setSuccess] = useState('');
   const [loadError, setLoadError] = useState(false);
   const [view, setView] = useState(Views.WEEK);
-  const [date, setDate] = useState(new Date());
+  const [navigatedDate, setDate] = useState(null);
 
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [editingOccurrence, setEditingOccurrence] = useState(false);
@@ -248,8 +246,10 @@ const Schedule = ({ user, onBack }) => {
   const calendarEvents = useMemo(() => events.map((event) => ({
     ...event,
     start: new Date(event.start),
-    end: new Date(event.end)
-  })), [events]);
+    end: new Date(event.end),
+    gridStart: gridDate(event.start, timezone),
+    gridEnd: gridDate(event.end, timezone)
+  })), [events, timezone]);
 
   const calendarTimeRange = useMemo(() => getCalendarTimeRange(calendarEvents), [calendarEvents]);
 
@@ -327,7 +327,7 @@ const Schedule = ({ user, onBack }) => {
       setRoomAvailability({ bookings: [], blocks: [] });
       return undefined;
     }
-    const dateStr = DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toFormat('yyyy-MM-dd');
+    const dateStr = todayIn(selectedEvent.start, timezone);
     const unsubscribe = subscribeToRoomData(dateStr, ({ bookings, blocks }) => {
       setRoomAvailability({ bookings, blocks });
     });
@@ -337,7 +337,7 @@ const Schedule = ({ user, onBack }) => {
   const isRoomUnavailable = (room) => {
     const hourRange = selectedEvent ? eventHourRange(selectedEvent) : null;
     if (!hourRange) return false;
-    const dateStr = DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toFormat('yyyy-MM-dd');
+    const dateStr = todayIn(selectedEvent.start, timezone);
     for (let hour = hourRange.startHour; hour < hourRange.endHour; hour += 1) {
       const status = getHourStatus(room.id, hour, roomAvailability.bookings, roomAvailability.blocks, dateStr, timezone).status;
       if (status === 'booked' || status === 'blocked') return true;
@@ -356,7 +356,7 @@ const Schedule = ({ user, onBack }) => {
     setError('');
     try {
       const { startHour, endHour } = hourRange;
-      const dateStr = DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toFormat('yyyy-MM-dd');
+      const dateStr = todayIn(selectedEvent.start, timezone);
       await reserveEventRoomSlot({ eventId: selectedEvent.id, roomId, date: dateStr, startHour, endHour }, user);
       setSuccess('Room reserved.');
       closeDetail();
@@ -668,13 +668,14 @@ const Schedule = ({ user, onBack }) => {
             <Calendar
               localizer={localizer}
               events={calendarEvents}
-              startAccessor="start"
-              endAccessor="end"
+              startAccessor="gridStart"
+              endAccessor="gridEnd"
               titleAccessor="title"
               views={[Views.MONTH, Views.WEEK, Views.DAY, Views.AGENDA]}
               view={view}
               onView={setView}
-              date={date}
+              date={navigatedDate || gridDate(new Date(), timezone)}
+              getNow={() => gridDate(new Date(), timezone)}
               onNavigate={setDate}
               onSelectEvent={openDetail}
               eventPropGetter={eventPropGetter}
@@ -696,7 +697,7 @@ const Schedule = ({ user, onBack }) => {
           <div>
             <h4 style={{ fontSize: '17px', fontWeight: 700, margin: '0 0 6px' }}>{selectedEvent.title}</h4>
             <p style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 16px' }}>
-              {DateTime.fromJSDate(selectedEvent.start).setZone(timezone).toLocaleString(DateTime.DATETIME_MED)} – {DateTime.fromJSDate(selectedEvent.end).setZone(timezone).toLocaleString(DateTime.TIME_SIMPLE)}
+              {dateTimeText(selectedEvent.start, timezone)} – {timeText(selectedEvent.end, timezone)}
             </p>
 
             <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '16px', marginBottom: '16px' }}>
@@ -718,7 +719,7 @@ const Schedule = ({ user, onBack }) => {
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <select style={{ ...inputStyle, flex: '1 1 160px' }} value={roomId} onChange={(e) => setRoomId(e.target.value)}>
                     <option value="">Select a room…</option>
-                    {ROOMS.filter((r) => r.bookable).map((r) => {
+                    {BOOKABLE_ROOMS.map((r) => {
                       const unavailable = isRoomUnavailable(r);
                       return (
                         <option key={r.id} value={r.id} disabled={unavailable}>
@@ -774,7 +775,7 @@ const Schedule = ({ user, onBack }) => {
                 <div>
                   <label style={labelStyle} htmlFor="edit-event-start-hour">Start Time</label>
                   <select id="edit-event-start-hour" style={inputStyle} value={editForm.startHour} onChange={(e) => setEditForm((p) => ({ ...p, startHour: e.target.value }))}>
-                    {HOURS.map((h) => <option key={h} value={h}>{formatHourLabel(h)}</option>)}
+                    {HOURS.map((h) => <option key={h} value={h}>{hourRangeText(h)}</option>)}
                   </select>
                 </div>
                 <div>
@@ -852,7 +853,7 @@ const Schedule = ({ user, onBack }) => {
               <div>
                 <label style={labelStyle} htmlFor="create-event-start-hour">Start Time</label>
                 <select id="create-event-start-hour" style={inputStyle} value={createForm.startHour} onChange={(e) => setCreateForm((p) => ({ ...p, startHour: e.target.value }))}>
-                  {HOURS.map((h) => <option key={h} value={h}>{formatHourLabel(h)}</option>)}
+                  {HOURS.map((h) => <option key={h} value={h}>{hourRangeText(h)}</option>)}
                 </select>
               </div>
               <div>

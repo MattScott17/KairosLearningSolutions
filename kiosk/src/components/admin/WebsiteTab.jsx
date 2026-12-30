@@ -3,7 +3,8 @@ import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common';
 import { helpTextStyle } from './adminStyles';
-import { WEEK_DAYS, getWebsiteContent, updateWebsiteContent } from '../../services/websiteService';
+import { WEEKDAYS } from '@shared/weekdays.mjs';
+import { getWebsiteContent, updateWebsiteContent } from '../../services/websiteService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import WebsiteCalendarSection from './WebsiteCalendarSection';
 import WebsitePricesSection from './WebsitePricesSection';
@@ -109,7 +110,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
         {saveError && <Notice tone="error" style={{ marginTop: '12px' }}>{saveError}</Notice>}
 
         <div style={{ marginTop: '12px' }}>
-          {WEEK_DAYS.map(({ day, name }) => {
+          {WEEKDAYS.map(({ key: day, long: name }) => {
             const h = hours.find((row) => row.day === day);
             const error = fieldErrors[day];
             return (

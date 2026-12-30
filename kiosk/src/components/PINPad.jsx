@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
+import { PIN_LENGTH } from '@shared/lists.mjs';
 
 const PINPad = ({
   onComplete,
   title = "Enter PIN",
-  maxLength = 4,
+  maxLength = PIN_LENGTH,
   variant = 'default',
   disabled = false
 }) => {

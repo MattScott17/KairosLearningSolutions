@@ -5,6 +5,8 @@ import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
 import useBreakpoint from '../hooks/useBreakpoint';
 import { inputStyle as sharedInputStyle, labelStyle } from '../styles/common';
+import useBusinessZone from '../hooks/useBusinessZone';
+import { formatInZone } from '@shared/format.mjs';
 
 const BRAND = '#4e6b35';
 const ERROR_COLOR = '#991b1b';
@@ -20,8 +22,6 @@ const signatureInputStyle = {
 const stepLabelStyle = { fontSize: '12px', fontWeight: 700, color: BRAND, textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 4px' };
 
 const listStyle = { margin: '0 0 12px', paddingLeft: '22px', color: '#374151', lineHeight: 1.6 };
-
-const todayLabel = () => new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
 const getTokenFromUrl = () => {
   const params = new URLSearchParams(window.location.search);
@@ -74,6 +74,7 @@ const STATUS_MESSAGES = {
 const errorCode = (err) => String(err?.code || '').replace(/^functions\//, '');
 
 const SignWaiver = () => {
+  const zone = useBusinessZone();
   const { isMobile } = useBreakpoint();
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState(null);
@@ -249,7 +250,7 @@ const SignWaiver = () => {
     );
   }
 
-  const signedOn = todayLabel();
+  const signedOn = formatInZone(new Date(), zone, 'MMMM d, yyyy');
   const esignNotice = (
     <p style={{ ...paragraphStyle, fontSize: '13px', color: '#4b5563', marginBottom: '6px' }}>
       Typing your name below is my electronic signature and has the same effect as signing on paper.

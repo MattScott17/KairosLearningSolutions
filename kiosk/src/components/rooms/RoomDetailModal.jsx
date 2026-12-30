@@ -1,9 +1,9 @@
 import Modal from '../Modal';
 import {
-  OPERATING_HOURS,
-  formatHourLabel,
   getHourStatus
 } from '../../services/roomsService';
+import { OPERATING_HOURS } from '@shared/rooms.mjs';
+import { hourRangeText } from '@shared/format.mjs';
 
 const statusPillStyles = {
   free: { backgroundColor: '#ecfdf5', color: '#166534', border: '1px solid #bbf7d0' },
@@ -68,7 +68,7 @@ const RoomDetailModal = ({
             >
               <div>
                 <div style={{ fontSize: '15px', fontWeight: 600, color: '#111827' }}>
-                  {formatHourLabel(hour)}
+                  {hourRangeText(hour)}
                 </div>
                 <div style={{ marginTop: '4px', color: '#6b7280', fontSize: '13px' }}>
                   {hourStatus.status === 'free'

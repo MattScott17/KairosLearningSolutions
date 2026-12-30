@@ -7,7 +7,8 @@ import useConfirm from '../../hooks/useConfirm';
 import { resolveRegistrationRequest } from '../../services/registrationRequestsService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import ApproveRequestModal from './ApproveRequestModal';
-import { formatInstant } from './formatInstant';
+import useBusinessZone from '../../hooks/useBusinessZone';
+import { dateTimeText } from '@shared/format.mjs';
 
 const rowStyle = {
   backgroundColor: '#f9fafb',
@@ -34,6 +35,7 @@ const RegistrationRequestsPanel = ({
   user, requests, loading, loadError, isMobile, btnSize = 'md',
   onReload, onResolved, onError, onSuccess
 }) => {
+  const zone = useBusinessZone();
   const confirm = useConfirm();
   const [busy, setBusy] = useState(null); // { id, action } for the button pressed
   const [approving, setApproving] = useState(null); // { request, studentId?, studentName? }
@@ -146,7 +148,7 @@ const RegistrationRequestsPanel = ({
       {list.map((request) => {
         const rowBusy = busy && busy.id === request.id ? busy.action : null;
         const anyBusy = busy !== null;
-        const received = formatInstant(request.createdAt);
+        const received = request.createdAt && dateTimeText(request.createdAt, zone);
         const contact = [request.contactName, request.email, request.contactPhone].filter(Boolean).join(' · ');
         const known = request.knownStudents || [];
         const unknownEmail = request.reason === 'unknown_email';

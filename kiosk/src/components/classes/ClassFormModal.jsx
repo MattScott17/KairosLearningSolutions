@@ -8,10 +8,10 @@ import { autoFitGrid, helpTextStyle } from '../admin/adminStyles';
 import { inputStyle, labelStyle } from '../../styles/common';
 import { createClass, updateClass, previewClassBilling } from '../../services/classesService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
-import { ROOMS } from '../../services/roomsService';
+import { BOOKABLE_ROOMS, ROOMS } from '@shared/rooms.mjs';
+import { WEEKDAYS } from '@shared/weekdays.mjs';
 import {
   CLASS_STATUS,
-  WEEKDAYS,
   BILLING_TIMING_OPTIONS,
   PER_SESSION_FREQUENCY_OPTIONS
 } from './statusLabels';
@@ -284,7 +284,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
   const gradeOptions = (config?.gradeLevels || []).map((grade) => ({ value: grade, label: grade }));
   const roomIds = config?.roomIds || [];
   const roomOptions = withCurrent(
-    ROOMS.filter((room) => room.bookable && roomIds.includes(room.id)).map((room) => ({ value: room.id, label: room.label })),
+    BOOKABLE_ROOMS.filter((room) => roomIds.includes(room.id)).map((room) => ({ value: room.id, label: room.label })),
     draft.roomId,
     ROOMS.find((room) => room.id === draft.roomId)?.label || 'Current room'
   );
@@ -458,11 +458,11 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
               }}
             >
               {WEEKDAYS.map((day) => {
-                const selected = draft.weekdays.includes(day.value);
+                const selected = draft.weekdays.includes(day.iso);
                 const disabled = locked || busy;
                 return (
                   <button
-                    key={day.value}
+                    key={day.iso}
                     type="button"
                     aria-pressed={selected}
                     aria-label={day.long}
@@ -470,8 +470,8 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                     onClick={() => setField(
                       'weekdays',
                       selected
-                        ? draft.weekdays.filter((value) => value !== day.value)
-                        : [...draft.weekdays, day.value].sort((a, b) => a - b)
+                        ? draft.weekdays.filter((value) => value !== day.iso)
+                        : [...draft.weekdays, day.iso].sort((a, b) => a - b)
                     )}
                     style={{
                       padding: '6px 12px',

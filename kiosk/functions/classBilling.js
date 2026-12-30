@@ -14,6 +14,8 @@
 const { DateTime } = require('luxon');
 const money = require('./money');
 const { businessZone } = require('./shared/time-zone.mjs');
+const { clockTimeText } = require('./shared/format.mjs');
+const { isoDayName } = require('./shared/weekdays.mjs');
 
 const LOCALE = 'en-US';
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -40,8 +42,6 @@ class BillingDataError extends Error {
     this.name = 'BillingDataError';
   }
 }
-
-const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 // ---------------------------------------------------------------- dates ---
 
@@ -637,13 +637,6 @@ const validateClassInput = (input, { allowedSubjects = [], roomIds = [], gradeLe
 
 // -------------------------------------------------------------- display ---
 
-const formatTime = (hhmm) => {
-  const [hours, minutes] = hhmm.split(':').map(Number);
-  const suffix = hours >= 12 ? 'pm' : 'am';
-  const hour12 = hours % 12 || 12;
-  return `${hour12}:${String(minutes).padStart(2, '0')} ${suffix}`;
-};
-
 const joinDays = (names) => {
   if (names.length <= 1) return names.join('');
   if (names.length === 2) return `${names[0]} & ${names[1]}`;
@@ -651,8 +644,8 @@ const joinDays = (names) => {
 };
 
 const describeSchedule = (schedule) => {
-  const days = [...schedule.weekdays].sort((a, b) => a - b).map((day) => WEEKDAY_SHORT[day - 1]);
-  return `${joinDays(days)} · ${formatTime(schedule.startTime)}–${formatTime(schedule.endTime)}`;
+  const days = [...schedule.weekdays].sort((a, b) => a - b).map((day) => isoDayName(day));
+  return `${joinDays(days)} · ${clockTimeText(schedule.startTime)}–${clockTimeText(schedule.endTime)}`;
 };
 
 const describeDates = (startDate, endDate) => {

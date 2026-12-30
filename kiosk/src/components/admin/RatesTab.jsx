@@ -5,12 +5,10 @@ import { updateEmployeeRates } from '../../services/ratesService';
 import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
 import { getChangedRateEntries } from './useAdminData';
+import { WORK_TYPES } from '@shared/lists.mjs';
 
-const RATE_FIELDS = [
-  { key: 'tutoringRate', label: 'Tutoring', color: '#059669' },
-  { key: 'teachingRate', label: 'Teaching', color: '#7c3aed' },
-  { key: 'adminRate', label: 'Admin', color: '#4b5563' }
-];
+const RATE_COLORS = { tutoring: '#059669', teaching: '#7c3aed', admin: '#4b5563' };
+const RATE_FIELDS = WORK_TYPES.map(({ type, label, rateField }) => ({ key: rateField, label, color: RATE_COLORS[type] }));
 
 const RatesTab = ({ user, employees, editingRates, setEditingRates, originalRates, reloadRates, onError, onSuccess }) => {
   const { isMobile, btnSize } = useAdminLayout();
@@ -116,9 +114,7 @@ const RatesTab = ({ user, employees, editingRates, setEditingRates, originalRate
             <thead>
               <tr style={{ borderBottom: '2px solid #e5e7eb' }}>
                 <th style={thStyle('#6b7280', 'left')}>Employee</th>
-                <th style={thStyle('#059669')}>Tutoring $/hr</th>
-                <th style={thStyle('#7c3aed')}>Teaching $/hr</th>
-                <th style={thStyle('#4b5563')}>Admin $/hr</th>
+                {RATE_FIELDS.map((rate) => <th key={rate.key} style={thStyle(rate.color)}>{rate.label} $/hr</th>)}
               </tr>
             </thead>
             <tbody>

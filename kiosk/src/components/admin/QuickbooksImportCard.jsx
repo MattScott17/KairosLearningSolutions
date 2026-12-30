@@ -5,8 +5,8 @@ import { previewQuickbooksImport, runQuickbooksImport } from '../../services/qui
 import { cardStyle, cardHeaderTitleStyle } from '../../styles/common';
 import { helpTextStyle } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
+import { formatUsd } from '@shared/money.mjs';
 
-const usd = (cents) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 const cell = { padding: '6px 8px', borderBottom: '1px solid #f3f4f6', fontSize: '13px', verticalAlign: 'top' };
@@ -40,7 +40,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
     const s = plan.summary;
     if (!(await confirm({
       title: 'Import from QuickBooks?',
-      message: `This adds ${plural(s.familiesToCreate, 'new family')}, updates ${plural(s.familiesToUpdate, 'family')}, adds ${plural(s.extraParentEmails, 'parent login')} and imports ${plural(s.invoicesToImport, 'open invoice')} (${usd(s.openBalanceCents)}). Nothing in QuickBooks changes and no emails are sent. Running it again later only adds what's new.`,
+      message: `This adds ${plural(s.familiesToCreate, 'new family')}, updates ${plural(s.familiesToUpdate, 'family')}, adds ${plural(s.extraParentEmails, 'parent login')} and imports ${plural(s.invoicesToImport, 'open invoice')} (${formatUsd(s.openBalanceCents)}). Nothing in QuickBooks changes and no emails are sent. Running it again later only adds what's new.`,
       confirmLabel: 'Import',
     }))) {
       return;
@@ -88,7 +88,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
             <div style={{ fontSize: '14px', color: '#111827', lineHeight: 1.6 }}>
               <strong>{plural(s.familiesToCreate, 'new family')}</strong>, {plural(s.familiesToUpdate, 'family')} to update,{' '}
               <strong>{plural(s.extraParentEmails, 'extra parent login')}</strong>,{' '}
-              <strong>{plural(s.invoicesToImport, 'open invoice')}</strong> ({usd(s.openBalanceCents)} owed).
+              <strong>{plural(s.invoicesToImport, 'open invoice')}</strong> ({formatUsd(s.openBalanceCents)} owed).
               {s.invoicesAlreadyInKiosk > 0 && <> {plural(s.invoicesAlreadyInKiosk, 'invoice')} already in the kiosk.</>}
             </div>
 
@@ -115,7 +115,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
                             <div key={email} style={{ color: '#4e6b35' }}>+ {email}</div>
                           ))}
                         </td>
-                        <td style={cell}>{family.openInvoiceCount ? `${family.openInvoiceCount} (${usd(family.openBalanceCents)})` : 'None'}</td>
+                        <td style={cell}>{family.openInvoiceCount ? `${family.openInvoiceCount} (${formatUsd(family.openBalanceCents)})` : 'None'}</td>
                       </tr>
                     ))}
                   </tbody>

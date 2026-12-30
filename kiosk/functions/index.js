@@ -20,7 +20,11 @@ const money = require('./money');
 const { businessZone, isTimeZone } = require('./shared/time-zone.mjs');
 const { autoClockOut, entryHours } = require('./shared/hours.mjs');
 const { payPeriodAt } = require('./shared/pay-period.mjs');
-const { timeText } = require('./shared/format.mjs');
+const { timeText, wallDateTimeText } = require('./shared/format.mjs');
+const { OPERATING_HOURS, BOOKING_GRACE_MINUTES, BOOKABLE_ROOMS } = require('./shared/rooms.mjs');
+const { DEFAULT_TUTOR_SUBJECTS, GRADE_LEVELS, TUTOR_HOURS, WORK_TYPES, isPin } = require('./shared/lists.mjs');
+const { WEEKDAYS } = require('./shared/weekdays.mjs');
+const { EMAIL_LOGO_URL, KIOSK_URL, OFFICE, cleanEmail, isEmail } = require('./shared/contact.mjs');
 const websiteContent = require('./websiteContent');
 const { createClassStore, StoreError } = require('./classStore');
 const { createBillingEngine } = require('./classBillingEngine');
@@ -74,21 +78,13 @@ const CALENDAR_EVENT_WINDOW_DAYS_PAST = 31;
 const CALENDAR_EVENT_WINDOW_DAYS_FUTURE = 120;
 const CALENDAR_COLORS = { session: '#4e6b35', tour: '#2563eb', freeform: '#7c3aed' };
 const CALENDAR_DEFAULT_SESSION_DURATION_HOURS = 1;
-// KEEP IN SYNC with EMAIL_LOGO_URL in src/services/emailUtils.js — that's a
-// separate client-side package with no import access to this constant, so
-// its hardcoded domain has to be updated by hand if this one ever changes.
-const APP_BASE_URL = 'https://time-kiosk.vercel.app';
 // Branding for outbound transactional email (see buildBrandedEmailHtml below).
 // Logo is served from public/kairos-logo.png — a copy of functions/assets/
 // kairos-logo.png (already the canonical, already-correctly-sized logo the
 // waiver PDFs embed), not src/assets/kairos-logo.png, which is 28x larger and
 // sized for the app UI, not an email header.
 const EMAIL_BRAND_COLOR = '#4e6b35';
-const EMAIL_LOGO_URL = `${APP_BASE_URL}/kairos-logo.png`;
 const EMAIL_BUSINESS_NAME = 'Kairos Learning Solutions';
-const EMAIL_FOOTER_ADDRESS = '836 S Main St, Salinas, CA 93901';
-const EMAIL_FOOTER_PHONE = '(831) 500-2520';
-const EMAIL_FOOTER_CONTACT_EMAIL = 'operations@kairoslearningsolutions.com';
 const WAIVER_SIGN_TOKEN_TTL_DAYS = 15;
 const STUDENTS_WAIVERS_COLLECTION = 'studentWaivers';
 const FAMILIES_COLLECTION = 'families';
@@ -173,14 +169,8 @@ const CUSTOMER_RATES_COLLECTION = 'customerRates';
 // legitimate rate this app would ever need is far below it.
 const MAX_SANE_HOURLY_RATE = 2000;
 
-// KEEP IN SYNC with OPERATING_HOURS exported from src/services/
-// roomsService.js — same cross-deployable reasoning as above. This is
-// the authoritative copy (enforced in reserveRoomSlot/reserveEventRoomSlot
-// etc.); a mismatch shows/allows booking slots the server will reject.
-const OPERATING_HOURS = { start: 7, end: 21 };
-const BOOKING_GRACE_MINUTES = 30;
 const BLOCK_INSTANCE_WINDOW_DAYS = 90;
-const BOOKABLE_ROOM_IDS = new Set(['room1', 'room2', 'room3', 'room4', 'room5', 'office', 'big', 'front']);
+const BOOKABLE_ROOM_IDS = new Set(BOOKABLE_ROOMS.map((room) => room.id));
 
 const getSettingsRef = () => db.collection(SETTINGS_COLLECTION).doc(SETTINGS_DOC);
 const getSecureSettingsRef = () => db.collection(SECURE_SETTINGS_COLLECTION).doc(SETTINGS_DOC);
@@ -321,18 +311,6 @@ const assertValidRuleInput = (data, timezone) => {
 };
 
 const sanitizeRateLimitKey = (key) => String(key || 'unknown').replace(/[^a-zA-Z0-9.:_-]/g, '_').slice(0, 200);
-
-// Was independently re-typed identically 6 times across this file's various
-// email-accepting callables — six copies of the same validator with no
-// signal if one was ever tweaked (e.g. to allow a "+" alias) while the
-// other five silently diverged.
-// "/" is excluded: addresses become Firestore document ids.
-const isValidEmailFormat = (email) => /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email)
-  // Addresses become Firestore document ids, which cannot look like "__x__".
-  && !/^__.*__@/.test(email) && !/^__.*__$/.test(email);
-
-// Same duplication, for the 4-digit PIN format check.
-const isValidPinFormat = (pin) => /^\d{4}$/.test(pin);
 
 // A bare "too many attempts, wait" tells a legitimately-locked-out employee
 // nothing about whether that's a few seconds or several minutes — they're
@@ -1158,9 +1136,9 @@ const buildBrandedEmailHtml = ({ bodyHtml, variant = 'full', ctaText, ctaUrl }) 
     ? `
       <div style="margin-top: 32px; padding-top: 24px; border-top: 1px solid #e5e7eb;">
         <p style="margin: 0 0 8px;">The ${EMAIL_BUSINESS_NAME} Team</p>
-        <p style="margin: 0 0 4px;">${EMAIL_FOOTER_CONTACT_EMAIL}</p>
-        <p style="margin: 0 0 4px;">${EMAIL_FOOTER_PHONE}</p>
-        <p style="margin: 0;">${EMAIL_FOOTER_ADDRESS}</p>
+        <p style="margin: 0 0 4px;">${OFFICE.email}</p>
+        <p style="margin: 0 0 4px;">${OFFICE.phone}</p>
+        <p style="margin: 0;">${OFFICE.address}</p>
       </div>
     `
     : '';
@@ -1249,7 +1227,7 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
   if (!toEmail || !subject || !htmlBody) {
     throw new HttpsError('invalid-argument', 'toEmail, subject, and htmlBody are required.');
   }
-  if (!isValidEmailFormat(String(toEmail))) {
+  if (!isEmail(String(toEmail))) {
     throw new HttpsError('invalid-argument', 'toEmail does not look like a valid email address.');
   }
 
@@ -1554,7 +1532,7 @@ const assertActiveEmployeeSession = async (employeeId, deviceId) => {
   }
 };
 
-const VALID_ENTRY_TYPES = new Set(['tutoring', 'teaching', 'admin']);
+const VALID_ENTRY_TYPES = new Set(WORK_TYPES.map((work) => work.type));
 
 exports.clockIn = onCall(async (request) => {
   const {
@@ -1970,14 +1948,14 @@ exports.createAccount = onCall(async (request) => {
   }
 
   const trimmedPin = String(pin || '').trim();
-  if (!isValidPinFormat(trimmedPin)) {
+  if (!isPin(trimmedPin)) {
     throw new HttpsError('invalid-argument', 'PIN must be exactly 4 digits.');
   }
 
   // Optional — most kiosk employee accounts never need one, but a tutor
   // account needs one on file to receive booking/cancellation emails.
   const trimmedEmail = String(email || '').trim();
-  if (trimmedEmail && !isValidEmailFormat(trimmedEmail)) {
+  if (trimmedEmail && !isEmail(trimmedEmail)) {
     throw new HttpsError('invalid-argument', 'email does not look like a valid email address.');
   }
 
@@ -2178,7 +2156,7 @@ exports.updateAccountEmail = onCall(async (request) => {
   }
 
   const trimmedEmail = String(email || '').trim();
-  if (trimmedEmail && !isValidEmailFormat(trimmedEmail)) {
+  if (trimmedEmail && !isEmail(trimmedEmail)) {
     throw new HttpsError('invalid-argument', 'email does not look like a valid email address.');
   }
 
@@ -2284,17 +2262,13 @@ exports.updateAccountName = onCall(async (request) => {
 // tutor's schedule with no identity check. assertActiveEmployeeSession is
 // the same self-identity check clockIn/clockOut/editTimeEntry already rely
 // on; getAuthorizedOwner covers an owner editing on a tutor's behalf.
-const TUTOR_DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-const TUTOR_AVAILABILITY_HOURS = { start: 8, end: 20 }; // 8am-8pm, hours 8-19 valid
-const GRADE_LEVELS = ['Pre-K', 'K', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th', 'College'];
-const DEFAULT_TUTOR_SUBJECTS = ['Math', 'Reading', 'Writing', 'Science', 'Test Prep', 'SAT Prep', 'School Work', 'Executive Functioning', 'Other'];
 
 const isValidWeeklyAvailability = (weeklyAvailability) => {
   if (!weeklyAvailability || typeof weeklyAvailability !== 'object') return false;
-  return TUTOR_DAY_KEYS.every((day) => {
+  return WEEKDAYS.every(({ key: day }) => {
     const hours = weeklyAvailability[day];
     return Array.isArray(hours) && hours.every((h) => (
-      Number.isInteger(h) && h >= TUTOR_AVAILABILITY_HOURS.start && h < TUTOR_AVAILABILITY_HOURS.end
+      TUTOR_HOURS.includes(h)
     ));
   });
 };
@@ -2380,7 +2354,7 @@ exports.resetUserPin = onCall(async (request) => {
   if (!targetId) {
     throw new HttpsError('invalid-argument', 'userId is required.');
   }
-  if (!isValidPinFormat(trimmedPin)) {
+  if (!isPin(trimmedPin)) {
     throw new HttpsError('invalid-argument', 'PIN must be exactly 4 digits.');
   }
 
@@ -2471,8 +2445,8 @@ exports.endSession = onCall(async (request) => {
 // corrupt payroll grouping. Only the whitelisted, validated keys below are
 // accepted; the has* credential flags are never client-settable.
 const SETTINGS_EDITABLE_VALIDATORS = {
-  ownerEmail: (v) => typeof v === 'string' && (v.trim() === '' || isValidEmailFormat(v.trim())),
-  leadNotifyEmail: (v) => typeof v === 'string' && (v.trim() === '' || isValidEmailFormat(v.trim())),
+  ownerEmail: (v) => typeof v === 'string' && (v.trim() === '' || isEmail(v.trim())),
+  leadNotifyEmail: (v) => typeof v === 'string' && (v.trim() === '' || isEmail(v.trim())),
   leadPhoneScript: (v) => typeof v === 'string' && v.length <= 20000,
   payPeriodStartDate: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && DateTime.fromISO(v).isValid,
   payPeriodLengthDays: (v) => Number.isInteger(v) && v >= 1 && v <= 366,
@@ -2727,7 +2701,7 @@ exports.updateCustomerRate = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'studentId is required.');
   }
   const trimmedParentEmail = String(parentEmail || '').trim();
-  if (trimmedParentEmail && !isValidEmailFormat(trimmedParentEmail)) {
+  if (trimmedParentEmail && !isEmail(trimmedParentEmail)) {
     throw new HttpsError('invalid-argument', 'parentEmail does not look like a valid email address.');
   }
 
@@ -2829,12 +2803,12 @@ exports.quickbooksOAuthCallback = onRequest(async (req, res) => {
       return freshData;
     });
     if (!secureData) {
-      res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=invalid_state`);
+      res.redirect(`${KIOSK_URL}/?quickbooksConnected=false&reason=invalid_state`);
       return;
     }
 
     if (!code || !realmId) {
-      res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=missing_code`);
+      res.redirect(`${KIOSK_URL}/?quickbooksConnected=false&reason=missing_code`);
       return;
     }
 
@@ -2856,7 +2830,7 @@ exports.quickbooksOAuthCallback = onRequest(async (req, res) => {
     if (!tokenResponse.ok) {
       const errorBody = await tokenResponse.text();
       console.error('QuickBooks token exchange failed:', errorBody);
-      res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=token_exchange_failed`);
+      res.redirect(`${KIOSK_URL}/?quickbooksConnected=false&reason=token_exchange_failed`);
       return;
     }
 
@@ -2871,10 +2845,10 @@ exports.quickbooksOAuthCallback = onRequest(async (req, res) => {
     }, { merge: true });
     await getSettingsRef().set({ hasQuickbooksConnection: true }, { merge: true });
 
-    res.redirect(`${APP_BASE_URL}/?quickbooksConnected=true`);
+    res.redirect(`${KIOSK_URL}/?quickbooksConnected=true`);
   } catch (error) {
     console.error('QuickBooks OAuth callback failed:', error);
-    res.redirect(`${APP_BASE_URL}/?quickbooksConnected=false&reason=internal_error`);
+    res.redirect(`${KIOSK_URL}/?quickbooksConnected=false&reason=internal_error`);
   }
 });
 
@@ -2962,8 +2936,7 @@ const getValidQuickbooksAccessToken = async () => {
 // work email) would incorrectly merge under this model — an accepted,
 // low-likelihood risk consistent with how this app already trusts contact
 // email as an identity signal elsewhere.
-const normalizeFamilyEmail = (email) => String(email || '').trim().toLowerCase();
-const getFamilyRef = (email) => db.collection(FAMILIES_COLLECTION).doc(normalizeFamilyEmail(email));
+const getFamilyRef = (email) => db.collection(FAMILIES_COLLECTION).doc(cleanEmail(email));
 
 // Finds an existing customer (active or not) with this display name whose
 // primary email matches — used to recover from a customer we created but
@@ -2978,9 +2951,9 @@ const findQuickbooksCustomerByNameAndEmail = async (accessToken, realmId, displa
   if (!response.ok) return null;
   const data = await response.json();
   const customers = (data.QueryResponse && data.QueryResponse.Customer) || [];
-  const wanted = String(email || '').trim().toLowerCase();
+  const wanted = cleanEmail(email);
   const match = customers.find((customer) => (
-    customer.PrimaryEmailAddr && String(customer.PrimaryEmailAddr.Address || '').trim().toLowerCase() === wanted
+    customer.PrimaryEmailAddr && cleanEmail(customer.PrimaryEmailAddr.Address) === wanted
   ));
   return match ? match.Id : null;
 };
@@ -3426,7 +3399,7 @@ exports.attachPaymentMethodForLead = onCall({ timeoutSeconds: 120 }, async (requ
     throw new HttpsError('not-found', 'Lead not found.');
   }
   const lead = leadSnap.data();
-  const email = normalizeFamilyEmail(lead.contactEmail);
+  const email = cleanEmail(lead.contactEmail);
   if (!email) {
     throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
   }
@@ -3509,7 +3482,7 @@ exports.logAlternatePaymentMethod = onCall(async (request) => {
   if (!leadSnap.exists) {
     throw new HttpsError('not-found', 'Lead not found.');
   }
-  const email = normalizeFamilyEmail(leadSnap.data().contactEmail);
+  const email = cleanEmail(leadSnap.data().contactEmail);
   if (!email) {
     throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
   }
@@ -3544,7 +3517,7 @@ exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request
     throw new HttpsError('not-found', 'Lead not found.');
   }
   const lead = leadSnap.data();
-  const email = normalizeFamilyEmail(lead.contactEmail);
+  const email = cleanEmail(lead.contactEmail);
   if (!email) {
     throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
   }
@@ -3633,7 +3606,7 @@ exports.getFamilyPaymentStatus = onCall(async (request) => {
   const { emails, pin, ownerUserId, deviceId } = request.data || {};
   await getAuthorizedStaff({ userId: ownerUserId, deviceId, pin, rateLimitKey: getRateLimitKeyFromRequest(request) });
 
-  const emailList = Array.isArray(emails) ? emails.map(normalizeFamilyEmail).filter(Boolean) : [];
+  const emailList = Array.isArray(emails) ? emails.map(cleanEmail).filter(Boolean) : [];
   const uniqueEmails = [...new Set(emailList)];
   if (!uniqueEmails.length) {
     return { statuses: {} };
@@ -3680,7 +3653,7 @@ exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (r
   for (const doc of snap.docs) {
     try {
       const lead = doc.data();
-      const email = normalizeFamilyEmail(lead.contactEmail);
+      const email = cleanEmail(lead.contactEmail);
       if (!email) {
         skipped += 1;
         continue;
@@ -3708,7 +3681,7 @@ exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (r
 });
 
 const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLinkToken, verifyDelivery = false) => {
-  const link = `${APP_BASE_URL}/add-payment-method?token=${paymentLinkToken}`;
+  const link = `${KIOSK_URL}/add-payment-method?token=${paymentLinkToken}`;
   const bodyHtml = `
     <p>Hi ${escapeHtml(contactName)},</p>
     <p>To hold your tutoring spot, we ask every family to keep a payment method on file.
@@ -3741,7 +3714,7 @@ const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLink
 // covered this, in which case there's nothing more to do.
 const ensureFamilyPaymentMethodRequested = async (lead) => {
   try {
-    const email = normalizeFamilyEmail(lead.contactEmail);
+    const email = cleanEmail(lead.contactEmail);
     if (!email) return;
 
     const familyRef = getFamilyRef(email);
@@ -3843,19 +3816,9 @@ const escapeHtml = (value) => String(value)
 // the string's literal components instead — this is display-only and never
 // feeds the escalation clock math (which uses real ISO instants from
 // `new Date().toISOString()`), so no timezone conversion is correct here.
-const formatScheduledAtForEmail = (value) => {
-  const trimmed = String(value || '').trim();
-  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
-  if (!match) return trimmed;
-  const [, year, month, day, hour, minute] = match;
-  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const weekday = dayNames[new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDay()];
-  const hourNum = Number(hour);
-  const period = hourNum >= 12 ? 'PM' : 'AM';
-  const displayHour = ((hourNum + 11) % 12) + 1;
-  return `${weekday}, ${monthNames[Number(month) - 1]} ${Number(day)} at ${displayHour}:${minute} ${period}`;
-};
+const formatScheduledAtForEmail = (value) => (
+  wallDateTimeText(String(value || '').trim(), "cccc, MMM d 'at' h:mm a")
+);
 
 const getLeadRef = (leadId) => db.collection(LEADS_COLLECTION).doc(leadId);
 const getCalendarEventRef = (eventId) => db.collection(CALENDAR_EVENTS_COLLECTION).doc(eventId);
@@ -4567,7 +4530,7 @@ const syncLeadToMailchimp = async (leadId, lead) => {
     const config = await getMailchimpConfig();
     if (!config) return; // Not configured — leave mailingListStatus as 'not_synced'.
 
-    const emailLower = String(lead.contactEmail || '').trim().toLowerCase();
+    const emailLower = cleanEmail(lead.contactEmail);
     if (!emailLower) return;
     const subscriberHash = crypto.createHash('md5').update(emailLower).digest('hex');
 
@@ -4714,7 +4677,7 @@ exports.createLead = onCall(async (request) => {
   if (!trimmedContactName || !trimmedContactEmail || !trimmedStudentName) {
     throw new HttpsError('invalid-argument', 'contactName, contactEmail, and studentName are required.');
   }
-  if (!isValidEmailFormat(trimmedContactEmail)) {
+  if (!isEmail(trimmedContactEmail)) {
     throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
   }
   // Same guard createAccount uses on its name field — studentName becomes
@@ -4772,7 +4735,7 @@ exports.updateLead = onCall(async (request) => {
   if (!trimmedContactName || !trimmedContactEmail || !trimmedStudentName) {
     throw new HttpsError('invalid-argument', 'contactName, contactEmail, and studentName are required.');
   }
-  if (!isValidEmailFormat(trimmedContactEmail)) {
+  if (!isEmail(trimmedContactEmail)) {
     throw new HttpsError('invalid-argument', 'contactEmail does not look like a valid email address.');
   }
   // Same guard createLead uses — studentName isn't a Firestore doc id on
@@ -4896,7 +4859,7 @@ exports.sendWaiverEmail = onCall(async (request) => {
     return { success: true, emailSent: false };
   }
 
-  const signingUrl = `${APP_BASE_URL}/sign-waiver?token=${waiverSignToken}`;
+  const signingUrl = `${KIOSK_URL}/sign-waiver?token=${waiverSignToken}`;
   const waiverBodyHtml = `
     <p>Hi ${escapeHtml(lead.contactName)},</p>
     <p>Thanks for calling about tutoring for ${escapeHtml(lead.studentName)}! To hold this spot, please
@@ -5461,7 +5424,7 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
       if you haven't already, please ${signingToken ? 'use the secure link below' : 'reply or call us back'} to get that done.</p>
     `,
     ...(signingToken
-      ? { ctaText: 'Complete Your Waiver', ctaUrl: `${APP_BASE_URL}/sign-waiver?token=${signingToken}` }
+      ? { ctaText: 'Complete Your Waiver', ctaUrl: `${KIOSK_URL}/sign-waiver?token=${signingToken}` }
       : {})
   });
 
@@ -6097,7 +6060,7 @@ const assertEmailLinkSignIn = (event) => {
   if (!isEmailLinkSignInEvent(event)) throw new HttpsError('permission-denied', PASSWORD_NOT_ALLOWED_MESSAGE);
 };
 
-const getParentLoginRef = (email) => db.collection(PARENT_LOGINS_COLLECTION).doc(normalizeFamilyEmail(email));
+const getParentLoginRef = (email) => db.collection(PARENT_LOGINS_COLLECTION).doc(cleanEmail(email));
 
 // Resolves the signed-in parent to their family, or throws. Every future
 // parent callable must start with this and scope every read to the
@@ -6107,8 +6070,8 @@ const getAuthorizedParent = async (request) => {
   if (!request?.auth?.uid || !token) {
     throw new HttpsError('unauthenticated', 'Please sign in.');
   }
-  const email = normalizeFamilyEmail(token.email);
-  if (!email || token.email_verified !== true || !isValidEmailFormat(email)) {
+  const email = cleanEmail(token.email);
+  if (!email || token.email_verified !== true || !isEmail(email)) {
     throw new HttpsError('permission-denied', 'Please sign in with the link we emailed you.');
   }
 
@@ -6128,7 +6091,7 @@ const getAuthorizedParent = async (request) => {
   }
 
   const loginSnap = await getParentLoginRef(email).get();
-  const familyEmail = loginSnap.exists ? normalizeFamilyEmail(loginSnap.data().familyEmail) : email;
+  const familyEmail = loginSnap.exists ? cleanEmail(loginSnap.data().familyEmail) : email;
   const familySnap = await getFamilyRef(familyEmail).get();
   if (!familySnap.exists) {
     throw new HttpsError('permission-denied', NO_FAMILY_MESSAGE);
@@ -6160,8 +6123,8 @@ exports.getParentAccess = onCall(async (request) => {
 });
 
 const requireFamilyEmailArg = (value) => {
-  const email = normalizeFamilyEmail(typeof value === 'string' ? value : '');
-  if (!email || !isValidEmailFormat(email)) {
+  const email = cleanEmail(typeof value === 'string' ? value : '');
+  if (!email || !isEmail(email)) {
     throw new HttpsError('invalid-argument', 'A valid family email is required.');
   }
   return email;
@@ -6187,9 +6150,9 @@ exports.setFamilyParentEmails = onCall(async (request) => {
   const wanted = [];
   for (const raw of parentEmails) {
     if (typeof raw !== 'string') throw new HttpsError('invalid-argument', 'Each parent email must be text.');
-    const email = normalizeFamilyEmail(raw);
+    const email = cleanEmail(raw);
     if (!email) continue;
-    if (!isValidEmailFormat(email)) throw new HttpsError('invalid-argument', `${raw.trim()} does not look like a valid email address.`);
+    if (!isEmail(email)) throw new HttpsError('invalid-argument', `${raw.trim()} does not look like a valid email address.`);
     if (email === primary) continue; // the family email already signs in
     if (!wanted.includes(email)) wanted.push(email);
   }
@@ -6212,7 +6175,7 @@ exports.setFamilyParentEmails = onCall(async (request) => {
       return { email, loginSnap, otherFamilySnap };
     }));
     for (const { email, loginSnap, otherFamilySnap } of checks) {
-      if (loginSnap.exists && normalizeFamilyEmail(loginSnap.data().familyEmail) !== primary) {
+      if (loginSnap.exists && cleanEmail(loginSnap.data().familyEmail) !== primary) {
         throw new HttpsError('already-exists', `${email} is already a parent login for another family.`);
       }
       // A different family's own email would be ambiguous to sign in with.
@@ -6253,8 +6216,6 @@ const buildQuickbooksImporter = () => {
     db,
     quickbooks,
     getRealmId: async () => (await getValidQuickbooksAccessToken()).realmId,
-    normalizeEmail: normalizeFamilyEmail,
-    isValidEmail: isValidEmailFormat,
     appendAudit: (event) => classStore.appendAuditEvent(event),
     log: (...args) => console.warn('[quickbooks import]', ...args)
   });
@@ -6315,7 +6276,7 @@ exports.getParentOverview = onCall(async (request) => {
 
   const enrollments = enrollmentsSnap.docs
     .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
-    .filter((enrollment) => normalizeFamilyEmail(enrollment.familyEmail) === familyEmail)
+    .filter((enrollment) => cleanEmail(enrollment.familyEmail) === familyEmail)
     .filter((enrollment) => PARENT_VISIBLE_ENROLLMENT_STATUSES.has(enrollment.status));
 
   // Kids: those already known for this family, plus any enrolled under it.
@@ -6355,7 +6316,7 @@ exports.getParentOverview = onCall(async (request) => {
   const newestFirst = (a, b) => String(b.sentAt || b.createdAt || '').localeCompare(String(a.sentAt || a.createdAt || ''));
   const visibleInvoices = invoicesSnap.docs
     .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
-    .filter((invoice) => normalizeFamilyEmail(invoice.familyEmail) === familyEmail)
+    .filter((invoice) => cleanEmail(invoice.familyEmail) === familyEmail)
     .filter((invoice) => PARENT_VISIBLE_INVOICE_STATUSES.has(invoice.status))
     // A fee staff waived may still be open in QuickBooks until they void it
     // there. The family does not owe it, so never ask them to pay it.
@@ -6406,7 +6367,7 @@ exports.getParentOverview = onCall(async (request) => {
     children,
     invoices,
     card: { status: toParentCardStatus(familyData) },
-    office: { phone: EMAIL_FOOTER_PHONE }
+    office: { phone: OFFICE.phone }
   };
 });
 
@@ -6441,7 +6402,7 @@ exports.getParentCalendar = onCall(async (request) => {
 
   const enrollments = enrollmentsSnap.docs
     .map((docSnap) => docSnap.data())
-    .filter((enrollment) => normalizeFamilyEmail(enrollment.familyEmail) === familyEmail)
+    .filter((enrollment) => cleanEmail(enrollment.familyEmail) === familyEmail)
     .filter((enrollment) => enrollment.status === 'active' && enrollment.studentId && enrollment.classId);
 
   const studentIds = Array.from(new Set(enrollments.map((enrollment) => enrollment.studentId))).slice(0, 50);
@@ -6559,7 +6520,7 @@ const ensureClassFamilyCustomer = async (email) => {
     // A family with no name on file (enrolled while invoicing was off) is
     // known to QuickBooks by their email address rather than left stuck.
     return await ensureQuickbooksCustomerForFamily(
-      normalizeFamilyEmail(email), family.contactName || normalizeFamilyEmail(email), family.contactPhone || ''
+      cleanEmail(email), family.contactName || cleanEmail(email), family.contactPhone || ''
     );
   } catch (error) {
     if (error instanceof QuickbooksError) throw error;
@@ -6610,7 +6571,7 @@ const buildClassBillingEngine = () => {
   const invalidateCustomer = async (email) => {
     await getFamilyRef(email).set({ quickbooksCustomerId: FieldValue.delete() }, { merge: true });
     await classStore.appendAuditEvent({
-      actor: 'job:billing', type: 'quickbooks_customer_reset', detail: { email: normalizeFamilyEmail(email) }
+      actor: 'job:billing', type: 'quickbooks_customer_reset', detail: { email: cleanEmail(email) }
     });
   };
 
@@ -6796,7 +6757,7 @@ const getActiveStudent = async (studentId) => {
 // by contact email) and from billing-rate records (matched by parent email).
 const getKnownStudentsForEmail = async (email) => {
   const typed = String(email || '').trim();
-  const variants = Array.from(new Set([typed, normalizeFamilyEmail(typed)])).filter(Boolean);
+  const variants = Array.from(new Set([typed, cleanEmail(typed)])).filter(Boolean);
   if (variants.length === 0) return [];
   const [leadsSnap, ratesSnap] = await Promise.all([
     db.collection(LEADS_COLLECTION).where('contactEmail', 'in', variants).limit(50).get(),
@@ -6835,13 +6796,13 @@ exports.getEnrollmentFamilySuggestions = classCallable(async (request) => {
   ]);
   leadsSnap.forEach((doc) => {
     const lead = doc.data();
-    const email = normalizeFamilyEmail(lead.contactEmail);
+    const email = cleanEmail(lead.contactEmail);
     if (email && !suggestions.has(email)) {
       suggestions.set(email, { email, contactName: lead.contactName || '', source: 'intake' });
     }
   });
   if (rateSnap.exists && rateSnap.data().parentEmail) {
-    const email = normalizeFamilyEmail(rateSnap.data().parentEmail);
+    const email = cleanEmail(rateSnap.data().parentEmail);
     if (!suggestions.has(email)) suggestions.set(email, { email, contactName: '', source: 'billing_rates' });
   }
   return { suggestions: Array.from(suggestions.values()) };
@@ -6885,8 +6846,8 @@ exports.listEnrollments = classCallable(async (request) => {
 // Shared by the owner callable and the "approve" path of a registration
 // request. `dryRun` runs the identical code path and writes nothing.
 const enrollStudentForOwner = async ({ classId, student, familyEmail, contactName, contactPhone, startDate, dryRun, actor, source = 'admin', reconcile = true, requireContactName = true }) => {
-  const email = normalizeFamilyEmail(familyEmail);
-  if (!email || !isValidEmailFormat(email)) {
+  const email = cleanEmail(familyEmail);
+  if (!email || !isEmail(email)) {
     throw new HttpsError('invalid-argument', 'Enter a valid family email address.');
   }
   const cls = await classStore.getClass(classId);
@@ -7304,7 +7265,7 @@ const parsePublicRegistration = (data) => {
     ? Array.from(new Set(data.classIds.map((id) => String(id || '').trim()).filter(Boolean)))
     : [];
 
-  if (!email || email.length > 200 || !isValidEmailFormat(email)) fields.email = 'Enter a valid email address.';
+  if (!email || email.length > 200 || !isEmail(email)) fields.email = 'Enter a valid email address.';
   if (!contactName || contactName.length > 100) fields.contactName = 'Enter your name.';
   if (contactPhone.length > 40) fields.contactPhone = 'That phone number is too long.';
   if (!studentName || studentName.length > 100 || studentName.includes('/') || !/[\p{L}\p{N}]/u.test(studentName)) {
@@ -7343,7 +7304,7 @@ exports.submitRegistration = onCall(async (request) => {
   }
 
   const input = parsePublicRegistration(data);
-  const normalizedEmail = normalizeFamilyEmail(input.email);
+  const normalizedEmail = cleanEmail(input.email);
   const emailKey = crypto.createHash('sha256').update(normalizedEmail).digest('hex').slice(0, 32);
   await consumeTotalCallsAllowance(emailKey, 'submit_registration_email', CLASS_RATE_LIMITS.registrationByEmail);
 

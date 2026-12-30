@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { formatDistanceToNow, format } from 'date-fns';
+import { formatDistanceToNow } from 'date-fns';
 import Modal from '../components/Modal';
 import { getSettings, updateSettings, subscribeToSettings, DEFAULT_LEAD_PHONE_SCRIPT } from '../services/settingsService';
 import { getAllTutorAvailability } from '../services/tutorAvailabilityService';
 import { getAllAccounts } from '../services/authService';
-import { formatHourLabel } from '../services/roomsService';
-import { GRADE_LEVELS } from '../constants/gradeLevels';
-import { AVAILABILITY_DAYS as DAYS, AVAILABILITY_HOURS as HOURS } from '../constants/schedule';
+import { cleanEmail } from '@shared/contact.mjs';
+import { dayText, hourRangeText, nextWallTime, todayIn, wallDateTimeText, wallDayAndHour } from '@shared/format.mjs';
+import { GRADE_LEVELS, TUTOR_HOURS as HOURS } from '@shared/lists.mjs';
+import { WEEKDAYS as DAYS } from '@shared/weekdays.mjs';
+import useBusinessZone from '../hooks/useBusinessZone';
 import { matchesTutor } from '../utils/tutorMatching';
 import {
   listLeads,
@@ -50,45 +52,6 @@ const STATUS_ORDER = ['new', 'waiver_sent', 'scheduled', 'tour_scheduled', 'lost
 const truncate = (value, maxLength) => {
   const str = String(value || '');
   return str.length > maxLength ? `${str.slice(0, maxLength)}…` : str;
-};
-
-
-// Same Mon-first day remap `scheduleAtDayHour` uses (getDay(): 0=Sun), applied
-// in reverse: given a day-of-week key and an hour, find the next upcoming
-// occurrence and format it as a datetime-local string. If that day/hour is
-// still ahead of now today, use today — the hour is only considered "passed"
-// once the current hour has reached or gone past it (strict "still open"
-// check: now.getHours() < hour), never on an inclusive <= comparison, so the
-// hour currently in progress isn't mistaken for one already passed.
-// Display-only formatting of a datetime-local string. Safe to parse via
-// `new Date(...)` here (unlike the server-side equivalent) because this
-// runs in the same browser that produced the string — no timezone
-// reinterpretation risk.
-const formatDateTimeLabel = (value) => {
-  if (!value) return '';
-  const dt = new Date(value);
-  if (Number.isNaN(dt.getTime())) return value;
-  return dt.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-};
-
-const getNextWeekdayOccurrence = (dayKey, hour) => {
-  const targetIndex = DAYS.findIndex((d) => d.key === dayKey);
-  if (targetIndex === -1 || hour === '' || hour === null || hour === undefined) return '';
-
-  const now = new Date();
-  const nowIndex = (now.getDay() + 6) % 7;
-  const targetHour = Number(hour);
-  let daysUntil = (targetIndex - nowIndex + 7) % 7;
-  if (daysUntil === 0 && !(now.getHours() < targetHour)) {
-    daysUntil = 7;
-  }
-
-  const result = new Date(now);
-  result.setDate(now.getDate() + daysUntil);
-  result.setHours(targetHour, 0, 0, 0);
-
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${result.getFullYear()}-${pad(result.getMonth() + 1)}-${pad(result.getDate())}T${pad(result.getHours())}:00`;
 };
 
 // Subjects where "Math"/"Other" alone doesn't say enough to schedule the
@@ -157,6 +120,7 @@ const loadIntakeDraft = () => {
 };
 
 const ClientIntake = ({ user, onBack }) => {
+  const zone = useBusinessZone();
   const confirm = useConfirm();
   const { isMobile, isTablet } = useBreakpoint();
   // Touch targets: shared Button md (44px) on tablets/phones, sm on desktop.
@@ -672,7 +636,7 @@ const ClientIntake = ({ user, onBack }) => {
   // per-lead — two sibling leads under the same email show the same
   // status, since either one completing it covers the whole family.
   const getPaymentInfoForLead = (lead) => (
-    paymentStatuses[String(lead.contactEmail || '').trim().toLowerCase()]
+    paymentStatuses[cleanEmail(lead.contactEmail)]
     || { status: 'not_sent', declinedNote: null, paymentLinkSentAt: null, paymentCompletedAt: null, lastPaymentError: null, lastPaymentErrorAt: null }
   );
 
@@ -684,7 +648,7 @@ const ClientIntake = ({ user, onBack }) => {
   // not this possibly-stale local one, or they'd silently fail to warn in
   // exactly the race they're meant to catch.
   const fetchCurrentPaymentStatus = async (lead) => {
-    const email = String(lead.contactEmail || '').trim().toLowerCase();
+    const email = cleanEmail(lead.contactEmail);
     if (!email) return getPaymentInfoForLead(lead).status;
     try {
       const statuses = await getFamilyPaymentStatus([email], user);
@@ -908,13 +872,7 @@ const ClientIntake = ({ user, onBack }) => {
 
   // Derives { dayKey, hour } from a datetime-local value's actual local
   // day-of-week/hour, for matching against weeklyAvailability.
-  const scheduleAtDayHour = useMemo(() => {
-    if (!scheduleAt) return { day: '', hour: null };
-    const dt = new Date(scheduleAt);
-    if (Number.isNaN(dt.getTime())) return { day: '', hour: null };
-    const dayKey = DAYS[(dt.getDay() + 6) % 7].key; // getDay(): 0=Sun; DAYS starts Mon
-    return { day: dayKey, hour: dt.getHours() };
-  }, [scheduleAt]);
+  const scheduleAtDayHour = useMemo(() => wallDayAndHour(scheduleAt), [scheduleAt]);
 
   const sortedTutorOptions = useMemo(() => {
     const withMatch = activeTutors.map((tutor) => {
@@ -937,13 +895,7 @@ const ClientIntake = ({ user, onBack }) => {
   // Same day/hour derivation as scheduleAtDayHour, applied to the confirm
   // modal's (possibly edited) date/time instead of the standalone Mark
   // Scheduled modal's.
-  const confirmAtDayHour = useMemo(() => {
-    if (!confirmAt) return { day: '', hour: null };
-    const dt = new Date(confirmAt);
-    if (Number.isNaN(dt.getTime())) return { day: '', hour: null };
-    const dayKey = DAYS[(dt.getDay() + 6) % 7].key;
-    return { day: dayKey, hour: dt.getHours() };
-  }, [confirmAt]);
+  const confirmAtDayHour = useMemo(() => wallDayAndHour(confirmAt), [confirmAt]);
 
   const confirmTutorOptions = useMemo(() => {
     const withMatch = activeTutors.map((tutor) => {
@@ -1015,7 +967,7 @@ const ClientIntake = ({ user, onBack }) => {
   const handlePickTutorSlot = (tutor) => {
     if (!canPickSlot) return;
     setPickedTutor({ id: tutor.id, name: tutor.name });
-    setPickedAt(getNextWeekdayOccurrence(availabilityDay, availabilityHour));
+    setPickedAt(nextWallTime(availabilityDay, availabilityHour, new Date(), zone));
   };
 
   const leadsByStatus = STATUS_ORDER.reduce((acc, status) => {
@@ -1246,7 +1198,7 @@ const ClientIntake = ({ user, onBack }) => {
                     // studentDob at all — without a max, staff could fat-finger
                     // a future date (e.g. wrong century) and it would save
                     // silently, then show up wrong on the waiver/consent forms.
-                    max={format(new Date(), 'yyyy-MM-dd')}
+                    max={todayIn(new Date(), zone)}
                     onChange={(e) => handleIntakeChange('studentDob', e.target.value)}
                   />
                 </div>
@@ -1295,8 +1247,8 @@ const ClientIntake = ({ user, onBack }) => {
                       onChange={(e) => {
                         const day = e.target.value;
                         setAvailabilityDay(day);
-                        const label = DAYS.find((d) => d.key === day)?.label || '';
-                        const hourLabel = availabilityHour !== '' ? formatHourLabel(Number(availabilityHour)) : '';
+                        const label = DAYS.find((d) => d.key === day)?.short || '';
+                        const hourLabel = availabilityHour !== '' ? hourRangeText(Number(availabilityHour)) : '';
                         handleIntakeChange('availability', [label, hourLabel].filter(Boolean).join(' '));
                         setPickedTutor(null);
                         setPickedAt('');
@@ -1304,7 +1256,7 @@ const ClientIntake = ({ user, onBack }) => {
                     >
                       <option value="">Any day</option>
                       {DAYS.map((d) => (
-                        <option key={d.key} value={d.key}>{d.label}</option>
+                        <option key={d.key} value={d.key}>{d.short}</option>
                       ))}
                     </select>
                     <select
@@ -1314,8 +1266,8 @@ const ClientIntake = ({ user, onBack }) => {
                       onChange={(e) => {
                         const hour = e.target.value;
                         setAvailabilityHour(hour);
-                        const label = DAYS.find((d) => d.key === availabilityDay)?.label || '';
-                        const hourLabel = hour !== '' ? formatHourLabel(Number(hour)) : '';
+                        const label = DAYS.find((d) => d.key === availabilityDay)?.short || '';
+                        const hourLabel = hour !== '' ? hourRangeText(Number(hour)) : '';
                         handleIntakeChange('availability', [label, hourLabel].filter(Boolean).join(' '));
                         setPickedTutor(null);
                         setPickedAt('');
@@ -1323,7 +1275,7 @@ const ClientIntake = ({ user, onBack }) => {
                     >
                       <option value="">Any time</option>
                       {HOURS.map((h) => (
-                        <option key={h} value={h}>{formatHourLabel(h)}</option>
+                        <option key={h} value={h}>{hourRangeText(h)}</option>
                       ))}
                     </select>
                   </div>
@@ -1375,7 +1327,7 @@ const ClientIntake = ({ user, onBack }) => {
                   flexWrap: 'wrap'
                 }}>
                   <span style={{ fontSize: '13px', color: '#166534', fontWeight: 600 }}>
-                    Will tentatively book with {pickedTutor.name} — {DAYS.find((d) => d.key === availabilityDay)?.label} {formatHourLabel(Number(availabilityHour))}
+                    Will tentatively book with {pickedTutor.name} — {DAYS.find((d) => d.key === availabilityDay)?.short} {hourRangeText(Number(availabilityHour))}
                   </span>
                   <Button variant="secondary" size={btnSize} type="button" onClick={() => { setPickedTutor(null); setPickedAt(''); }}>
                     Clear
@@ -1429,7 +1381,7 @@ const ClientIntake = ({ user, onBack }) => {
                     </div>
                     {canPickSlot ? (
                       <div style={{ fontSize: '12px', color: isPicked ? '#16a34a' : '#4e6b35', marginTop: '6px', fontWeight: 600 }}>
-                        {isPicked ? '✓ Picked for this slot' : `Click to book ${DAYS.find((d) => d.key === availabilityDay)?.label} ${formatHourLabel(Number(availabilityHour))}`}
+                        {isPicked ? '✓ Picked for this slot' : `Click to book ${DAYS.find((d) => d.key === availabilityDay)?.short} ${hourRangeText(Number(availabilityHour))}`}
                       </div>
                     ) : (
                       <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '6px' }}>
@@ -1570,12 +1522,12 @@ const ClientIntake = ({ user, onBack }) => {
                       )}
                       {status === 'scheduled' && (
                         <div style={{ fontSize: '12px', color: '#16a34a', marginTop: '4px', fontWeight: 600 }}>
-                          Tutor: {lead.scheduledTutor} · {formatDateTimeLabel(lead.scheduledAt)}
+                          Tutor: {lead.scheduledTutor} · {wallDateTimeText(lead.scheduledAt)}
                         </div>
                       )}
                       {status === 'tour_scheduled' && (
                         <div style={{ fontSize: '12px', color: '#2563eb', marginTop: '4px', fontWeight: 600 }}>
-                          Tour: {formatDateTimeLabel(lead.tourAt)}
+                          Tour: {wallDateTimeText(lead.tourAt)}
                         </div>
                       )}
                       {status === 'waiver_sent' && (
@@ -1585,7 +1537,7 @@ const ClientIntake = ({ user, onBack }) => {
                       )}
                       {status === 'canceled' && (
                         <div style={{ fontSize: '12px', color: '#dc2626', marginTop: '4px', fontWeight: 600 }}>
-                          Canceled{lead.canceledAt ? ` ${new Date(lead.canceledAt).toLocaleDateString()}` : ''} — {lead.cancelReason || 'waiver not signed in time'}
+                          Canceled{lead.canceledAt ? ` ${dayText(lead.canceledAt, zone)}` : ''} — {lead.cancelReason || 'waiver not signed in time'}
                         </div>
                       )}
                       {!lead.waiverSigned && (
@@ -1866,7 +1818,7 @@ const ClientIntake = ({ user, onBack }) => {
           <div>
             <p style={{ fontSize: '14px', color: '#374151', margin: '0 0 16px' }}>
               Call {selectedConfirmTutorOption?.tutor.name || 'the tutor'} to confirm they can take{' '}
-              <strong>{confirmLead.studentName}</strong> at <strong>{formatDateTimeLabel(confirmAt)}</strong>. Once confirmed, press Confirm below —
+              <strong>{confirmLead.studentName}</strong> at <strong>{wallDateTimeText(confirmAt)}</strong>. Once confirmed, press Confirm below —
               this emails both {confirmLead.contactName} and the tutor.
             </p>
 
@@ -1912,7 +1864,7 @@ const ClientIntake = ({ user, onBack }) => {
               }}>
                 <div>
                   <div style={{ fontSize: '14px', fontWeight: 600 }}>{selectedConfirmTutorOption?.tutor.name || 'No tutor selected'}</div>
-                  <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>{formatDateTimeLabel(confirmAt)}</div>
+                  <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>{wallDateTimeText(confirmAt)}</div>
                 </div>
                 <Button variant="secondary" size={btnSize} type="button" onClick={() => setConfirmEditing(true)}>
                   Edit
@@ -2068,7 +2020,7 @@ const ClientIntake = ({ user, onBack }) => {
                   type="date"
                   style={inputStyle}
                   value={editForm.studentDob}
-                  max={format(new Date(), 'yyyy-MM-dd')}
+                  max={todayIn(new Date(), zone)}
                   onChange={(e) => handleEditChange('studentDob', e.target.value)}
                 />
               </div>
