@@ -255,4 +255,16 @@ if (!EMULATOR) {
       await expectCode(call('updateEmployeeRate', { employeeId: 'sam_tutor', tutoringRate: rate, teachingRate: 0, adminRate: 0, ...OWNER }), 'invalid-argument');
     }
   });
+
+  test('a blank customer rate stays "not set", $0 means free, and part cents are refused', async () => {
+    await seed();
+    const save = (rate) => call('updateCustomerRate', { studentId: 'kid', studentName: 'Kid', rate, parentEmail: 'mom@example.com', ...OWNER });
+    const saved = async () => (await db.collection('customerRates').doc('kid').get()).data().rate;
+    for (const [rate, stored] of [['', null], ['0', 0], ['45.5', 45.5]]) {
+      await save(rate);
+      assert.equal(await saved(), stored);
+    }
+    await expectCode(save('45.555'), 'invalid-argument');
+    assert.equal(await saved(), 45.5);
+  });
 }

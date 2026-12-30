@@ -2,113 +2,88 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import useConfirm from '../hooks/useConfirm';
 import Modal from './Modal';
 import Notice from './ui/Notice';
-import {
-  getCurrentWeek,
-  generateCustomerBillingReport,
-  calculateTotalBilling,
-  getAllCustomerRates,
-  updateCustomerRate
-} from '../services/billingService';
+import { getAllCustomerRates, updateCustomerRate } from '../services/billingService';
 import { getAllEntries } from '../services/timeEntriesService';
-import { formatInZone } from '@shared/format.mjs';
+import { dayText, hoursText, periodText, timeText } from '@shared/format.mjs';
+import { formatUsd } from '@shared/money.mjs';
+import { billingWeek, tutoringBill } from '@shared/tutoring-bill.mjs';
 import { getActiveStudents } from '../services/studentsService';
-import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV } from '../services/customerEmailService';
+import { sendCustomerBillingSummaryEmail, downloadCustomerBillingPDF, generateCustomerBillingCSV, billFileName } from '../services/customerEmailService';
 import { downloadCSV } from '../services/emailService';
 import { cardStyle, inputStyle } from '../styles/common';
 
 const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, onError, onSuccess }) => {
   const confirm = useConfirm();
   const [loading, setLoading] = useState(false);
-  const [studentBilling, setStudentBilling] = useState({});
-  const [students, setStudents] = useState([]);
+  const [reports, setReports] = useState({}); // by week
+  const [weeksAgo, setWeeksAgo] = useState(0);
+  const [students, setStudents] = useState(null); // null until loaded
   const [showRatesModal, setShowRatesModal] = useState(false);
-  const [editingRates, setEditingRates] = useState({});
-  // Snapshot of what's actually on the server, so Save can skip any student
-  // this admin never touched — without this, saving rewrites every
-  // student's rate from this (possibly stale) snapshot, silently reverting
-  // a concurrent edit another admin made in the meantime. Mirrors the same
-  // fix already applied to the employee-rates save in AdminPanel.jsx.
-  const [originalRates, setOriginalRates] = useState({});
+  // What the server has, and only what has been typed since. Loading again
+  // never touches the typing, and Save writes only the students who changed,
+  // so it can't undo a rate another owner just saved.
+  const [savedRates, setSavedRates] = useState({});
+  const [rateEdits, setRateEdits] = useState({});
   const [rateSearch, setRateSearch] = useState('');
-  const [totals, setTotals] = useState({ totalHours: 0, totalAmount: 0, totalStudents: 0 });
 
-  const weekRange = useMemo(() => getCurrentWeek(timezone), [timezone]);
+  const week = useMemo(() => billingWeek(new Date(), timezone, weeksAgo), [timezone, weeksAgo]);
+  // Never show, email or export one week's sessions under another week's dates.
+  const report = reports[week.id];
+  const loaded = Boolean(report) && report.zone === timezone;
+  const bill = loaded ? report : { students: [], hours: 0, cents: 0, week, zone: timezone };
 
-  // Rebuilds only the report (billing + totals) from the server, leaving the
-  // rate-editing state alone — used after a partial rate-save failure so the
-  // exports reflect the rates that DID save without discarding the
-  // still-unsaved edits for the ones that failed.
   const fetchReport = useCallback(async () => {
-    const entries = await getAllEntries(weekRange.start, weekRange.end);
+    const entries = await getAllEntries(week.start, week.end);
     const rates = await getAllCustomerRates();
-    const billing = generateCustomerBillingReport(entries, rates);
-    setStudentBilling(billing);
-    setTotals(calculateTotalBilling(billing));
-    return rates;
-  }, [weekRange.end, weekRange.start]);
+    const fresh = { ...tutoringBill(entries, rates), week, zone: timezone };
+    setReports((prev) => ({ ...prev, [week.id]: fresh }));
+  }, [week, timezone]);
 
-  const loadBillingData = useCallback(async () => {
+  const fetchRates = useCallback(async () => {
+    const [studentsData, rates] = await Promise.all([getActiveStudents(currentUser), getAllCustomerRates()]);
+    setStudents(studentsData);
+    // Blank means no rate is set, which is not the same as a $0 rate.
+    setSavedRates(Object.fromEntries(studentsData.map(({ id }) => [id, {
+      rate: rates[id]?.rate ?? '',
+      parentEmail: rates[id]?.parentEmail || ''
+    }])));
+  }, [currentUser]);
+
+  const load = useCallback(async (fetchData) => {
     setLoading(true);
     try {
-      const rates = await fetchReport();
-
-      const studentsData = await getActiveStudents(currentUser);
-      setStudents(studentsData);
-
-      const editing = {};
-      studentsData.forEach(student => {
-        const rate = rates[student.id] || { rate: 0, parentEmail: '' };
-        editing[student.id] = {
-          rate: rate.rate || 0,
-          parentEmail: rate.parentEmail || ''
-        };
-      });
-      setEditingRates(editing);
-      setOriginalRates(editing);
+      await fetchData();
     } catch (err) {
       console.error('Error loading billing data:', err);
       onError('Failed to load billing data');
     } finally {
       setLoading(false);
     }
-  }, [onError, fetchReport, currentUser]);
+  }, [onError]);
 
-  useEffect(() => {
-    loadBillingData();
-  }, [loadBillingData]);
+  useEffect(() => { load(fetchReport); }, [load, fetchReport]);
+  useEffect(() => { load(fetchRates); }, [load, fetchRates]);
+
+  const rateFor = (studentId) => ({ ...savedRates[studentId], ...rateEdits[studentId] });
+  const changedStudents = (students || []).filter(({ id }) => {
+    const now = rateFor(id);
+    return ['rate', 'parentEmail'].some((field) => String(now[field]) !== String(savedRates[id][field]));
+  });
 
   const handleRateChange = (studentId, field, value) => {
-    setEditingRates(prev => ({
-      ...prev,
-      [studentId]: {
-        ...prev[studentId],
-        [field]: value
-      }
-    }));
+    setRateEdits((prev) => ({ ...prev, [studentId]: { ...prev[studentId], [field]: value } }));
   };
 
   const handleSaveRates = async () => {
     setLoading(true);
     try {
-      // Only write students actually edited since the last load — writing
-      // every student from this (possibly stale) snapshot would silently
-      // revert a rate another admin saved concurrently.
-      const changedStudents = students.filter((student) => {
-        const studentRate = editingRates[student.id];
-        if (!studentRate) return false;
-        const original = originalRates[student.id];
-        return !original
-          || String(original.rate) !== String(studentRate.rate)
-          || String(original.parentEmail) !== String(studentRate.parentEmail);
-      });
-
       const results = await Promise.allSettled(
         changedStudents.map((student) => (
           updateCustomerRate(
             student.id,
             student.name,
-            editingRates[student.id].rate,
-            editingRates[student.id].parentEmail,
+            rateFor(student.id).rate,
+            rateFor(student.id).parentEmail,
             currentUser
           )
         ))
@@ -121,21 +96,11 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       );
 
       if (failedStudentIds.size > 0) {
-        // Don't reload/close on a partial failure — loadBillingData would
-        // rebuild editingRates/originalRates from the server, discarding
-        // the still-unsaved edits for the students that failed (the admin
-        // would have to remember and retype them). Mark the ones that DID
-        // save as the new baseline so retrying only resends what actually
-        // failed, and leave the modal open with everything else intact.
-        setOriginalRates((prev) => {
-          const next = { ...prev };
-          changedStudents.forEach((student) => {
-            if (!failedStudentIds.has(student.id)) {
-              next[student.id] = editingRates[student.id];
-            }
-          });
-          return next;
-        });
+        // Keep the window open with the failed edits still typed in. The ones
+        // that did save become the new starting point, so a retry only resends
+        // what failed.
+        const done = changedStudents.filter((student) => !failedStudentIds.has(student.id));
+        setSavedRates((prev) => ({ ...prev, ...Object.fromEntries(done.map(({ id }) => [id, rateFor(id)])) }));
         onError(`Failed to save ${failedStudentIds.size} of ${changedStudents.length} rate change(s) — those edits are still here, ready to retry.`);
         // The rates that did save must still reach the report/exports.
         try {
@@ -146,7 +111,8 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         return;
       }
 
-      await loadBillingData();
+      await load(() => Promise.all([fetchReport(), fetchRates()]));
+      setRateEdits({});
       setShowRatesModal(false);
 
       if (changedStudents.length === 0) {
@@ -166,19 +132,14 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
   // before closing, so discard those silently the same way the Cancel
   // button below already asks about.
   const closeRatesModal = async () => {
-    const hasUnsavedRateEdits = Object.entries(editingRates).some(([studentId, rate]) => {
-      const original = originalRates[studentId];
-      return !original
-        || String(original.rate) !== String(rate.rate)
-        || String(original.parentEmail) !== String(rate.parentEmail);
-    });
-    if (hasUnsavedRateEdits && !(await confirm({
+    if (changedStudents.length > 0 && !(await confirm({
       title: 'Discard rate changes?',
       message: 'Discard unsaved rate changes?',
       tone: 'discard'
     }))) {
       return;
     }
+    setRateEdits({});
     setShowRatesModal(false);
   };
 
@@ -195,8 +156,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     try {
       await sendCustomerBillingSummaryEmail(
         ownerEmail,
-        studentBilling,
-        weekRange,
+        bill,
         currentUser,
         { name: 'Tutoring Center' }
       );
@@ -210,7 +170,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
   const handleDownloadPDF = async () => {
     try {
-      await downloadCustomerBillingPDF(studentBilling, weekRange, { name: 'Tutoring Center' });
+      await downloadCustomerBillingPDF(bill, { name: 'Tutoring Center' });
       onSuccess('PDF downloaded successfully!');
     } catch {
       onError('Failed to download PDF');
@@ -219,15 +179,27 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
 
   const handleExportCSV = () => {
     try {
-      const csv = generateCustomerBillingCSV(studentBilling);
-      downloadCSV(csv, `customer-billing-${formatInZone(weekRange.start, timezone, 'yyyy-MM-dd')}.csv`);
+      const csv = generateCustomerBillingCSV(bill);
+      downloadCSV(csv, billFileName(bill, 'csv'));
       onSuccess('CSV exported successfully!');
     } catch {
       onError('Failed to export CSV');
     }
   };
 
-  const actionBtnStyle = (bg) => ({
+  const weekBtnStyle = (off) => ({
+    padding: '10px 16px',
+    borderRadius: '8px',
+    border: '1px solid rgba(255,255,255,0.5)',
+    background: 'transparent',
+    color: 'white',
+    fontSize: '14px',
+    fontWeight: 600,
+    cursor: off ? 'default' : 'pointer',
+    opacity: off ? 0.5 : 1
+  });
+
+  const actionBtnStyle = (bg, off = loading) => ({
     padding: '10px 16px',
     borderRadius: '8px',
     border: 'none',
@@ -238,10 +210,8 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     color: 'white',
     flex: 1,
     textAlign: 'center',
-    opacity: loading ? 0.6 : 1
+    opacity: off ? 0.6 : 1
   });
-
-  const billingEntries = Object.values(studentBilling);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -254,8 +224,16 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       }}>
         <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 4px' }}>Customer Billing</h2>
         <p style={{ fontSize: '15px', opacity: 0.85, margin: 0 }}>
-          Week of {formatInZone(weekRange.start, timezone, 'MMM d')} - {formatInZone(weekRange.end, timezone, 'MMM d, yyyy')}
+          Week of {periodText(week, 'MMM d', 'MMM d, yyyy')}
         </p>
+        <div style={{ display: 'flex', gap: '10px', marginTop: '14px' }}>
+          <button onClick={() => setWeeksAgo(weeksAgo + 1)} style={weekBtnStyle(false)}>
+            Previous week
+          </button>
+          <button onClick={() => setWeeksAgo(weeksAgo - 1)} disabled={weeksAgo === 0} style={weekBtnStyle(weeksAgo === 0)}>
+            Next week
+          </button>
+        </div>
       </div>
 
       <Notice tone="info">
@@ -266,27 +244,27 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
         <div style={cardStyle}>
           <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Students</div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: '#2563eb' }}>{totals.totalStudents}</div>
+          <div style={{ fontSize: '28px', fontWeight: 700, color: '#2563eb' }}>{bill.students.length}</div>
         </div>
         <div style={cardStyle}>
           <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Hours</div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>{totals.totalHours.toFixed(2)}</div>
+          <div style={{ fontSize: '28px', fontWeight: 700, color: '#7c3aed' }}>{hoursText(bill.hours)}</div>
         </div>
         <div style={cardStyle}>
           <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Total Billing</div>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: '#16a34a' }}>${totals.totalAmount.toFixed(2)}</div>
+          <div style={{ fontSize: '28px', fontWeight: 700, color: '#16a34a' }}>{formatUsd(bill.cents)}</div>
         </div>
       </div>
 
       {/* Action Buttons */}
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-        <button onClick={handleSendEmail} disabled={loading} style={actionBtnStyle('#4e6b35')}>
+        <button onClick={handleSendEmail} disabled={loading || !loaded} style={actionBtnStyle('#4e6b35')}>
           Email Report
         </button>
-        <button onClick={handleDownloadPDF} style={actionBtnStyle('#059669')}>
+        <button onClick={handleDownloadPDF} disabled={!loaded} style={actionBtnStyle('#059669', !loaded)}>
           Download PDF
         </button>
-        <button onClick={handleExportCSV} style={actionBtnStyle('#6b7280')}>
+        <button onClick={handleExportCSV} disabled={!loaded} style={actionBtnStyle('#6b7280', !loaded)}>
           Export CSV
         </button>
         <button onClick={() => setShowRatesModal(true)} style={actionBtnStyle('#d97706')}>
@@ -295,13 +273,14 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       </div>
 
       {/* Student Billing List */}
-      {billingEntries.length === 0 ? (
+      {bill.students.length === 0 ? (
         <div style={{ ...cardStyle, textAlign: 'center', color: '#6b7280', padding: '48px 20px' }}>
-          No tutoring sessions this week yet.
+          {!loaded && (loading ? 'Loading…' : 'This week could not be loaded.')}
+          {loaded && (weeksAgo === 0 ? 'No tutoring sessions this week yet.' : 'No tutoring sessions that week.')}
         </div>
       ) : (
-        billingEntries.map(student => (
-          <div key={student.studentId} style={{ backgroundColor: 'white', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+        bill.students.map(student => (
+          <div key={student.id} style={{ backgroundColor: 'white', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
             {/* Student Header */}
             <div style={{
               background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
@@ -312,11 +291,11 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
               alignItems: 'center'
             }}>
               <div>
-                <div style={{ fontSize: '17px', fontWeight: 700 }}>{student.studentName}</div>
+                <div style={{ fontSize: '17px', fontWeight: 700 }}>{student.name}</div>
                 {student.parentEmail && (
                   <div style={{ fontSize: '13px', opacity: 0.8, marginTop: '2px' }}>{student.parentEmail}</div>
                 )}
-                {!student.rateConfigured && (
+                {student.rateCents === null && (
                   <div style={{
                     marginTop: '4px',
                     display: 'inline-block',
@@ -332,9 +311,9 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                 )}
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: '22px', fontWeight: 700 }}>${student.totalAmount.toFixed(2)}</div>
+                <div style={{ fontSize: '22px', fontWeight: 700 }}>{formatUsd(student.cents)}</div>
                 <div style={{ fontSize: '12px', opacity: 0.8 }}>
-                  {student.totalHours.toFixed(2)} hrs × ${student.rate.toFixed(2)}/hr
+                  {hoursText(student.hours)} hrs × {formatUsd(student.rateCents ?? 0)}/hr
                 </div>
               </div>
             </div>
@@ -366,16 +345,16 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                       borderBottom: idx < student.sessions.length - 1 ? '1px solid #f3f4f6' : 'none'
                     }}>
                       <td style={{ padding: '10px 16px', fontSize: '14px', whiteSpace: 'nowrap' }}>
-                        {formatInZone(session.date, timezone, 'MM/dd/yyyy h:mm a')}
+                        {dayText(session.at, timezone)} {timeText(session.at, timezone)}
                       </td>
                       <td style={{ padding: '10px 16px', fontSize: '14px' }}>
                         {session.tutor}
                       </td>
                       <td style={{ padding: '10px 16px', fontSize: '14px', fontWeight: 600 }}>
-                        {session.hours.toFixed(2)}
+                        {hoursText(session.hours)}
                       </td>
                       <td style={{ padding: '10px 16px', fontSize: '14px', fontWeight: 600, color: '#16a34a' }}>
-                        ${(session.hours * student.rate).toFixed(2)}
+                        {formatUsd(session.cents)}
                       </td>
                       <td style={{ padding: '10px 16px', fontSize: '13px', color: '#6b7280' }}>
                         {session.notes || '-'}
@@ -396,7 +375,13 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         title="Manage Customer Billing Rates"
         size="lg"
       >
-        {students.length > 8 && (
+        {(!students || students.length === 0) && (
+          <p style={{ margin: 0, color: '#6b7280' }}>
+            {students && 'No active students yet.'}
+            {!students && (loading ? 'Loading students…' : 'Students could not be loaded. Close this and open Billing again.')}
+          </p>
+        )}
+        {students?.length > 8 && (
           <input
             type="text"
             value={rateSearch}
@@ -407,7 +392,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
           />
         )}
         <div style={{ maxHeight: '60vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {students
+          {(students || [])
             .filter((student) => student.name.toLowerCase().includes(rateSearch.trim().toLowerCase()))
             .map(student => (
             <div key={student.id} style={{
@@ -428,7 +413,8 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                       type="number"
                       step="0.01"
                       min="0"
-                      value={editingRates[student.id]?.rate || 0}
+                      value={rateFor(student.id).rate}
+                      placeholder="Not set"
                       onChange={(e) => handleRateChange(student.id, 'rate', e.target.value)}
                       style={{ ...inputStyle, paddingLeft: '24px' }}
                     />
@@ -440,7 +426,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                   </label>
                   <input
                     type="email"
-                    value={editingRates[student.id]?.parentEmail || ''}
+                    value={rateFor(student.id).parentEmail}
                     onChange={(e) => handleRateChange(student.id, 'parentEmail', e.target.value)}
                     placeholder="parent@example.com"
                     style={inputStyle}
@@ -469,7 +455,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
           </button>
           <button
             onClick={handleSaveRates}
-            disabled={loading}
+            disabled={loading || !students}
             style={{
               flex: 1,
               padding: '12px',
@@ -480,7 +466,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
               fontSize: '15px',
               fontWeight: 600,
               cursor: 'pointer',
-              opacity: loading ? 0.6 : 1
+              opacity: loading || !students ? 0.6 : 1
             }}
           >
             Save All Rates
