@@ -4,6 +4,7 @@ import { businessZone } from '@shared/time-zone.mjs';
 import { formatInZone, hoursText, timeText } from '@shared/format.mjs';
 import { summarizeHours } from '@shared/payroll.mjs';
 import { SUNDAY_FIRST } from '@shared/weekdays.mjs';
+import { colors } from '@shared/colors.mjs';
 
 // This whole component works in "the business's configured timezone"
 // (`zone`, from settings.timezone) rather than the viewer's browser-local
@@ -89,8 +90,8 @@ const CalendarView = ({ entries, timezone }) => {
               height: '44px',
               borderRadius: '50%',
               border: 'none',
-              backgroundColor: '#f3f4f6',
-              color: '#374151',
+              backgroundColor: colors.page,
+              color: colors.textBody,
               fontSize: '16px',
               cursor: 'pointer',
               display: 'flex',
@@ -100,7 +101,7 @@ const CalendarView = ({ entries, timezone }) => {
           >
             <span aria-hidden="true">‹</span>
           </button>
-          <div style={{ fontSize: '18px', fontWeight: 700, color: '#000' }}>
+          <div style={{ fontSize: '18px', fontWeight: 700, color: colors.text }}>
             {currentMonthStart.toFormat('LLLL yyyy')}
           </div>
           <button
@@ -111,8 +112,8 @@ const CalendarView = ({ entries, timezone }) => {
               height: '44px',
               borderRadius: '50%',
               border: 'none',
-              backgroundColor: '#f3f4f6',
-              color: '#374151',
+              backgroundColor: colors.page,
+              color: colors.textBody,
               fontSize: '16px',
               cursor: 'pointer',
               display: 'flex',
@@ -137,7 +138,7 @@ const CalendarView = ({ entries, timezone }) => {
                 textAlign: 'center',
                 fontSize: '13px',
                 fontWeight: 600,
-                color: '#6b7280',
+                color: colors.textSoft,
                 padding: '6px 0'
               }}
             >
@@ -193,15 +194,13 @@ const CalendarView = ({ entries, timezone }) => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: isSelected ? '#4e6b35' : isToday ? '#e8f0e0' : 'transparent',
+                  backgroundColor: isSelected ? colors.brand : isToday ? colors.brandTint : 'transparent',
                   transition: 'background-color 0.15s'
                 }}>
                   <span style={{
                     fontSize: '17px',
                     fontWeight: isToday || isSelected ? 600 : 400,
-                    // #6b7280, not the lower-contrast iOS gray (#a1a1a6) this
-                    // used to be — that failed contrast for other-month days.
-                    color: isSelected ? 'white' : !isCurrentMonth ? '#6b7280' : isToday ? '#4e6b35' : '#000'
+                    color: isSelected ? 'white' : !isCurrentMonth ? colors.textSoft : isToday ? colors.brand : colors.text
                   }}>
                     {day.day}
                   </span>
@@ -212,7 +211,7 @@ const CalendarView = ({ entries, timezone }) => {
                     width: '7px',
                     height: '7px',
                     borderRadius: '50%',
-                    backgroundColor: '#4e6b35',
+                    backgroundColor: colors.brand,
                     position: 'absolute',
                     bottom: '4px'
                   }} />
@@ -221,7 +220,7 @@ const CalendarView = ({ entries, timezone }) => {
                 {dayHasEntries && isSelected && (
                   <div style={{
                     fontSize: '11px',
-                    color: '#4e6b35',
+                    color: colors.brand,
                     position: 'absolute',
                     bottom: '0px',
                     fontWeight: 600
@@ -245,22 +244,22 @@ const CalendarView = ({ entries, timezone }) => {
         {/* Date Header */}
         <div style={{
           padding: '16px 20px',
-          borderBottom: '1px solid #f2f2f7',
+          borderBottom: `1px solid ${colors.page}`,
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center'
         }}>
           <div>
-            <div style={{ fontSize: '12px', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+            <div style={{ fontSize: '12px', color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
               {selectedDateTime ? selectedDateTime.toFormat('EEEE') : 'Select a day'}
             </div>
-            <div style={{ fontSize: '19px', fontWeight: 600, color: '#000', marginTop: '2px' }}>
+            <div style={{ fontSize: '19px', fontWeight: 600, color: colors.text, marginTop: '2px' }}>
               {selectedDateTime ? selectedDateTime.toFormat('LLL d, yyyy') : ' '}
             </div>
           </div>
           {selectedEntries.length > 0 && (
             <div style={{
-              backgroundColor: '#4e6b35',
+              backgroundColor: colors.brand,
               color: 'white',
               padding: '6px 12px',
               borderRadius: '14px',
@@ -278,7 +277,7 @@ const CalendarView = ({ entries, timezone }) => {
             <div style={{
               padding: '32px 20px',
               textAlign: 'center',
-              color: '#6b7280'
+              color: colors.textSoft
             }}>
               <div style={{ fontSize: '14px' }}>No entries for this day</div>
             </div>
@@ -288,7 +287,7 @@ const CalendarView = ({ entries, timezone }) => {
                 key={entry.id || index}
                 style={{
                   padding: '14px 20px',
-                  borderBottom: index < selectedEntries.length - 1 ? '1px solid #f2f2f7' : 'none',
+                  borderBottom: index < selectedEntries.length - 1 ? `1px solid ${colors.page}` : 'none',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '12px'
@@ -299,7 +298,7 @@ const CalendarView = ({ entries, timezone }) => {
                   width: '3px',
                   height: '38px',
                   borderRadius: '2px',
-                  backgroundColor: entry.type === 'tutoring' ? '#4e6b35' : entry.type === 'admin' ? '#4b5563' : '#4e6b35',
+                  backgroundColor: entry.type === 'tutoring' ? colors.brand : entry.type === 'admin' ? colors.textMuted : colors.brand,
                   flexShrink: 0
                 }} />
 
@@ -308,15 +307,15 @@ const CalendarView = ({ entries, timezone }) => {
                   <div style={{
                     fontSize: '15px',
                     fontWeight: 600,
-                    color: '#000',
+                    color: colors.text,
                     textTransform: 'capitalize'
                   }}>
                     {entry.type}
                     {entry.studentName && (
-                      <span style={{ fontWeight: 400, color: '#4b5563' }}> • {entry.studentName}</span>
+                      <span style={{ fontWeight: 400, color: colors.textMuted }}> • {entry.studentName}</span>
                     )}
                   </div>
-                  <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '3px' }}>
+                  <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '3px' }}>
                     {timeText(entry.clockIn, zone)}
                     {entry.clockOut && ` – ${timeText(entry.clockOut, zone)}`}
                   </div>
@@ -326,7 +325,7 @@ const CalendarView = ({ entries, timezone }) => {
                 <div style={{
                   fontSize: '15px',
                   fontWeight: 600,
-                  color: '#4e6b35',
+                  color: colors.brand,
                   flexShrink: 0
                 }}>
                   {entry.totalHours ? `${hoursText(entry.totalHours)}` : '—'}

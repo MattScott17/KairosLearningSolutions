@@ -2,17 +2,18 @@ import Modal from '../Modal';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import useAdminLayout from '../admin/useAdminLayout';
+import { colors } from '@shared/colors.mjs';
 
 const NOTICE_MESSAGES = {
   billing_disabled: 'Invoicing is turned off. This preview shows what a run would do for students already set up for invoicing; a real run is unavailable until you turn invoicing on.',
   quickbooks_disconnected: "QuickBooks isn't connected, so a real run is unavailable."
 };
 
-const sectionTitle = { fontSize: '15px', fontWeight: 700, color: '#111827', margin: '0 0 8px' };
+const sectionTitle = { fontSize: '15px', fontWeight: 700, color: colors.text, margin: '0 0 8px' };
 const rowStyle = {
   padding: '12px',
-  backgroundColor: '#f9fafb',
-  border: '1px solid #e5e7eb',
+  backgroundColor: colors.panel,
+  border: `1px solid ${colors.line}`,
   borderRadius: '8px'
 };
 
@@ -76,7 +77,7 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
           <section aria-labelledby="dry-run-would-bill">
             <h3 id="dry-run-would-bill" style={sectionTitle}>Would be invoiced</h3>
             {invoices.length === 0 ? (
-              <div style={{ fontSize: '14px', color: '#4b5563' }}>
+              <div style={{ fontSize: '14px', color: colors.textMuted }}>
                 {notices.length > 0 || billingOff > 0 || blocked.length > 0
                   ? 'No invoices would be created.'
                   : 'Nothing is due to be invoiced right now.'}
@@ -95,12 +96,12 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
                     }}
                   >
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: '14px', color: '#111827', overflowWrap: 'anywhere' }}>
+                      <div style={{ fontWeight: 600, fontSize: '14px', color: colors.text, overflowWrap: 'anywhere' }}>
                         {invoice.familyEmail}
                       </div>
                       <ul style={{ listStyle: 'none', margin: '4px 0 0', padding: 0 }}>
                         {(invoice.lines || []).map((line, lineIndex) => (
-                          <li key={line.lineId || lineIndex} style={{ fontSize: '13px', color: '#4b5563' }}>
+                          <li key={line.lineId || lineIndex} style={{ fontSize: '13px', color: colors.textMuted }}>
                             {line.description}
                           </li>
                         ))}
@@ -110,7 +111,7 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
                       style={{
                         fontWeight: 600,
                         fontSize: '14px',
-                        color: '#111827',
+                        color: colors.text,
                         textAlign: isMobile ? 'left' : 'right',
                         fontVariantNumeric: 'tabular-nums',
                         whiteSpace: 'nowrap'
@@ -123,7 +124,7 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
               </ul>
             )}
             {remaining > 0 && (
-              <p style={{ fontSize: '13px', color: '#4b5563', margin: '10px 0 0' }}>
+              <p style={{ fontSize: '13px', color: colors.textMuted, margin: '10px 0 0' }}>
                 {remaining} more {remaining === 1 ? 'family' : 'families'} will be handled on the next run.
               </p>
             )}
@@ -132,13 +133,13 @@ const DryRunResultModal = ({ isOpen, onClose, result, onConfirmRun, busy = false
           <section aria-labelledby="dry-run-wont-bill">
             <h3 id="dry-run-wont-bill" style={sectionTitle}>Won&apos;t be billed</h3>
             {blocked.length === 0 ? (
-              <div style={{ fontSize: '14px', color: '#4b5563' }}>
+              <div style={{ fontSize: '14px', color: colors.textMuted }}>
                 {notices.length > 0 || billingOff > 0 ? 'No students are being held back by a billing problem.' : 'Every active student is covered.'}
               </div>
             ) : (
               <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {blocked.map((item, index) => (
-                  <li key={item.enrollmentId || index} style={{ ...rowStyle, fontSize: '14px', color: '#374151' }}>
+                  <li key={item.enrollmentId || index} style={{ ...rowStyle, fontSize: '14px', color: colors.textBody }}>
                     <span style={{ fontWeight: 600 }}>{item.studentName} — {item.className}:</span>{' '}
                     {item.message}
                   </li>

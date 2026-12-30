@@ -1,4 +1,5 @@
 import useAdminLayout from './useAdminLayout';
+import { colors } from '@shared/colors.mjs';
 
 // Segmented filter (All / Active / Archived...). aria-pressed marks the
 // current choice; chips are 44px tall on touch.
@@ -29,10 +30,8 @@ const FilterChips = ({ options, value, onChange, label, labels }) => {
               fontSize: '13px',
               fontWeight: 500,
               cursor: 'pointer',
-              backgroundColor: selected ? '#4e6b35' : '#f3f4f6',
-              // #4b5563 on #f3f4f6 is 7.5:1 (the previous #6b7280 was 4.4:1,
-              // just under the WCAG AA 4.5:1 minimum for 13px text).
-              color: selected ? 'white' : '#4b5563'
+              backgroundColor: selected ? colors.brand : colors.page,
+              color: selected ? 'white' : colors.textMuted
             }}
           >
             {(labels && labels[option]) || defaultLabel(option)}

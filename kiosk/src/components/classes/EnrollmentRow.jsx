@@ -2,6 +2,7 @@ import Badge from '../ui/Badge';
 import Button from '../ui/Button';
 import MoreMenu from '../admin/MoreMenu';
 import { ENROLLMENT_STATUS } from './statusLabels';
+import { colors } from '@shared/colors.mjs';
 
 // Explanation codes that mean something is actually wrong (worth amber).
 // Everything else — e.g. being on the waitlist — is just information.
@@ -123,24 +124,24 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
         justifyContent: 'space-between',
         gap: '12px',
         padding: '12px 14px',
-        backgroundColor: '#f9fafb',
-        border: '1px solid #e5e7eb',
+        backgroundColor: colors.panel,
+        border: `1px solid ${colors.line}`,
         borderRadius: '8px',
         opacity: busy ? 0.7 : 1
       }}
     >
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 600, color: '#111827', overflowWrap: 'anywhere' }}>{name}</span>
+          <span style={{ fontWeight: 600, color: colors.text, overflowWrap: 'anywhere' }}>{name}</span>
           <Badge tone={status.tone}>{status.label}</Badge>
           {enrollment.source === 'public' && <Badge tone="info">Registered online</Badge>}
         </div>
-        <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '2px', overflowWrap: 'anywhere' }}>
+        <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '2px', overflowWrap: 'anywhere' }}>
           {enrollment.familyEmail}
         </div>
         {blockedReason ? (
           // The one helper for a waitlisted row that cannot be promoted yet.
-          <div id={`promote-reason-${enrollment.id}`} style={{ fontSize: '13px', color: '#4b5563', marginTop: '4px' }}>
+          <div id={`promote-reason-${enrollment.id}`} style={{ fontSize: '13px', color: colors.textMuted, marginTop: '4px' }}>
             {blockedReason}
           </div>
         ) : (
@@ -148,7 +149,7 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
             <div
               style={{
                 fontSize: '13px',
-                color: explanation.blocked && PROBLEM_CODES.includes(explanation.code) ? '#92400e' : '#6b7280',
+                color: explanation.blocked && PROBLEM_CODES.includes(explanation.code) ? colors.warning : colors.textSoft,
                 marginTop: '4px'
               }}
             >
@@ -160,7 +161,7 @@ const EnrollmentRow = ({ enrollment, busy, busyLabel, isMobile, btnSize = 'sm', 
       {actions && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', flexShrink: 0 }}>
           {busy && busyLabel && !buttonShowsBusy && (
-            <span role="status" style={{ fontSize: '13px', color: '#4b5563' }}>{busyLabel}</span>
+            <span role="status" style={{ fontSize: '13px', color: colors.textMuted }}>{busyLabel}</span>
           )}
           {actions}
         </div>

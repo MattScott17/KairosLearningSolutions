@@ -15,9 +15,10 @@ import {
   BILLING_TIMING_OPTIONS,
   PER_SESSION_FREQUENCY_OPTIONS
 } from './statusLabels';
+import { colors } from '@shared/colors.mjs';
 
-const BRAND = '#4e6b35';
-const ERROR_COLOR = '#991b1b';
+const BRAND = colors.brand;
+const ERROR_COLOR = colors.danger;
 const DESCRIPTION_SOFT_LIMIT = 500;
 const DESCRIPTION_HARD_LIMIT = 2000;
 
@@ -117,7 +118,7 @@ const withCurrent = (options, value, label) => (
     : options
 );
 
-const sectionTitleStyle = { fontSize: '16px', fontWeight: 700, color: '#111827', margin: '0 0 12px' };
+const sectionTitleStyle = { fontSize: '16px', fontWeight: 700, color: colors.text, margin: '0 0 12px' };
 const errorTextStyle = { fontSize: '13px', color: ERROR_COLOR, fontWeight: 600, margin: '6px 0 0' };
 
 const Field = ({ id, label, error, hint, children }) => (
@@ -304,7 +305,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
   const selectStyle = (key) => ({
     ...inputStyle,
     backgroundColor: 'white',
-    ...(errors[key] ? { border: '1px solid #b91c1c' } : null)
+    ...(errors[key] ? { border: `1px solid ${colors.danger}` } : null)
   });
   const inputProps = (key, { hint = false, disabled = false } = {}) => ({
     id: fieldId(key),
@@ -314,7 +315,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
     'aria-describedby': describedBy(fieldId(key), errors[key], hint),
     style: {
       ...selectStyle(key),
-      ...(disabled ? { backgroundColor: '#f3f4f6', color: '#6b7280' } : null)
+      ...(disabled ? { backgroundColor: colors.page, color: colors.textSoft } : null)
     }
   });
   const text = (key) => (e) => setField(key, e.target.value);
@@ -328,11 +329,11 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
     gap: '12px',
     minHeight: '44px',
     padding: '10px 14px',
-    border: selected ? `2px solid ${BRAND}` : '1px solid #d1d5db',
-    backgroundColor: selected ? '#f0f5ec' : 'white',
+    border: selected ? `2px solid ${BRAND}` : `1px solid ${colors.border}`,
+    backgroundColor: selected ? colors.brandTint : 'white',
     borderRadius: '8px',
     fontSize: '15px',
-    color: '#374151',
+    color: colors.textBody,
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.7 : 1
   });
@@ -378,7 +379,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
               label="Description (optional)"
               error={errors.description}
               hint={(
-                <span style={descriptionLength > DESCRIPTION_SOFT_LIMIT ? { color: '#92400e', fontWeight: 600 } : undefined}>
+                <span style={descriptionLength > DESCRIPTION_SOFT_LIMIT ? { color: colors.warning, fontWeight: 600 } : undefined}>
                   {descriptionLength} / {DESCRIPTION_SOFT_LIMIT}
                 </span>
               )}
@@ -413,7 +414,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                       <option key={option.value} value={option.value}>{option.label}</option>
                     ))}
                   </select>
-                  <span style={{ fontSize: '14px', color: '#4b5563' }}>to</span>
+                  <span style={{ fontSize: '14px', color: colors.textMuted }}>to</span>
                   <select
                     {...inputProps('gradeMax')}
                     aria-label="Highest grade"
@@ -454,7 +455,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                 padding: '4px',
                 margin: '-4px',
                 borderRadius: '10px',
-                boxShadow: weekdaysFocused ? `0 0 0 2px ${BRAND}` : errors.weekdays ? '0 0 0 1px #b91c1c' : 'none'
+                boxShadow: weekdaysFocused ? `0 0 0 2px ${BRAND}` : errors.weekdays ? `0 0 0 1px ${colors.danger}` : 'none'
               }}
             >
               {WEEKDAYS.map((day) => {
@@ -478,13 +479,13 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                       minWidth: '52px',
                       minHeight: touch ? '44px' : '36px',
                       borderRadius: '8px',
-                      border: selected ? `1px solid ${BRAND}` : '1px solid #d1d5db',
+                      border: selected ? `1px solid ${BRAND}` : `1px solid ${colors.border}`,
                       fontSize: '14px',
                       fontWeight: 600,
                       fontFamily: 'inherit',
                       cursor: disabled ? 'not-allowed' : 'pointer',
-                      backgroundColor: selected ? BRAND : '#f3f4f6',
-                      color: selected ? 'white' : '#4b5563',
+                      backgroundColor: selected ? BRAND : colors.page,
+                      color: selected ? 'white' : colors.textMuted,
                       opacity: disabled && !selected ? 0.7 : 1
                     }}
                   >
@@ -595,7 +596,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                     />
                     <span>
                       <span style={{ display: 'block', fontWeight: 600 }}>{option.label}</span>
-                      <span style={{ display: 'block', fontSize: '13px', color: '#6b7280' }}>{option.example}</span>
+                      <span style={{ display: 'block', fontSize: '13px', color: colors.textSoft }}>{option.example}</span>
                     </span>
                   </label>
                 );
@@ -619,7 +620,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
                     top: '50%',
                     transform: 'translateY(-50%)',
                     fontSize: '16px',
-                    color: '#4b5563'
+                    color: colors.textMuted
                   }}
                 >
                   $
@@ -684,11 +685,11 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
             role="status"
             style={previewHasContent ? {
               padding: '12px 14px',
-              border: '1px solid #e5e7eb',
-              backgroundColor: '#f9fafb',
+              border: `1px solid ${colors.line}`,
+              backgroundColor: colors.panel,
               borderRadius: '8px',
               fontSize: '14px',
-              color: '#374151',
+              color: colors.textBody,
               lineHeight: 1.5,
               minHeight: touchHeight
             } : undefined}
@@ -697,21 +698,21 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
               <>
                 {previewResult.sessions && <div style={{ fontWeight: 600 }}>{previewResult.sessions}</div>}
                 {previewResult.sentence && <div>{previewResult.sentence}</div>}
-                {previewResult.firstInvoice && <div style={{ color: '#6b7280' }}>{previewResult.firstInvoice}</div>}
+                {previewResult.firstInvoice && <div style={{ color: colors.textSoft }}>{previewResult.firstInvoice}</div>}
               </>
             )}
             {previewMissing && (
-              <span style={{ color: '#6b7280' }}>Choose meeting days, times, dates and a price to see a preview.</span>
+              <span style={{ color: colors.textSoft }}>Choose meeting days, times, dates and a price to see a preview.</span>
             )}
             {previewFailed && (
-              <span style={{ color: '#6b7280' }}>
+              <span style={{ color: colors.textSoft }}>
                 {previewUnavailableNotice
                   ? 'Preview unavailable until the highlighted fields are fixed.'
                   : 'Choose meeting days, times, dates and a price to see a preview.'}
               </span>
             )}
             {!previewResult && !previewFailed && previewChecking && (
-              <span style={{ color: '#6b7280' }}>Checking…</span>
+              <span style={{ color: colors.textSoft }}>Checking…</span>
             )}
           </div>
         </section>

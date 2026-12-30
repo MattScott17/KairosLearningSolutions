@@ -38,6 +38,7 @@ const RULES = [
   { name: 'checking a PIN', find: /\^\\d\{4\}\$|\b[pP]in\.length [<=]+ \d|4-digit/g, use: 'isPin, PIN_LENGTH (shared/lists.mjs)' },
   { name: 'rooms and opening hours', find: /OPERATING_HOURS = |'room1'/g, use: 'shared/rooms.mjs',
     left: { 'src/components/rooms/FloorPlan.jsx': 1 } }, // where each room is drawn
+  { name: 'a color typed into the code', find: /#(?:[0-9a-f]{6}|[0-9a-f]{3})\b(?!;)|rgb\(/gi, use: 'colors (shared/colors.mjs)' },
   { name: 'grades', find: /'Pre-K'/g, use: 'GRADE_LEVELS (shared/lists.mjs)' }
 ];
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Button from '../ui/Button';
+import { colors } from '@shared/colors.mjs';
 
 // "⋯ More" overflow menu for secondary row actions. Button is
 // aria-haspopup/aria-expanded; the menu closes on Escape (focus returns to
@@ -75,7 +76,7 @@ const MoreMenu = ({ items, size = 'sm', label = 'More', ariaLabel }) => {
             minWidth: '200px',
             padding: '4px',
             backgroundColor: 'white',
-            border: '1px solid #e5e7eb',
+            border: `1px solid ${colors.line}`,
             borderRadius: '10px',
             boxShadow: '0 8px 24px rgba(0,0,0,0.14)'
           }}
@@ -103,7 +104,7 @@ const MoreMenu = ({ items, size = 'sm', label = 'More', ariaLabel }) => {
                 fontSize: '14px',
                 fontWeight: 500,
                 fontFamily: 'inherit',
-                color: item.danger ? '#b91c1c' : '#374151',
+                color: item.danger ? colors.danger : colors.textBody,
                 cursor: item.disabled ? 'not-allowed' : 'pointer',
                 opacity: item.disabled ? 0.6 : 1
               }}

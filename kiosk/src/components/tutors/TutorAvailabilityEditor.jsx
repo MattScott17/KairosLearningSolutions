@@ -7,8 +7,9 @@ import { getTutorAvailability, updateTutorAvailability } from '../../services/tu
 import { hourRangeText, hourText } from '@shared/format.mjs';
 import { GRADE_LEVELS, TUTOR_HOURS as HOURS } from '@shared/lists.mjs';
 import { WEEKDAYS as DAYS } from '@shared/weekdays.mjs';
+import { colors } from '@shared/colors.mjs';
 
-const selectStyle = { padding: '8px 10px', borderRadius: '8px', border: '1px solid #d1d5db', minHeight: '44px', fontSize: '15px' };
+const selectStyle = { padding: '8px 10px', borderRadius: '8px', border: `1px solid ${colors.border}`, minHeight: '44px', fontSize: '15px' };
 
 const emptyWeeklyAvailability = () => (
   DAYS.reduce((acc, { key }) => ({ ...acc, [key]: [] }), {})
@@ -253,7 +254,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
   };
 
   if (loading) {
-    return <div role="status" style={{ padding: '16px', color: '#6b7280' }}>Loading availability…</div>;
+    return <div role="status" style={{ padding: '16px', color: colors.textSoft }}>Loading availability…</div>;
   }
 
   if (loadError) {
@@ -281,13 +282,13 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
           }}>
             <div />
             {DAYS.map((day) => (
-              <div key={day.key} style={{ textAlign: 'center', fontSize: '12px', fontWeight: 600, color: '#374151', padding: '4px 0' }}>
+              <div key={day.key} style={{ textAlign: 'center', fontSize: '12px', fontWeight: 600, color: colors.textBody, padding: '4px 0' }}>
                 {day.short}
               </div>
             ))}
             {HOURS.map((hour) => (
               <Fragment key={hour}>
-                <div style={{ fontSize: '12px', color: '#6b7280', display: 'flex', alignItems: 'center' }} title={hourRangeText(hour)}>
+                <div style={{ fontSize: '12px', color: colors.textSoft, display: 'flex', alignItems: 'center' }} title={hourRangeText(hour)}>
                   {hourText(hour)}
                 </div>
                 {DAYS.map((day) => {
@@ -316,9 +317,9 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
                       style={{
                         height: '44px',
                         minWidth: '44px',
-                        border: '1px solid #d1d5db',
+                        border: `1px solid ${colors.border}`,
                         borderRadius: '4px',
-                        backgroundColor: isSelected ? '#4e6b35' : '#f9fafb',
+                        backgroundColor: isSelected ? colors.brand : colors.panel,
                         cursor: readOnly ? 'default' : 'pointer',
                         touchAction: 'manipulation'
                       }}
@@ -364,7 +365,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
                   <option key={grade} value={grade}>{grade}</option>
                 ))}
               </select>
-              <span style={{ color: '#6b7280', fontSize: '13px' }}>to</span>
+              <span style={{ color: colors.textSoft, fontSize: '13px' }}>to</span>
               <select
                 value={row.gradeMax}
                 disabled={readOnly}
@@ -396,9 +397,9 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
                 padding: '10px 18px',
                 minHeight: '44px',
                 borderRadius: '8px',
-                border: '1px dashed #6b7280',
+                border: `1px dashed ${colors.textSoft}`,
                 backgroundColor: 'transparent',
-                color: '#4e6b35',
+                color: colors.brand,
                 cursor: 'pointer',
                 fontSize: '15px'
               }}
@@ -407,7 +408,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
             </button>
           )}
           {subjects.length === 0 && readOnly && (
-            <div style={{ color: '#6b7280', fontSize: '13px' }}>No subjects set.</div>
+            <div style={{ color: colors.textSoft, fontSize: '13px' }}>No subjects set.</div>
           )}
         </div>
       </div>
@@ -427,7 +428,7 @@ const TutorAvailabilityEditor = ({ employeeId, currentUser, readOnly = false, on
             minHeight: '44px',
             borderRadius: '8px',
             border: 'none',
-            backgroundColor: '#4e6b35',
+            backgroundColor: colors.brand,
             color: 'white',
             fontWeight: 600,
             cursor: saving ? 'default' : 'pointer',

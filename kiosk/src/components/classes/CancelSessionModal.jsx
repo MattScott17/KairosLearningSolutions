@@ -6,6 +6,7 @@ import { cancelClassSession } from '../../services/classesService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import { inputStyle, labelStyle } from '../../styles/common';
 import { helpTextStyle } from '../admin/adminStyles';
+import { colors } from '@shared/colors.mjs';
 
 const errorTextFor = (err) => {
   const info = getCallableErrorInfo(err);
@@ -67,9 +68,9 @@ const CancelSessionBody = ({ onClose, user, classView, onChanged }) => {
         </div>
       )}
     >
-      <div style={{ fontSize: '14px', fontWeight: 600, color: '#111827' }}>{current.name}</div>
+      <div style={{ fontSize: '14px', fontWeight: 600, color: colors.text }}>{current.name}</div>
       {current.summary?.schedule && (
-        <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '2px', marginBottom: '16px' }}>
+        <div style={{ fontSize: '13px', color: colors.textSoft, marginTop: '2px', marginBottom: '16px' }}>
           {current.summary.schedule}
         </div>
       )}
@@ -101,11 +102,11 @@ const CancelSessionBody = ({ onClose, user, classView, onChanged }) => {
         </div>
       </form>
 
-      <h4 style={{ fontSize: '14px', fontWeight: 700, margin: '24px 0 8px', color: '#111827' }}>
+      <h4 style={{ fontSize: '14px', fontWeight: 700, margin: '24px 0 8px', color: colors.text }}>
         Cancelled sessions
       </h4>
       {cancelledSessions.length === 0 ? (
-        <div style={{ fontSize: '13px', color: '#6b7280' }}>No sessions have been cancelled.</div>
+        <div style={{ fontSize: '13px', color: colors.textSoft }}>No sessions have been cancelled.</div>
       ) : (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {cancelledSessions.map(({ date: cancelledDate, label }) => (
@@ -117,8 +118,8 @@ const CancelSessionBody = ({ onClose, user, classView, onChanged }) => {
                 justifyContent: 'space-between',
                 gap: '10px',
                 padding: '8px 12px',
-                backgroundColor: '#f9fafb',
-                border: '1px solid #e5e7eb',
+                backgroundColor: colors.panel,
+                border: `1px solid ${colors.line}`,
                 borderRadius: '8px'
               }}
             >

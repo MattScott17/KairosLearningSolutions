@@ -12,6 +12,7 @@ import InlineEdit from './InlineEdit';
 import MoreMenu from './MoreMenu';
 import useBusinessZone from '../../hooks/useBusinessZone';
 import { dayText } from '@shared/format.mjs';
+import { colors } from '@shared/colors.mjs';
 
 const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, onSuccess }) => {
   const zone = useBusinessZone();
@@ -131,8 +132,8 @@ const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, 
           <div key={student.id} style={{
             display: 'flex', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center',
             flexDirection: isMobile ? 'column' : 'row', gap: '10px',
-            padding: '12px 16px', backgroundColor: '#f9fafb', borderRadius: '8px',
-            border: '1px solid #e5e7eb'
+            padding: '12px 16px', backgroundColor: colors.panel, borderRadius: '8px',
+            border: `1px solid ${colors.line}`
           }}>
             <div style={{ minWidth: 0, flex: 1 }}>
               {editingStudentId === student.id ? (
@@ -146,7 +147,7 @@ const StudentsTab = ({ user, allStudents, waiverFlags, reloadStudents, onError, 
               ) : (
                 <div style={{ fontSize: '14px', fontWeight: 600 }}>{student.name}</div>
               )}
-              <div style={{ fontSize: '12px', color: '#6b7280', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
+              <div style={{ fontSize: '12px', color: colors.textSoft, display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
                 <span>Added {student.createdAt ? dayText(student.createdAt, zone) : 'N/A'}</span>
                 {!student.isActive && <Badge tone="danger">Archived</Badge>}
                 {student.hasSignedWaiver && waiverFlags[student.id]?.photoVideoConsent === false && (

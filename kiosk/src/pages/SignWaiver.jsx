@@ -7,9 +7,10 @@ import useBreakpoint from '../hooks/useBreakpoint';
 import { inputStyle as sharedInputStyle, labelStyle } from '../styles/common';
 import useBusinessZone from '../hooks/useBusinessZone';
 import { formatInZone } from '@shared/format.mjs';
+import { colors } from '@shared/colors.mjs';
 
-const BRAND = '#4e6b35';
-const ERROR_COLOR = '#991b1b';
+const BRAND = colors.brand;
+const ERROR_COLOR = colors.danger;
 
 const inputStyle = { ...sharedInputStyle };
 
@@ -21,7 +22,7 @@ const signatureInputStyle = {
 
 const stepLabelStyle = { fontSize: '12px', fontWeight: 700, color: BRAND, textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 4px' };
 
-const listStyle = { margin: '0 0 12px', paddingLeft: '22px', color: '#374151', lineHeight: 1.6 };
+const listStyle = { margin: '0 0 12px', paddingLeft: '22px', color: colors.textBody, lineHeight: 1.6 };
 
 const getTokenFromUrl = () => {
   const params = new URLSearchParams(window.location.search);
@@ -36,12 +37,12 @@ const Field = ({ id, label, error, hint, inputProps, style }) => {
       <label style={labelStyle} htmlFor={id}>{label}</label>
       <input
         id={id}
-        style={{ ...style, ...(error ? { borderColor: '#b91c1c' } : null) }}
+        style={{ ...style, ...(error ? { borderColor: colors.danger } : null) }}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={describedBy}
         {...inputProps}
       />
-      {hint && <p id={`${id}-hint`} style={{ fontSize: '13px', color: '#4b5563', margin: '6px 0 0' }}>{hint}</p>}
+      {hint && <p id={`${id}-hint`} style={{ fontSize: '13px', color: colors.textMuted, margin: '6px 0 0' }}>{hint}</p>}
       {error && <p id={`${id}-error`} style={{ fontSize: '13px', color: ERROR_COLOR, fontWeight: 600, margin: '6px 0 0' }}>{error}</p>}
     </div>
   );
@@ -53,11 +54,11 @@ const radioRowStyle = (selected) => ({
   gap: '12px',
   minHeight: '44px',
   padding: '10px 14px',
-  border: selected ? `2px solid ${BRAND}` : '1px solid #d1d5db',
-  backgroundColor: selected ? '#f0f5ec' : 'white',
+  border: selected ? `2px solid ${BRAND}` : `1px solid ${colors.border}`,
+  backgroundColor: selected ? colors.brandTint : 'white',
   borderRadius: '8px',
   fontSize: '15px',
-  color: '#374151',
+  color: colors.textBody,
   cursor: 'pointer'
 });
 
@@ -92,7 +93,7 @@ const SignWaiver = () => {
   const [photoVideoConsent, setPhotoVideoConsent] = useState(null);
   const [photoConsentSignedName, setPhotoConsentSignedName] = useState('');
 
-  const paragraphStyle = { fontSize: isMobile ? '15px' : '14px', color: '#374151', lineHeight: 1.6, marginBottom: '12px' };
+  const paragraphStyle = { fontSize: isMobile ? '15px' : '14px', color: colors.textBody, lineHeight: 1.6, marginBottom: '12px' };
   const legalListStyle = { ...listStyle, fontSize: paragraphStyle.fontSize };
 
   useEffect(() => {
@@ -224,7 +225,7 @@ const SignWaiver = () => {
     return (
       <PublicShell>
         <div role="status" style={{ textAlign: 'center' }}>
-          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#f0f5ec', color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
+          <div aria-hidden="true" style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: colors.brandTint, color: BRAND, fontSize: '28px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>✓</div>
           <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 12px', color: BRAND }}>Thank you!</h1>
           <p style={paragraphStyle}>Your signed forms have been recorded, and copies have been emailed to you and to our office.</p>
           <p style={{ ...paragraphStyle, margin: 0 }}>You can close this page.</p>
@@ -237,7 +238,7 @@ const SignWaiver = () => {
     const alreadySigned = status === 'already_signed';
     return (
       <PublicShell tone={alreadySigned ? 'default' : 'amber'}>
-        <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: alreadySigned ? BRAND : '#92400e' }}>
+        <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 12px', color: alreadySigned ? BRAND : colors.warning }}>
           {alreadySigned
             ? 'Already signed'
             : (status === 'load_failed' || status === 'rate_limited') ? 'Something went wrong' : 'This link can\'t be used'}
@@ -252,12 +253,12 @@ const SignWaiver = () => {
 
   const signedOn = formatInZone(new Date(), zone, 'MMMM d, yyyy');
   const esignNotice = (
-    <p style={{ ...paragraphStyle, fontSize: '13px', color: '#4b5563', marginBottom: '6px' }}>
+    <p style={{ ...paragraphStyle, fontSize: '13px', color: colors.textMuted, marginBottom: '6px' }}>
       Typing your name below is my electronic signature and has the same effect as signing on paper.
     </p>
   );
   const signedOnLine = (
-    <p style={{ fontSize: '13px', color: '#4b5563', margin: '-6px 0 14px' }}>Signed on {signedOn}</p>
+    <p style={{ fontSize: '13px', color: colors.textMuted, margin: '-6px 0 14px' }}>Signed on {signedOn}</p>
   );
 
   return (

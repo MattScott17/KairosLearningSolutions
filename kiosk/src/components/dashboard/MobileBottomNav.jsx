@@ -1,4 +1,5 @@
 import { isAdmin } from '../../services/authService';
+import { colors } from '@shared/colors.mjs';
 
 const MobileBottomNav = ({ user, currentView, setCurrentView, onViewSchedule, onViewAdmin, onViewClientIntake }) => (
   <div style={{
@@ -7,7 +8,7 @@ const MobileBottomNav = ({ user, currentView, setCurrentView, onViewSchedule, on
     left: 0,
     right: 0,
     backgroundColor: 'white',
-    borderTop: '1px solid #e5e7eb',
+    borderTop: `1px solid ${colors.line}`,
     display: 'flex',
     justifyContent: 'space-around',
     padding: '8px 0',
@@ -26,7 +27,7 @@ const MobileBottomNav = ({ user, currentView, setCurrentView, onViewSchedule, on
         flexDirection: 'column',
         alignItems: 'center',
         gap: '2px',
-        color: currentView === 'clockIn' || currentView === 'studentSelect' ? '#4e6b35' : '#6b7280'
+        color: currentView === 'clockIn' || currentView === 'studentSelect' ? colors.brand : colors.textSoft
       }}
     >
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -47,7 +48,7 @@ const MobileBottomNav = ({ user, currentView, setCurrentView, onViewSchedule, on
         flexDirection: 'column',
         alignItems: 'center',
         gap: '2px',
-        color: currentView === 'payPeriod' ? '#4e6b35' : '#6b7280'
+        color: currentView === 'payPeriod' ? colors.brand : colors.textSoft
       }}
     >
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -70,7 +71,7 @@ const MobileBottomNav = ({ user, currentView, setCurrentView, onViewSchedule, on
         flexDirection: 'column',
         alignItems: 'center',
         gap: '2px',
-        color: currentView === 'calendar' ? '#4e6b35' : '#6b7280'
+        color: currentView === 'calendar' ? colors.brand : colors.textSoft
       }}
     >
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -92,7 +93,7 @@ const MobileBottomNav = ({ user, currentView, setCurrentView, onViewSchedule, on
         flexDirection: 'column',
         alignItems: 'center',
         gap: '2px',
-        color: currentView === 'floorplan' ? '#4e6b35' : '#6b7280'
+        color: currentView === 'floorplan' ? colors.brand : colors.textSoft
       }}
     >
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -117,7 +118,7 @@ const MobileBottomNav = ({ user, currentView, setCurrentView, onViewSchedule, on
         flexDirection: 'column',
         alignItems: 'center',
         gap: '2px',
-        color: '#6b7280'
+        color: colors.textSoft
       }}
     >
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -141,7 +142,7 @@ const MobileBottomNav = ({ user, currentView, setCurrentView, onViewSchedule, on
           flexDirection: 'column',
           alignItems: 'center',
           gap: '2px',
-          color: currentView === 'availability' ? '#4e6b35' : '#6b7280'
+          color: currentView === 'availability' ? colors.brand : colors.textSoft
         }}
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -167,7 +168,7 @@ const MobileBottomNav = ({ user, currentView, setCurrentView, onViewSchedule, on
           flexDirection: 'column',
           alignItems: 'center',
           gap: '2px',
-          color: '#6b7280'
+          color: colors.textSoft
         }}
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -190,7 +191,7 @@ const MobileBottomNav = ({ user, currentView, setCurrentView, onViewSchedule, on
           flexDirection: 'column',
           alignItems: 'center',
           gap: '2px',
-          color: '#6b7280'
+          color: colors.textSoft
         }}
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

@@ -12,6 +12,7 @@ import { getActiveStudents } from '../../services/studentsService';
 import { inputStyle } from '../../styles/common';
 import { fieldLabelStyle, autoFitGrid } from './adminStyles';
 import { WORK_TYPES } from '@shared/lists.mjs';
+import { colors } from '@shared/colors.mjs';
 
 // Dates/times on this form are the business's wall-clock (settings.timezone),
 // not the admin's browser zone — pay periods, billing weeks and auto
@@ -166,15 +167,15 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
   const shift = shiftTimes(form, timezone);
   const hours = shift.valid ? entryHours(shift.start.toISO(), shift.end.toISO(), form.type) : null;
   const canSubmit = !busy && form.employeeId && form.date && form.clockIn && form.clockOut;
-  const required = <span style={{ color: '#dc2626' }}>*</span>;
+  const required = <span style={{ color: colors.danger }}>*</span>;
 
   return (
     <Modal isOpen onClose={handleClose} title="Add Manual Time Entry" size="lg">
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         {error && <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>}
         <div style={{
-          padding: '12px 16px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe',
-          borderRadius: '8px', fontSize: '13px', color: '#1e40af'
+          padding: '12px 16px', backgroundColor: colors.infoTint, border: `1px solid ${colors.infoBorder}`,
+          borderRadius: '8px', fontSize: '13px', color: colors.info
         }}>
           Use this form to add hours that were not tracked through the normal clock in/out process.
           This entry will be marked as manually created for audit purposes.
@@ -234,8 +235,8 @@ const AddEntryModal = ({ user, employees, timezone, onClose, onCreated, onSucces
 
         {shift.valid && (
           <div style={{
-            padding: '10px 16px', backgroundColor: '#f9fafb', borderRadius: '8px',
-            border: '1px solid #e5e7eb', fontSize: '14px', color: '#374151'
+            padding: '10px 16px', backgroundColor: colors.panel, borderRadius: '8px',
+            border: `1px solid ${colors.line}`, fontSize: '14px', color: colors.textBody
           }}>
             <div><strong>Hours to pay:</strong> {hoursText(hours.totalHours)}</div>
             {hours.billedHours !== null && (

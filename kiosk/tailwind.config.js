@@ -1,3 +1,5 @@
+import { colors } from './functions/shared/colors.mjs';
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
@@ -7,12 +9,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        kairos: {
-          light: '#8fbc3f',
-          DEFAULT: '#6b8e23',
-          dark: '#4e6b35',
-          darker: '#3d5429',
-        }
+        kairos: { light: colors.brandLight, DEFAULT: colors.brand, dark: colors.brandDark }
       }
     },
   },

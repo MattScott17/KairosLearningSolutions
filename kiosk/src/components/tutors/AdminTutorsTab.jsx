@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import useConfirm from '../../hooks/useConfirm';
 import TutorAvailabilityEditor from './TutorAvailabilityEditor';
 import { cardStyle } from '../../styles/common';
+import { colors } from '@shared/colors.mjs';
 
 /**
  * Owner-only view of every active tutor's availability and subjects, so an
@@ -49,7 +50,7 @@ const AdminTutorsTab = ({ allAccounts, user, dirtyRef }) => {
     <div style={{ ...cardStyle }}>
       <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '16px' }}>Tutor Availability</h3>
       {activeTutors.length === 0 && (
-        <div style={{ color: '#6b7280', fontSize: '14px' }}>
+        <div style={{ color: colors.textSoft, fontSize: '14px' }}>
           No active tutors yet. Mark an employee as a tutor from the Accounts tab.
         </div>
       )}
@@ -58,7 +59,7 @@ const AdminTutorsTab = ({ allAccounts, user, dirtyRef }) => {
           const isExpanded = expandedTutorId === tutor.id;
           const isEditing = editingTutorId === tutor.id;
           return (
-            <div key={tutor.id} style={{ border: '1px solid #e5e7eb', borderRadius: '10px', padding: '14px 16px' }}>
+            <div key={tutor.id} style={{ border: `1px solid ${colors.line}`, borderRadius: '10px', padding: '14px 16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                 <div style={{ fontSize: '14px', fontWeight: 600 }}>{tutor.name}</div>
                 <div style={{ display: 'flex', gap: '8px' }}>
@@ -73,7 +74,7 @@ const AdminTutorsTab = ({ allAccounts, user, dirtyRef }) => {
                     aria-label={`${isExpanded ? 'Hide' : 'View'} availability for ${tutor.name}`}
                     style={{
                       padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
-                      cursor: 'pointer', border: '1px solid #d1d5db', backgroundColor: '#f9fafb', color: '#374151'
+                      cursor: 'pointer', border: `1px solid ${colors.border}`, backgroundColor: colors.panel, color: colors.textBody
                     }}
                   >
                     {isExpanded ? 'Hide' : 'View'}
@@ -95,7 +96,7 @@ const AdminTutorsTab = ({ allAccounts, user, dirtyRef }) => {
                     }}
                     style={{
                       padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 500,
-                      cursor: 'pointer', border: '1px solid #bfdbfe', backgroundColor: '#eff6ff', color: '#2563eb'
+                      cursor: 'pointer', border: `1px solid ${colors.infoBorder}`, backgroundColor: colors.infoTint, color: colors.info
                     }}
                   >
                     {isEditing ? 'Done Editing' : 'Edit'}

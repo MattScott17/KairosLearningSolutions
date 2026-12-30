@@ -3,11 +3,12 @@ import { periodText, clockText } from '@shared/format.mjs';
 import KairosLogo from '../KairosLogo';
 import { isAdmin } from '../../services/authService';
 import { ADMIN_SECTIONS } from './adminSections';
+import { colors } from '@shared/colors.mjs';
 
 const NAV_CSS = `
 .admin-nav-item { transition: background-color 0.15s; }
 .admin-nav-item:not([aria-current="page"]):hover { background-color: rgba(255,255,255,0.14) !important; }
-.admin-nav-item:focus-visible, .admin-side-btn:focus-visible { outline: 2px solid #ffffff; outline-offset: -2px; }
+.admin-nav-item:focus-visible, .admin-side-btn:focus-visible { outline: 2px solid ${colors.white}; outline-offset: -2px; }
 .admin-side-btn:hover { background-color: rgba(255,255,255,0.2) !important; }
 @media (max-height: 820px) {
   .admin-clock-time { font-size: 32px !important; letter-spacing: -1px !important; }
@@ -65,7 +66,7 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
     <div style={{
       width: '300px',
       height: '100vh',
-      backgroundColor: '#4e6b35',
+      backgroundColor: colors.brand,
       color: 'white',
       padding: '16px 20px',
       display: 'flex',
@@ -123,10 +124,10 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
                 fontFamily: 'inherit',
                 cursor: 'pointer',
                 border: 'none',
-                borderLeft: `4px solid ${active ? '#a8c47f' : 'transparent'}`,
+                borderLeft: `4px solid ${active ? colors.brandLight : 'transparent'}`,
                 borderRadius: '8px',
                 backgroundColor: active ? 'white' : 'transparent',
-                color: active ? '#3d5429' : 'white',
+                color: active ? colors.brandDark : 'white',
                 flexShrink: 0,
                 display: 'flex',
                 alignItems: 'center',
@@ -144,8 +145,8 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
                       fontWeight: 700,
                       padding: '1px 8px',
                       borderRadius: '999px',
-                      backgroundColor: active ? '#4e6b35' : 'white',
-                      color: active ? 'white' : '#3d5429'
+                      backgroundColor: active ? colors.brand : 'white',
+                      color: active ? 'white' : colors.brandDark
                     }}
                   >
                     {badges[section.id]}

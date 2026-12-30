@@ -2,6 +2,7 @@ import KairosLogo from '../KairosLogo';
 import { clockText } from '@shared/format.mjs';
 import { isAdmin } from '../../services/authService';
 import { navItemStyle } from './styles';
+import { colors } from '@shared/colors.mjs';
 
 const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDesktop, currentView, setCurrentView, onViewSchedule, onViewAdmin, onViewClientIntake }) => {
   const clock = clockText(now, timezone);
@@ -11,7 +12,7 @@ const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDeskto
   <div style={{
     width: isMobile ? '100%' : isDesktop ? '400px' : '300px',
     height: isMobile ? 'auto' : '100vh',
-    backgroundColor: '#4e6b35',
+    backgroundColor: colors.brand,
     color: 'white',
     padding: isMobile ? '20px' : isDesktop ? '32px' : '24px',
     display: 'flex',
@@ -48,7 +49,7 @@ const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDeskto
           borderRadius: '12px',
           textAlign: 'right'
         }}>
-          <div style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '1px', color: '#8fbc3f' }}>
+          <div style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '1px', color: colors.brandLight }}>
             Clocked In
           </div>
           <div style={{ fontSize: '24px', fontWeight: 300, fontFamily: 'monospace', marginTop: '4px' }}>
@@ -66,7 +67,7 @@ const Sidebar = ({ user, now, timezone, activeEntry, elapsed, isMobile, isDeskto
         backgroundColor: 'rgba(255,255,255,0.1)',
         borderRadius: '12px'
       }}>
-        <div style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '1px', color: '#8fbc3f' }}>
+        <div style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '1px', color: colors.brandLight }}>
           Clocked In
         </div>
         <div style={{ fontSize: isDesktop ? '36px' : '32px', fontWeight: 300, fontFamily: 'monospace', marginTop: '8px' }}>

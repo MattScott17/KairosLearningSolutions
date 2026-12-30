@@ -9,6 +9,7 @@ import { periodText } from '@shared/format.mjs';
 import { generateCSV, downloadCSV } from '../../services/emailService';
 import { cardStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
+import { colors } from '@shared/colors.mjs';
 
 const PayPeriodHistory = ({ settings, onError, onSuccess }) => {
   const { btnSize } = useAdminLayout();
@@ -49,7 +50,7 @@ const PayPeriodHistory = ({ settings, onError, onSuccess }) => {
         style={{
           width: '100%', minHeight: '56px', padding: '16px 24px', backgroundColor: 'white', border: 'none',
           cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          fontSize: '16px', fontWeight: 600, color: '#111827', fontFamily: 'inherit'
+          fontSize: '16px', fontWeight: 600, color: colors.text, fontFamily: 'inherit'
         }}
       >
         <span>Pay Period History</span>
@@ -62,8 +63,8 @@ const PayPeriodHistory = ({ settings, onError, onSuccess }) => {
       </button>
 
       {open && (
-        <div style={{ borderTop: '1px solid #e5e7eb', padding: '16px 24px' }}>
-          <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '16px' }}>
+        <div style={{ borderTop: `1px solid ${colors.line}`, padding: '16px 24px' }}>
+          <p style={{ fontSize: '13px', color: colors.textSoft, marginBottom: '16px' }}>
             Download the CSV summary report for any pay period.
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '400px', overflowY: 'auto' }}>
@@ -78,11 +79,11 @@ const PayPeriodHistory = ({ settings, onError, onSuccess }) => {
                   key={period.id}
                   style={{
                     display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap',
-                    padding: '12px 16px', backgroundColor: isCurrent ? '#f0fdf4' : '#f9fafb', borderRadius: '8px',
-                    border: `1px solid ${isCurrent ? '#bbf7d0' : '#e5e7eb'}`
+                    padding: '12px 16px', backgroundColor: isCurrent ? colors.successTint : colors.panel, borderRadius: '8px',
+                    border: `1px solid ${isCurrent ? colors.successBorder : colors.line}`
                   }}
                 >
-                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#111827', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ fontSize: '14px', fontWeight: 600, color: colors.text, display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {periodText(period, 'MMM d', 'MMM d, yyyy')}
                     {isCurrent && <Badge tone="brand">Current</Badge>}
                   </div>

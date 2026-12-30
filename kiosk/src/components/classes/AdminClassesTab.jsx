@@ -8,6 +8,7 @@ import ClassesPanel from './ClassesPanel';
 import ClassRosterModal from './ClassRosterModal';
 import ClassInvoicesPanel from './ClassInvoicesPanel';
 import RegistrationRequestsPanel from './RegistrationRequestsPanel';
+import { colors } from '@shared/colors.mjs';
 
 const TABS = [
   { key: 'classes', label: 'Classes' },
@@ -29,8 +30,8 @@ const badgeStyle = (selected) => ({
   fontWeight: 700,
   padding: '1px 8px',
   borderRadius: '999px',
-  backgroundColor: selected ? 'rgba(255,255,255,0.25)' : '#e5e7eb',
-  color: selected ? 'white' : '#374151'
+  backgroundColor: selected ? 'rgba(255,255,255,0.25)' : colors.line,
+  color: selected ? 'white' : colors.textBody
 });
 
 // The Classes section of the admin panel. Three in-page tabs (the same

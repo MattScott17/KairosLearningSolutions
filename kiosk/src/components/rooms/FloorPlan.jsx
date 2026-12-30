@@ -3,14 +3,15 @@ import BookingPINModal from './BookingPINModal';
 import RoomDetailModal from './RoomDetailModal';
 import { ROOMS } from '@shared/rooms.mjs';
 import { getRoomStatus } from '../../services/roomsService';
+import { colors } from '@shared/colors.mjs';
 
 const roomLookup = Object.fromEntries(ROOMS.map((room) => [room.id, room]));
 
 const statusColors = {
-  green: '#4e6b35',
-  red: '#dc2626',
-  grey: '#9ca3af',
-  neutral: '#e5e7eb'
+  green: colors.brand,
+  red: colors.danger,
+  grey: colors.textFaint,
+  neutral: colors.line
 };
 
 // Text/icon fallback for room status so it isn't conveyed by color alone
@@ -31,12 +32,12 @@ const statusGlyphs = {
 
 const roomBoxStyle = (backgroundColor, clickable) => ({
   backgroundColor,
-  color: backgroundColor === '#e5e7eb' ? '#374151' : 'white',
+  color: backgroundColor === colors.line ? colors.textBody : 'white',
   borderRadius: '0',
   width: '100%',
   height: '100%',
   padding: '12px',
-  border: '6px solid #111111',
+  border: `6px solid ${colors.text}`,
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -155,8 +156,8 @@ const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack, backLabel = 
           flexWrap: 'wrap'
         }}>
           <div>
-            <div style={{ fontSize: '28px', fontWeight: 700, color: '#111827' }}>Room Availability</div>
-            <div style={{ marginTop: '4px', color: '#6b7280', fontSize: '14px' }}>
+            <div style={{ fontSize: '28px', fontWeight: 700, color: colors.text }}>Room Availability</div>
+            <div style={{ marginTop: '4px', color: colors.textSoft, fontSize: '14px' }}>
               Green means free now, red means in use now, grey means no more open hours today.
             </div>
           </div>
@@ -167,9 +168,9 @@ const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack, backLabel = 
             style={{
               padding: '10px 14px',
               borderRadius: '10px',
-              border: '1px solid #d1d5db',
+              border: `1px solid ${colors.border}`,
               backgroundColor: 'white',
-              color: '#374151',
+              color: colors.textBody,
               fontWeight: 600,
               cursor: 'pointer'
             }}
@@ -229,7 +230,7 @@ const FloorPlan = ({ bookings, blocks, todayDate, timezone, onBack, backLabel = 
                   top: '26%',
                   width: '20.4%',
                   height: '54.3%',
-                  borderLeft: '6px solid #111111',
+                  borderLeft: `6px solid ${colors.text}`,
                   boxSizing: 'border-box',
                   backgroundColor: 'white'
                 }} />

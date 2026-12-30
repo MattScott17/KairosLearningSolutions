@@ -8,6 +8,7 @@ import { getCallableErrorInfo } from '../../services/callableErrors';
 import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
 import { fieldLabelStyle, helpTextStyle } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
+import { colors } from '@shared/colors.mjs';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -209,13 +210,13 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
 
   return (
     <div id="classes-invoicing-settings" style={{ ...cardStyle, padding: 0, overflow: 'hidden', scrollMarginTop: '16px' }}>
-      <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
+      <div style={{ padding: '16px 20px', borderBottom: `1px solid ${colors.line}` }}>
         <h2 ref={headingRef} tabIndex={-1} style={{ ...cardHeaderTitleStyle, outline: 'none' }}>Classes &amp; invoicing</h2>
       </div>
 
       <div style={{ padding: '20px' }}>
         {loading && !config && (
-          <div aria-hidden="true" style={{ height: '120px', backgroundColor: '#f3f4f6', borderRadius: '8px' }} />
+          <div aria-hidden="true" style={{ height: '120px', backgroundColor: colors.page, borderRadius: '8px' }} />
         )}
         {loadError && !config && <Notice tone="error" onRetry={load}>Couldn&apos;t load class settings. {loadError}</Notice>}
 
@@ -246,7 +247,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
                       <div style={{ position: 'relative', flex: '1 1 120px' }}>
                         <span
                           aria-hidden="true"
-                          style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#6b7280' }}
+                          style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: colors.textSoft }}
                         >
                           $
                         </span>
@@ -267,9 +268,9 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
                         aria-label={`Remove fee level ${row.label || index + 1}`}
                         style={{
                           background: 'none',
-                          border: '1px solid #d1d5db',
+                          border: `1px solid ${colors.border}`,
                           borderRadius: '8px',
-                          color: '#374151',
+                          color: colors.textBody,
                           fontSize: '20px',
                           lineHeight: 1,
                           minWidth: rowTarget,
@@ -330,7 +331,7 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
                   {schoolYearLocked && ' The school year start month can’t change once registration fees exist.'}
                 </p>
                 {monthError && (
-                  <p id="class-school-year-error" role="alert" style={{ margin: '4px 0 0', fontSize: '13px', color: '#b91c1c' }}>
+                  <p id="class-school-year-error" role="alert" style={{ margin: '4px 0 0', fontSize: '13px', color: colors.danger }}>
                     {monthError}
                   </p>
                 )}
@@ -364,9 +365,9 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
               </div>
             </form>
 
-            <div style={{ borderTop: '1px solid #e5e7eb', marginTop: '24px', paddingTop: '20px' }}>
+            <div style={{ borderTop: `1px solid ${colors.line}`, marginTop: '24px', paddingTop: '20px' }}>
               <h3 style={{ ...cardHeaderTitleStyle, marginBottom: '8px' }}>Invoicing</h3>
-              <p style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: 600, color: invoicingOn ? '#166534' : '#374151' }}>
+              <p style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: 600, color: invoicingOn ? colors.success : colors.textBody }}>
                 {invoicingOn ? 'Invoicing is ON' : 'Invoicing is OFF'}
               </p>
               {invoicingOn && !qbConnected && (

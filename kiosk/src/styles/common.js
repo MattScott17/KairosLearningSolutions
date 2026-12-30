@@ -1,3 +1,5 @@
+import { colors } from '@shared/colors.mjs';
+
 // Shared inline-style objects used across pages/components. This app has no
 // CSS framework — these were previously hand-copied into each file (some
 // byte-identical, some drifted into near-identical variants) and had to be
@@ -24,7 +26,7 @@ export const labelStyle = {
   display: 'block',
   fontSize: '13px',
   fontWeight: 600,
-  color: '#374151',
+  color: colors.textBody,
   marginBottom: '6px'
 };
 
@@ -36,7 +38,7 @@ export const labelStyle = {
 export const inputStyle = {
   width: '100%',
   padding: '12px 14px',
-  border: '1px solid #d1d5db',
+  border: `1px solid ${colors.border}`,
   borderRadius: '8px',
   fontSize: '16px',
   boxSizing: 'border-box'

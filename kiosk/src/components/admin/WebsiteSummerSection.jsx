@@ -5,6 +5,7 @@ import { cardStyle, cardHeaderTitleStyle, inputStyle } from '../../styles/common
 import { helpTextStyle } from './adminStyles';
 import { EMPTY_SUMMER_PROGRAM, MAX_SUMMER_PROGRAMS, updateWebsiteContent } from '../../services/websiteService';
 import { getCallableErrorInfo } from '../../services/callableErrors';
+import { colors } from '@shared/colors.mjs';
 
 // Admin > Website > Summer programs: the camps on the website's /summer page.
 // Each program has a name, dates, a short description, and rows of times and
@@ -125,12 +126,12 @@ const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
         <label style={fieldLabel}>
           Summer of
           <input inputMode="numeric" value={year} onChange={(e) => { touch(); setYear(e.target.value); }} style={{ ...smallInput, width: '120px' }} />
-          {fieldErrors.year && <span role="alert" style={{ color: '#b91c1c', fontWeight: 400 }}>{fieldErrors.year}</span>}
+          {fieldErrors.year && <span role="alert" style={{ color: colors.danger, fontWeight: 400 }}>{fieldErrors.year}</span>}
         </label>
         <label style={{ ...fieldLabel, flex: '1 1 320px' }}>
           Intro (optional)
           <input value={intro} placeholder="One or two sentences above the programs" onChange={(e) => { touch(); setIntro(e.target.value); }} style={smallInput} />
-          {fieldErrors.intro && <span role="alert" style={{ color: '#b91c1c', fontWeight: 400 }}>{fieldErrors.intro}</span>}
+          {fieldErrors.intro && <span role="alert" style={{ color: colors.danger, fontWeight: 400 }}>{fieldErrors.intro}</span>}
         </label>
       </div>
 
@@ -139,8 +140,8 @@ const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
           const name = program.title.trim() || `Program ${index + 1}`;
           const error = fieldErrors[`programs.${index}`];
           return (
-            <li key={program.key} aria-label={name} style={{ border: '1px solid #e5e7eb', borderRadius: '8px', padding: '14px' }}>
-              {error && <p role="alert" style={{ color: '#b91c1c', fontSize: '13px', margin: '0 0 8px' }}>{error}</p>}
+            <li key={program.key} aria-label={name} style={{ border: `1px solid ${colors.line}`, borderRadius: '8px', padding: '14px' }}>
+              {error && <p role="alert" style={{ color: colors.danger, fontSize: '13px', margin: '0 0 8px' }}>{error}</p>}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
                 <label style={{ ...fieldLabel, flex: '1 1 240px' }}>
                   Name
@@ -190,7 +191,7 @@ const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '12px', flexWrap: 'wrap' }}>
         <Button variant="secondary" onClick={add} disabled={programs.length >= MAX_SUMMER_PROGRAMS}>Add a program</Button>
         <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save summer programs'}</Button>
-        {justSaved && <span role="status" style={{ color: '#166534', fontSize: '14px' }}>Summer programs saved</span>}
+        {justSaved && <span role="status" style={{ color: colors.success, fontSize: '14px' }}>Summer programs saved</span>}
       </div>
     </section>
   );

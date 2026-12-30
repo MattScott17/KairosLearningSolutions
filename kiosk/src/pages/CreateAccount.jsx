@@ -4,6 +4,7 @@ import useBusinessZone from '../hooks/useBusinessZone';
 import KairosLogo from '../components/KairosLogo';
 import { createAccount } from '../services/authService';
 import { PIN_LENGTH } from '@shared/lists.mjs';
+import { colors } from '@shared/colors.mjs';
 
 const CreateAccount = ({ onSuccess, onCancel }) => {
   const [name, setName] = useState('');
@@ -172,7 +173,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
     return (
       <div style={{
         height: '100vh',
-        backgroundColor: '#4e6b35',
+        backgroundColor: colors.brand,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -219,7 +220,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
       <div style={{
         width: isMobile ? '100%' : isDesktop ? '400px' : '300px',
         height: isMobile ? 'auto' : '100vh',
-        backgroundColor: '#4e6b35',
+        backgroundColor: colors.brand,
         color: 'white',
         padding: isMobile ? '20px' : isDesktop ? '32px' : '24px',
         display: 'flex',
@@ -261,7 +262,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
       {/* Right Panel */}
       <div style={{
         flex: 1,
-        backgroundColor: '#f9fafb',
+        backgroundColor: colors.panel,
         display: 'flex',
         flexDirection: 'column',
         minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto',
@@ -284,7 +285,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
             style={{
               background: 'none',
               border: 'none',
-              color: '#6b7280',
+              color: colors.textSoft,
               fontWeight: 500,
               cursor: 'pointer',
               fontSize: isMobile ? '14px' : isSmallTablet ? '18px' : '20px',
@@ -308,10 +309,10 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
             left: isMobile ? '16px' : isSmallTablet ? '24px' : '32px',
             right: isMobile ? '16px' : isSmallTablet ? '24px' : '32px',
             padding: isMobile ? '12px' : isSmallTablet ? '14px 16px' : '16px 20px',
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
+            backgroundColor: colors.dangerTint,
+            border: `1px solid ${colors.dangerBorder}`,
             borderRadius: '12px',
-            color: '#dc2626',
+            color: colors.danger,
             fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '18px',
             textAlign: 'center',
             zIndex: 10
@@ -336,14 +337,14 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                 <h1 style={{
                   fontSize: isMobile ? '22px' : isSmallTablet ? '32px' : '40px',
                   fontWeight: 600,
-                  color: '#111827',
+                  color: colors.text,
                   textAlign: 'center',
                   marginBottom: isMobile ? '8px' : '12px'
                 }}>
                   Create Account
                 </h1>
                 <p style={{
-                  color: '#6b7280',
+                  color: colors.textSoft,
                   textAlign: 'center',
                   marginBottom: isMobile ? '24px' : isSmallTablet ? '28px' : '40px',
                   fontSize: isMobile ? '14px' : isSmallTablet ? '18px' : '20px'
@@ -367,7 +368,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                       width: '100%',
                       padding: isMobile ? '14px' : isSmallTablet ? '16px' : '20px',
                       fontSize: isMobile ? '18px' : isSmallTablet ? '22px' : '24px',
-                      border: '2px solid #d1d5db',
+                      border: `2px solid ${colors.border}`,
                       borderRadius: '16px',
                       marginBottom: isMobile ? '12px' : isSmallTablet ? '16px' : '20px',
                       textAlign: 'center',
@@ -383,7 +384,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                       width: '100%',
                       padding: isMobile ? '14px' : isSmallTablet ? '16px' : '20px',
                       fontSize: isMobile ? '16px' : isSmallTablet ? '18px' : '20px',
-                      border: '2px solid #d1d5db',
+                      border: `2px solid ${colors.border}`,
                       borderRadius: '16px',
                       marginBottom: isMobile ? '20px' : isSmallTablet ? '24px' : '32px',
                       textAlign: 'center',
@@ -395,7 +396,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                     style={{
                       width: '100%',
                       padding: isMobile ? '14px' : isSmallTablet ? '16px' : '20px',
-                      backgroundColor: '#4e6b35',
+                      backgroundColor: colors.brand,
                       color: 'white',
                       border: 'none',
                       borderRadius: '16px',
@@ -415,14 +416,14 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                 <h1 style={{
                   fontSize: isMobile ? '22px' : isSmallTablet ? '32px' : '40px',
                   fontWeight: 600,
-                  color: '#111827',
+                  color: colors.text,
                   textAlign: 'center',
                   marginBottom: isMobile ? '8px' : '12px'
                 }}>
                   {step === 2 ? 'Create a PIN' : 'Confirm your PIN'}
                 </h1>
                 <p style={{
-                  color: '#6b7280',
+                  color: colors.textSoft,
                   textAlign: 'center',
                   marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '40px',
                   fontSize: isMobile ? '14px' : isSmallTablet ? '18px' : '20px'
@@ -445,8 +446,8 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                         height: isMobile ? '16px' : isSmallTablet ? '20px' : '28px',
                         borderRadius: '50%',
                         border: isMobile ? '2px solid' : '3px solid',
-                        borderColor: i < currentPin.length ? '#4e6b35' : '#d1d5db',
-                        backgroundColor: i < currentPin.length ? '#4e6b35' : 'white',
+                        borderColor: i < currentPin.length ? colors.brand : colors.border,
+                        backgroundColor: i < currentPin.length ? colors.brand : 'white',
                         transition: 'all 0.15s'
                       }}
                     />
@@ -469,16 +470,16 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                           width: `${buttonSize}px`,
                           height: `${buttonSize}px`,
                           borderRadius: '50%',
-                          backgroundColor: '#f3f4f6',
+                          backgroundColor: colors.page,
                           border: 'none',
                           fontSize: `${Math.round(buttonSize * 0.4)}px`,
                           fontWeight: 500,
-                          color: '#374151',
+                          color: colors.textBody,
                           cursor: 'pointer',
                           transition: 'background-color 0.15s'
                         }}
-                        onMouseOver={(e) => e.target.style.backgroundColor = '#e5e7eb'}
-                        onMouseOut={(e) => e.target.style.backgroundColor = '#f3f4f6'}
+                        onMouseOver={(e) => e.target.style.backgroundColor = colors.line}
+                        onMouseOut={(e) => e.target.style.backgroundColor = colors.page}
                       >
                         {num}
                       </button>
@@ -491,16 +492,16 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                         width: `${buttonSize}px`,
                         height: `${buttonSize}px`,
                         borderRadius: '50%',
-                        backgroundColor: '#f3f4f6',
+                        backgroundColor: colors.page,
                         border: 'none',
                         fontSize: `${Math.round(buttonSize * 0.4)}px`,
                         fontWeight: 500,
-                        color: '#374151',
+                        color: colors.textBody,
                         cursor: 'pointer',
                         transition: 'background-color 0.15s'
                       }}
-                      onMouseOver={(e) => e.target.style.backgroundColor = '#e5e7eb'}
-                      onMouseOut={(e) => e.target.style.backgroundColor = '#f3f4f6'}
+                      onMouseOver={(e) => e.target.style.backgroundColor = colors.line}
+                      onMouseOut={(e) => e.target.style.backgroundColor = colors.page}
                     >
                       0
                     </button>
@@ -514,7 +515,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                         borderRadius: '50%',
                         backgroundColor: 'transparent',
                         border: 'none',
-                        color: '#6b7280',
+                        color: colors.textSoft,
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
@@ -532,7 +533,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                   <div style={{
                     marginTop: isMobile ? '24px' : isSmallTablet ? '16px' : '40px',
                     textAlign: 'center',
-                    color: '#6b7280',
+                    color: colors.textSoft,
                     fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '18px'
                   }}>
                     Creating account...

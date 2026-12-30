@@ -1,11 +1,13 @@
+import { colors } from '@shared/colors.mjs';
+
 // Shared button. Replaces the ~9 hand-rolled inline button recipes; keep new
 // buttons on this so size, color and touch-target behavior stay consistent.
 const VARIANTS = {
-  primary: { backgroundColor: '#4e6b35', color: 'white', border: '1px solid #4e6b35' },
-  secondary: { backgroundColor: 'white', color: '#374151', border: '1px solid #d1d5db' },
-  danger: { backgroundColor: '#b91c1c', color: 'white', border: '1px solid #b91c1c' },
-  dangerSoft: { backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' },
-  ghost: { backgroundColor: 'transparent', color: '#374151', border: '1px solid transparent' }
+  primary: { backgroundColor: colors.brand, color: 'white', border: `1px solid ${colors.brand}` },
+  secondary: { backgroundColor: 'white', color: colors.textBody, border: `1px solid ${colors.border}` },
+  danger: { backgroundColor: colors.danger, color: 'white', border: `1px solid ${colors.danger}` },
+  dangerSoft: { backgroundColor: colors.dangerTint, color: colors.danger, border: `1px solid ${colors.dangerBorder}` },
+  ghost: { backgroundColor: 'transparent', color: colors.textBody, border: '1px solid transparent' }
 };
 
 const SIZES = {
@@ -25,7 +27,7 @@ const Button = ({
   ...rest
 }) => {
   const disabledStyle = disabled
-    ? { backgroundColor: '#e5e7eb', color: '#6b7280', border: '1px solid #e5e7eb', cursor: 'not-allowed' }
+    ? { backgroundColor: colors.line, color: colors.textSoft, border: `1px solid ${colors.line}`, cursor: 'not-allowed' }
     : { cursor: 'pointer' };
 
   return (

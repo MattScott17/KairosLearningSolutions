@@ -1,3 +1,5 @@
+import { colors } from '@shared/colors.mjs';
+
 // Button style objects AdminRoomsTab (not part of this refactor) still takes
 // as props. Everything under components/admin uses the shared Button instead.
 const buttonStyle = {
@@ -12,15 +14,15 @@ const buttonStyle = {
 
 export const primaryButtonStyle = {
   ...buttonStyle,
-  backgroundColor: '#4e6b35',
+  backgroundColor: colors.brand,
   color: 'white'
 };
 
 export const secondaryButtonStyle = {
   ...buttonStyle,
-  backgroundColor: '#f3f4f6',
-  color: '#374151',
-  border: '1px solid #d1d5db'
+  backgroundColor: colors.page,
+  color: colors.textBody,
+  border: `1px solid ${colors.border}`
 };
 
 export const fieldLabelStyle = {
@@ -30,7 +32,7 @@ export const fieldLabelStyle = {
   marginBottom: '8px'
 };
 
-export const helpTextStyle = { fontSize: '12px', color: '#6b7280', marginTop: '4px' };
+export const helpTextStyle = { fontSize: '12px', color: colors.textSoft, marginTop: '4px' };
 
 // Form grids collapse on their own instead of branching on isMobile.
 export const autoFitGrid = {

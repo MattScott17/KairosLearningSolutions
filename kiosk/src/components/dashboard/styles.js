@@ -1,3 +1,5 @@
+import { colors } from '@shared/colors.mjs';
+
 // Shared inline style helpers for the tutor/kiosk dashboard.
 export const navItemStyle = (active) => ({
   width: '100%',
@@ -5,9 +7,9 @@ export const navItemStyle = (active) => ({
   padding: '12px 16px',
   boxSizing: 'border-box',
   backgroundColor: active ? 'white' : 'rgba(255,255,255,0.1)',
-  color: active ? '#4e6b35' : 'white',
+  color: active ? colors.brand : 'white',
   border: 'none',
-  borderLeft: `4px solid ${active ? '#8fbc3f' : 'transparent'}`,
+  borderLeft: `4px solid ${active ? colors.brandLight : 'transparent'}`,
   borderRadius: '10px',
   textAlign: 'left',
   cursor: 'pointer',

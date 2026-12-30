@@ -6,11 +6,12 @@ import { cardStyle, cardHeaderTitleStyle } from '../../styles/common';
 import { helpTextStyle } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
 import { formatUsd } from '@shared/money.mjs';
+import { colors } from '@shared/colors.mjs';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-const cell = { padding: '6px 8px', borderBottom: '1px solid #f3f4f6', fontSize: '13px', verticalAlign: 'top' };
-const headCell = { ...cell, fontWeight: 600, color: '#374151', textAlign: 'left', borderBottom: '1px solid #e5e7eb' };
+const cell = { padding: '6px 8px', borderBottom: `1px solid ${colors.page}`, fontSize: '13px', verticalAlign: 'top' };
+const headCell = { ...cell, fontWeight: 600, color: colors.textBody, textAlign: 'left', borderBottom: `1px solid ${colors.line}` };
 
 // Brings existing QuickBooks customers in as families (extra emails become
 // parent logins) and their open invoices in as sent invoices, so families
@@ -67,7 +68,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
 
   return (
     <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
-      <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
+      <div style={{ padding: '16px 20px', borderBottom: `1px solid ${colors.line}` }}>
         <h2 style={cardHeaderTitleStyle}>Import families from QuickBooks</h2>
       </div>
       <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -85,7 +86,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
 
         {plan && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }} data-testid="qb-import-preview">
-            <div style={{ fontSize: '14px', color: '#111827', lineHeight: 1.6 }}>
+            <div style={{ fontSize: '14px', color: colors.text, lineHeight: 1.6 }}>
               <strong>{plural(s.familiesToCreate, 'new family')}</strong>, {plural(s.familiesToUpdate, 'family')} to update,{' '}
               <strong>{plural(s.extraParentEmails, 'extra parent login')}</strong>,{' '}
               <strong>{plural(s.invoicesToImport, 'open invoice')}</strong> ({formatUsd(s.openBalanceCents)} owed).
@@ -93,7 +94,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
             </div>
 
             {plan.families.length > 0 && (
-              <div style={{ overflowX: 'auto', maxHeight: '360px', overflowY: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+              <div style={{ overflowX: 'auto', maxHeight: '360px', overflowY: 'auto', border: `1px solid ${colors.line}`, borderRadius: '8px' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr>
@@ -107,12 +108,12 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
                       <tr key={family.familyEmail}>
                         <td style={cell}>
                           {family.contactName || '(no name)'}
-                          {family.action === 'update' && <span style={{ color: '#6b7280' }}> (already here)</span>}
+                          {family.action === 'update' && <span style={{ color: colors.textSoft }}> (already here)</span>}
                         </td>
                         <td style={cell}>
                           {family.familyEmail}
                           {family.newExtraParentEmails.map((email) => (
-                            <div key={email} style={{ color: '#4e6b35' }}>+ {email}</div>
+                            <div key={email} style={{ color: colors.brand }}>+ {email}</div>
                           ))}
                         </td>
                         <td style={cell}>{family.openInvoiceCount ? `${family.openInvoiceCount} (${formatUsd(family.openBalanceCents)})` : 'None'}</td>
@@ -124,7 +125,7 @@ const QuickbooksImportCard = ({ user, onError, onSuccess }) => {
             )}
 
             {(plan.skippedCustomers.length > 0 || plan.skippedInvoices.length > 0 || plan.warnings.length > 0) && (
-              <details style={{ fontSize: '13px', color: '#374151' }}>
+              <details style={{ fontSize: '13px', color: colors.textBody }}>
                 <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
                   Left out or worth a look ({plan.skippedCustomers.length + plan.skippedInvoices.length + plan.warnings.length})
                 </summary>

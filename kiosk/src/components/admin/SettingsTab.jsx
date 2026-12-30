@@ -9,6 +9,7 @@ import { periodText } from '@shared/format.mjs';
 import { cardStyle, inputStyle, cardHeaderTitleStyle } from '../../styles/common';
 import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
 import useAdminLayout from './useAdminLayout';
+import { colors } from '@shared/colors.mjs';
 const ClassBillingSettings = lazy(() => import('./ClassBillingSettings'));
 const QuickbooksImportCard = lazy(() => import('./QuickbooksImportCard'));
 
@@ -18,13 +19,13 @@ const PayPeriodPreview = ({ startDate, lengthDays, timezone }) => {
     const settings = { payPeriodStartDate: startDate, payPeriodLengthDays: Number(lengthDays), timezone };
     periods = payPeriodsFrom(payPeriodAt(new Date(), settings), 4, settings);
   } catch {
-    return <div style={{ fontSize: '13px', color: '#dc2626' }}>Invalid date</div>;
+    return <div style={{ fontSize: '13px', color: colors.danger }}>Invalid date</div>;
   }
   return periods.map((period, i) => (
-    <div key={period.id} style={{ fontSize: '13px', color: '#374151', padding: '4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+    <div key={period.id} style={{ fontSize: '13px', color: colors.textBody, padding: '4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
       <span style={{ fontWeight: 500 }}>{periodText(period, 'MMM d, yyyy')}</span>
       {i === 0 && (
-        <span style={{ fontSize: '10px', fontWeight: 600, padding: '1px 6px', backgroundColor: '#4e6b35', color: 'white', borderRadius: '8px' }}>
+        <span style={{ fontSize: '10px', fontWeight: 600, padding: '1px 6px', backgroundColor: colors.brand, color: 'white', borderRadius: '8px' }}>
           Current
         </span>
       )}
@@ -243,7 +244,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
     <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
-      <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb' }}>
+      <div style={{ padding: '16px 20px', borderBottom: `1px solid ${colors.line}` }}>
         <h2 style={cardHeaderTitleStyle}>Business and integrations</h2>
       </div>
       <form onSubmit={handleSaveSettings} style={{ padding: '20px' }}>
@@ -251,7 +252,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
           <div style={autoFitGrid}>
             <div>
               <label htmlFor="settings-owner-email" style={fieldLabelStyle}>
-                Owner Email <span style={{ color: '#dc2626' }}>*</span>
+                Owner Email <span style={{ color: colors.danger }}>*</span>
               </label>
               <input
                 id="settings-owner-email"
@@ -293,9 +294,9 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
                     gap: '6px',
                     padding: '4px 4px 4px 12px',
                     borderRadius: '999px',
-                    backgroundColor: '#f0f5e8',
-                    border: '1px solid #d5e3c0',
-                    color: '#3d5429',
+                    backgroundColor: colors.brandTint,
+                    border: `1px solid ${colors.brandBorder}`,
+                    color: colors.brandDark,
                     fontSize: '13px',
                     fontWeight: 600
                   }}
@@ -305,7 +306,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
                     type="button"
                     onClick={() => setTutorSubjects((prev) => prev.filter((s) => s !== subject))}
                     style={{
-                      background: 'none', border: 'none', cursor: 'pointer', color: '#3d5429', fontWeight: 700,
+                      background: 'none', border: 'none', cursor: 'pointer', color: colors.brandDark, fontWeight: 700,
                       lineHeight: 1, fontSize: '16px', minWidth: touch ? '36px' : '28px', minHeight: touch ? '36px' : '28px'
                     }}
                     aria-label={`Remove ${subject}`}
@@ -338,7 +339,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
 
           <div>
             <label htmlFor="settings-resend-key" style={fieldLabelStyle}>
-              Resend API Key {settings?.hasResendApiKey && <span style={{ color: '#16a34a', fontWeight: 400 }}>(configured)</span>}
+              Resend API Key {settings?.hasResendApiKey && <span style={{ color: colors.success, fontWeight: 400 }}>(configured)</span>}
             </label>
             <input
               id="settings-resend-key"
@@ -355,7 +356,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
             <div style={autoFitGrid}>
               <div>
                 <label htmlFor="settings-qb-id" style={fieldLabelStyle}>
-                  QuickBooks Client ID {settings?.hasQuickbooksCredentials && <span style={{ color: '#16a34a', fontWeight: 400 }}>(configured)</span>}
+                  QuickBooks Client ID {settings?.hasQuickbooksCredentials && <span style={{ color: colors.success, fontWeight: 400 }}>(configured)</span>}
                 </label>
                 <input
                   id="settings-qb-id"
@@ -384,7 +385,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
             </p>
             <Button variant="secondary" size={btnSize} onClick={handleConnectQuickbooks} disabled={qbConnectDisabled}>
               {settings?.hasQuickbooksConnection ? 'Reconnect to QuickBooks' : 'Connect to QuickBooks'}
-              {settings?.hasQuickbooksConnection && <span style={{ color: '#16a34a', fontWeight: 400 }}> (connected)</span>}
+              {settings?.hasQuickbooksConnection && <span style={{ color: colors.success, fontWeight: 400 }}> (connected)</span>}
             </Button>
 
             {settings?.hasQuickbooksConnection && (
@@ -444,8 +445,8 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
 
           {/* Live preview of calculated pay periods */}
           {payPeriodStartDate && (
-            <div style={{ padding: '14px 16px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '8px' }}>
-              <div style={{ fontSize: '13px', fontWeight: 600, color: '#166534', marginBottom: '10px' }}>
+            <div style={{ padding: '14px 16px', backgroundColor: colors.successTint, border: `1px solid ${colors.successBorder}`, borderRadius: '8px' }}>
+              <div style={{ fontSize: '13px', fontWeight: 600, color: colors.success, marginBottom: '10px' }}>
                 Preview — Upcoming Pay Periods
               </div>
               <PayPeriodPreview startDate={payPeriodStartDate} lengthDays={payPeriodLengthDays} timezone={timezone} />
@@ -466,7 +467,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
         <QuickbooksImportCard user={user} onError={onError} onSuccess={onSuccess} />
       </Suspense>
     )}
-    <Suspense fallback={<p role="status" style={{ color: '#4b5563' }}>Loading class settings…</p>}>
+    <Suspense fallback={<p role="status" style={{ color: colors.textMuted }}>Loading class settings…</p>}>
       <ClassBillingSettings user={user} onError={onError} onSuccess={onSuccess} onDirtyChange={setClassBillingDirty} focusOnMount={focusBilling} />
     </Suspense>
     </div>

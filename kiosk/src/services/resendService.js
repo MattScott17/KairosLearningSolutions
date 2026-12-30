@@ -6,6 +6,7 @@ import { hoursText, periodText } from '@shared/format.mjs';
 import { summarizeByEmployee, summarizeHours } from '@shared/payroll.mjs';
 import { escapeHtml, loadPdfLibs } from './emailUtils';
 import { EMAIL_LOGO_URL } from '@shared/contact.mjs';
+import { colors } from '@shared/colors.mjs';
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
 
@@ -21,15 +22,15 @@ export const generatePayPeriodPDF = async (entries, payPeriod) => {
 
   // Title
   doc.setFontSize(20);
-  doc.setTextColor(78, 107, 53); // Brand green
+  doc.setTextColor(colors.brand);
   doc.text('Pay Period Report', 14, 20);
 
   doc.setFontSize(12);
-  doc.setTextColor(0, 0, 0);
+  doc.setTextColor(colors.text);
   doc.text(dateRange, 14, 28);
 
   // Summary section
-  doc.setFillColor(243, 244, 246); // Gray background
+  doc.setFillColor(colors.page);
   doc.rect(14, 35, 182, 37, 'F');
 
   doc.setFontSize(14);
@@ -51,13 +52,13 @@ export const generatePayPeriodPDF = async (entries, payPeriod) => {
   if (autoLogoutEmployees.length > 0) {
     if (yPos > 250) { doc.addPage(); yPos = 20; }
 
-    doc.setFillColor(255, 237, 213); // Orange background
+    doc.setFillColor(colors.warningTint);
     doc.rect(14, yPos, 182, 8, 'F');
-    doc.setTextColor(154, 52, 18); // Dark orange text
+    doc.setTextColor(colors.warning);
     doc.setFont(undefined, 'bold');
     doc.setFontSize(11);
     doc.text(`AUTO-LOGOUT ALERTS (${autoLogoutEmployees.length} employee${autoLogoutEmployees.length > 1 ? 's' : ''})`, 18, yPos + 6);
-    doc.setTextColor(0, 0, 0);
+    doc.setTextColor(colors.text);
     doc.setFont(undefined, 'normal');
     yPos += 12;
 
@@ -99,7 +100,7 @@ export const generatePayPeriodPDF = async (entries, payPeriod) => {
     head: [['Employee', 'Tutoring Hrs', 'Teaching Hrs', 'Admin Hrs', 'Total Hrs', 'Auto-Logout']],
     body: summaryTableData,
     theme: 'striped',
-    headStyles: { fillColor: [78, 107, 53] },
+    headStyles: { fillColor: colors.brand },
     margin: { left: 14, right: 14 },
     styles: { fontSize: 10 }
   });
@@ -142,23 +143,23 @@ export const sendPayPeriodEmailResend = async (toEmail, entries, payPeriod, curr
           <style>
             body {
               font-family: Arial, sans-serif;
-              color: #333;
+              color: ${colors.text};
               line-height: 1.6;
             }
             .logo-header {
-              background-color: #ffffff;
+              background-color: ${colors.white};
               padding: 16px 20px 8px;
               text-align: center;
             }
             .header {
-              background-color: #4e6b35;
+              background-color: ${colors.brand};
               color: white;
               padding: 20px;
               border-radius: 5px;
               text-align: center;
             }
             .summary {
-              background-color: #f3f4f6;
+              background-color: ${colors.page};
               padding: 15px;
               margin: 20px 0;
               border-radius: 5px;
@@ -166,15 +167,15 @@ export const sendPayPeriodEmailResend = async (toEmail, entries, payPeriod, curr
             .employee {
               margin: 20px 0;
               padding: 15px;
-              border: 1px solid #e5e7eb;
+              border: 1px solid ${colors.line};
               border-radius: 5px;
             }
             .warning {
-              background-color: #fef3c7;
+              background-color: ${colors.warningTint};
               padding: 10px;
               margin: 10px 0;
-              border-left: 4px solid #f59e0b;
-              color: #dc2626;
+              border-left: 4px solid ${colors.warning};
+              color: ${colors.danger};
               font-weight: bold;
             }
             table {
@@ -185,10 +186,10 @@ export const sendPayPeriodEmailResend = async (toEmail, entries, payPeriod, curr
             th, td {
               padding: 8px;
               text-align: left;
-              border-bottom: 1px solid #e5e7eb;
+              border-bottom: 1px solid ${colors.line};
             }
             th {
-              background-color: #4e6b35;
+              background-color: ${colors.brand};
               color: white;
             }
           </style>
@@ -243,7 +244,7 @@ export const sendPayPeriodEmailResend = async (toEmail, entries, payPeriod, curr
               `).join('')}
           </table>
 
-          <p style="margin-top: 30px; color: #6b7280; font-size: 14px;">
+          <p style="margin-top: 30px; color: ${colors.textSoft}; font-size: 14px;">
             See attached PDF for complete summary.
           </p>
         </body>

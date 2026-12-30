@@ -8,6 +8,7 @@ import usePrompt from '../../hooks/usePrompt';
 import { editTimeEntry, deleteTimeEntry } from '../../services/timeEntriesService';
 import { inputStyle } from '../../styles/common';
 import { fieldLabelStyle, helpTextStyle, autoFitGrid } from './adminStyles';
+import { colors } from '@shared/colors.mjs';
 
 // The form shows and takes the business's wall-clock (settings.timezone),
 // not the admin's browser zone — pay periods, billing weeks and auto
@@ -121,8 +122,8 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         {error && <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>}
         <div style={{
-          padding: '12px 16px', backgroundColor: '#f9fafb', borderRadius: '8px',
-          border: '1px solid #e5e7eb', fontSize: '14px'
+          padding: '12px 16px', backgroundColor: colors.panel, borderRadius: '8px',
+          border: `1px solid ${colors.line}`, fontSize: '14px'
         }}>
           <strong>{entry.employeeName}</strong> — <span style={{ textTransform: 'capitalize' }}>{entry.type}</span>
           {entry.studentName && ` with ${entry.studentName}`}
@@ -153,7 +154,7 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
 
         <div>
           <label htmlFor="edit-reason" style={fieldLabelStyle}>
-            Reason for Edit <span style={{ color: '#dc2626' }}>*</span>
+            Reason for Edit <span style={{ color: colors.danger }}>*</span>
           </label>
           <textarea
             id="edit-reason"
@@ -172,7 +173,7 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
           </Button>
         </div>
 
-        <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '16px', marginTop: '4px' }}>
+        <div style={{ borderTop: `1px solid ${colors.line}`, paddingTop: '16px', marginTop: '4px' }}>
           <Button variant="dangerSoft" fullWidth onClick={handleDelete} disabled={busy}>
             Delete This Entry
           </Button>

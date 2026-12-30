@@ -1,5 +1,6 @@
 import { buttonStyle } from './styles';
 import { WORK_TYPES } from '@shared/lists.mjs';
+import { colors } from '@shared/colors.mjs';
 
 const ClockInMenu = ({ loading, onClockIn }) => (
 <>
@@ -7,7 +8,7 @@ const ClockInMenu = ({ loading, onClockIn }) => (
     textAlign: 'center',
     fontSize: '32px',
     fontWeight: 700,
-    color: '#111827',
+    color: colors.text,
     marginBottom: '32px'
   }}>
     Clock In
@@ -20,7 +21,7 @@ const ClockInMenu = ({ loading, onClockIn }) => (
         disabled={loading}
         style={{
           ...buttonStyle,
-          backgroundColor: '#4e6b35',
+          backgroundColor: colors.brand,
           color: 'white',
           opacity: loading ? 0.7 : 1
         }}

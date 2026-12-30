@@ -1,3 +1,5 @@
+import { colors } from '@shared/colors.mjs';
+
 
 
 const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSearch, loading, onBack, onSelect, onAddStudent }) => (
@@ -7,7 +9,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
       style={{
         background: 'none',
         border: 'none',
-        color: '#4b5563',
+        color: colors.textMuted,
         fontSize: '14px',
         cursor: 'pointer',
         marginBottom: '16px',
@@ -23,7 +25,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
       textAlign: 'center',
       fontSize: '24px',
       fontWeight: 700,
-      color: '#111827',
+      color: colors.text,
       marginBottom: '24px'
     }}>
       Select Student
@@ -37,7 +39,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
         left: '14px',
         top: '50%',
         transform: 'translateY(-50%)',
-        color: '#6b7280',
+        color: colors.textSoft,
         display: 'flex',
         pointerEvents: 'none'
       }}>
@@ -56,12 +58,12 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
         style={{
           width: '100%',
           padding: '14px 16px 14px 42px',
-          border: '2px solid #4e6b35',
+          border: `2px solid ${colors.brand}`,
           borderRadius: '12px',
           fontSize: '17px',
           boxSizing: 'border-box',
           outline: 'none',
-          backgroundColor: '#f9fafb'
+          backgroundColor: colors.panel
         }}
       />
     </div>
@@ -77,7 +79,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
           {showRecentLabel && (
-            <div style={{ fontSize: '12px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px 4px 0' }}>
+            <div style={{ fontSize: '12px', fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px 4px 0' }}>
               Recent
             </div>
           )}
@@ -90,8 +92,8 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
                 width: '100%',
                 padding: '16px 20px',
                 textAlign: 'left',
-                backgroundColor: showRecentLabel ? '#f0fdf4' : 'white',
-                border: showRecentLabel ? '1px solid #bbf7d0' : '1px solid #e5e7eb',
+                backgroundColor: showRecentLabel ? colors.successTint : 'white',
+                border: showRecentLabel ? `1px solid ${colors.successBorder}` : `1px solid ${colors.line}`,
                 borderRadius: '12px',
                 cursor: 'pointer',
                 fontSize: '16px',
@@ -103,7 +105,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
             </button>
           ))}
           {showRecentLabel && otherFiltered.length > 0 && (
-            <div style={{ fontSize: '12px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px', padding: '8px 4px 0' }}>
+            <div style={{ fontSize: '12px', fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '8px 4px 0' }}>
               All Students
             </div>
           )}
@@ -117,7 +119,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
                 padding: '16px 20px',
                 textAlign: 'left',
                 backgroundColor: 'white',
-                border: '1px solid #e5e7eb',
+                border: `1px solid ${colors.line}`,
                 borderRadius: '12px',
                 cursor: 'pointer',
                 fontSize: '16px',
@@ -129,14 +131,14 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
             </button>
           ))}
           {filtered.length === 0 && (
-            <div style={{ textAlign: 'center', color: '#6b7280', padding: '16px', fontSize: '14px' }}>
+            <div style={{ textAlign: 'center', color: colors.textSoft, padding: '16px', fontSize: '14px' }}>
               No students match "{studentSearch}"
             </div>
           )}
         </div>
       );
     })()}
-    <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid #e5e7eb' }}>
+    <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: `1px solid ${colors.line}` }}>
       <button
         // This only renders while currentView is already
         // 'studentSelect' — resetting it to 'clockIn'
@@ -147,7 +149,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
         // extra "Tutoring" click and re-search to find
         // the student they just added.
         onClick={() => onAddStudent()}
-        style={{ width: '100%', padding: '12px', background: 'none', border: 'none', color: '#4e6b35', fontWeight: 500, cursor: 'pointer', fontSize: '15px' }}
+        style={{ width: '100%', padding: '12px', background: 'none', border: 'none', color: colors.brand, fontWeight: 500, cursor: 'pointer', fontSize: '15px' }}
       >
         + Add New Student
       </button>

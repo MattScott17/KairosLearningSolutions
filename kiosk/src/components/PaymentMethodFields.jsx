@@ -3,6 +3,7 @@ import { mountCardFields, mountBankFields } from '../services/quickbooksPaymentS
 import { inputStyle as sharedInputStyle, labelStyle } from '../styles/common';
 import Button from './ui/Button';
 import { OfficeContact } from './PublicShell';
+import { colors } from '@shared/colors.mjs';
 
 // Shared by the public /add-payment-method page and the staff phone-entry
 // modal — one form, one mount lifecycle, instead of two hand-copied
@@ -28,9 +29,9 @@ const tabButtonStyle = (active) => ({
   padding: '12px 10px',
   minHeight: '44px',
   borderRadius: '8px',
-  border: active ? '2px solid #4e6b35' : '1px solid #d1d5db',
-  backgroundColor: active ? '#f0f5ec' : 'white',
-  color: '#374151',
+  border: active ? `2px solid ${colors.brand}` : `1px solid ${colors.border}`,
+  backgroundColor: active ? colors.brandTint : 'white',
+  color: colors.textBody,
   fontWeight: 600,
   fontSize: '15px',
   cursor: 'pointer'
@@ -41,7 +42,7 @@ const tabButtonStyle = (active) => ({
 // form doesn't jump once the SDK mounts into it.
 // The container is a plain div wrapping a cross-origin iframe, so the global
 // :focus-visible ring never fires on it — :focus-within (see FOCUS_CSS) does.
-const FOCUS_CSS = '.pm-hosted:focus-within{outline:2px solid #4e6b35;outline-offset:1px;border-color:#4e6b35 !important}';
+const FOCUS_CSS = `.pm-hosted:focus-within{outline:2px solid ${colors.brand};outline-offset:1px;border-color:${colors.brand} !important}`;
 
 const hostedFieldContainerStyle = {
   ...inputStyle,
@@ -172,13 +173,13 @@ const PaymentMethodFields = ({
       </div>
 
       {mounting && (
-        <p role="status" style={{ fontSize: '13px', color: '#4b5563', marginBottom: '10px' }}>
+        <p role="status" style={{ fontSize: '13px', color: colors.textMuted, marginBottom: '10px' }}>
           Loading secure payment fields…
         </p>
       )}
 
       {failed && (
-        <div style={{ marginBottom: '14px', fontSize: '14px', color: '#374151' }}>
+        <div style={{ marginBottom: '14px', fontSize: '14px', color: colors.textBody }}>
           <Button
             variant="secondary"
             onClick={() => {

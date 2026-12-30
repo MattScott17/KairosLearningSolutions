@@ -7,6 +7,7 @@ import { enrollStudent, getEnrollmentFamilySuggestions } from '../../services/en
 import { getCallableErrorInfo } from '../../services/callableErrors';
 import { inputStyle, labelStyle } from '../../styles/common';
 import { isEmail } from '@shared/contact.mjs';
+import { colors } from '@shared/colors.mjs';
 
 
 const SOURCE_LABELS = {
@@ -20,8 +21,8 @@ const Field = ({ id, label, error, hint, children }) => {
     <div style={{ marginBottom: '16px' }}>
       <label style={labelStyle} htmlFor={id}>{label}</label>
       {children({ describedBy, invalid: Boolean(error) })}
-      {hint && <p id={`${id}-hint`} style={{ fontSize: '13px', color: '#4b5563', margin: '6px 0 0' }}>{hint}</p>}
-      {error && <p id={`${id}-error`} role="alert" style={{ fontSize: '13px', color: '#991b1b', fontWeight: 600, margin: '6px 0 0' }}>{error}</p>}
+      {hint && <p id={`${id}-hint`} style={{ fontSize: '13px', color: colors.textMuted, margin: '6px 0 0' }}>{hint}</p>}
+      {error && <p id={`${id}-error`} role="alert" style={{ fontSize: '13px', color: colors.danger, fontWeight: 600, margin: '6px 0 0' }}>{error}</p>}
     </div>
   );
 };
@@ -184,7 +185,7 @@ const EnrollForm = ({
   const footer = (
     <div>
       {disabledReason && (
-        <p id="enroll-disabled-reason" style={{ margin: '0 0 10px', fontSize: '13px', color: '#4b5563', textAlign: 'right' }}>
+        <p id="enroll-disabled-reason" style={{ margin: '0 0 10px', fontSize: '13px', color: colors.textMuted, textAlign: 'right' }}>
           {disabledReason}
         </p>
       )}
@@ -206,8 +207,8 @@ const EnrollForm = ({
   return (
     <Modal isOpen onClose={handleClose} title="Add student" size="md" zIndex={60} footer={footer}>
       <form id="enroll-student-form" onSubmit={handleSubmit} noValidate>
-        <p style={{ margin: '0 0 16px', fontSize: '14px', color: '#6b7280' }}>
-          Adding to <strong style={{ color: '#374151' }}>{classView.name}</strong>
+        <p style={{ margin: '0 0 16px', fontSize: '14px', color: colors.textSoft }}>
+          Adding to <strong style={{ color: colors.textBody }}>{classView.name}</strong>
         </p>
 
         <Field id="enroll-student-search" label="Search students">
@@ -271,7 +272,7 @@ const EnrollForm = ({
               onBlur={() => setEmailTouched(true)}
               aria-invalid={invalid ? 'true' : undefined}
               aria-describedby={describedBy}
-              style={{ ...inputStyle, ...(invalid ? { border: '1px solid #b91c1c' } : null) }}
+              style={{ ...inputStyle, ...(invalid ? { border: `1px solid ${colors.danger}` } : null) }}
             />
           )}
         </Field>
@@ -305,7 +306,7 @@ const EnrollForm = ({
                 onChange={(e) => { setContactName(e.target.value); setNameError(''); }}
                 aria-invalid={invalid ? 'true' : undefined}
                 aria-describedby={describedBy}
-                style={{ ...inputStyle, ...(invalid ? { border: '1px solid #b91c1c' } : null) }}
+                style={{ ...inputStyle, ...(invalid ? { border: `1px solid ${colors.danger}` } : null) }}
               />
             )}
           </Field>
@@ -313,7 +314,7 @@ const EnrollForm = ({
 
         <div ref={previewRef} style={{ scrollMarginBottom: '16px' }}>
         {checking && (
-          <p role="status" style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 16px' }}>Checking what will happen…</p>
+          <p role="status" style={{ fontSize: '14px', color: colors.textSoft, margin: '0 0 16px' }}>Checking what will happen…</p>
         )}
 
         {current && current.error && (
@@ -337,17 +338,17 @@ const EnrollForm = ({
             role="group"
             aria-label={chosen ? `What will happen for ${chosen.name}` : 'What will happen'}
             style={{
-              border: '1px solid #e5e7eb',
+              border: `1px solid ${colors.line}`,
               borderRadius: '8px',
-              backgroundColor: '#f9fafb',
+              backgroundColor: colors.panel,
               padding: '12px 14px',
               marginBottom: '16px'
             }}
           >
-            <div style={{ fontSize: '12px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
               What will happen
             </div>
-            <ul style={{ margin: 0, paddingLeft: '20px', color: '#374151', fontSize: '14px', lineHeight: 1.5 }}>
+            <ul style={{ margin: 0, paddingLeft: '20px', color: colors.textBody, fontSize: '14px', lineHeight: 1.5 }}>
               {result.consequence.lines.map((line) => <li key={line}>{line}</li>)}
             </ul>
           </div>

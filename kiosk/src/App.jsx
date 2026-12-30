@@ -3,6 +3,7 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import KairosLogo from './components/KairosLogo';
 import { logout, restoreSession, subscribeToAuthState } from './services/authService';
+import { colors } from '@shared/colors.mjs';
 
 // Lazy-loaded: none of these are needed for the everyday kiosk clock-in/out
 // path (Login + Dashboard above), so keeping them out of the initial bundle
@@ -30,7 +31,7 @@ const LoadingFallback = ({ label = 'Loading' }) => (
     aria-live="polite"
     style={{
       minHeight: '100vh',
-      backgroundColor: '#f9fafb',
+      backgroundColor: colors.panel,
       display: 'flex',
       flexDirection: 'column',
       alignItems: 'center',
@@ -45,8 +46,8 @@ const LoadingFallback = ({ label = 'Loading' }) => (
         width: '36px',
         height: '36px',
         borderRadius: '50%',
-        border: '4px solid #d9e4cc',
-        borderTopColor: '#4e6b35',
+        border: `4px solid ${colors.brandBorder}`,
+        borderTopColor: colors.brand,
         animation: 'kiosk-spin 0.8s linear infinite'
       }}
     />

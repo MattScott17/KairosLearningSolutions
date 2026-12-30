@@ -33,6 +33,7 @@ import ClockOutConfirmModal from '../components/dashboard/ClockOutConfirmModal';
 import LogoutWarning from '../components/dashboard/LogoutWarning';
 import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
+import { colors } from '@shared/colors.mjs';
 
 // Only shown after their tab/button is opened, so they stay out of the main
 // bundle that has to download before the PIN screen is usable.
@@ -779,7 +780,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     return (
       <div style={{
         height: '100vh',
-        backgroundColor: '#4e6b35',
+        backgroundColor: colors.brand,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -839,7 +840,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       />
 
       {/* Right Panel */}
-      <div style={{ flex: 1, backgroundColor: '#f9fafb', display: 'flex', flexDirection: 'column', minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto', position: 'relative', paddingBottom: isMobile ? '70px' : 0 }}>
+      <div style={{ flex: 1, backgroundColor: colors.panel, display: 'flex', flexDirection: 'column', minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto', position: 'relative', paddingBottom: isMobile ? '70px' : 0 }}>
         {/* Header */}
         <div style={{
           position: 'absolute',
@@ -847,7 +848,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           left: 0,
           right: 0,
           backgroundColor: 'white',
-          borderBottom: '1px solid #e5e7eb',
+          borderBottom: `1px solid ${colors.line}`,
           padding: isMobile ? '12px 16px' : '16px 32px',
           display: 'flex',
           justifyContent: 'space-between',
@@ -855,10 +856,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           zIndex: 10
         }}>
           <div style={{ minWidth: 0 }}>
-            <h1 style={{ fontSize: '20px', fontWeight: 600, color: '#111827', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <h1 style={{ fontSize: '20px', fontWeight: 600, color: colors.text, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               Hi, {user.name.split(' ')[0]}
             </h1>
-            <p style={{ fontSize: '14px', color: '#6b7280', margin: '4px 0 0 0' }}>
+            <p style={{ fontSize: '14px', color: colors.textSoft, margin: '4px 0 0 0' }}>
               {activeEntry ? 'You are currently clocked in' : 'Ready to clock in?'}
             </p>
           </div>
@@ -950,7 +951,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#4b5563',
+                  color: colors.textMuted,
                   fontSize: '14px',
                   cursor: 'pointer',
                   marginBottom: '20px',
@@ -962,7 +963,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               >
                 ← Back to Clock In
               </button>
-              <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#111827', marginBottom: '24px' }}>
+              <h2 style={{ fontSize: '24px', fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 Pay Period Overview
               </h2>
               <PayPeriodOverview employeeId={user.id} settings={settings} />
@@ -978,7 +979,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                   style={{
                     background: 'none',
                     border: 'none',
-                    color: '#4b5563',
+                    color: colors.textMuted,
                     fontSize: '14px',
                     cursor: 'pointer',
                     marginBottom: '16px',
@@ -1005,7 +1006,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#4b5563',
+                  color: colors.textMuted,
                   fontSize: '14px',
                   cursor: 'pointer',
                   marginBottom: '20px',
@@ -1017,7 +1018,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               >
                 ← Back to Clock In
               </button>
-              <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#111827', marginBottom: '24px' }}>
+              <h2 style={{ fontSize: '24px', fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 My Availability
               </h2>
               <Suspense fallback={null}>
@@ -1032,8 +1033,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', marginTop: isMobile ? '64px' : '56px' }}>
               {roomDataStale && (
                 <div style={{
-                  backgroundColor: '#fef3c7',
-                  color: '#92400e',
+                  backgroundColor: colors.warningTint,
+                  color: colors.warning,
                   padding: '10px 16px',
                   borderRadius: '10px',
                   marginBottom: '12px',
@@ -1097,7 +1098,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           <>
             {activeEntry ? getAutoClockOutMessage(activeEntry, timezone) : 'You were automatically clocked out.'}
             {verifyError && (
-              <span role="alert" style={{ display: 'block', marginTop: '8px', color: '#991b1b' }}>{verifyError}</span>
+              <span role="alert" style={{ display: 'block', marginTop: '8px', color: colors.danger }}>{verifyError}</span>
             )}
           </>
         )}
@@ -1114,7 +1115,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         {adminPinError && (
           <Notice tone="error" style={{ marginBottom: '16px' }}>{adminPinError}</Notice>
         )}
-        <PINPad onComplete={handleAdminPinSubmit} variant="kiosk" disabled={adminPinChecking} />
+        <PINPad onComplete={handleAdminPinSubmit} disabled={adminPinChecking} />
       </Modal>
 
       {/* Clock Out Confirmation Modal */}

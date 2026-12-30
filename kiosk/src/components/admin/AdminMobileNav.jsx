@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { periodText } from '@shared/format.mjs';
 import { ADMIN_SECTIONS } from './adminSections';
+import { colors } from '@shared/colors.mjs';
 
 const srOnlyStyle = {
   position: 'absolute',
@@ -18,21 +19,21 @@ const fade = (side) => ({
   [side]: 0,
   width: '56px',
   pointerEvents: 'none',
-  background: `linear-gradient(to ${side === 'right' ? 'right' : 'left'}, rgba(255,255,255,0), #ffffff 62%)`,
+  background: `linear-gradient(to ${side === 'right' ? 'right' : 'left'}, rgba(255,255,255,0), ${colors.white} 62%)`,
   display: 'flex',
   alignItems: 'center',
   justifyContent: side === 'right' ? 'flex-end' : 'flex-start',
   boxSizing: 'border-box',
-  color: '#6b7280',
+  color: colors.textSoft,
   fontSize: '22px',
   fontWeight: 700,
   padding: '0 8px'
 });
 
 const chevron = {
-  width: '26px', height: '26px', borderRadius: '50%', backgroundColor: 'white', border: '1px solid #d1d5db',
+  width: '26px', height: '26px', borderRadius: '50%', backgroundColor: 'white', border: `1px solid ${colors.border}`,
   boxShadow: '0 1px 3px rgba(0,0,0,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-  color: '#374151', fontSize: '18px', lineHeight: 1, paddingBottom: '2px'
+  color: colors.textBody, fontSize: '18px', lineHeight: 1, paddingBottom: '2px'
 };
 
 // Phone/small-tablet navigation: compact green header (Back + title + pay
@@ -66,7 +67,7 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
   return (
     <div style={{ flexShrink: 0 }}>
       <div style={{
-        backgroundColor: '#4e6b35', color: 'white', padding: '8px 16px', display: 'flex',
+        backgroundColor: colors.brand, color: 'white', padding: '8px 16px', display: 'flex',
         justifyContent: 'space-between', alignItems: 'center', gap: '8px'
       }}>
         <button
@@ -92,7 +93,7 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
         <div style={{ minWidth: '64px' }} aria-hidden="true" />
       </div>
 
-      <div style={{ position: 'relative', backgroundColor: 'white', borderBottom: '1px solid #e5e7eb' }}>
+      <div style={{ position: 'relative', backgroundColor: 'white', borderBottom: `1px solid ${colors.line}` }}>
         <nav
           ref={scrollRef}
           onScroll={measure}
@@ -110,7 +111,7 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
                 style={{
                   padding: '8px 16px', minHeight: '44px', borderRadius: '8px', border: 'none', fontSize: '14px',
                   fontWeight: active ? 700 : 500, fontFamily: 'inherit', cursor: 'pointer',
-                  backgroundColor: active ? '#4e6b35' : '#f3f4f6', color: active ? 'white' : '#4b5563',
+                  backgroundColor: active ? colors.brand : colors.page, color: active ? 'white' : colors.textMuted,
                   whiteSpace: 'nowrap', flexShrink: 0, scrollSnapAlign: 'start',
                   display: 'inline-flex', alignItems: 'center', gap: '8px'
                 }}
@@ -122,8 +123,8 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
                       aria-hidden="true"
                       style={{
                         fontSize: '12px', fontWeight: 700, padding: '1px 8px', borderRadius: '999px',
-                        backgroundColor: active ? 'rgba(255,255,255,0.25)' : '#e5e7eb',
-                        color: active ? 'white' : '#374151'
+                        backgroundColor: active ? 'rgba(255,255,255,0.25)' : colors.line,
+                        color: active ? 'white' : colors.textBody
                       }}
                     >
                       {badges[section.id]}

@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
 import Button from './Button';
+import { colors } from '@shared/colors.mjs';
 
 const TONES = {
-  error: { bg: '#fef2f2', border: '#fecaca', color: '#991b1b', icon: '⚠' },
-  success: { bg: '#f0fdf4', border: '#bbf7d0', color: '#166534', icon: '✓' },
-  warning: { bg: '#fffbeb', border: '#fde68a', color: '#92400e', icon: '⚠' },
-  info: { bg: '#eff6ff', border: '#bfdbfe', color: '#1e40af', icon: 'ℹ' }
+  error: { bg: colors.dangerTint, border: colors.dangerBorder, color: colors.danger, icon: '⚠' },
+  success: { bg: colors.successTint, border: colors.successBorder, color: colors.success, icon: '✓' },
+  warning: { bg: colors.warningTint, border: colors.warningBorder, color: colors.warning, icon: '⚠' },
+  info: { bg: colors.infoTint, border: colors.infoBorder, color: colors.info, icon: 'ℹ' }
 };
 
 // Inline banner: icon + message, optional Retry and dismiss. Errors use

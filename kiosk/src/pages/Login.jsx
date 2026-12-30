@@ -6,6 +6,7 @@ import { getTodayInTimezone, subscribeToRoomData } from '../services/roomsServic
 import useBusinessZone from '../hooks/useBusinessZone';
 import { clockText } from '@shared/format.mjs';
 import { PIN_LENGTH } from '@shared/lists.mjs';
+import { colors } from '@shared/colors.mjs';
 
 
 const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
@@ -136,7 +137,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
     return (
       <div style={{
         height: '100vh',
-        backgroundColor: '#4e6b35',
+        backgroundColor: colors.brand,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -183,7 +184,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
       <div style={{
         width: isMobile ? '100%' : isDesktop ? '400px' : '300px',
         height: isMobile ? 'auto' : '100vh',
-        backgroundColor: '#4e6b35',
+        backgroundColor: colors.brand,
         color: 'white',
         padding: isMobile ? '20px' : isDesktop ? '32px' : '24px',
         display: 'flex',
@@ -261,7 +262,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
       {/* Right Panel - PIN Entry */}
       <div style={{
         flex: 1,
-        backgroundColor: '#f9fafb',
+        backgroundColor: colors.panel,
         display: 'flex',
         flexDirection: 'column',
         minHeight: isMobile ? 'calc(100vh - 120px)' : 'auto',
@@ -282,7 +283,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
               width: isMobile ? '64px' : isSmallTablet ? '72px' : '120px',
               height: isMobile ? '64px' : isSmallTablet ? '72px' : '120px',
               borderRadius: '50%',
-              backgroundColor: '#f0f5e8',
+              backgroundColor: colors.brandTint,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -297,7 +298,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
             textAlign: 'center',
             fontSize: isMobile ? '22px' : isSmallTablet ? '28px' : '40px',
             fontWeight: 600,
-            color: '#1f2937',
+            color: colors.text,
             marginBottom: isMobile ? '24px' : isSmallTablet ? '24px' : '48px'
           }}>
             Enter your PIN
@@ -308,10 +309,10 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
             <div role={error ? 'alert' : 'status'} style={{
               marginBottom: isMobile ? '24px' : isSmallTablet ? '20px' : '40px',
               padding: isMobile ? '12px' : isSmallTablet ? '12px' : '20px',
-              backgroundColor: error ? '#fef2f2' : '#fffbeb',
-              border: error ? '1px solid #fecaca' : '1px solid #fde68a',
+              backgroundColor: error ? colors.dangerTint : colors.warningTint,
+              border: error ? `1px solid ${colors.dangerBorder}` : `1px solid ${colors.warningBorder}`,
               borderRadius: '16px',
-              color: error ? '#dc2626' : '#92400e',
+              color: error ? colors.danger : colors.warning,
               textAlign: 'center',
               fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '18px'
             }}>
@@ -337,8 +338,8 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
                   borderRadius: '50%',
                   borderWidth: isMobile ? '2px' : '3px',
                   borderStyle: 'solid',
-                  borderColor: i < pin.length ? '#4e6b35' : '#d1d5db',
-                  backgroundColor: i < pin.length ? '#4e6b35' : 'white',
+                  borderColor: i < pin.length ? colors.brand : colors.border,
+                  backgroundColor: i < pin.length ? colors.brand : 'white',
                   transition: 'all 0.15s'
                 }}
               />
@@ -362,11 +363,11 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
                     width: `${buttonSize}px`,
                     height: `${buttonSize}px`,
                     borderRadius: '50%',
-                    backgroundColor: '#f3f4f6',
+                    backgroundColor: colors.page,
                     border: 'none',
                     fontSize: `${Math.round(buttonSize * 0.4)}px`,
                     fontWeight: 500,
-                    color: '#374151',
+                    color: colors.textBody,
                     cursor: 'pointer',
                     transition: 'background-color 0.15s',
                     WebkitTapHighlightColor: 'transparent'
@@ -384,11 +385,11 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
                   width: `${buttonSize}px`,
                   height: `${buttonSize}px`,
                   borderRadius: '50%',
-                  backgroundColor: '#f3f4f6',
+                  backgroundColor: colors.page,
                   border: 'none',
                   fontSize: `${Math.round(buttonSize * 0.4)}px`,
                   fontWeight: 500,
-                  color: '#374151',
+                  color: colors.textBody,
                   cursor: 'pointer',
                   transition: 'background-color 0.15s',
                   WebkitTapHighlightColor: 'transparent'
@@ -405,10 +406,10 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
                   width: `${buttonSize}px`,
                   height: `${buttonSize}px`,
                   borderRadius: '50%',
-                  backgroundColor: '#f3f4f6',
+                  backgroundColor: colors.page,
                   border: 'none',
                   fontSize: '20px',
-                  color: '#4b5563',
+                  color: colors.textMuted,
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -424,7 +425,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
           </div>
 
           {loading && (
-            <div style={{ marginTop: isMobile ? '24px' : isSmallTablet ? '16px' : '40px', textAlign: 'center', color: '#6b7280', fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '18px' }}>
+            <div style={{ marginTop: isMobile ? '24px' : isSmallTablet ? '16px' : '40px', textAlign: 'center', color: colors.textSoft, fontSize: isMobile ? '14px' : isSmallTablet ? '16px' : '18px' }}>
               Logging in...
             </div>
           )}
@@ -435,9 +436,9 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
               onClick={onCreateAccount}
               style={{
                 background: 'white',
-                border: '2px solid #4e6b35',
+                border: `2px solid ${colors.brand}`,
                 borderRadius: '12px',
-                color: '#4e6b35',
+                color: colors.brand,
                 fontWeight: 600,
                 cursor: 'pointer',
                 minHeight: '48px',
@@ -464,10 +465,10 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
 
       <style>{`
         .pin-button:hover {
-          background-color: #e5e7eb !important;
+          background-color: ${colors.line} !important;
         }
         .pin-button:active {
-          background-color: #d1d5db !important;
+          background-color: ${colors.border} !important;
           transform: scale(0.95);
         }
       `}</style>
