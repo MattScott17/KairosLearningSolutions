@@ -120,11 +120,36 @@ They pass the suite today but should be fixed:
 6. Objects and arrays in public form fields are stored as "[object Object]".
 7. An email like `__a@b.co__` crashes `submitRegistration`.
 
+## Buttons (2026-12-30 button by button pass)
+
+Browser tests that press each button and then check what was saved:
+
+| Screen | Test file |
+|---|---|
+| Clock in, clock out, switch, student picker, sidebar, phone bar | `dashboard-buttons.spec.js` |
+| PIN pad, Create Account, calendar | `login-and-calendar-buttons.spec.js` |
+| Payroll, Rates, Billing, Students, Accounts, Settings | `admin-buttons.spec.js` |
+| Rooms, tutor availability, Company Schedule | `rooms-schedule-buttons.spec.js` |
+| Leads and phone script | `lead-buttons.spec.js` |
+| Classes and class sign-up | the `classes-*` specs |
+
+Bugs it found and fixed:
+
+| Bug | Guarded by |
+|---|---|
+| On a computer screen, Sign Out sat on top of Back to Clock In in Room Availability, so tapping Back signed you out | `dashboard-buttons`: every view opens, and each way back returns |
+| Lead cards showed tour and session times as `2099-03-04T15:30` | `lead-buttons`: Schedule Tour, Log Alternate Payment |
+| The wrong PIN message was not announced to screen readers | `login-and-calendar-buttons`: PIN pad |
+
+Not pressed by a test, because each one needs a live outside service: Connect QuickBooks, Import families,
+Sync payments, Enter Card by Phone, and the buttons that send email (waiver, payment link, confirm with tutor, reports).
+
 ## Known flaky or broken e2e tests
 
 - `classes-exploratory.spec.js` "preview and run billing" fails on the base branch too (as of 2026-12-17): the preview shows the $75 registration fee where the test expects a $25 tuition line. Looks date dependent. Not caused by the student lock-down.
 - `classes-exploratory.spec.js` "fee levels: add, validate, save..." failed once in a full run on 2026-12-17 and passed on retry when run alone. Not investigated yet.
-- `admin-panel.spec.js` first test can time out once on a cold start and pass on retry (documented in `playwright.config.js`).
+- The first test of a run used to lose its PIN when Vite reloaded the page. `e2e/global-setup.js` now loads the app once before any test.
+- "loginWithPin never became ready" means a Firestore emulator from an earlier run still holds port 8080. Stop it and run again.
 
 ## Not automated yet
 

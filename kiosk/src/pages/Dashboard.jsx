@@ -969,7 +969,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
 
           {/* Calendar View */}
           {currentView === 'calendar' && (
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ flex: 1, marginTop: isMobile ? '64px' : '56px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
               <div style={{ width: '100%', maxWidth: '500px' }}>
                 <button
                   onClick={() => setCurrentView('clockIn')}
@@ -1025,7 +1025,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           )}
 
           {currentView === 'floorplan' && (
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+            // Room for the header bar, which floats over this area. Without
+            // it Sign Out sits on top of Back to Clock In.
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', marginTop: isMobile ? '64px' : '56px' }}>
               {roomDataStale && (
                 <div style={{
                   backgroundColor: '#fef3c7',

@@ -331,7 +331,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
 
           {/* Error / Notice */}
           {(error || sessionNotice) && (
-            <div style={{
+            <div role={error ? 'alert' : 'status'} style={{
               marginBottom: isMobile ? '24px' : isSmallTablet ? '20px' : '40px',
               padding: isMobile ? '12px' : isSmallTablet ? '12px' : '20px',
               backgroundColor: error ? '#fef2f2' : '#fffbeb',

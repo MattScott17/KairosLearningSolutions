@@ -1570,12 +1570,12 @@ const ClientIntake = ({ user, onBack }) => {
                       )}
                       {status === 'scheduled' && (
                         <div style={{ fontSize: '12px', color: '#16a34a', marginTop: '4px', fontWeight: 600 }}>
-                          Tutor: {lead.scheduledTutor} · {lead.scheduledAt}
+                          Tutor: {lead.scheduledTutor} · {formatDateTimeLabel(lead.scheduledAt)}
                         </div>
                       )}
                       {status === 'tour_scheduled' && (
                         <div style={{ fontSize: '12px', color: '#2563eb', marginTop: '4px', fontWeight: 600 }}>
-                          Tour: {lead.tourAt}
+                          Tour: {formatDateTimeLabel(lead.tourAt)}
                         </div>
                       )}
                       {status === 'waiver_sent' && (
