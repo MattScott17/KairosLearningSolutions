@@ -823,7 +823,7 @@ if (!EMULATOR) {
 
   // ------------------------------------------------ registration requests ---
 
-  test('requests: a repeat submission merges classes up to five, and releasing never reopens a resolved request', async () => {
+  test('requests: a repeat submission keeps every class asked for, up to twenty, and releasing never reopens a resolved request', async () => {
     const { store } = await setup();
     const base = {
       normalizedEmail: 'fam@example.com', normalizedStudentName: 'ava lee', email: 'fam@example.com',
@@ -834,7 +834,9 @@ if (!EMULATOR) {
     const second = await store.createRegistrationRequest({ ...base, classIds: ['c3', 'c4', 'c5', 'c6', 'c7'] });
     assert.deepEqual(second, { id: first.id, created: false });
     const merged = await store.getRegistrationRequest(first.id);
-    assert.deepEqual(merged.classIds, ['c1', 'c2', 'c3', 'c4', 'c5']);
+    assert.deepEqual(merged.classIds, ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']);
+    for (let n = 8; n <= 24; n += 1) await store.createRegistrationRequest({ ...base, classIds: [`c${n}`] });
+    assert.equal((await store.getRegistrationRequest(first.id)).classIds.length, 20);
 
     await store.claimRegistrationRequest({ requestId: first.id, actor: ACTOR });
     await store.resolveRegistrationRequest({ requestId: first.id, status: 'approved', actor: ACTOR });

@@ -27,6 +27,8 @@ const LIST_LIMIT = 500;
 const PAGE_SIZE = 400;
 const MAX_SCAN = 10000;
 const MAX_LINES_PER_INVOICE = 200;
+// A form takes five classes; sending it again adds to the same request.
+const MAX_REQUEST_CLASSES = 20;
 
 class StoreError extends Error {
   // code: 'not_found' | 'precondition' | 'conflict' | 'invalid'
@@ -1304,7 +1306,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         doc.data().normalizedStudentName === request.normalizedStudentName
       ));
       if (same) {
-        const merged = Array.from(new Set([...(same.data().classIds || []), ...request.classIds])).slice(0, 5);
+        const merged = Array.from(new Set([...(same.data().classIds || []), ...request.classIds])).slice(0, MAX_REQUEST_CLASSES);
         tx.update(same.ref, { classIds: merged, lastSubmittedAt: clock() });
         return { id: same.id, created: false };
       }
@@ -1335,7 +1337,12 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   };
 
-  const getRegistrationRequest = async (requestId) => withId(await col('requests').doc(requestId).get());
+  // Abandoned approvals read as new here too, or staff could see one in the
+  // list and be told it was already handled.
+  const getRegistrationRequest = async (requestId) => {
+    const request = withId(await col('requests').doc(requestId).get());
+    return request && isStaleClaim(request) ? { ...request, status: 'new' } : request;
+  };
 
   // Approving has side effects (student, enrollments, invoices), so the
   // request is claimed first: a double-click or second tab gets a conflict

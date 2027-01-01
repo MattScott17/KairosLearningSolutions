@@ -187,4 +187,25 @@ if (!EMULATOR) {
     await assert.rejects(call('resolveRegistrationRequest', owner({ requestId: 'req1', action: 'approve' })), /already on file/);
     assert.equal((await db.collection('students').get()).size, 1);
   });
+
+  test('a sign-up whose approval died half way can still be handled', async () => {
+    await seed();
+    for (const [action, end] of [['dismiss', 'dismissed'], ['convert', 'converted']]) {
+      await signUp('Ava Lee');
+      await db.doc('registrationRequests/req1').update({ status: 'processing', claimedAt: daysAgo(1) });
+      assert.equal((await call('listRegistrationRequests', owner())).requests.length, 1);
+      await call('resolveRegistrationRequest', owner({ requestId: 'req1', action }));
+      assert.equal((await read('registrationRequests/req1')).status, end);
+    }
+  });
+
+  test('signing up a second time keeps every class asked for', async () => {
+    await seed();
+    const classIds = Array.from({ length: 7 }, (_, index) => `class${index}`);
+    const send = (ids) => call('submitRegistration', { email: 'pat@example.com', contactName: 'Pat Lee', studentName: 'Ava Lee', classIds: ids });
+    await send(classIds.slice(0, 5));
+    await send(classIds.slice(5));
+    const [request] = (await db.collection('registrationRequests').get()).docs;
+    assert.deepEqual(request.data().classIds, classIds);
+  });
 }
