@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import { getAllEntries } from '../../services/timeEntriesService';
+import { businessZone } from '@shared/time-zone.mjs';
 import { AUTO_CLOCK_OUT_RULE, isFinished } from '@shared/hours.mjs';
 import { payPeriodAt } from '@shared/pay-period.mjs';
 import { summarizeByEmployee } from '@shared/payroll.mjs';
@@ -161,7 +162,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         </div>
       </div>
 
-      <AutoLogoutAlerts entries={entries} timezone={settings?.timezone} onFix={setEditingEntry} />
+      <AutoLogoutAlerts entries={entries} timezone={businessZone(settings)} onFix={setEditingEntry} />
 
       <PayPeriodHistory settings={settings} onError={onError} onSuccess={onSuccess} />
 
@@ -180,7 +181,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         <EmployeeEntriesCard
           key={person.employeeId}
           person={person}
-          timezone={settings?.timezone}
+          timezone={businessZone(settings)}
           expanded={expandedEmployeeId === person.employeeId}
           onToggle={() => setExpandedEmployeeId(expandedEmployeeId === person.employeeId ? null : person.employeeId)}
           onEditEntry={setEditingEntry}
@@ -197,7 +198,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
         <EditEntryModal
           entry={editingEntry}
           user={user}
-          timezone={settings?.timezone}
+          timezone={businessZone(settings)}
           onClose={() => setEditingEntry(null)}
           onSaved={async () => { setEditingEntry(null); await loadEntries(); }}
           onDeleted={async () => { setEditingEntry(null); await loadEntries(); }}
@@ -212,7 +213,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
           key={settings?.timezone}
           user={user}
           employees={employees}
-          timezone={settings?.timezone}
+          timezone={businessZone(settings)}
           onClose={() => setShowAddEntryModal(false)}
           onCreated={async () => { setShowAddEntryModal(false); await loadEntries(); }}
           onSuccess={onSuccess}

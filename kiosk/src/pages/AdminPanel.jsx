@@ -17,6 +17,7 @@ import WebsiteTab from '../components/admin/WebsiteTab';
 import { ADMIN_SECTIONS } from '../components/admin/adminSections';
 import { useEmployeesAndRates, useStudentsData, useAccountsData, getChangedRateEntries } from '../components/admin/useAdminData';
 import useAdminLayout from '../components/admin/useAdminLayout';
+import { businessZone } from '@shared/time-zone.mjs';
 import { payPeriodAt } from '@shared/pay-period.mjs';
 import { getSettings } from '../services/settingsService';
 import { getClassesAttentionCounts } from '../services/classesService';
@@ -174,7 +175,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
       ) : (
         <AdminSidebar
           user={user}
-          timezone={settings?.timezone}
+          timezone={businessZone(settings)}
           activeTab={activeTab}
           onNavigate={requestTabChange}
           payPeriod={payPeriod}
@@ -240,7 +241,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
               ownerEmail={settings?.ownerEmail || ''}
               hasResendApiKey={Boolean(settings?.hasResendApiKey)}
               currentUser={user}
-              timezone={settings?.timezone}
+              timezone={businessZone(settings)}
               onError={setError}
               onSuccess={setSuccess}
             />
@@ -275,7 +276,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
             <AdminRoomsTab
               user={user}
               isMobile={isMobile}
-              timezone={settings?.timezone}
+              timezone={businessZone(settings)}
             />
           )}
 

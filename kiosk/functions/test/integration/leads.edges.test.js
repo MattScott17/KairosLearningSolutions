@@ -1,0 +1,146 @@
+'use strict';
+
+// A lead that is lost and comes back, things that change while an email is
+// going out, and what the emails about a booking say.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { DateTime } = require('luxon');
+const { EMULATOR, db, clearDatabase } = require('./helpers');
+
+if (!EMULATOR) {
+  test('lead edge tests (skipped: Firestore emulator not running)', { skip: 'run via npm run test:integration' }, () => {});
+} else {
+  process.env.GCLOUD_PROJECT = 'demo-kairos';
+  process.env.QUICKBOOKS_TOKEN_ENCRYPTION_KEY = 'test-secret-key';
+  const fns = require('../../index.js');
+
+  const ZONE = 'America/Los_Angeles';
+  const OWNER_PIN = '4321';
+  const OWNER2_PIN = '8765';
+  const SAM_PIN = '1234';
+  const owner = (data = {}) => ({ adminPin: OWNER_PIN, ...data });
+
+  let ipCounter = 0;
+  const raw = () => {
+    ipCounter += 1;
+    return { ip: `10.88.${Math.floor(ipCounter / 250)}.${ipCounter % 250}`, headers: {} };
+  };
+  const call = (name, data) => fns[name].run({ data, rawRequest: raw() });
+  const read = async (path) => (await db.doc(path).get()).data();
+
+  const emails = [];
+  let onEmail = null;
+  const realFetch = globalThis.fetch;
+  test.before(() => {
+    globalThis.fetch = async (url, options = {}) => {
+      const href = String(url?.url || url);
+      if (href.includes(process.env.FIRESTORE_EMULATOR_HOST)) return realFetch(url, options);
+      const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (href.startsWith('https://api.resend.com/emails')) {
+        if (options.method === 'POST') {
+          if (onEmail && await onEmail() === false) return json({ message: 'down' }, 500);
+          emails.push(JSON.parse(options.body));
+        }
+        return json({ id: 'email-1', last_event: 'delivered' });
+      }
+      throw new Error(`blocked in tests: ${href}`);
+    };
+  });
+  test.after(() => { globalThis.fetch = realFetch; });
+
+  const seed = async () => {
+    await clearDatabase();
+    emails.length = 0;
+    onEmail = null;
+    const people = {
+      owner1: [OWNER_PIN, { role: 'owner', name: 'Jackie Owner' }],
+      owner2: [OWNER2_PIN, { role: 'owner', name: 'Olive Owner' }],
+      sam_tutor: [SAM_PIN, { role: 'employee', name: 'Sam Tutor', isTutor: true }]
+    };
+    for (const [id, [pin, user]] of Object.entries(people)) {
+      await db.doc(`pins/${pin}`).set({ userId: id });
+      await db.doc(`users/${id}`).set({ isActive: true, ...user });
+    }
+    await db.doc('settings/appSettings').set({ timezone: ZONE });
+    await db.doc('secureSettings/appSettings').set({ resendApiKey: 're_test' });
+  };
+
+  const LEAD = { contactName: 'Pat Lee', contactEmail: 'pat@example.com', contactPhone: '831-555-0100', studentName: 'Ava Lee' };
+  const newLead = async () => (await call('createLead', owner(LEAD))).id;
+  const lead = (id) => read(`leads/${id}`);
+  const daysAgo = (n) => DateTime.utc().minus({ days: n }).toISO();
+  const at = `${DateTime.now().setZone(ZONE).plus({ days: 7 }).toFormat('yyyy-MM-dd')}T15:30`;
+  const booking = (leadId) => owner({ leadId, scheduledTutor: 'Sam Tutor', scheduledTutorId: 'sam_tutor', scheduledAt: at });
+
+  test('a family that was lost and comes back is not canceled by the old booking\'s clock', async () => {
+    await seed();
+    for (const again of ['confirmLeadScheduling', 'markLeadScheduled']) {
+      const id = await newLead();
+      await call('confirmLeadScheduling', booking(id));
+      await db.doc(`leads/${id}`).update({ confirmedAt: daysAgo(9), cancelReminderSentAt: daysAgo(8) });
+      await call('markLeadLost', owner({ leadId: id }));
+      await call('reactivateLead', owner({ leadId: id }));
+      if (again === 'markLeadScheduled') await call('sendWaiverEmail', owner({ leadId: id }));
+      await call(again, booking(id));
+      emails.length = 0;
+      await fns.sendConfirmedSessionEscalation.run({});
+      assert.equal((await lead(id)).status, 'scheduled', again);
+      assert.deepEqual(emails.map((email) => email.subject), []);
+    }
+  });
+
+  test('a second booking whose email fails can be sent again', async () => {
+    await seed();
+    const id = await newLead();
+    await call('confirmLeadScheduling', booking(id));
+    await call('markLeadLost', owner({ leadId: id }));
+    await call('reactivateLead', owner({ leadId: id }));
+    onEmail = () => false;
+    await assert.rejects(call('confirmLeadScheduling', booking(id)));
+    onEmail = null;
+    emails.length = 0;
+    await call('confirmLeadScheduling', booking(id));
+    assert.match(emails[0].subject, /You're booked/);
+  });
+
+  test('marking a family lost while their waiver email is failing keeps them lost', async () => {
+    await seed();
+    const id = await newLead();
+    onEmail = async () => {
+      onEmail = null;
+      await call('markLeadLost', owner({ leadId: id }));
+      return false;
+    };
+    await assert.rejects(call('sendWaiverEmail', owner({ leadId: id })));
+    assert.equal((await lead(id)).status, 'lost');
+  });
+
+  test('the office email about a first session says the time the way a person would', async () => {
+    await seed();
+    await db.doc('settings/appSettings').set({ leadNotifyEmail: 'office@example.com' }, { merge: true });
+    const id = await newLead();
+    await call('sendWaiverEmail', owner({ leadId: id }));
+    await call('markLeadScheduled', booking(id));
+    const email = emails.find((item) => item.subject.startsWith('First session'));
+    assert.ok(!email.html.includes(at), 'shows a raw computer time');
+    assert.match(email.html, /at 3:30/);
+  });
+
+  test('waiver reminders carry the link to sign', async () => {
+    await seed();
+    const waiting = await newLead();
+    await call('sendWaiverEmail', owner({ leadId: waiting }));
+    await db.doc(`leads/${waiting}`).update({ waiverSentAt: daysAgo(2) });
+    const booked = (await call('createLead', owner({ ...LEAD, studentName: 'Ben Lee' }))).id;
+    await call('confirmLeadScheduling', booking(booked));
+    await db.doc(`leads/${booked}`).update({ confirmedAt: daysAgo(2) });
+    emails.length = 0;
+    await fns.sendLeadWaiverReminders.run({});
+    await fns.sendConfirmedSessionEscalation.run({});
+    assert.equal(emails.length, 2);
+    for (const [index, id] of [waiting, booked].entries()) {
+      assert.ok(emails[index].html.includes(`/sign-waiver?token=${(await lead(id)).waiverSignToken}`), emails[index].subject);
+    }
+  });
+}

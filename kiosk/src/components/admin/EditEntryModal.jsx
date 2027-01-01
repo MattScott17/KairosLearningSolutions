@@ -58,14 +58,26 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
       setError('A comment is required when editing time entries');
       return;
     }
+    // An emptied box would otherwise be skipped without a word.
+    if (!editClockIn || !editClockInDate) {
+      setError('Fill in both the clock in date and time.');
+      return;
+    }
+    if (clockOutAt && !editClockOut && !editClockOutDate) {
+      setError('This shift has ended, so it needs a clock out. To remove the shift, delete the entry.');
+      return;
+    }
+    if (Boolean(editClockOut) !== Boolean(editClockOutDate)) {
+      setError('Fill in both the clock out date and time.');
+      return;
+    }
     // Only send a time the admin actually changed. The inputs are
     // minute-precision, so resending an untouched time would drop its
     // seconds — recomputing (and possibly re-rounding) paid hours, logging a
     // spurious change, and even tripping the overlap check against an
     // adjacent entry that ends a few seconds after this one's true start.
     const updates = {};
-    if (editClockIn && editClockInDate
-      && (editClockIn !== initialClockIn || editClockInDate !== initialClockInDate)) {
+    if (editClockIn !== initialClockIn || editClockInDate !== initialClockInDate) {
       updates.clockIn = toZonedIso(editClockInDate, editClockIn, timezone);
     }
     if (editClockOut && editClockOutDate
@@ -149,7 +161,7 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
             <input id="edit-out-time" type="time" value={editClockOut} onChange={(e) => setEditClockOut(e.target.value)} style={inputStyle} />
           </div>
         </div>
-        {!editClockOut && (
+        {!clockOutAt && !editClockOut && (
           <p style={{ ...helpTextStyle, marginTop: '-12px' }}>Leave clock out empty if still clocked in</p>
         )}
 
