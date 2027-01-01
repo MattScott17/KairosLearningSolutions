@@ -1181,13 +1181,7 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
   }
 
   const body = {
-    // The display name ("Kairos Learning Solutions") is just an email
-    // header and isn't tied to domain verification, so it's safe to brand
-    // now — but the address itself has to stay onboarding@resend.dev
-    // (Resend's shared sandbox domain) until a real kairoslearningsolutions.com
-    // sending domain is verified in Resend; sending from an unverified
-    // domain gets rejected outright.
-    from: fromEmail || 'Kairos Learning Solutions <onboarding@resend.dev>',
+    from: fromEmail || `${OFFICE.name} <${OFFICE.email}>`,
     to: [toEmail],
     subject,
     html: htmlBody
@@ -1197,25 +1191,34 @@ const sendEmailViaResend = async ({ toEmail, subject, htmlBody, pdfBase64, pdfFi
     body.attachments = resolvedAttachments;
   }
 
-  let response;
-  try {
-    response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(body)
-    });
-  } catch (error) {
-    // A thrown fetch (DNS failure, connection reset, no response at all)
-    // would otherwise surface to the client as an opaque generic INTERNAL
-    // error with no way to tell "Resend is unreachable" from any other
-    // failure mode.
-    throw new HttpsError('unavailable', `Could not reach Resend: ${error.message || 'network error'}.`);
-  }
+  const post = async (from) => {
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ ...body, from })
+      });
+      return { response, result: await response.json().catch(() => null) };
+    } catch (error) {
+      // A thrown fetch (DNS failure, connection reset, no response at all)
+      // would otherwise surface to the client as an opaque generic INTERNAL
+      // error with no way to tell "Resend is unreachable" from any other
+      // failure mode.
+      throw new HttpsError('unavailable', `Could not reach Resend: ${error.message || 'network error'}.`);
+    }
+  };
 
-  const result = await response.json().catch(() => null);
+  let { response, result } = await post(body.from);
+  // 403: the saved key's Resend account may not send from our domain. Its test
+  // address still reaches the account's own email, so reports keep arriving.
+  if (response.status === 403 && !fromEmail) {
+    console.error(`Resend refused ${body.from}: ${result?.message}`);
+    const second = await post(`${OFFICE.name} <onboarding@resend.dev>`);
+    if (second.response.ok) ({ response, result } = second);
+  }
 
   if (!response.ok) {
     const detail = result?.message || `HTTP ${response.status}`;
