@@ -14,7 +14,7 @@ import { Phone } from "lucide-react";
 export async function generateMetadata(): Promise<Metadata> {
   const { tutoringHourlyLow } = await getPrices();
   return pageMetadata({
-    title: "Tutoring and Homeschool Support",
+    title: "Tutoring and Homeschool in Salinas",
     description: `Private tutoring from ${usd(tutoringHourlyLow)} an hour, homeschool support, Early Learners for TK to 2nd grade, APEX for grades 3 to 9, and enrichment classes in Salinas, CA.`,
     path: "/services",
   });

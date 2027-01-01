@@ -32,6 +32,7 @@ test("indexable pages have a unique title, description, self canonical and valid
 
     const description = await page.locator('meta[name="description"]').getAttribute("content");
     expect(description, `description on ${path}`).toBeTruthy();
+    expect(description!.length, `description length on ${path}`).toBeLessThanOrEqual(165);
     expect(descriptions.has(description!), `duplicate description on ${path}`).toBe(false);
     descriptions.add(description!);
 
@@ -62,8 +63,24 @@ test("indexable pages have a unique title, description, self canonical and valid
   }
 });
 
+test("both locations are described with their own address, linked to each other", async ({ page }) => {
+  await page.goto("/monterey");
+  const blocks = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((b) => JSON.parse(b));
+  const graph = blocks.find((b) => b["@graph"])["@graph"];
+  const salinas = graph.find((n: { "@id": string }) => n["@id"].endsWith("/#organization"));
+  const mry = graph.find((n: { "@id": string }) => n["@id"].endsWith("/monterey#location"));
+  expect(salinas.address.addressLocality).toBe("Salinas");
+  expect(salinas.subOrganization["@id"]).toBe(mry["@id"]);
+  expect(mry.address).toMatchObject({ streetAddress: "850 Munras Avenue", addressLocality: "Monterey", postalCode: "93940" });
+  expect(mry.parentOrganization["@id"]).toBe(salinas["@id"]);
+  // Not open yet, so no hours that could send a family to a locked door.
+  expect(mry.openingHoursSpecification).toBeUndefined();
+  const service = blocks.find((b) => b["@type"] === "Service");
+  expect(service.provider["@id"]).toBe(mry["@id"]);
+});
+
 test("pages with FAQ markup show the same questions on screen", async ({ page }) => {
-  for (const path of ["/apex", "/early-learners", "/services/private-tutoring", "/services/homeschool-support"]) {
+  for (const path of ["/apex", "/early-learners", "/services/private-tutoring", "/services/homeschool-support", "/monterey"]) {
     await page.goto(path);
     const blocks = await page.locator('script[type="application/ld+json"]').allTextContents();
     const faq = blocks.map((b) => JSON.parse(b)).find((d) => d["@type"] === "FAQPage");

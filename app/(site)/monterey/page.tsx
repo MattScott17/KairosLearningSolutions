@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { ArrowRight, Mail, Phone } from "lucide-react";
-import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
+import { pageMetadata, breadcrumbJsonLd, serviceJsonLd } from "@/lib/seo";
 import { JsonLd } from "@/components/JsonLd";
 import { PageHero } from "@/components/ui/PageHero";
 import { Section, SectionHeading } from "@/components/ui/Section";
@@ -18,9 +18,9 @@ import { site } from "@/lib/site";
 const heroPhoto = { ...photos.readingTogether, position: "50% 30%" };
 
 export const metadata: Metadata = pageMetadata({
-  title: "Monterey Tutoring, Opening 2027",
+  title: "Tutoring in Monterey, Opening 2027",
   description:
-    "Kairos Learning Solutions is opening in Monterey in early 2027, starting with one-on-one tutoring. Enrollment is open now. Call or text (831) 500-2520.",
+    "One-on-one tutoring for all ages at 850 Munras Avenue, Monterey, opening early 2027. Enrollment is open now. Call or text (831) 500-2520.",
   path: "/monterey",
   image: heroPhoto,
 });
@@ -46,7 +46,17 @@ const proofPoints = [
 export default function MontereyPage() {
   return (
     <>
-      <JsonLd data={breadcrumbJsonLd([{ name: "Monterey", path: "/monterey" }])} />
+      <JsonLd
+        data={[
+          breadcrumbJsonLd([{ name: "Monterey", path: "/monterey" }]),
+          serviceJsonLd({
+            name: "Private tutoring in Monterey",
+            description: `${monterey.opening}. ${monterey.startingWith.body}`,
+            path: "/monterey",
+            location: "monterey",
+          }),
+        ]}
+      />
       <PageHero
         title="Kairos is coming to Monterey"
         mark="Monterey"

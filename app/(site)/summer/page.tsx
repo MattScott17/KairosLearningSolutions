@@ -24,7 +24,7 @@ function describe(summer: Summer) {
 export async function generateMetadata(): Promise<Metadata> {
   const summer = await getSummer();
   return pageMetadata({
-    title: "Summer Programs",
+    title: "Summer Programs in Salinas",
     description: summer ? describe(summer) : COMING_SOON_DESCRIPTION,
     path: "/summer",
     image: pagePhotos.summer,

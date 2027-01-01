@@ -12,7 +12,7 @@ import Link from "next/link";
 import { Phone } from "lucide-react";
 
 export const metadata: Metadata = pageMetadata({
-  title: "District Partnerships",
+  title: "District Partnerships in Salinas",
   description:
     "Kairos Learning Solutions partners with school districts in and around Salinas, CA. Call Jackie to talk about what your students need.",
   path: "/district-partnerships",

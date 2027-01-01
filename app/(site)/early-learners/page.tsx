@@ -20,7 +20,7 @@ function describe(p: Prices) {
 
 export async function generateMetadata(): Promise<Metadata> {
   return pageMetadata({
-    title: "TK to 2nd Grade Half-Day Program",
+    title: "TK to 2nd Grade Program in Salinas",
     description: describe(await getPrices()),
     path: "/early-learners",
     image: pagePhotos.earlyLearners,

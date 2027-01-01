@@ -22,9 +22,9 @@ import { fetchOpenClasses, type OpenClass } from "@/lib/kiosk-classes";
 export const revalidate = 300;
 
 export const metadata: Metadata = pageMetadata({
-  title: "Classes for Kids, Grades K to 7",
+  title: "Classes for Kids in Salinas, K to 7",
   description:
-    "Small weekly enrichment classes for kids at Kairos in Salinas, CA: writing, speaking, art, reading and more. See what's open and sign up online, or call (831) 500-2520.",
+    "Small weekly enrichment classes for kids in Salinas, CA: writing, speaking, art, reading and more. See what's open, or call (831) 500-2520.",
   path: "/fall-classes",
   image: pagePhotos.fallClasses,
 });
