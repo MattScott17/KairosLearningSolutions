@@ -4433,6 +4433,16 @@ const MAX_STUDENT_SLUG_ATTEMPTS = 20;
 
 // `neverMerge` always creates a separate record (suffixing the id), for staff
 // who have confirmed this is a different child with the same name.
+// Active students going by this name, capitals and spacing aside.
+const activeStudentsNamed = async (name, transaction = null) => {
+  const query = db.collection(STUDENTS_COLLECTION).where('isActive', '==', true);
+  const snap = await (transaction ? transaction.get(query) : query.get());
+  const wanted = normalizeStudentNameForCompare(name);
+  return snap.docs
+    .filter((doc) => normalizeStudentNameForCompare(doc.data().name) === wanted)
+    .map((doc) => ({ ref: doc.ref, data: doc.data() }));
+};
+
 const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId, neverMerge = false }) => {
   const trimmedName = String(studentName || '').trim();
   const trimmedDob = String(studentDob || '').trim();
@@ -4450,6 +4460,18 @@ const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId, ne
   }
 
   return db.runTransaction(async (transaction) => {
+    // Matched by the name they go by now, not by the id their first name left
+    // behind: a renamed student would get another child's lead and waiver.
+    if (!neverMerge) {
+      for (const { ref, data } of await activeStudentsNamed(fullName, transaction)) {
+        const knownDob = String(data.dob || '').trim();
+        // Same name but a different birthday is a different child.
+        if (knownDob && trimmedDob && knownDob !== trimmedDob) continue;
+        if (!knownDob && trimmedDob) transaction.update(ref, { dob: trimmedDob });
+        return { studentId: ref.id, wasCreated: false };
+      }
+    }
+
     for (let suffix = 0; suffix < MAX_STUDENT_SLUG_ATTEMPTS; suffix += 1) {
       const candidateId = suffix === 0 ? baseSlug : `${baseSlug}-${suffix + 1}`;
       const candidateRef = db.collection(STUDENTS_COLLECTION).doc(candidateId);
@@ -4472,21 +4494,8 @@ const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId, ne
         return { studentId: candidateRef.id, wasCreated: true };
       }
 
-      const candidateData = candidateSnap.data();
-      if (candidateData.isActive && !neverMerge) {
-        const candidateDob = String(candidateData.dob || '').trim();
-        if (!candidateDob || !trimmedDob || candidateDob === trimmedDob) {
-          if (!candidateDob && trimmedDob) {
-            transaction.update(candidateRef, { dob: trimmedDob });
-          }
-          return { studentId: candidateRef.id, wasCreated: false };
-        }
-        // Name matches but DOB doesn't — a different child with the same
-        // name. Try the next suffixed slug instead of merging.
-      }
-      // Slug taken by an inactive (archived) student, or an active one with
-      // a genuinely different DOB — try the next suffix rather than
-      // reactivating or overwriting someone else's record.
+      // Taken by someone else (archived, renamed, or another child with this
+      // name): try the next suffix, never overwrite their record.
     }
     throw new HttpsError('internal', 'Could not find an available student record slot.');
   });
@@ -5973,9 +5982,7 @@ exports.listStudents = onCall(async (request) => {
 // in, so the hours go on the wrong family's bill. Adding checked only the
 // student first filed under that name, and renaming checked nothing.
 const assertStudentNameIsFree = async (transaction, name, exceptId = null) => {
-  const wanted = normalizeStudentNameForCompare(name);
-  const active = await transaction.get(db.collection(STUDENTS_COLLECTION).where('isActive', '==', true));
-  if (active.docs.some((doc) => doc.id !== exceptId && normalizeStudentNameForCompare(doc.data().name) === wanted)) {
+  if ((await activeStudentsNamed(name, transaction)).some(({ ref }) => ref.id !== exceptId)) {
     throw new HttpsError('already-exists', 'Student with this name already exists');
   }
 };
@@ -7418,24 +7425,31 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   }
 
   if (action === 'convert') {
+    await classStore.claimRegistrationRequest({ requestId, actor });
     const classes = (await Promise.all((item.classIds || []).map((id) => classStore.getClass(id)))).filter(Boolean);
-    const lead = await createLeadRecord({
-      trimmedContactName: item.contactName,
-      trimmedContactEmail: item.email,
-      trimmedStudentName: item.studentName,
-      trimmedSubject: '',
-      contactPhone: item.contactPhone || '',
-      studentDob: '',
-      studentGrade: '',
-      reason: 'Online class registration',
-      availability: '',
-      notes: classes.length ? `Asked to register for: ${classes.map((cls) => cls.name).join(', ')}` : '',
-      tentativeTutor: null,
-      tentativeAt: null,
-      ownerId: owner.id,
-      extraFields: { source: 'website_registration', requestedClasses: item.classIds || [] },
-      skipMailchimp: true
-    });
+    let lead;
+    try {
+      lead = await createLeadRecord({
+        trimmedContactName: item.contactName,
+        trimmedContactEmail: item.email,
+        trimmedStudentName: item.studentName,
+        trimmedSubject: '',
+        contactPhone: item.contactPhone || '',
+        studentDob: '',
+        studentGrade: '',
+        reason: 'Online class registration',
+        availability: '',
+        notes: classes.length ? `Asked to register for: ${classes.map((cls) => cls.name).join(', ')}` : '',
+        tentativeTutor: null,
+        tentativeAt: null,
+        ownerId: owner.id,
+        extraFields: { source: 'website_registration', requestedClasses: item.classIds || [] },
+        skipMailchimp: true
+      });
+    } catch (error) {
+      await classStore.releaseRegistrationRequest({ requestId }).catch(() => {});
+      throw error;
+    }
     await classStore.resolveRegistrationRequest({ requestId, status: 'converted', actor, resultRef: `lead:${lead.id}` });
     return { status: 'converted', leadId: lead.id };
   }
@@ -7449,12 +7463,9 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   // Students already on file with this exact name. Approving with no chosen
   // student would otherwise merge into one of them (they may belong to a
   // different family), so staff must pick one or ask for a separate record.
-  const sameNameStudents = async () => {
-    const snap = await db.collection(STUDENTS_COLLECTION).where('name', '==', item.studentName).limit(10).get();
-    return snap.docs
-      .filter((doc) => doc.data().isActive !== false)
-      .map((doc) => ({ id: doc.id, name: doc.data().name }));
-  };
+  const sameNameStudents = async () => (
+    (await activeStudentsNamed(item.studentName)).map(({ ref, data: found }) => ({ id: ref.id, name: found.name }))
+  );
 
   if (action === 'approve' && data.dryRun === true) {
     // Same enrollment code path, nothing written: what approving would do,

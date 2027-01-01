@@ -143,4 +143,48 @@ if (!EMULATOR) {
       assert.ok(emails[index].html.includes(`/sign-waiver?token=${(await lead(id)).waiverSignToken}`), emails[index].subject);
     }
   });
+
+  // --- which student a lead or sign-up is filed under ----------------------
+
+  const student = (id, name, more = {}) => db.doc(`students/${id}`).set({
+    name, isActive: true, hasSignedWaiver: false, createdAt: daysAgo(30), ...more
+  });
+
+  test('a new lead is never filed under a student who was renamed, and finds one by their current name', async () => {
+    await seed();
+    await student('ava-lee', 'Cara Diaz');
+    const ava = await lead(await newLead());
+    assert.notEqual(ava.linkedStudentId, 'ava-lee', 'Ava\'s waiver would be signed for Cara');
+    assert.equal((await read(`students/${ava.linkedStudentId}`)).name, 'Ava Lee');
+    const cara = await call('createLead', owner({ ...LEAD, studentName: 'cara diaz' }));
+    assert.equal(cara.linkedStudentId, 'ava-lee');
+  });
+
+  const signUp = async (studentName) => {
+    await db.doc('registrationRequests/req1').set({
+      status: 'new', email: 'pat@example.com', normalizedEmail: 'pat@example.com', contactName: 'Pat Lee', contactPhone: '',
+      studentName, classIds: [], reason: 'unknown_email', createdAt: daysAgo(1), staffNotifiedAt: null
+    });
+  };
+
+  test('turning a sign-up into a lead twice at once makes one lead', async () => {
+    await seed();
+    await signUp('Ava Lee');
+    const convert = (pin) => call('resolveRegistrationRequest', { adminPin: pin, requestId: 'req1', action: 'convert' });
+    const results = await Promise.allSettled([convert(OWNER_PIN), convert(OWNER2_PIN)]);
+    assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+    assert.equal((await db.collection('leads').get()).size, 1);
+    assert.equal((await read('registrationRequests/req1')).status, 'converted');
+  });
+
+  test('a sign-up typed in small letters still asks which student on file it is', async () => {
+    await seed();
+    await student('ava-lee', 'Ava Lee');
+    await db.doc('families/pat@example.com').set({ contactName: 'Pat Lee', knownStudentIds: [] });
+    await signUp('ava  lee');
+    const preview = await call('resolveRegistrationRequest', owner({ requestId: 'req1', action: 'approve', dryRun: true }));
+    assert.equal(preview.needsStudentChoice, true);
+    await assert.rejects(call('resolveRegistrationRequest', owner({ requestId: 'req1', action: 'approve' })), /already on file/);
+    assert.equal((await db.collection('students').get()).size, 1);
+  });
 }
