@@ -1860,6 +1860,18 @@ const getUserPrivateRef = (userId) => db.collection(USER_PRIVATE_COLLECTION).doc
 const getPinRefFn = (pin) => db.collection(PINS_COLLECTION).doc(pin);
 const createDocIdFromName = (name) => name.trim().toLowerCase().replace(/\s+/g, '_');
 
+// An account keeps its id when it is renamed, so a new person's name can lead
+// to somebody else's id. They get the next free one.
+const findAccountId = async (name) => {
+  const base = createDocIdFromName(name);
+  for (let number = 1; number <= 20; number += 1) {
+    const id = number === 1 ? base : `${base}_${number}`;
+    const snap = await db.collection(USERS_COLLECTION).doc(id).get();
+    if (!snap.exists || createDocIdFromName(String(snap.data().name || '')) === base) return id;
+  }
+  return base;
+};
+
 // Employee sign-in. Runs server-side (Admin SDK) so it can look PINs up via
 // the Cloud-Functions-only pins/{pin} index and apply the same rate-limiting
 // used for the admin PIN elsewhere in this file — previously this ran as a
@@ -1919,7 +1931,7 @@ exports.createAccount = onCall(async (request) => {
   // Taken-PIN probes are throttled by the same per-IP PIN lockout as login.
   await assertPinAttemptsAllowed(rateLimitKey, trimmedPin);
 
-  const docId = createDocIdFromName(trimmedName);
+  const docId = await findAccountId(trimmedName);
   const userRef = getUserRefFn(docId);
   const pinRef = getPinRefFn(trimmedPin);
   const sessionRef = getSessionRef(docId);
@@ -2901,6 +2913,22 @@ const getValidQuickbooksAccessToken = async () => {
 // email as an identity signal elsewhere.
 const getFamilyRef = (email) => db.collection(FAMILIES_COLLECTION).doc(cleanEmail(email));
 
+const getParentLoginRef = (email) => db.collection(PARENT_LOGINS_COLLECTION).doc(cleanEmail(email));
+
+// A family can have more than one parent, each with their own email. Whichever
+// one is used, this gives the family's main email, so a second parent never
+// becomes a second family with their own bill. An extra parent only counts
+// while the family still lists them.
+const getMainFamilyEmail = async (typed) => {
+  const email = cleanEmail(typed);
+  if (!email) return '';
+  const loginSnap = await getParentLoginRef(email).get();
+  const main = loginSnap.exists ? cleanEmail(loginSnap.data().familyEmail) : '';
+  if (!main) return email;
+  const familySnap = await getFamilyRef(main).get();
+  return familySnap.exists && (familySnap.data().extraParentEmails || []).includes(email) ? main : email;
+};
+
 // Finds an existing customer (active or not) with this display name whose
 // primary email matches — used to recover from a customer we created but
 // never recorded.
@@ -3358,7 +3386,7 @@ exports.attachPaymentMethodForLead = onCall({ timeoutSeconds: 120 }, async (requ
     throw new HttpsError('not-found', 'Lead not found.');
   }
   const lead = leadSnap.data();
-  const email = cleanEmail(lead.contactEmail);
+  const email = await getMainFamilyEmail(lead.contactEmail);
   if (!email) {
     throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
   }
@@ -3441,7 +3469,7 @@ exports.logAlternatePaymentMethod = onCall(async (request) => {
   if (!leadSnap.exists) {
     throw new HttpsError('not-found', 'Lead not found.');
   }
-  const email = cleanEmail(leadSnap.data().contactEmail);
+  const email = await getMainFamilyEmail(leadSnap.data().contactEmail);
   if (!email) {
     throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
   }
@@ -3476,7 +3504,7 @@ exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request
     throw new HttpsError('not-found', 'Lead not found.');
   }
   const lead = leadSnap.data();
-  const email = cleanEmail(lead.contactEmail);
+  const email = await getMainFamilyEmail(lead.contactEmail);
   if (!email) {
     throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
   }
@@ -3571,7 +3599,7 @@ exports.getFamilyPaymentStatus = onCall(async (request) => {
     return { statuses: {} };
   }
 
-  const snaps = await Promise.all(uniqueEmails.map((email) => getFamilyRef(email).get()));
+  const snaps = await Promise.all(uniqueEmails.map(async (email) => getFamilyRef(await getMainFamilyEmail(email)).get()));
   const statuses = {};
   snaps.forEach((snap, index) => {
     const data = snap.exists ? snap.data() : {};
@@ -3614,7 +3642,7 @@ exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (r
   for (const doc of snap.docs) {
     try {
       const lead = doc.data();
-      const email = cleanEmail(lead.contactEmail);
+      const email = await getMainFamilyEmail(lead.contactEmail);
       if (!email) {
         skipped += 1;
         continue;
@@ -3675,7 +3703,7 @@ const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLink
 // covered this, in which case there's nothing more to do.
 const ensureFamilyPaymentMethodRequested = async (lead) => {
   try {
-    const email = cleanEmail(lead.contactEmail);
+    const email = await getMainFamilyEmail(lead.contactEmail);
     if (!email) return;
 
     const familyRef = getFamilyRef(email);
@@ -6093,8 +6121,6 @@ const assertEmailLinkSignIn = (event) => {
   if (!isEmailLinkSignInEvent(event)) throw new HttpsError('permission-denied', PASSWORD_NOT_ALLOWED_MESSAGE);
 };
 
-const getParentLoginRef = (email) => db.collection(PARENT_LOGINS_COLLECTION).doc(cleanEmail(email));
-
 // Resolves the signed-in parent to their family, or throws. Every future
 // parent callable must start with this and scope every read to the
 // familyEmail it returns.
@@ -6785,33 +6811,29 @@ const getActiveStudent = async (studentId) => {
 // by contact email) and from billing-rate records (matched by parent email).
 const getKnownStudentsForEmail = async (email) => {
   const typed = String(email || '').trim();
-  const variants = Array.from(new Set([typed, cleanEmail(typed)])).filter(Boolean);
-  if (variants.length === 0) return [];
+  if (!typed) return [];
+  const familySnap = await getFamilyRef(await getMainFamilyEmail(typed)).get();
+  const family = familySnap.exists ? familySnap.data() : {};
+  // Either parent's email finds the family's students.
+  const variants = Array.from(new Set(
+    [typed, cleanEmail(typed)].concat(familySnap.exists ? [familySnap.id, ...(family.extraParentEmails || [])] : [])
+  ));
   const [leadsSnap, ratesSnap] = await Promise.all([
     db.collection(LEADS_COLLECTION).where('contactEmail', 'in', variants).limit(50).get(),
     db.collection(CUSTOMER_RATES_COLLECTION).where('parentEmail', 'in', variants).limit(50).get()
   ]);
-  const known = new Map();
-  // Students staff have enrolled for this family directly.
-  const familySnap = await getFamilyRef(typed).get();
-  const linkedIds = familySnap.exists && Array.isArray(familySnap.data().knownStudentIds)
-    ? familySnap.data().knownStudentIds.slice(0, 50)
-    : [];
-  const linkedSnaps = await Promise.all(linkedIds.map((id) => db.collection(STUDENTS_COLLECTION).doc(id).get()));
-  linkedSnaps.forEach((doc) => {
-    if (doc.exists && doc.data().isActive !== false && doc.data().name) {
-      known.set(doc.id, { id: doc.id, name: doc.data().name });
-    }
-  });
-  leadsSnap.forEach((doc) => {
-    const lead = doc.data();
-    if (lead.linkedStudentId) known.set(lead.linkedStudentId, { id: lead.linkedStudentId, name: lead.studentName });
-  });
-  ratesSnap.forEach((doc) => {
-    const rate = doc.data();
-    if (!known.has(doc.id)) known.set(doc.id, { id: doc.id, name: rate.studentName });
-  });
-  return Array.from(known.values()).filter((student) => student.name);
+  const ids = new Set([
+    // Students staff have enrolled for this family directly.
+    ...(Array.isArray(family.knownStudentIds) ? family.knownStudentIds.slice(0, 50) : []),
+    ...leadsSnap.docs.map((doc) => doc.data().linkedStudentId).filter(Boolean),
+    ...ratesSnap.docs.map((doc) => doc.id)
+  ]);
+  // Leads and rates keep the name from when they were made, so the name (and
+  // whether they still come) is always read from the student.
+  const students = await Promise.all(Array.from(ids).map((id) => db.collection(STUDENTS_COLLECTION).doc(id).get()));
+  return students
+    .filter((doc) => doc.exists && doc.data().isActive !== false && doc.data().name)
+    .map((doc) => ({ id: doc.id, name: doc.data().name }));
 };
 
 exports.getEnrollmentFamilySuggestions = classCallable(async (request) => {
@@ -6874,10 +6896,10 @@ exports.listEnrollments = classCallable(async (request) => {
 // Shared by the owner callable and the "approve" path of a registration
 // request. `dryRun` runs the identical code path and writes nothing.
 const enrollStudentForOwner = async ({ classId, student, familyEmail, contactName, contactPhone, startDate, dryRun, actor, source = 'admin', reconcile = true, requireContactName = true }) => {
-  const email = cleanEmail(familyEmail);
-  if (!email || !isEmail(email)) {
+  if (!isEmail(cleanEmail(familyEmail))) {
     throw new HttpsError('invalid-argument', 'Enter a valid family email address.');
   }
+  const email = await getMainFamilyEmail(familyEmail);
   const cls = await classStore.getClass(classId);
   if (!cls) throw new HttpsError('not-found', 'Class not found.');
   const { billing } = await loadClassSettings();
@@ -7340,7 +7362,7 @@ exports.submitRegistration = onCall(async (request) => {
 
   const { billing } = await loadClassSettings();
   const todayStr = getTodayStr(billing.timezone);
-  const familySnap = await getFamilyRef(normalizedEmail).get();
+  const familySnap = await getFamilyRef(await getMainFamilyEmail(normalizedEmail)).get();
   const known = familySnap.exists ? await getKnownStudentsForEmail(input.email) : [];
   const matched = familySnap.exists ? classBilling.recognizeStudentForFamily(input.studentName, known) : null;
 
@@ -7402,7 +7424,7 @@ exports.listRegistrationRequests = classCallable(async (request) => {
 
   const views = [];
   for (const item of requests) {
-    const familySnap = await getFamilyRef(item.normalizedEmail || item.email).get();
+    const familySnap = await getFamilyRef(await getMainFamilyEmail(item.normalizedEmail || item.email)).get();
     const knownStudents = familySnap.exists ? await getKnownStudentsForEmail(item.email) : [];
     const classes = (await Promise.all((item.classIds || []).map(getClassName))).filter(Boolean);
     views.push(classViews.requestView(item, { knownStudents, classes }));
@@ -7456,7 +7478,7 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
 
   // The screen offers only "make a lead" here. Approving would open a family
   // and a QuickBooks customer from an email nobody has checked.
-  if (action === 'approve' && !(await getFamilyRef(item.normalizedEmail || item.email).get()).exists) {
+  if (action === 'approve' && !(await getFamilyRef(await getMainFamilyEmail(item.normalizedEmail || item.email)).get()).exists) {
     throw new HttpsError('failed-precondition', 'We don’t have this email on file. Turn the request into a lead first.');
   }
 
