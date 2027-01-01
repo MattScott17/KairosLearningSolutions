@@ -4,7 +4,7 @@ import { enterPin } from './helpers.js';
 import { entriesFor, getDoc, seedEntry, seedPerson, seedStudent, unique } from './seed.js';
 
 // Every button on the employee dashboard. clock-in-out.spec.js covers the one
-// main path (tutoring, then Skip); this covers the rest, and checks what each
+// main path (tutoring, no notes); this covers the rest, and checks what each
 // press saved, not only what the screen says.
 
 const signIn = async (page, person) => {
@@ -16,7 +16,7 @@ const signIn = async (page, person) => {
 const inProgress = (page) => page.getByRole('heading', { name: 'Session in Progress' });
 const clockInHeading = (page) => page.getByRole('heading', { name: 'Clock In', exact: true });
 
-for (const [label, type] of [['Teaching', 'teaching'], ['Admin', 'admin']]) {
+for (const [label, type] of [['Teaching', 'teaching'], ['Admin Work', 'admin']]) {
   test(`${label} clocks in straight away with no student`, async ({ page }) => {
     const person = await seedPerson();
     await signIn(page, person);
@@ -87,7 +87,6 @@ test('Clock Out: Cancel keeps the session, then notes are saved with it', async 
   expect((await entriesFor(person.id))[0].clockOut).toBeNull();
 
   await page.getByRole('button', { name: 'Clock Out' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Clock Out' }).click();
   await page.getByPlaceholder('What did you work on today? (optional)').fill('Fractions and long division');
   await page.getByRole('dialog').getByRole('button', { name: 'Clock Out' }).click();
   await expect(clockInHeading(page)).toBeVisible();
@@ -105,7 +104,7 @@ test('Switch closes one session and opens the next with no gap or overlap', asyn
   // Only the two other types are offered.
   await expect(page.getByRole('button', { name: 'Teaching', exact: true })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  await page.getByRole('button', { name: 'Admin Work', exact: true }).click();
   await expect(page.getByText('admin', { exact: true }).first()).toBeVisible();
   await expect.poll(async () => (await entriesFor(person.id)).length).toBe(2);
 
@@ -120,10 +119,10 @@ test('Switch to tutoring asks for the student before it opens the session', asyn
   const person = await seedPerson();
   const kid = await seedStudent();
   await signIn(page, person);
-  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  await page.getByRole('button', { name: 'Admin Work', exact: true }).click();
   await expect(inProgress(page)).toBeVisible();
   await page.getByRole('button', { name: 'Tutoring', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Skip' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Switch to Tutoring' }).click();
   await page.getByRole('button', { name: kid.name }).click();
   await expect(inProgress(page)).toBeVisible();
   await expect.poll(async () => (await entriesFor(person.id)).map((entry) => [entry.type, Boolean(entry.clockOut)]))
@@ -135,8 +134,8 @@ test('sidebar: every view opens, and each way back returns to the clock', async 
   await signIn(page, person);
   const nav = [
     ['Room Availability', page.getByText('Green means free now', { exact: false })],
-    ['View Pay Period', page.getByRole('heading', { name: 'Current Pay Period' })],
-    ['View Calendar', page.getByText('Sun', { exact: true })],
+    ['My Pay', page.getByRole('heading', { name: 'Current Pay Period' })],
+    ['My Hours', page.getByText('Sun', { exact: true })],
     ['My Availability', page.getByRole('button', { name: /Save/ })]
   ];
   for (const [name, landmark] of nav) {
@@ -185,7 +184,7 @@ test('confirming a shift the kiosk closed saves the time they really left', asyn
   });
   await page.goto('/');
   await enterPin(page, person.pin);
-  const dialog = page.getByRole('dialog', { name: 'Verify Time Entry' });
+  const dialog = page.getByRole('dialog', { name: 'Forgot to Clock Out?' });
   const left = dialog.getByLabel('What time did you leave?');
   const save = dialog.getByRole('button', { name: 'Confirm Time Entry' });
   await expect(dialog).toContainText('12.00 hours');

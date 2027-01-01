@@ -16,14 +16,14 @@ const NAV_ITEMS = [
   },
   {
     view: 'payPeriod',
-    label: 'View Pay Period',
+    label: 'My Pay',
     shortLabel: 'Pay',
     icon: <>{card}<line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" />{cardLine}</>
   },
   {
     view: 'calendar',
-    label: 'View Calendar',
-    shortLabel: 'Calendar',
+    label: 'My Hours',
+    shortLabel: 'Hours',
     icon: <>{card}{cardLine}<line x1="10" y1="4" x2="10" y2="22" /></>
   },
   {

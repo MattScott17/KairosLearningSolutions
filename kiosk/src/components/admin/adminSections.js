@@ -2,7 +2,7 @@
 // section, plus the full name shown as the page <h1>.
 export const ADMIN_SECTIONS = [
   { id: 'payroll', label: 'Hours', title: 'Manage Employee Hours' },
-  { id: 'rates', label: 'Rates', title: 'Employee Hourly Rates' },
+  { id: 'rates', label: 'Pay Rates', title: 'Employee Hourly Rates' },
   { id: 'billing', label: 'Billing', title: 'Customer Billing' },
   { id: 'students', label: 'Students', title: 'Student Management' },
   { id: 'accounts', label: 'Accounts', title: 'Account Management' },

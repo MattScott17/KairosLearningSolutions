@@ -28,11 +28,11 @@ const AutoLogoutAlerts = ({ entries, timezone, onFix }) => {
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
         <span aria-hidden="true" style={{ fontSize: textSize.title }}>&#9888;</span>
         <span style={{ fontSize: textSize.input, fontWeight: 700, color: colors.warning }}>
-          Auto-Logout Alerts ({autoLogoutEntries.length})
+          Forgot to Clock Out ({autoLogoutEntries.length})
         </span>
       </div>
       <p style={{ fontSize: textSize.note, color: colors.warning, marginBottom: '12px' }}>
-        The following employees were automatically clocked out {AUTO_CLOCK_OUT_RULE} and need review:
+        The kiosk closed these shifts {AUTO_CLOCK_OUT_RULE}. Tap Fix Hours to put in the time they really left.
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {autoLogoutEntries.map((entry) => (

@@ -1,6 +1,7 @@
 import { textSize } from '../../styles/scale';
 import { useEffect, useState } from 'react';
 import Button from '../ui/Button';
+import useUnsaved from './useUnsaved';
 import Notice from '../ui/Notice';
 import { cardStyle, cardHeaderTitleStyle, inputStyle, helpTextStyle } from '../../styles/common';
 import { WEEKDAYS } from '@shared/weekdays.mjs';
@@ -35,7 +36,7 @@ const rowStyle = {
   minWidth: 0
 };
 
-const WebsiteTab = ({ user, onSuccess }) => {
+const WebsiteTab = ({ user, unsavedRef, onSuccess }) => {
   const [hours, setHours] = useState(null);
   const [calendar, setCalendar] = useState(null);
   const [saved, setSaved] = useState(true);
@@ -44,6 +45,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
   const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  useUnsaved('hours', hours, justSaved, unsavedRef);
 
   const load = async () => {
     setLoadError('');
@@ -163,6 +165,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
       {calendar && (
         <WebsiteCalendarSection
           user={user}
+          unsavedRef={unsavedRef}
           initialCalendar={calendar.calendar}
           initiallySaved={calendar.calendarSaved}
           onSuccess={onSuccess}
@@ -172,6 +175,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
       {calendar && (
         <WebsitePricesSection
           user={user}
+          unsavedRef={unsavedRef}
           initialPrices={calendar.prices}
           initiallySaved={calendar.pricesSaved}
           onSuccess={onSuccess}
@@ -181,6 +185,7 @@ const WebsiteTab = ({ user, onSuccess }) => {
       {calendar && (
         <WebsiteSummerSection
           user={user}
+          unsavedRef={unsavedRef}
           initialSummer={calendar.summer}
           onSuccess={onSuccess}
         />

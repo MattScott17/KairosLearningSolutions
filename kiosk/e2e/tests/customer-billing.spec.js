@@ -109,12 +109,26 @@ test('saving only a parent email does not hide the "No rate set" warning', async
   await session('e1', 'bill-email', 'Emmy Email', 0, 1);
   await openBilling(page);
   await expect(page.getByText('No rate set — not billed')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Manage Rates' }).click();
+  await page.getByRole('button', { name: 'Family Rates' }).click();
   await page.getByRole('dialog').getByText('Emmy Email', { exact: true }).locator('..')
     .getByPlaceholder('parent@example.com').fill('emmy-mom@example.com');
   await page.getByRole('button', { name: 'Save All Rates' }).click();
   await expect(page.getByText('emmy-mom@example.com')).toBeVisible();
   await expect(page.getByText('No rate set — not billed')).toHaveCount(1);
+});
+
+test('a student with no rate can be fixed from their own bill', async ({ page }) => {
+  await db.doc('students/bill-email').set({ name: 'Emmy Email', isActive: true });
+  await session('e1', 'bill-email', 'Emmy Email', 0, 1);
+  await openBilling(page);
+  await page.getByRole('button', { name: 'Set rate for Emmy Email' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Family Rates' });
+  // Only that student is listed.
+  await expect(dialog.getByRole('spinbutton')).toHaveCount(1);
+  await dialog.getByRole('spinbutton').fill('40');
+  await dialog.getByRole('button', { name: 'Save All Rates' }).click();
+  await expect(page.getByText('No rate set — not billed')).toHaveCount(0);
+  await expect(page.getByText('$40.00').first()).toBeVisible();
 });
 
 test('an earlier week can be opened, exported and emailed, with an amount on every session', async ({ page }) => {
@@ -164,11 +178,11 @@ test('canceling the rates window throws the typed rate away', async ({ page }) =
   await db.doc('students/bill-cancel').set({ name: 'Carl Cancel', isActive: true });
   await openBilling(page);
   const rate = page.getByRole('dialog').getByText('Carl Cancel', { exact: true }).locator('..').getByRole('spinbutton');
-  await page.getByRole('button', { name: 'Manage Rates' }).click();
+  await page.getByRole('button', { name: 'Family Rates' }).click();
   await expect(rate).toHaveValue('');
   await rate.fill('33');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('dialog', { name: 'Discard rate changes?' }).getByRole('button', { name: /Discard/ }).click();
-  await page.getByRole('button', { name: 'Manage Rates' }).click();
+  await page.getByRole('button', { name: 'Family Rates' }).click();
   await expect(rate).toHaveValue('');
 });

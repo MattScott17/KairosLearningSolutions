@@ -4,7 +4,8 @@
 export const WORK_TYPES = [
   { type: 'tutoring', label: 'Tutoring', rateField: 'tutoringRate' },
   { type: 'teaching', label: 'Teaching', rateField: 'teachingRate' },
-  { type: 'admin', label: 'Admin', rateField: 'adminRate' }
+  // The clock button says more, so owners don't mix it up with the Admin Panel.
+  { type: 'admin', label: 'Admin', clockLabel: 'Admin Work', rateField: 'adminRate' }
 ];
 export const workTypeLabel = (type) => WORK_TYPES.find((work) => work.type === type)?.label || type;
 

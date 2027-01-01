@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 // Single source for the screen size tiers. Every screen reads its size here.
-export const BREAKPOINTS = { mobile: 600, smallTablet: 768, tablet: 1024, kiosk: 1200, shortTablet: 800 };
+export const BREAKPOINTS = { mobile: 600, smallTablet: 768, tablet: 1024, kiosk: 1200, tallScreen: 1000 };
 
 const compute = () => {
   const { innerWidth: width, innerHeight: height } = window;
@@ -17,7 +17,9 @@ const compute = () => {
     isTablet: width <= BREAKPOINTS.tablet,
     isWide: width > BREAKPOINTS.kiosk,
     isUprightTablet: isKioskTablet && height > width,
-    isShortTablet: isKioskTablet && height < BREAKPOINTS.shortTablet
+    // Full-size PIN keys need about 1000px of height. Anything shorter (a full
+    // screen iPad is 820, most laptops less) gets keys sized to fit.
+    isShortScreen: !isMobile && height < BREAKPOINTS.tallScreen
   };
 };
 

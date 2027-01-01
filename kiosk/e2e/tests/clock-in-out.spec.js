@@ -32,13 +32,8 @@ test('clock in, verify the session-in-progress state, then clock out', async ({ 
   await expect(page.getByRole('button', { name: 'Clock Out' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Clock Out' }).click();
-  await expect(page.getByText('Are you sure you want to clock out?')).toBeVisible();
-  await page.getByRole('button', { name: 'Clock Out' }).last().click();
-
-  // Session-notes prompt — Skip is always available and doesn't require
-  // typing anything.
-  await expect(page.getByRole('heading', { name: 'Session Notes' })).toBeVisible();
-  await page.getByRole('button', { name: 'Skip' }).click();
+  // One popup: notes are optional, and its Clock Out button ends the shift.
+  await page.getByRole('dialog').getByRole('button', { name: 'Clock Out' }).click();
 
   await expect(page.getByRole('heading', { name: 'Clock In' })).toBeVisible();
   await expect(page.getByText('Ready to clock in?')).toBeVisible();

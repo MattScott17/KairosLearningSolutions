@@ -17,7 +17,7 @@ const ClockInMenu = ({ loading, onClockIn }) => (
   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
     {WORK_TYPES.map((work) => (
       <Button size="xl" fullWidth key={work.type} onClick={() => onClockIn(work.type)} disabled={loading}>
-        {loading ? 'Clocking In…' : work.label}
+        {loading ? 'Clocking In…' : work.clockLabel || work.label}
       </Button>
     ))}
   </div>

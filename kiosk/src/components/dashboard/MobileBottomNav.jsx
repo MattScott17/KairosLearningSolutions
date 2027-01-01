@@ -14,7 +14,8 @@ const MobileBottomNav = ({ user, ...nav }) => (
     justifyContent: 'space-around',
     padding: '8px 0',
     paddingBottom: 'max(8px, env(safe-area-inset-bottom))',
-    zIndex: 50
+    // Under popups (50), whose buttons sit at the bottom of the phone too.
+    zIndex: 40
   }}>
     {navItemsFor(user, { ...nav, phone: true }).map((item) => (
       <button
