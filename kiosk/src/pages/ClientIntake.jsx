@@ -1015,9 +1015,9 @@ const ClientIntake = ({ user, onBack }) => {
         }}>
           <div>
             <h2 style={{ fontSize: textSize.title, fontWeight: 700, margin: '0 0 4px' }}>Client Intake</h2>
-            <p style={{ fontSize: textSize.body, opacity: 0.85, margin: 0 }}>Turn a phone call into a scheduled tutoring session</p>
+            <p style={{ fontSize: textSize.body, opacity: 0.9, margin: 0 }}>Turn a phone call into a scheduled tutoring session</p>
           </div>
-          <Button variant="secondary" size={btnSize} onClick={handleBackClick} style={{ backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: 'none' }}>
+          <Button variant="secondary" size={btnSize} onClick={handleBackClick} style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: 'white', border: 'none' }}>
             Back to Dashboard
           </Button>
         </div>

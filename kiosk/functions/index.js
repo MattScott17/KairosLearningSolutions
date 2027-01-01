@@ -19,7 +19,7 @@ const classViews = require('./classViews');
 const money = require('./money');
 // Rules shared with the screens. See functions/shared.
 const { businessZone, isTimeZone } = require('./shared/time-zone.mjs');
-const { autoClockOut, entryHours } = require('./shared/hours.mjs');
+const { autoClockOut, entryHours, MAX_TYPED_SHIFT_HOURS } = require('./shared/hours.mjs');
 const { CARD_PAGE_READY } = require('./shared/features.mjs');
 const { payPeriodAt } = require('./shared/pay-period.mjs');
 const { timeText, wallDateTimeText } = require('./shared/format.mjs');
@@ -1373,15 +1373,20 @@ exports.deleteTimeEntry = onCall(async (request) => {
   const adminUser = await requireOwner(request);
 
   const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
-  const entrySnap = await entryRef.get();
-  if (!entrySnap.exists) {
-    throw new HttpsError('not-found', 'Time entry not found.');
-  }
-
   const archiveRef = db.collection(DELETED_TIME_ENTRIES_COLLECTION).doc(entryId);
   const now = DateTime.utc().toISO();
 
   await db.runTransaction(async (transaction) => {
+    // Read here, so the archived copy has an edit saved a moment ago.
+    const entrySnap = await transaction.get(entryRef);
+    if (!entrySnap.exists) {
+      throw new HttpsError('not-found', 'Time entry not found.');
+    }
+    const sessionRef = getSessionRef(entrySnap.data().employeeId);
+    const sessionSnap = await transaction.get(sessionRef);
+    if (sessionSnap.data()?.activeEntryId === entryId) {
+      transaction.set(sessionRef, { activeEntryId: null, activeEntryStartedAt: null }, { merge: true });
+    }
     transaction.set(archiveRef, {
       entry: entrySnap.data(),
       deletedBy: adminUser.name || adminUser.id,
@@ -1414,8 +1419,12 @@ const buildClosedEntryData = (entry, clockOutISO, sessionNotes, extraFields) => 
 // "this device is genuinely employeeId" — that's exactly what the sessions
 // security fix (status/activeDeviceId are Cloud-Functions-only) makes safe
 // to check here.
-const assertActiveEmployeeSession = async (employeeId, deviceId) => {
-  const sessionSnap = await getSessionRef(employeeId).get();
+//
+// Inside a transaction, pass it in: reading the session outside one waits on a
+// second tap's lock, and that tap waits on this one.
+const assertActiveEmployeeSession = async (employeeId, deviceId, transaction = null) => {
+  const sessionRef = getSessionRef(employeeId);
+  const sessionSnap = await (transaction ? transaction.get(sessionRef) : sessionRef.get());
   const sessionData = sessionSnap.exists ? sessionSnap.data() : null;
   const trimmedDeviceId = String(deviceId || '').trim();
 
@@ -1427,9 +1436,20 @@ const assertActiveEmployeeSession = async (employeeId, deviceId) => {
   ) {
     throw new HttpsError('permission-denied', 'Not authorized to clock in/out as this employee.');
   }
+  return sessionSnap;
 };
 
 const VALID_ENTRY_TYPES = new Set(WORK_TYPES.map((work) => work.type));
+
+const assertEntryType = (type, studentId) => {
+  if (!VALID_ENTRY_TYPES.has(type)) {
+    throw new HttpsError('invalid-argument', 'Invalid entry type.');
+  }
+  // Hours with no student are left off every family's bill.
+  if (type === 'tutoring' && !studentId) {
+    throw new HttpsError('invalid-argument', 'Tutoring needs a student.');
+  }
+};
 
 exports.clockIn = onCall(async (request) => {
   const {
@@ -1439,9 +1459,7 @@ exports.clockIn = onCall(async (request) => {
   if (!employeeId || !employeeName) {
     throw new HttpsError('invalid-argument', 'employeeId and employeeName are required.');
   }
-  if (!VALID_ENTRY_TYPES.has(type)) {
-    throw new HttpsError('invalid-argument', 'Invalid entry type.');
-  }
+  assertEntryType(type, studentId);
 
   const [, settingsSnap] = await Promise.all([
     assertActiveEmployeeSession(employeeId, deviceId),
@@ -1531,7 +1549,7 @@ exports.clockOut = onCall(async (request) => {
     }
 
     const entry = entryDoc.data();
-    await assertActiveEmployeeSession(entry.employeeId, deviceId);
+    const sessionSnap = await assertActiveEmployeeSession(entry.employeeId, deviceId, transaction);
 
     if (entry.clockOut) {
       closedEntry = { id: entryId, ...entry };
@@ -1539,8 +1557,6 @@ exports.clockOut = onCall(async (request) => {
     }
 
     const nowISO = DateTime.utc().toISO();
-    const sessionRef = getSessionRef(entry.employeeId);
-    const sessionSnap = await transaction.get(sessionRef);
     const updateData = buildClosedEntryData(entry, nowISO, sessionNotes, {
       isAutoClockOut: false,
       autoClockOutReason: null,
@@ -1551,9 +1567,8 @@ exports.clockOut = onCall(async (request) => {
 
     transaction.update(entryRef, updateData);
 
-    const sessionData = sessionSnap.exists ? sessionSnap.data() : null;
-    if (sessionData && sessionData.activeEntryId === entryId) {
-      transaction.set(sessionRef, {
+    if (sessionSnap.data().activeEntryId === entryId) {
+      transaction.set(sessionSnap.ref, {
         activeEntryId: null,
         activeEntryStartedAt: null,
         lastClockActionAt: nowISO
@@ -1579,6 +1594,7 @@ exports.checkAndAutoClockOut = onCall(async (request) => {
   }
 
   const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
+  const timezone = await getAppTimezone();
   let closedEntry = null;
 
   await db.runTransaction(async (transaction) => {
@@ -1588,20 +1604,15 @@ exports.checkAndAutoClockOut = onCall(async (request) => {
     const entry = entryDoc.data();
     if (entry.clockOut) return;
 
-    await assertActiveEmployeeSession(entry.employeeId, deviceId);
+    const sessionSnap = await assertActiveEmployeeSession(entry.employeeId, deviceId, transaction);
 
-    const updateData = buildAutoCloseData(entry, await getAppTimezone(), DateTime.utc());
+    const updateData = buildAutoCloseData(entry, timezone, DateTime.utc());
     if (!updateData) return;
-
-    const sessionRef = getSessionRef(entry.employeeId);
-    // Firestore transactions require all reads before any writes, so this
-    // read must happen before the entry update below.
-    const sessionSnap = await transaction.get(sessionRef);
 
     transaction.update(entryRef, updateData);
 
-    if (sessionSnap.exists && sessionSnap.data().activeEntryId === entryId) {
-      transaction.set(sessionRef, {
+    if (sessionSnap.data().activeEntryId === entryId) {
+      transaction.set(sessionSnap.ref, {
         activeEntryId: null,
         activeEntryStartedAt: null,
         lastClockActionAt: updateData.clockOut
@@ -1614,15 +1625,36 @@ exports.checkAndAutoClockOut = onCall(async (request) => {
   return closedEntry;
 });
 
+// The hours an owner typed in, once they make sense.
+const typedEntryHours = (clockIn, clockOut, type) => {
+  const startMs = Date.parse(clockIn);
+  const endMs = Date.parse(clockOut);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+    throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
+  }
+  if (endMs <= startMs) {
+    throw new HttpsError('invalid-argument', 'Clock out time must be after clock in time.');
+  }
+  if (endMs - startMs > MAX_TYPED_SHIFT_HOURS * 3600000) {
+    throw new HttpsError('invalid-argument', `One entry can't be longer than ${MAX_TYPED_SHIFT_HOURS} hours. Check the dates.`);
+  }
+  const hours = entryHours(clockIn, clockOut, type);
+  if (hours.totalHours <= 0) {
+    throw new HttpsError('invalid-argument', 'Duration is too short (rounds to 0 hours).');
+  }
+  return hours;
+};
+
 // Manual entry creation and edits both let an admin type in arbitrary clock
 // in/out times with no cross-check against that employee's other entries —
 // a fat-fingered time window can silently double-pay a chunk of overlapping
 // time. This looks up that employee's entries and rejects a save whose
 // [start, end) window overlaps any existing entry (an entry still clocked
 // in, with no clockOut, is treated as open-ended).
-const assertNoOverlappingEntry = async (employeeId, startMs, endMs, { excludeEntryId = null, transaction = null } = {}) => {
-  const query = db.collection(TIME_ENTRIES_COLLECTION).where('employeeId', '==', employeeId);
-  const existingSnap = await (transaction ? transaction.get(query) : query.get());
+const assertNoOverlappingEntry = async (transaction, employeeId, startMs, endMs, excludeEntryId = null) => {
+  const existingSnap = await transaction.get(
+    db.collection(TIME_ENTRIES_COLLECTION).where('employeeId', '==', employeeId)
+  );
 
   const overlap = existingSnap.docs.find((doc) => {
     if (doc.id === excludeEntryId) return false;
@@ -1655,25 +1687,11 @@ exports.createManualEntry = onCall(async (request) => {
   if (!employeeId || !employeeName) {
     throw new HttpsError('invalid-argument', 'employeeId and employeeName are required.');
   }
-  if (!VALID_ENTRY_TYPES.has(type)) {
-    throw new HttpsError('invalid-argument', 'Invalid entry type.');
-  }
+  assertEntryType(type, studentId);
 
+  const hours = typedEntryHours(clockIn, clockOut, type);
   const clockInDate = new Date(clockIn);
   const clockOutDate = new Date(clockOut);
-  if (Number.isNaN(clockInDate.getTime()) || Number.isNaN(clockOutDate.getTime())) {
-    throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
-  }
-  if (clockOutDate <= clockInDate) {
-    throw new HttpsError('invalid-argument', 'Clock out time must be after clock in time.');
-  }
-
-  const hours = entryHours(clockInDate, clockOutDate, type);
-  if (hours.totalHours <= 0) {
-    throw new HttpsError('invalid-argument', 'Duration is too short (rounds to 0 hours).');
-  }
-
-  await assertNoOverlappingEntry(employeeId, clockInDate.getTime(), clockOutDate.getTime());
 
   const settingsSnap = await getSettingsRef().get();
 
@@ -1700,12 +1718,36 @@ exports.createManualEntry = onCall(async (request) => {
     createdAt: nowISO
   };
 
-  const docRef = await db.collection(TIME_ENTRIES_COLLECTION).add(entry);
+  // Checked and saved together, so the same entry saved twice at once is kept once.
+  const docRef = db.collection(TIME_ENTRIES_COLLECTION).doc();
+  await db.runTransaction(async (transaction) => {
+    await assertNoOverlappingEntry(transaction, employeeId, clockInDate.getTime(), clockOutDate.getTime());
+    transaction.set(docRef, entry);
+  });
   return { id: docRef.id, ...entry };
 });
 
+const EDITABLE_ENTRY_FIELDS = new Set(['clockIn', 'clockOut', 'type', 'studentId', 'studentName', 'notes']);
+
+// Checks what an edit asks for, and writes its times like every other saved
+// time: they are sorted and filtered as text.
+const cleanEntryUpdates = (sent) => {
+  const updates = { ...sent };
+  // Sent when someone confirms an automatic clock out. Every edit turns it off.
+  delete updates.isAutoClockOut;
+  const unknown = Object.keys(updates).find((field) => !EDITABLE_ENTRY_FIELDS.has(field));
+  if (unknown) throw new HttpsError('invalid-argument', `"${unknown}" can't be changed on a time entry.`);
+  for (const field of ['clockIn', 'clockOut']) {
+    if (!updates[field]) continue;
+    const ms = Date.parse(updates[field]);
+    if (Number.isNaN(ms)) throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
+    updates[field] = new Date(ms).toISOString();
+  }
+  return updates;
+};
+
 exports.editTimeEntry = onCall(async (request) => {
-  const { entryId, updates = {}, comment, editedBy } = request.data || {};
+  const { entryId, comment, editedBy } = request.data || {};
 
   const adminUser = await requireOwner(request);
 
@@ -1715,6 +1757,7 @@ exports.editTimeEntry = onCall(async (request) => {
   if (!comment || !String(comment).trim()) {
     throw new HttpsError('invalid-argument', 'Comment is required for edits.');
   }
+  const updates = cleanEntryUpdates(request.data.updates);
 
   const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
   const settingsSnap = await getSettingsRef().get();
@@ -1735,27 +1778,19 @@ exports.editTimeEntry = onCall(async (request) => {
     const clockOut = updates.clockOut || freshEntry.clockOut;
     const type = updates.type || freshEntry.type;
     const derived = { totalHours: freshEntry.totalHours };
+    if (updates.type) assertEntryType(type, updates.studentId || freshEntry.studentId);
 
     if (timesChanged || updates.type) {
       const startMs = Date.parse(clockIn);
       // An entry still open runs until now.
       const endMs = clockOut ? Date.parse(clockOut) : Date.now();
-      if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
-        throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
-      }
-      if (endMs <= startMs) {
-        throw new HttpsError('invalid-argument', clockOut
-          ? 'Clock out time must be after clock in time.'
-          : 'Clock in time can\'t be in the future.');
-      }
       if (clockOut) {
-        Object.assign(derived, entryHours(clockIn, clockOut, type));
-        if (derived.totalHours <= 0) {
-          throw new HttpsError('invalid-argument', 'Duration is too short (rounds to 0 hours).');
-        }
+        Object.assign(derived, typedEntryHours(clockIn, clockOut, type));
+      } else if (endMs <= startMs) {
+        throw new HttpsError('invalid-argument', 'Clock in time can\'t be in the future.');
       }
       if (timesChanged) {
-        await assertNoOverlappingEntry(freshEntry.employeeId, startMs, endMs, { excludeEntryId: entryId, transaction });
+        await assertNoOverlappingEntry(transaction, freshEntry.employeeId, startMs, endMs, entryId);
       }
       if (updates.clockIn) {
         derived.payPeriodId = payPeriodAt(clockIn, settingsSnap.data()).id;
@@ -7163,10 +7198,12 @@ const hashForAbuseLog = (value) => crypto
 
 const parsePublicRegistration = (data) => {
   const fields = {};
-  const email = String(data.email || '').trim();
-  const contactName = String(data.contactName || '').trim();
-  const contactPhone = String(data.contactPhone || '').trim();
-  const studentName = String(data.studentName || '').trim();
+  // Anything that isn't text counts as blank, never as "[object Object]".
+  const text = (value) => (typeof value === 'string' ? value.trim() : '');
+  const email = text(data.email);
+  const contactName = text(data.contactName);
+  const contactPhone = text(data.contactPhone);
+  const studentName = text(data.studentName);
   const classIds = Array.isArray(data.classIds)
     ? Array.from(new Set(data.classIds.map((id) => String(id || '').trim()).filter(Boolean)))
     : [];
@@ -7321,6 +7358,12 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
     });
     await classStore.resolveRegistrationRequest({ requestId, status: 'converted', actor, resultRef: `lead:${lead.id}` });
     return { status: 'converted', leadId: lead.id };
+  }
+
+  // The screen offers only "make a lead" here. Approving would open a family
+  // and a QuickBooks customer from an email nobody has checked.
+  if (action === 'approve' && !(await getFamilyRef(item.normalizedEmail || item.email).get()).exists) {
+    throw new HttpsError('failed-precondition', 'We don’t have this email on file. Turn the request into a lead first.');
   }
 
   // Students already on file with this exact name. Approving with no chosen

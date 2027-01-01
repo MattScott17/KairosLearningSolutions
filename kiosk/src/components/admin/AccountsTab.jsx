@@ -220,7 +220,7 @@ const AccountsTab = ({ user, allAccounts, reloadAccounts, onError, onSuccess }) 
                   <div
                     {...clickableTextProps(startEmailEdit)}
                     aria-label={account.email ? `Edit email, ${account.email}` : 'No email — click to add'}
-                    style={{ fontSize: textSize.small, color: account.email ? colors.textBody : colors.textFaint, marginTop: '4px', cursor: 'pointer' }}
+                    style={{ fontSize: textSize.small, color: account.email ? colors.textBody : colors.textSoft, marginTop: '4px', cursor: 'pointer' }}
                   >
                     {account.email || 'No email — click to add'}
                   </div>

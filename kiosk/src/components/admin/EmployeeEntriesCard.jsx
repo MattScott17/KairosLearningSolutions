@@ -95,7 +95,7 @@ const EmployeeEntriesCard = ({ person, timezone, expanded, onToggle, onEditEntry
       >
         <div style={{ minWidth: 0 }}>
           <h3 style={{ fontSize: textSize.heading, fontWeight: 600, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{person.name}</h3>
-          <p style={{ fontSize: textSize.body, opacity: 0.8, margin: '4px 0 0' }}>
+          <p style={{ fontSize: textSize.body, opacity: 0.9, margin: '4px 0 0' }}>
             {hoursText(person.totalHours)} hours ({person.sessions} {person.sessions === 1 ? 'entry' : 'entries'})
           </p>
         </div>

@@ -51,7 +51,8 @@ if (!EMULATOR) {
     await Promise.all(snap.docs.map((d) => d.ref.delete()));
   };
   const read = async (id) => (await db.collection('timeEntries').doc(id).get()).data();
-  const manual = (shift) => call('createManualEntry', { ...SAM, ...OWNER, type: shift.type, clockIn: shift.in, clockOut: shift.out });
+  const KID = { studentId: 'kid', studentName: 'Kid' };
+  const manual = (shift) => call('createManualEntry', { ...SAM, ...OWNER, type: shift.type, clockIn: shift.in, clockOut: shift.out, ...KID });
   const edit = (entryId, updates) => call('editTimeEntry', { entryId, updates, comment: 'test', ...OWNER });
   const openEntry = async (clockIn, type = 'teaching') => {
     const ref = await db.collection('timeEntries').add({
@@ -229,7 +230,7 @@ if (!EMULATOR) {
   test('changing only the type works out billed hours again', async () => {
     await seed();
     const created = await manual({ type: 'teaching', in: '2026-12-14T18:00:00.000Z', out: '2026-12-14T18:44:00.000Z' });
-    await edit(created.id, { type: 'tutoring' });
+    await edit(created.id, { type: 'tutoring', ...KID });
     const saved = await read(created.id);
     assert.deepEqual([saved.totalHours, saved.billedHours], [0.73, 0.5]);
   });

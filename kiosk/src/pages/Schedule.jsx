@@ -582,7 +582,7 @@ const Schedule = ({ user, onBack }) => {
         }}>
           <div>
             <h2 style={{ fontSize: textSize.title, fontWeight: 700, margin: '0 0 4px' }}>Company Schedule</h2>
-            <p style={{ fontSize: textSize.body, opacity: 0.85, margin: 0 }}>
+            <p style={{ fontSize: textSize.body, opacity: 0.9, margin: 0 }}>
               {owner ? 'Every tutoring session, tour, and company event.' : 'Your sessions and every company-wide event.'}
             </p>
           </div>

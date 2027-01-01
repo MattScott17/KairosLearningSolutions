@@ -19,11 +19,11 @@ import {
 } from '../services/timeEntriesService';
 import { subscribeToActiveStudents, addStudent } from '../services/studentsService';
 import { verifyAdminPin, isAdmin } from '../services/authService';
-import { getSettings, subscribeToSettings } from '../services/settingsService';
+import { subscribeToSettings } from '../services/settingsService';
 import { getTodayInTimezone, subscribeToRoomData } from '../services/roomsService';
 import { leftAt } from '@shared/hours.mjs';
 import { timeText } from '@shared/format.mjs';
-import { DEFAULT_TIME_ZONE, businessZone } from '@shared/time-zone.mjs';
+import { businessZone } from '@shared/time-zone.mjs';
 import useConfirm from '../hooks/useConfirm';
 import Sidebar from '../components/dashboard/Sidebar';
 import MobileBottomNav from '../components/dashboard/MobileBottomNav';
@@ -111,7 +111,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [roomBookings, setRoomBookings] = useState([]);
   const [roomDataStale, setRoomDataStale] = useState(false);
   const [roomBlocks, setRoomBlocks] = useState([]);
-  const [roomTimezone, setRoomTimezone] = useState(DEFAULT_TIME_ZONE);
   const activeEntryRef = useRef(null);
   const displayedAutoClockOutEntryIdRef = useRef(null);
   // Synchronous (not state-based) re-entry guard: a rapid double-tap on a
@@ -252,40 +251,18 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     return () => clearInterval(timer);
   }, []);
 
+  // Worked out again every second, so a screen left open past midnight moves on
+  // to the new day's bookings.
+  const today = getTodayInTimezone(timezone);
   useEffect(() => {
     if (currentView !== 'floorplan') return undefined;
-
-    let cancelled = false;
-    let unsubscribe = () => {};
     setRoomDataStale(false);
-
-    const loadRoomData = async () => {
-      try {
-        const appSettings = await getSettings();
-        if (cancelled) return;
-
-        const resolvedTimezone = businessZone(appSettings);
-        const today = getTodayInTimezone(resolvedTimezone);
-        setRoomTimezone(resolvedTimezone);
-
-        unsubscribe = subscribeToRoomData(today, ({ bookings, blocks, stale }) => {
-          if (cancelled) return;
-          setRoomBookings(bookings);
-          setRoomBlocks(blocks);
-          setRoomDataStale(Boolean(stale));
-        });
-      } catch (err) {
-        console.error('Failed to load room availability:', err);
-      }
-    };
-
-    loadRoomData();
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [currentView]);
+    return subscribeToRoomData(today, ({ bookings, blocks, stale }) => {
+      setRoomBookings(bookings);
+      setRoomBlocks(blocks);
+      setRoomDataStale(Boolean(stale));
+    });
+  }, [currentView, today]);
 
   // Auto logout 40 seconds after clock in/out (show warning at 30 seconds)
   // Only triggers after a clock action, not on general inactivity
@@ -968,8 +945,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               <FloorPlan
                 bookings={roomBookings}
                 blocks={roomBlocks}
-                todayDate={getTodayInTimezone(roomTimezone)}
-                timezone={roomTimezone}
+                todayDate={today}
+                timezone={timezone}
                 onBack={() => setCurrentView('clockIn')}
                 backLabel="Back to Clock In"
               />

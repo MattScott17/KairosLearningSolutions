@@ -2,7 +2,7 @@
 import { textSize } from '../src/styles/scale.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { EVENT_COLORS, colors } from '../functions/shared/colors.mjs';
 
 const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
@@ -39,6 +39,31 @@ test('text colors are readable on the backgrounds they sit on', () => {
   ['danger', 'success', 'warning', 'info'].forEach((name) => readable(name, 'white', 'panel', `${name}Tint`));
   readable('accent', 'white', 'panel');
   readable('white', 'brand', 'brandDark', 'danger', 'success', 'warning', 'info', 'accent', 'textMuted');
+});
+
+test('see-through text and buttons stay readable on the green', () => {
+  const over = (top, back, amount) => `#${[1, 3, 5].map((i) => Math.round(
+    parseInt(top.slice(i, i + 2), 16) * amount + parseInt(back.slice(i, i + 2), 16) * (1 - amount)
+  ).toString(16).padStart(2, '0')).join('')}`;
+  const files = readdirSync(new URL('../src', import.meta.url), { recursive: true })
+    .filter((file) => file.endsWith('.jsx') || file.endsWith('styles.js'));
+  let found = 0;
+  for (const file of files) {
+    const code = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+    for (const [, amount] of code.matchAll(/fontSize: [^}]*\bopacity: (0?\.\d+)/g)) {
+      found += 1;
+      const ratio = contrast(over(colors.white, colors.brand, Number(amount)), colors.brand);
+      assert.ok(ratio >= 4.5 && Number(amount) >= 0.9, `${file}: text at ${amount} is too faint on green`);
+    }
+    for (const [, amount] of code.matchAll(/backgroundColor: [^,}]*'rgba\(255,255,255,(0\.\d+)\)'/g)) {
+      found += 1;
+      const ratio = contrast(colors.white, over(colors.white, colors.brand, Number(amount)));
+      assert.ok(ratio >= 4.5, `${file}: white on a ${amount} white box over green is only ${ratio.toFixed(2)} to 1`);
+    }
+    assert.doesNotMatch(code, /[^-]color: (colors\.brandLight|[^,}]*\? [^,}]*: colors\.textFaint)/, `${file}: text in a decoration color`);
+  }
+  assert.ok(found > 10);
+  readable('brandTint', 'brandDark');
 });
 
 test('the colors saved on calendar events never change', () => {

@@ -6,8 +6,8 @@ import { navItemStyle } from './styles';
 import { colors } from '@shared/colors.mjs';
 
 const ClockedIn = ({ elapsed, size, style, children }) => (
-  <div style={{ backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: radius.card, ...style }}>
-    <div style={{ fontSize: textSize.small, textTransform: 'uppercase', letterSpacing: '1px', color: colors.brandLight }}>
+  <div style={{ backgroundColor: colors.brandDark, borderRadius: radius.card, ...style }}>
+    <div style={{ fontSize: textSize.small, textTransform: 'uppercase', letterSpacing: '1px', color: colors.brandTint }}>
       Clocked In
     </div>
     <div style={{ fontSize: size, fontWeight: 300, fontFamily: 'monospace', marginTop: '4px' }}>{elapsed}</div>
@@ -27,7 +27,7 @@ const Sidebar = ({ user, now, timezone, activeEntry, elapsed, ...nav }) => {
         <>
           {activeEntry && (
             <ClockedIn elapsed={elapsed} size={isWide ? '36px' : '32px'} style={{ marginTop: '24px', padding: '18px' }}>
-              <div style={{ fontSize: textSize.body, opacity: 0.8, marginTop: '8px', textTransform: 'capitalize' }}>
+              <div style={{ fontSize: textSize.body, opacity: 0.9, marginTop: '8px', textTransform: 'capitalize' }}>
                 {activeEntry.type}{activeEntry.studentName && ` • ${activeEntry.studentName}`}
               </div>
             </ClockedIn>

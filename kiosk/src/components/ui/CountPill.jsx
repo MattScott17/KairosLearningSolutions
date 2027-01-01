@@ -7,7 +7,7 @@ const CountPill = ({ selected = false, children, ...rest }) => (
     style={{
       padding: '1px 8px',
       fontWeight: 700,
-      backgroundColor: selected ? 'rgba(255,255,255,0.25)' : colors.line,
+      backgroundColor: selected ? colors.brandDark : colors.line,
       color: selected ? 'white' : colors.textBody
     }}
     {...rest}
