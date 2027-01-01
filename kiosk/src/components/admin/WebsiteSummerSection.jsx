@@ -1,6 +1,7 @@
 import { textSize, radius } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
+import useUnsaved from './useUnsaved';
 import Notice from '../ui/Notice';
 import { cardStyle, cardHeaderTitleStyle, helpTextStyle, smallInputStyle, errorTextStyle } from '../../styles/common';
 import { EMPTY_SUMMER_PROGRAM, MAX_SUMMER_PROGRAMS, updateWebsiteContent } from '../../services/websiteService';
@@ -58,7 +59,7 @@ const Rows = ({ title, programName, rows, labelHint, valueHint, addLabel, onChan
   </fieldset>
 );
 
-const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
+const WebsiteSummerSection = ({ user, initialSummer, unsavedRef, onSuccess }) => {
   const [year, setYear] = useState(String(initialSummer.year));
   const [intro, setIntro] = useState(initialSummer.intro || '');
   const [programs, setPrograms] = useState(() => withKeys(initialSummer.programs));
@@ -66,6 +67,7 @@ const WebsiteSummerSection = ({ user, initialSummer, onSuccess }) => {
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  useUnsaved('summer', { year, intro, programs }, justSaved, unsavedRef);
 
   const touch = () => setJustSaved(false);
   const change = (programKey, patch) => {

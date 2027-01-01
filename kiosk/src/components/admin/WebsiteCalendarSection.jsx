@@ -1,6 +1,7 @@
 import { textSize } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
+import useUnsaved from './useUnsaved';
 import Notice from '../ui/Notice';
 import { cardStyle, cardHeaderTitleStyle, helpTextStyle, smallInputStyle, errorTextStyle } from '../../styles/common';
 import { CALENDAR_KINDS, updateWebsiteContent } from '../../services/websiteService';
@@ -24,7 +25,7 @@ const rowGrid = {
 };
 const columnHead = { fontSize: textSize.small, fontWeight: 600, color: colors.textSoft, textAlign: 'left' };
 
-const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, onSuccess }) => {
+const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, unsavedRef, onSuccess }) => {
   const [label, setLabel] = useState(initialCalendar.label);
   const [firstMonth, setFirstMonth] = useState(initialCalendar.firstMonth);
   const [rows, setRows] = useState(() => withKeys(initialCalendar.events));
@@ -33,6 +34,7 @@ const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, onSucce
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  useUnsaved('calendar', { label, firstMonth, rows }, justSaved, unsavedRef);
 
   const touch = () => setJustSaved(false);
   const change = (key, patch) => {

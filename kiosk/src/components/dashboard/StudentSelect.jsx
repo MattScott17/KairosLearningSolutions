@@ -25,9 +25,14 @@ const StudentRow = ({ student, recent = false, disabled, onSelect }) => (
 
 const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSearch, loading, onBack, onSelect, onAddStudent }) => (
 <>
-    <Button variant="ghost" onClick={onBack} style={{ marginBottom: '16px' }}>
-      ← Back
-    </Button>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', marginBottom: '16px' }}>
+      <Button variant="ghost" onClick={onBack}>
+        ← Back
+      </Button>
+      <Button variant="outline" onClick={() => onAddStudent()}>
+        + Add New Student
+      </Button>
+    </div>
     <h2 style={{
       textAlign: 'center',
       fontSize: textSize.number,
@@ -84,9 +89,10 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
       const otherFiltered = filtered.filter(s => !recentSet.has(s.id));
       const showRecentLabel = recentFiltered.length > 0 && !studentSearch;
       return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
+        // No scroll box of its own: a short one hid most of the list.
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '8px' }}>
           {showRecentLabel && (
-            <div style={{ fontSize: textSize.small, fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px 4px 0' }}>
+            <div style={{ gridColumn: '1 / -1', fontSize: textSize.small, fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px 4px 0' }}>
               Recent
             </div>
           )}
@@ -94,7 +100,7 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
             <StudentRow key={student.id} student={student} recent={showRecentLabel} disabled={loading} onSelect={onSelect} />
           ))}
           {showRecentLabel && otherFiltered.length > 0 && (
-            <div style={{ fontSize: textSize.small, fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '8px 4px 0' }}>
+            <div style={{ gridColumn: '1 / -1', fontSize: textSize.small, fontWeight: 600, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: '0.5px', padding: '8px 4px 0' }}>
               All Students
             </div>
           )}
@@ -102,18 +108,13 @@ const StudentSelect = ({ students, recentStudentIds, studentSearch, setStudentSe
             <StudentRow key={student.id} student={student} disabled={loading} onSelect={onSelect} />
           ))}
           {filtered.length === 0 && (
-            <div style={{ textAlign: 'center', color: colors.textSoft, padding: '16px', fontSize: textSize.body }}>
+            <div style={{ gridColumn: '1 / -1', textAlign: 'center', color: colors.textSoft, padding: '16px', fontSize: textSize.body }}>
               No students match "{studentSearch}"
             </div>
           )}
         </div>
       );
     })()}
-    <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: `1px solid ${colors.line}` }}>
-      <Button variant="ghost" fullWidth onClick={() => onAddStudent()}>
-        + Add New Student
-      </Button>
-    </div>
 </>
 );
 

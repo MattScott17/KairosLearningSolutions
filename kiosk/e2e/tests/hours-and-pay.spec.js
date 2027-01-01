@@ -125,7 +125,7 @@ test.describe('Salinas business, Salinas device', () => {
     await card.click();
     const hours = await page.locator('tbody tr td:nth-child(6)').allTextContents();
     expect(hours).toEqual(['0.17', '1.08', '0.33', '0.33', '0.33', '0.25', '0.73', '1.98']);
-    await expect(page.getByText('Auto-Logout Alerts (1)')).toBeVisible();
+    await expect(page.getByText('Forgot to Clock Out (1)')).toBeVisible();
   });
 
   test('both CSV downloads have the right hours', async ({ page }) => {
@@ -163,7 +163,7 @@ test.describe('Salinas business, Salinas device', () => {
   });
 
   test('an employee sees the right hours and estimated pay', async ({ page }) => {
-    await openDashboard(page, ANA, 'View Pay Period');
+    await openDashboard(page, ANA, 'My Pay');
     await expect(tile(page, 'Total Hours')).toHaveText('5.20');
     await expect(tile(page, 'Tutoring')).toHaveText('3.13');
     await expect(tile(page, 'Teaching')).toHaveText('0.99');
@@ -192,21 +192,21 @@ test.describe('Salinas business, Salinas device', () => {
   });
 
   test('fixed: estimated pay keeps the cent on an exact half cent', async ({ page }) => {
-    await openDashboard(page, CAL, 'View Pay Period');
+    await openDashboard(page, CAL, 'My Pay');
     await expect(tile(page, 'Total Hours')).toHaveText('1.15');
     // 1.15 x 24.70 = 28.405, which rounds to 28.41.
     await expect(tile(page, 'Estimated Pay')).toHaveText('$28.41', { timeout: 2000 });
   });
 
   test('fixed: the employee and Payroll agree on how many shifts there are', async ({ page }) => {
-    await openDashboard(page, ANA, 'View Pay Period');
+    await openDashboard(page, ANA, 'My Pay');
     await expect(tile(page, 'Total Hours')).toHaveText('5.20');
     // Payroll lists 8 too, counting the 10 minute one.
     await expect(tile(page, 'Sessions')).toHaveText('8', { timeout: 2000 });
   });
 
   test('fixed: the calendar shows a 15 minute session as 0.25 hours', async ({ page }) => {
-    await openDashboard(page, ANA, 'View Calendar');
+    await openDashboard(page, ANA, 'My Hours');
     const [year, month, day] = dateIn(Date.now() - 4 * DAY, SALINAS).split('-').map(Number);
     if (month !== Number(dateIn(Date.now(), SALINAS).slice(5, 7))) await page.getByRole('button', { name: 'Previous month' }).click();
     const label = `${new Date(Date.UTC(year, month - 1, day)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' })} ${day}, ${year}`;

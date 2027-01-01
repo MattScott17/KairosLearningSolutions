@@ -25,7 +25,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   const [roomBlocks, setRoomBlocks] = useState([]);
   const roomTimezone = useBusinessZone();
 
-  const { isMobile, isUprightTablet, isShortTablet, height } = useBreakpoint();
+  const { isMobile, isUprightTablet, isShortScreen, height } = useBreakpoint();
 
   // Dynamic sizing based on viewport height for tablets
   // This ensures the PIN pad fits on smaller tablets like iPad Mini
@@ -34,7 +34,7 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
   // Target: fit logo + title + dots + 4 rows of buttons + create account link
   const getButtonSize = () => {
     if (isMobile) return 64;
-    if (isShortTablet) return Math.min(80, Math.floor((height - 350) / 5));
+    if (isShortScreen) return Math.min(80, Math.floor((height - 350) / 5));
     return 100;
   };
   const buttonSize = getButtonSize();
@@ -143,10 +143,10 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
         {rightPanel === 'pin' ? (
         <div style={{ width: '100%', maxWidth: isMobile ? '320px' : '520px' }}>
           {/* Logo Circle */}
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: isMobile ? '16px' : isShortTablet ? '16px' : '32px' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: isMobile ? '16px' : isShortScreen ? '16px' : '32px' }}>
             <div style={{
-              width: isMobile ? '64px' : isShortTablet ? '72px' : '120px',
-              height: isMobile ? '64px' : isShortTablet ? '72px' : '120px',
+              width: isMobile ? '64px' : isShortScreen ? '72px' : '120px',
+              height: isMobile ? '64px' : isShortScreen ? '72px' : '120px',
               borderRadius: radius.round,
               backgroundColor: colors.brandTint,
               display: 'flex',
@@ -154,17 +154,17 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
               justifyContent: 'center',
               overflow: 'hidden'
             }}>
-              <KairosLogo size={isMobile ? 'sm' : isShortTablet ? 'md' : 'lg'} variant="icon" />
+              <KairosLogo size={isMobile ? 'sm' : isShortScreen ? 'md' : 'lg'} variant="icon" />
             </div>
           </div>
 
           {/* Title */}
           <h1 style={{
             textAlign: 'center',
-            fontSize: isMobile ? textSize.pageTitle : isShortTablet ? textSize.big : textSize.biggest,
+            fontSize: isMobile ? textSize.pageTitle : isShortScreen ? textSize.big : textSize.biggest,
             fontWeight: 600,
             color: colors.text,
-            marginBottom: isMobile ? '24px' : isShortTablet ? '24px' : '48px'
+            marginBottom: isMobile ? '24px' : isShortScreen ? '24px' : '48px'
           }}>
             Enter your PIN
           </h1>
@@ -172,38 +172,38 @@ const Login = ({ onLoginSuccess, onCreateAccount, sessionNotice = '' }) => {
           {/* Error / Notice */}
           {(error || sessionNotice) && (
             <div role={error ? 'alert' : 'status'} style={{
-              marginBottom: isMobile ? '24px' : isShortTablet ? '20px' : '40px',
-              padding: isMobile ? '12px' : isShortTablet ? '12px' : '20px',
+              marginBottom: isMobile ? '24px' : isShortScreen ? '20px' : '40px',
+              padding: isMobile ? '12px' : isShortScreen ? '12px' : '20px',
               backgroundColor: error ? colors.dangerTint : colors.warningTint,
               border: error ? `1px solid ${colors.dangerBorder}` : `1px solid ${colors.warningBorder}`,
               borderRadius: radius.dialog,
               color: error ? colors.danger : colors.warning,
               textAlign: 'center',
-              fontSize: isMobile ? textSize.body : isShortTablet ? textSize.input : textSize.heading
+              fontSize: isMobile ? textSize.body : isShortScreen ? textSize.input : textSize.heading
             }}>
               {error || sessionNotice}
             </div>
           )}
 
-          <div style={{ marginBottom: isMobile || isShortTablet ? '24px' : '48px' }}>
-            <PinDots count={pin.length} size={isMobile ? 16 : isShortTablet ? 20 : 28} gap={isMobile ? 16 : isShortTablet ? 20 : 32} />
+          <div style={{ marginBottom: isMobile || isShortScreen ? '24px' : '48px' }}>
+            <PinDots count={pin.length} size={isMobile ? 16 : isShortScreen ? 20 : 28} gap={isMobile ? 16 : isShortScreen ? 20 : 32} />
           </div>
           <PinKeys
             onDigit={handleNumberClick}
             onDelete={handleBackspace}
             disabled={loading}
             size={buttonSize}
-            gap={isMobile || isShortTablet ? 12 : 24}
+            gap={isMobile || isShortScreen ? 12 : 24}
           />
 
           {loading && (
-            <div style={{ marginTop: isMobile ? '24px' : isShortTablet ? '16px' : '40px', textAlign: 'center', color: colors.textSoft, fontSize: isMobile ? textSize.body : isShortTablet ? textSize.input : textSize.heading }}>
+            <div style={{ marginTop: isMobile ? '24px' : isShortScreen ? '16px' : '40px', textAlign: 'center', color: colors.textSoft, fontSize: isMobile ? textSize.body : isShortScreen ? textSize.input : textSize.heading }}>
               Logging in...
             </div>
           )}
 
           {/* Create Account */}
-          <div style={{ marginTop: isMobile ? '24px' : isShortTablet ? '20px' : '48px', textAlign: 'center' }}>
+          <div style={{ marginTop: isMobile ? '24px' : isShortScreen ? '20px' : '48px', textAlign: 'center' }}>
             <Button variant="outline" onClick={onCreateAccount}>
               Create New Account
             </Button>

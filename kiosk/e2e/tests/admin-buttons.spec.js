@@ -181,7 +181,7 @@ test('Email Report without an email key sends you to Settings and sends nothing'
 test('Save Rates stores each rate, and the employee sees pay worked out from them', async ({ page }) => {
   const person = await seedPerson();
   await seedEntry(person, { clockIn: at('00:01'), clockOut: at('02:31'), totalHours: 2.5 });
-  await openAdmin(page, 'Rates');
+  await openAdmin(page, 'Pay Rates');
   for (const [label, value] of [['Tutoring', '30'], ['Teaching', '22.5'], ['Admin', '18']]) {
     await page.getByLabel(`${label} rate per hour for ${person.name}`).fill(value);
   }
@@ -194,7 +194,7 @@ test('Save Rates stores each rate, and the employee sees pay worked out from the
   await page.getByRole('button', { name: 'Back to Dashboard' }).click();
   await page.getByRole('button', { name: 'Sign Out' }).click();
   await enterPin(page, person.pin);
-  await page.getByRole('button', { name: 'View Pay Period' }).click();
+  await page.getByRole('button', { name: 'My Pay' }).click();
   // 2.5 h of teaching at $22.50.
   await expect(page.getByText('$56.25')).toBeVisible();
 });
@@ -319,7 +319,7 @@ test('Settings: adding and removing a subject saves, and leaving with unsaved ed
   const field = page.getByPlaceholder(/subject/i);
   await field.fill('Button Subject');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('button', { name: 'Rates', exact: true }).click();
+  await page.getByRole('button', { name: 'Pay Rates', exact: true }).click();
   await page.getByRole('button', { name: 'Keep editing' }).click();
   await page.getByRole('button', { name: /^Save Settings/ }).click();
   await expect.poll(async () => (await getDoc('settings', 'appSettings')).tutorSubjects)

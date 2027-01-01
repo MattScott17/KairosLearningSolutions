@@ -24,13 +24,13 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
   const submittingRef = useRef(false);
   const pendingAdvanceTimeoutRef = useRef(null);
 
-  const { isMobile, isUprightTablet, isShortTablet, height } = useBreakpoint();
+  const { isMobile, isUprightTablet, isShortScreen, height } = useBreakpoint();
 
 
   // Calculate dynamic button size based on available height
   const getButtonSize = () => {
     if (isMobile) return 64;
-    if (isShortTablet) return Math.min(80, Math.floor((height - 350) / 5));
+    if (isShortScreen) return Math.min(80, Math.floor((height - 350) / 5));
     return 100;
   };
   const buttonSize = getButtonSize();
@@ -166,13 +166,13 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
           top: 0,
           left: 0,
           right: 0,
-          padding: isMobile ? '12px 16px' : isShortTablet ? '14px 24px' : '20px 32px',
+          padding: isMobile ? '12px 16px' : isShortScreen ? '14px 24px' : '20px 32px',
           display: 'flex',
           alignItems: 'center',
           zIndex: 10
         }}>
           <Button variant="ghost" onClick={onCancel}>
-            <svg width={isMobile ? 20 : isShortTablet ? 24 : 28} height={isMobile ? 20 : isShortTablet ? 24 : 28} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width={isMobile ? 20 : isShortScreen ? 24 : 28} height={isMobile ? 20 : isShortScreen ? 24 : 28} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M15 19l-7-7 7-7" />
             </svg>
             Back
@@ -183,15 +183,15 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
         {error && (
           <div style={{
             position: 'absolute',
-            top: isMobile ? '50px' : isShortTablet ? '55px' : '70px',
-            left: isMobile ? '16px' : isShortTablet ? '24px' : '32px',
-            right: isMobile ? '16px' : isShortTablet ? '24px' : '32px',
-            padding: isMobile ? '12px' : isShortTablet ? '14px 16px' : '16px 20px',
+            top: isMobile ? '50px' : isShortScreen ? '55px' : '70px',
+            left: isMobile ? '16px' : isShortScreen ? '24px' : '32px',
+            right: isMobile ? '16px' : isShortScreen ? '24px' : '32px',
+            padding: isMobile ? '12px' : isShortScreen ? '14px 16px' : '16px 20px',
             backgroundColor: colors.dangerTint,
             border: `1px solid ${colors.dangerBorder}`,
             borderRadius: radius.card,
             color: colors.danger,
-            fontSize: isMobile ? textSize.body : isShortTablet ? textSize.input : textSize.heading,
+            fontSize: isMobile ? textSize.body : isShortScreen ? textSize.input : textSize.heading,
             textAlign: 'center',
             zIndex: 10
           }}>
@@ -205,15 +205,15 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: isMobile ? '16px' : isShortTablet ? '20px' : '32px',
+          padding: isMobile ? '16px' : isShortScreen ? '20px' : '32px',
           overflow: 'hidden',
           height: '100%'
         }}>
-          <div style={{ width: '100%', maxWidth: isMobile ? '320px' : isShortTablet ? '400px' : '520px' }}>
+          <div style={{ width: '100%', maxWidth: isMobile ? '320px' : isShortScreen ? '400px' : '520px' }}>
             {step === 1 && (
               <div>
                 <h1 style={{
-                  fontSize: isMobile ? textSize.pageTitle : isShortTablet ? textSize.bigger : textSize.biggest,
+                  fontSize: isMobile ? textSize.pageTitle : isShortScreen ? textSize.bigger : textSize.biggest,
                   fontWeight: 600,
                   color: colors.text,
                   textAlign: 'center',
@@ -224,8 +224,8 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                 <p style={{
                   color: colors.textSoft,
                   textAlign: 'center',
-                  marginBottom: isMobile ? '24px' : isShortTablet ? '28px' : '40px',
-                  fontSize: isMobile ? textSize.body : isShortTablet ? textSize.heading : textSize.title
+                  marginBottom: isMobile ? '24px' : isShortScreen ? '28px' : '40px',
+                  fontSize: isMobile ? textSize.body : isShortScreen ? textSize.heading : textSize.title
                 }}>
                   Enter your name to get started
                 </p>
@@ -244,11 +244,11 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                     autoFocus
                     style={{
                       width: '100%',
-                      padding: isMobile ? '14px' : isShortTablet ? '16px' : '20px',
-                      fontSize: isMobile ? textSize.heading : isShortTablet ? textSize.pageTitle : textSize.number,
+                      padding: isMobile ? '14px' : isShortScreen ? '16px' : '20px',
+                      fontSize: isMobile ? textSize.heading : isShortScreen ? textSize.pageTitle : textSize.number,
                       border: `2px solid ${colors.border}`,
                       borderRadius: radius.dialog,
-                      marginBottom: isMobile ? '12px' : isShortTablet ? '16px' : '20px',
+                      marginBottom: isMobile ? '12px' : isShortScreen ? '16px' : '20px',
                       textAlign: 'center',
                       boxSizing: 'border-box'
                     }}
@@ -260,11 +260,11 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                     placeholder="Email (optional — needed for tutors)"
                     style={{
                       width: '100%',
-                      padding: isMobile ? '14px' : isShortTablet ? '16px' : '20px',
-                      fontSize: isMobile ? textSize.input : isShortTablet ? textSize.heading : textSize.title,
+                      padding: isMobile ? '14px' : isShortScreen ? '16px' : '20px',
+                      fontSize: isMobile ? textSize.input : isShortScreen ? textSize.heading : textSize.title,
                       border: `2px solid ${colors.border}`,
                       borderRadius: radius.dialog,
-                      marginBottom: isMobile ? '20px' : isShortTablet ? '24px' : '32px',
+                      marginBottom: isMobile ? '20px' : isShortScreen ? '24px' : '32px',
                       textAlign: 'center',
                       boxSizing: 'border-box'
                     }}
@@ -279,7 +279,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
             {(step === 2 || step === 3) && (
               <div>
                 <h1 style={{
-                  fontSize: isMobile ? textSize.pageTitle : isShortTablet ? textSize.bigger : textSize.biggest,
+                  fontSize: isMobile ? textSize.pageTitle : isShortScreen ? textSize.bigger : textSize.biggest,
                   fontWeight: 600,
                   color: colors.text,
                   textAlign: 'center',
@@ -290,29 +290,29 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                 <p style={{
                   color: colors.textSoft,
                   textAlign: 'center',
-                  marginBottom: isMobile ? '24px' : isShortTablet ? '24px' : '40px',
-                  fontSize: isMobile ? textSize.body : isShortTablet ? textSize.heading : textSize.title
+                  marginBottom: isMobile ? '24px' : isShortScreen ? '24px' : '40px',
+                  fontSize: isMobile ? textSize.body : isShortScreen ? textSize.heading : textSize.title
                 }}>
                   {step === 2 ? `Hi ${name.split(' ')[0]}, choose a ${PIN_LENGTH}-digit PIN` : 'Enter your PIN again'}
                 </p>
 
-                <div style={{ marginBottom: isMobile || isShortTablet ? '24px' : '48px' }}>
-                  <PinDots count={currentPin.length} size={isMobile ? 16 : isShortTablet ? 20 : 28} gap={isMobile ? 16 : isShortTablet ? 20 : 32} />
+                <div style={{ marginBottom: isMobile || isShortScreen ? '24px' : '48px' }}>
+                  <PinDots count={currentPin.length} size={isMobile ? 16 : isShortScreen ? 20 : 28} gap={isMobile ? 16 : isShortScreen ? 20 : 32} />
                 </div>
                 <PinKeys
                   onDigit={handleNumberClick}
                   onDelete={handleBackspace}
                   disabled={loading}
                   size={buttonSize}
-                  gap={isMobile || isShortTablet ? 12 : 24}
+                  gap={isMobile || isShortScreen ? 12 : 24}
                 />
 
                 {loading && (
                   <div style={{
-                    marginTop: isMobile ? '24px' : isShortTablet ? '16px' : '40px',
+                    marginTop: isMobile ? '24px' : isShortScreen ? '16px' : '40px',
                     textAlign: 'center',
                     color: colors.textSoft,
-                    fontSize: isMobile ? textSize.body : isShortTablet ? textSize.input : textSize.heading
+                    fontSize: isMobile ? textSize.body : isShortScreen ? textSize.input : textSize.heading
                   }}>
                     Creating account...
                   </div>

@@ -1,5 +1,6 @@
 import { textSize, radius } from '../../styles/scale';
-import { hoursText, timeText } from '@shared/format.mjs';
+import { workTypeLabel } from '@shared/lists.mjs';
+import { dayText, hoursText, timeText } from '@shared/format.mjs';
 import Modal from '../Modal';
 import { colors } from '@shared/colors.mjs';
 import Button from '../ui/Button';
@@ -11,40 +12,19 @@ const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, lef
   // sees what will be paid.
   const clockOut = activeEntry && (leftAt(activeEntry, leftTime, timezone) || activeEntry.clockOut);
   return (
-  <Modal isOpen={isOpen} onClose={onClose} title="Verify Time Entry" size="md">
-    <div style={{ marginBottom: '24px', padding: '16px', backgroundColor: colors.warningTint, border: `1px solid ${colors.warningBorder}`, borderRadius: radius.card }}>
-      <p style={{ color: colors.warning, fontWeight: 500 }}>
+  <Modal isOpen={isOpen} onClose={onClose} title="Forgot to Clock Out?" size="md">
+    <div style={{ marginBottom: '16px', padding: '12px 16px', backgroundColor: colors.warningTint, border: `1px solid ${colors.warningBorder}`, borderRadius: radius.card }}>
+      <p style={{ color: colors.warning, fontWeight: 500, margin: 0 }}>
         {message}
       </p>
     </div>
     <p style={{ marginBottom: '16px', fontSize: textSize.note, color: colors.textSoft }}>
-      No admin available right now? You can sign out and verify this the next time you log in.
+      No owner here right now? Tap Do This Later and clock in like normal. We'll ask again next time.
     </p>
     {activeEntry && (
-      <div style={{ marginBottom: '24px', fontSize: textSize.body }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${colors.page}` }}>
-          <span style={{ color: colors.textSoft }}>Type</span>
-          <span style={{ fontWeight: 500, textTransform: 'capitalize' }}>{activeEntry.type}</span>
-        </div>
-        {activeEntry.studentName && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${colors.page}` }}>
-            <span style={{ color: colors.textSoft }}>Student</span>
-            <span style={{ fontWeight: 500 }}>{activeEntry.studentName}</span>
-          </div>
-        )}
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${colors.page}` }}>
-          <span style={{ color: colors.textSoft }}>Clock In</span>
-          <span style={{ fontWeight: 500 }}>{timeText(activeEntry.clockIn, timezone)}</span>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${colors.page}` }}>
-          <span style={{ color: colors.textSoft }}>Clock Out</span>
-          <span style={{ fontWeight: 500 }}>{timeText(clockOut, timezone)}</span>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0' }}>
-          <span style={{ color: colors.textSoft }}>Total Hours</span>
-          <span style={{ fontWeight: 500 }}>{hoursText(clockOut === activeEntry.clockOut ? activeEntry.totalHours : entryHours(activeEntry.clockIn, clockOut, activeEntry.type).totalHours)} hours</span>
-        </div>
-      </div>
+      <p style={{ marginBottom: '16px', fontWeight: 600 }}>
+        {workTypeLabel(activeEntry.type)}{activeEntry.studentName && ` with ${activeEntry.studentName}`}, {dayText(activeEntry.clockIn, timezone)}, {timeText(activeEntry.clockIn, timezone)} to {timeText(clockOut, timezone)}: {hoursText(clockOut === activeEntry.clockOut ? activeEntry.totalHours : entryHours(activeEntry.clockIn, clockOut, activeEntry.type).totalHours)} hours
+      </p>
     )}
     <form onSubmit={onSubmit}>
       <label htmlFor="verify-left" style={labelStyle}>What time did you leave?</label>
@@ -61,15 +41,17 @@ const VerifyEntryModal = ({ isOpen, onClose, activeEntry, timezone, message, lef
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         placeholder="Add a comment (required)"
-        rows="3"
+        rows="2"
         required
         style={{ width: '100%', padding: '12px 16px', border: `1px solid ${colors.border}`, borderRadius: radius.card, fontSize: textSize.input, marginBottom: '16px', resize: 'none', boxSizing: 'border-box' }}
       />
-      <Button fullWidth type="submit" disabled={submitting}>{submitting ? 'Saving…' : 'Confirm Time Entry'}</Button>
+      <div style={{ display: 'flex', gap: '12px' }}>
+        <Button variant="secondary" onClick={onClose} style={{ flex: 1 }}>
+          Do This Later
+        </Button>
+        <Button type="submit" disabled={submitting} style={{ flex: 1 }}>{submitting ? 'Saving…' : 'Confirm Time Entry'}</Button>
+      </div>
     </form>
-    <Button variant="ghost" fullWidth onClick={onClose} style={{ marginTop: '12px' }}>
-      Sign Out
-    </Button>
   </Modal>
   );
 };

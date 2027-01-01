@@ -45,7 +45,7 @@ test('calendar: month arrows and tapping a day', async ({ page }) => {
   const person = await seedPerson();
   await page.goto('/');
   await enterPin(page, person.pin);
-  await page.getByRole('button', { name: 'View Calendar' }).click();
+  await page.getByRole('button', { name: 'My Hours' }).click();
   const month = DateTime.now().setZone('America/New_York').startOf('month');
   const title = (date) => page.getByText(date.toFormat('LLLL yyyy'), { exact: true });
   await expect(title(month)).toBeVisible();
