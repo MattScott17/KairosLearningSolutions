@@ -295,6 +295,22 @@ refuses bills, or saves something and never answers. `robot.spec.js` also runs w
 Not proven by a test: that QuickBooks itself finds the lost invoice by its note (`findInvoiceByNote`). The tests use a
 stand-in. Random money runs: `npm run test:property` and `npm run test:stress` in `functions/` (slow, about 20 minutes).
 
+## Ease of use (2027-01-01)
+
+Each job was tried the way a first-time user would, on an iPad, a laptop and a phone. All are guarded by
+`e2e/simple-to-use` unless noted.
+
+| Problem | Now |
+|---|---|
+| On a full screen iPad or a laptop the bottom of the PIN pad and Create New Account were cut off | The keys size to the screen's height |
+| Clocking out was two popups in a row; walking away after the first left you on the clock | One popup, notes optional (`clock-in-out`, `dashboard-buttons`) |
+| Someone who forgot to clock out could not clock in again until an owner typed a PIN | Do This Later. The shift stays flagged for the owner, and they are asked again next time |
+| A tutor with back to back students had to clock out and start over | Next Student |
+| On a phone the bottom bar covered the buttons of a popup | The bar sits under popups |
+| Unsaved changes to My Availability and the Website tab were lost without a word | It asks first |
+| The student picker showed four names and hid the rest in a small scroll box | The whole list shows, in two columns |
+| "No rate set" gave no way to set one | Set rate, on that student's bill (`customer-billing`) |
+
 ## Known flaky or broken e2e tests
 
 - `classes-exploratory.spec.js` "fee levels: add, validate, save..." failed once in a full run on 2026-12-17 and passed on retry when run alone. Not investigated yet.

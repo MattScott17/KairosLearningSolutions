@@ -62,13 +62,12 @@ test('a lost reply to clock in and clock out still leaves one right shift, and t
   const person = await seedPerson();
   await signIn(page, person);
   const lostIn = await loseReply(page, 'clockIn');
-  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  await page.getByRole('button', { name: 'Admin Work', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Session in Progress' })).toBeVisible();
   expect(lostIn()).toBe(1);
 
   const lostOut = await loseReply(page, 'clockOut');
   await page.getByRole('button', { name: 'Clock Out', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /Clock Out/ }).click();
   await page.getByRole('dialog').getByRole('textbox').fill('Filed papers');
   await page.getByRole('dialog').getByRole('button', { name: /Clock Out|Save/ }).click();
   await expect(page.getByRole('heading', { name: 'Clock In', exact: true })).toBeVisible();

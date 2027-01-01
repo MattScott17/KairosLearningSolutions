@@ -33,7 +33,6 @@ import SessionView from '../components/dashboard/SessionView';
 import AddStudentModal from '../components/dashboard/AddStudentModal';
 import SessionNotesModal from '../components/dashboard/SessionNotesModal';
 import VerifyEntryModal from '../components/dashboard/VerifyEntryModal';
-import ClockOutConfirmModal from '../components/dashboard/ClockOutConfirmModal';
 import LogoutWarning from '../components/dashboard/LogoutWarning';
 import Button from '../components/ui/Button';
 import Notice from '../components/ui/Notice';
@@ -103,11 +102,12 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [settings, setSettings] = useState(null);
   const [showLogoutWarning, setShowLogoutWarning] = useState(false);
   const [logoutCountdown, setLogoutCountdown] = useState(10);
-  const [showClockOutConfirm, setShowClockOutConfirm] = useState(false);
   const [staySignedInTrigger, setStaySignedInTrigger] = useState(0);
   const [studentSearch, setStudentSearch] = useState('');
   const [recentStudentIds, setRecentStudentIds] = useState([]);
   const [currentView, setCurrentView] = useState('clockIn');
+  // True while My Availability holds taps that haven't been saved.
+  const availabilityDirtyRef = useRef(false);
   const [roomBookings, setRoomBookings] = useState([]);
   const [roomDataStale, setRoomDataStale] = useState(false);
   const [roomBlocks, setRoomBlocks] = useState([]);
@@ -118,6 +118,9 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   // loading=true, so a state check alone can't prevent two active entries.
   const clockInInFlightRef = useRef(false);
   const timezone = businessZone(settings);
+  // A shift the kiosk closed stays in activeEntry while it is being confirmed,
+  // but nobody is on the clock then.
+  const openEntry = activeEntry?.clockOut ? null : activeEntry;
 
   const showAutoClockOutNotice = useCallback((entry) => {
     displayedAutoClockOutEntryIdRef.current = entry.id;
@@ -151,6 +154,21 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const handleLogout = useCallback(async (reason = 'manual_sign_out') => {
     await onLogout(reason);
   }, [onLogout]);
+
+  // Every way off a screen goes through this, so unsaved hours aren't lost.
+  const leaveThen = (go) => async () => {
+    if (availabilityDirtyRef.current && !(await confirm({
+      title: 'Leave without saving?',
+      message: 'You changed your availability but did not save it. Leave anyway?',
+      confirmLabel: 'Leave without saving',
+      tone: 'discard'
+    }))) {
+      return;
+    }
+    availabilityDirtyRef.current = false;
+    go();
+  };
+  const openView = (view) => leaveThen(() => setCurrentView(view))();
 
   // Load non-clock data on user change
   useEffect(() => {
@@ -419,10 +437,8 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     setAddStudentError('');
   };
 
-  // Backdrop click, Escape, and the header × all route through Modal's
-  // onClose — none of them are a deliberate "Skip" choice, so silently
-  // wiping typed notes there (as opposed to the explicit Skip button) would
-  // lose real session notes to a stray tap on a touchscreen kiosk.
+  // Cancel, a tap outside, Escape and the × all land here. Typed notes are
+  // only dropped after asking.
   const handleCloseNotesModal = async () => {
     if (notes.trim() && !(await confirm({
       title: 'Discard session notes?',
@@ -454,7 +470,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         try {
           if (targetType === 'tutoring') {
             // Switching to tutoring - clock out with notes then show student select
-            await clockOut(activeEntry.id, notes);
+            await clockOut(activeEntry.id, notes.trim() || null);
             // The notes are persisted on the closed entry now — clear them
             // so a later failure can't carry them onto an unrelated entry.
             setNotes('');
@@ -467,7 +483,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
             // Clear activeEntry as soon as the clock-out lands: if the
             // following clockIn then fails (network drop), the UI shouldn't
             // keep showing a session that Firestore has already closed.
-            await clockOut(activeEntry.id, notes);
+            await clockOut(activeEntry.id, notes.trim() || null);
             // Only clear the typed notes once the clock-out that used them
             // has actually landed (so a failed clockOut keeps them for a
             // retry), but before clockIn — if that then fails, the notes are
@@ -494,7 +510,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         // the notes below. handleClockOutWithNotes keeps activeEntry set
         // on failure, so a retry reopens this modal with the typed text
         // still there instead of an empty textarea.
-        const succeeded = await handleClockOutWithNotes(notes);
+        const succeeded = await handleClockOutWithNotes(notes.trim() || null);
         if (succeeded) {
           setNotes('');
         }
@@ -519,14 +535,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setLoading(false);
       clockInInFlightRef.current = false;
     }
-  };
-
-  const handleClockOut = async () => {
-    if (!activeEntry) return;
-    setShowClockOutConfirm(false);
-
-    // Show notes modal before clocking out for both tutoring and teaching
-    setShowNotesModal(true);
   };
 
   // Returns whether the clock-out actually landed, so callers that hold
@@ -634,21 +642,25 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
     }
   };
 
-  // Backdrop click, Escape, the header ×, and the explicit Sign Out button
-  // all end up signing the employee out (there's no way to dismiss this
-  // modal and stay clocked in unverified) — but a comment already typed
-  // toward verifying the entry shouldn't vanish on a stray tap without at
-  // least a confirmation.
-  const handleCloseVerifyEntryModal = async () => {
+  // Do This Later, a tap outside, Escape and the × all land here. The shift
+  // stays flagged (the owner sees it under Hours, and this person is asked
+  // again at their next sign in), but it must not stop today's clock in when
+  // no owner is around.
+  const handleVerifyLater = async () => {
     if (editComment.trim() && !(await confirm({
       title: 'Discard comment?',
-      message: 'Discard this comment and sign out?',
-      confirmLabel: 'Discard and sign out',
+      message: 'Discard this comment and do this later?',
       tone: 'discard'
     }))) {
       return;
     }
-    handleLogout();
+    setShowEditModal(false);
+    setEditComment('');
+    setLeftTime('');
+    setAdminPinVerified(false);
+    setVerifiedAdminPin(null);
+    setError('');
+    setActiveEntry((current) => (current?.clockOut ? null : current));
   };
 
   const handleEditSubmit = async (e) => {
@@ -695,50 +707,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
       setEditSubmitting(false);
     }
   };
-  const handleSkipNotes = async () => {
-    setShowNotesModal(false);
-    setNotes('');
-    if (activeEntry) {
-      const switchMatch = clockInType?.match(/^switchTo(\w+)$/);
-      if (switchMatch) {
-        if (clockInInFlightRef.current) return;
-        clockInInFlightRef.current = true;
-        const targetType = switchMatch[1].toLowerCase();
-        setLoading(true);
-        try {
-          if (targetType === 'tutoring') {
-            await clockOut(activeEntry.id, null);
-            activeEntryRef.current = null;
-            setActiveEntry(null);
-            setClockInType('tutoring');
-            setCurrentView('studentSelect');
-          } else {
-            await clockOut(activeEntry.id, null);
-            // Clear immediately: if clockIn below fails, the UI
-            // shouldn't keep showing a session Firestore already closed.
-            activeEntryRef.current = null;
-            setActiveEntry(null);
-            await loadMyEntries();
-            const entry = await clockIn(user.id, user.name, targetType, null, null, null);
-            activeEntryRef.current = entry;
-            setActiveEntry(entry);
-            await loadMyEntries();
-            setClockActionCompleted(true);
-            setClockInType(null);
-          }
-        } catch (err) {
-          setError(errorText(err));
-        } finally {
-          setLoading(false);
-          clockInInFlightRef.current = false;
-        }
-      } else {
-        // Skip notes but still clock out
-        handleClockOutWithNotes(null);
-      }
-    }
-  };
-
 
   const getElapsedTime = () => {
     if (!activeEntry || !activeEntry.clockIn) return '00:00:00';
@@ -769,13 +737,13 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         user={user}
         now={now}
         timezone={timezone}
-        activeEntry={activeEntry}
+        activeEntry={openEntry}
         elapsed={getElapsedTime()}
         currentView={currentView}
-        setCurrentView={setCurrentView}
-        onViewSchedule={onViewSchedule}
-        onViewAdmin={onViewAdmin}
-        onViewClientIntake={onViewClientIntake}
+        setCurrentView={openView}
+        onViewSchedule={leaveThen(onViewSchedule)}
+        onViewAdmin={leaveThen(onViewAdmin)}
+        onViewClientIntake={leaveThen(onViewClientIntake)}
       />
 
       {/* Right Panel */}
@@ -799,10 +767,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
               Hi, {user.name.split(' ')[0]}
             </h1>
             <p style={{ fontSize: textSize.body, color: colors.textSoft, margin: '4px 0 0 0' }}>
-              {activeEntry ? 'You are currently clocked in' : 'Ready to clock in?'}
+              {openEntry ? 'You are currently clocked in' : 'Ready to clock in?'}
             </p>
           </div>
-          <Button variant="secondary" onClick={() => handleLogout()} style={{ flexShrink: 0 }}>
+          <Button variant="secondary" onClick={leaveThen(() => handleLogout())} style={{ flexShrink: 0 }}>
             Sign Out
           </Button>
         </div>
@@ -844,9 +812,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         }}>
           {/* Clock In View */}
           {(currentView === 'clockIn' || currentView === 'studentSelect') && (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: isMobile ? '24px 16px' : '32px' }}>
-              <div style={{ width: '100%', maxWidth: isMobile ? '100%' : '420px' }}>
-                {!activeEntry ? (
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: isMobile ? '24px 16px' : '24px 32px', paddingTop: error ? '24px' : isMobile ? '92px' : '96px' }}>
+              {/* The top padding clears the header bar, which floats over this area. */}
+              <div style={{ width: '100%', maxWidth: isMobile ? '100%' : currentView === 'studentSelect' ? '640px' : '420px' }}>
+                {!openEntry ? (
                   <div>
                     {currentView === 'clockIn' ? (
                       <ClockInMenu loading={loading} onClockIn={handleClockInClick} />
@@ -874,7 +843,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                     activeEntry={activeEntry}
                     timezone={timezone}
                     loading={loading}
-                    onClockOut={() => setShowClockOutConfirm(true)}
+                    onClockOut={() => {
+                      setClockInType(null);
+                      setShowNotesModal(true);
+                    }}
                     onSwitch={handleSwitchType}
                   />
                 )}
@@ -889,7 +861,7 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
                 ← Back to Clock In
               </Button>
               <h2 style={{ fontSize: textSize.number, fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
-                Pay Period Overview
+                My Pay
               </h2>
               <PayPeriodOverview employeeId={user.id} settings={settings} />
             </div>
@@ -912,14 +884,18 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
           {/* Tutor Availability View */}
           {currentView === 'availability' && user.isTutor && (
             <div style={{ flex: 1, marginTop: isMobile ? '52px' : '40px' }}>
-              <Button variant="ghost" onClick={() => setCurrentView('clockIn')} style={{ marginBottom: '20px' }}>
+              <Button variant="ghost" onClick={() => openView('clockIn')} style={{ marginBottom: '20px' }}>
                 ← Back to Clock In
               </Button>
               <h2 style={{ fontSize: textSize.number, fontWeight: 700, color: colors.text, marginBottom: '24px' }}>
                 My Availability
               </h2>
               <Suspense fallback={null}>
-                <TutorAvailabilityEditor employeeId={user.id} currentUser={user} />
+                <TutorAvailabilityEditor
+                  employeeId={user.id}
+                  currentUser={user}
+                  onDirtyChange={(dirty) => { availabilityDirtyRef.current = dirty; }}
+                />
               </Suspense>
             </div>
           )}
@@ -980,15 +956,15 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         activeEntry={activeEntry}
         notes={notes}
         setNotes={setNotes}
-        clockInType={clockInType}
+        elapsed={getElapsedTime()}
+        switchTo={clockInType?.startsWith('switchTo') ? clockInType.slice('switchTo'.length).toLowerCase() : null}
         loading={loading}
-        onSkip={handleSkipNotes}
         onSubmit={handleNotesSubmit}
       />
 
       <VerifyEntryModal
         isOpen={showEditModal}
-        onClose={handleCloseVerifyEntryModal}
+        onClose={handleVerifyLater}
         activeEntry={activeEntry}
         timezone={timezone}
         message={(
@@ -1023,15 +999,6 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         <PINPad onComplete={handleAdminPinSubmit} disabled={adminPinChecking} />
       </Modal>
 
-      {/* Clock Out Confirmation Modal */}
-      <ClockOutConfirmModal
-        isOpen={showClockOutConfirm}
-        onClose={() => setShowClockOutConfirm(false)}
-        onConfirm={handleClockOut}
-        activeEntry={activeEntry}
-        elapsed={getElapsedTime()}
-      />
-
       {/* Logout Warning Modal */}
       {showLogoutWarning && (
         <LogoutWarning secondsLeft={logoutCountdown} onStay={handleStaySignedIn} />
@@ -1042,10 +1009,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
         <MobileBottomNav
           user={user}
           currentView={currentView}
-          setCurrentView={setCurrentView}
-          onViewSchedule={onViewSchedule}
-          onViewAdmin={onViewAdmin}
-          onViewClientIntake={onViewClientIntake}
+          setCurrentView={openView}
+          onViewSchedule={leaveThen(onViewSchedule)}
+          onViewAdmin={leaveThen(onViewAdmin)}
+          onViewClientIntake={leaveThen(onViewClientIntake)}
         />
       )}
 

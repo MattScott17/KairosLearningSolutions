@@ -7,9 +7,9 @@ import Button from '../ui/Button';
 const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) => (
   <div style={{ textAlign: 'center' }}>
     <div style={{
-      width: '96px',
-      height: '96px',
-      margin: '0 auto 24px',
+      width: '64px',
+      height: '64px',
+      margin: '0 auto 16px',
       borderRadius: radius.round,
       backgroundColor: 'rgba(143, 188, 63, 0.2)',
       display: 'flex',
@@ -42,9 +42,10 @@ const SessionView = ({ activeEntry, timezone, loading, onClockOut, onSwitch }) =
         or switch to
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {WORK_TYPES.filter(t => t.type !== activeEntry.type).map(t => (
-          <Button size="xl" fullWidth key={t.type} onClick={() => onSwitch(t.type)} disabled={loading}>
-            {loading ? 'Please Wait…' : t.label}
+        {/* Tutors often go straight from one student to the next. */}
+        {WORK_TYPES.filter(t => t.type !== activeEntry.type || t.type === 'tutoring').map(t => (
+          <Button size="lg" variant="outline" fullWidth key={t.type} onClick={() => onSwitch(t.type)} disabled={loading}>
+            {loading ? 'Please Wait…' : t.type === activeEntry.type ? 'Next Student' : t.clockLabel || t.label}
           </Button>
         ))}
       </div>

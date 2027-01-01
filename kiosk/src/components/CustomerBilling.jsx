@@ -121,6 +121,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       await load(() => Promise.all([fetchReport(), fetchRates()]));
       setRateEdits({});
       setShowRatesModal(false);
+      setRateSearch('');
 
       if (changedStudents.length === 0) {
         onSuccess('No rate changes to save.');
@@ -148,6 +149,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     }
     setRateEdits({});
     setShowRatesModal(false);
+    setRateSearch('');
   };
 
   const handleSendEmail = async () => {
@@ -240,7 +242,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
           Export CSV
         </Button>
         <Button variant="secondary" onClick={() => setShowRatesModal(true)}>
-          Manage Rates
+          Family Rates
         </Button>
       </div>
 
@@ -271,6 +273,20 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
                   <Badge tone="warning" style={{ marginTop: '4px' }}>
                     No rate set — not billed
                   </Badge>
+                )}
+                {student.rateCents === null && (
+                  <Button
+                    variant="onBrand"
+                    size="sm"
+                    aria-label={`Set rate for ${student.name}`}
+                    onClick={() => {
+                      setRateSearch(student.name);
+                      setShowRatesModal(true);
+                    }}
+                    style={{ marginLeft: '8px' }}
+                  >
+                    Set rate
+                  </Button>
                 )}
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -326,7 +342,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
       <Modal
         isOpen={showRatesModal}
         onClose={closeRatesModal}
-        title="Manage Customer Billing Rates"
+        title="Family Rates"
         size="lg"
       >
         {(!students || students.length === 0) && (
@@ -335,7 +351,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
             {!students && (loading ? 'Loading students…' : 'Students could not be loaded. Close this and open Billing again.')}
           </p>
         )}
-        {students?.length > 8 && (
+        {(students?.length > 8 || rateSearch) && (
           <input
             type="text"
             value={rateSearch}

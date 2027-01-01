@@ -1,6 +1,7 @@
 import { textSize } from '../../styles/scale';
 import { useState } from 'react';
 import Button from '../ui/Button';
+import useUnsaved from './useUnsaved';
 import Notice from '../ui/Notice';
 import { cardStyle, cardHeaderTitleStyle, helpTextStyle, errorTextStyle } from '../../styles/common';
 import { PRICE_GROUPS, HOMESCHOOL_LEVELS, HOMESCHOOL_HOURS, updateWebsiteContent } from '../../services/websiteService';
@@ -20,13 +21,14 @@ const DollarInput = ({ label, value, onChange, error }) => (
   </label>
 );
 
-const WebsitePricesSection = ({ user, initialPrices, initiallySaved, onSuccess }) => {
+const WebsitePricesSection = ({ user, initialPrices, initiallySaved, unsavedRef, onSuccess }) => {
   const [prices, setPrices] = useState(initialPrices);
   const [saved, setSaved] = useState(initiallySaved);
   const [fieldErrors, setFieldErrors] = useState({});
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  useUnsaved('prices', prices, justSaved, unsavedRef);
 
   const set = (key, value) => {
     setJustSaved(false);

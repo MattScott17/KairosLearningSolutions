@@ -45,6 +45,9 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   // Same contract for AdminTutorsTab: true while a tutor's availability
   // editor has unsaved edits (the tab sets it from its dirtyTutorId).
   const tutorsDirtyRef = useRef(false);
+  // The parts of the Website tab (hours, calendar, prices, summer) with
+  // edits that haven't been saved.
+  const websiteUnsavedRef = useRef(new Set());
   // Set when the settings read fails — the Settings tab must not render
   // (and so cannot save) the built-in defaults as if they were stored.
   const [settingsLoadFailed, setSettingsLoadFailed] = useState(false);
@@ -133,13 +136,23 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
     })
   ), [activeTab, confirm]);
 
+  const confirmDiscardWebsite = useCallback(async () => (
+    activeTab !== 'website' || websiteUnsavedRef.current.size === 0 || confirm({
+      title: 'Leave without saving?',
+      message: `You changed the website ${[...websiteUnsavedRef.current].join(' and ')} but did not save. Leave anyway?`,
+      confirmLabel: 'Leave without saving',
+      tone: 'discard',
+    })
+  ), [activeTab, confirm]);
+
   const requestTabChange = useCallback(async (nextTab) => {
     if (nextTab === activeTab) return;
     if (!(await confirmDiscardSettings())) return;
     if (!(await confirmDiscardTutors())) return;
+    if (!(await confirmDiscardWebsite())) return;
     if (nextTab === 'settings') setPreviousTab(activeTab);
     setActiveTab(nextTab);
-  }, [activeTab, confirmDiscardSettings, confirmDiscardTutors]);
+  }, [activeTab, confirmDiscardSettings, confirmDiscardTutors, confirmDiscardWebsite]);
 
   // Leaving the admin area entirely (Back to dashboard / Client Intake)
   // unmounts AdminPanel, which drops unsaved settings drafts AND the unsaved
@@ -148,6 +161,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   const requestLeave = useCallback((leave) => async () => {
     if (!(await confirmDiscardSettings())) return;
     if (!(await confirmDiscardTutors())) return;
+    if (!(await confirmDiscardWebsite())) return;
     if (getChangedRateEntries(editingRates, originalRates).length > 0 && !(await confirm({
       title: 'Discard pay-rate changes?',
       message: 'You have unsaved pay-rate changes. Leave without saving them?',
@@ -156,7 +170,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
       return;
     }
     leave();
-  }, [confirmDiscardSettings, confirmDiscardTutors, confirm, editingRates, originalRates]);
+  }, [confirmDiscardSettings, confirmDiscardTutors, confirmDiscardWebsite, confirm, editingRates, originalRates]);
 
   const handleBack = requestLeave(onBack);
   const handleViewClientIntake = onViewClientIntake ? requestLeave(onViewClientIntake) : undefined;
@@ -296,7 +310,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
           )}
 
           {activeTab === 'website' && (
-            <WebsiteTab user={user} onSuccess={setSuccess} />
+            <WebsiteTab user={user} unsavedRef={websiteUnsavedRef} onSuccess={setSuccess} />
           )}
 
           {activeTab === 'settings' && settingsLoadFailed && (
