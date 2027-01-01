@@ -2954,7 +2954,8 @@ const getMainFamilyEmail = async (typed) => {
 
 // Finds an existing customer (active or not) with this display name whose
 // primary email matches — used to recover from a customer we created but
-// never recorded.
+// never recorded. Throws when QuickBooks can't say: "not found" here makes a
+// second customer.
 const findQuickbooksCustomerByNameAndEmail = async (accessToken, realmId, displayName, email) => {
   const literal = String(displayName).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const statement = `select * from Customer where DisplayName = '${literal}' and Active in (true,false)`;
@@ -2962,7 +2963,11 @@ const findQuickbooksCustomerByNameAndEmail = async (accessToken, realmId, displa
     `${getQuickbooksApiBaseUrl()}/v3/company/${realmId}/query?minorversion=75&query=${encodeURIComponent(statement)}`,
     { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) }
   );
-  if (!response.ok) return null;
+  if (!response.ok) {
+    const error = new Error(`QuickBooks customer lookup failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   const data = await response.json();
   const customers = (data.QueryResponse && data.QueryResponse.Customer) || [];
   const wanted = cleanEmail(email);
@@ -3107,16 +3112,27 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
   let customerId;
   try {
     const { accessToken, realmId } = await getValidQuickbooksAccessToken();
-    try {
-      customerId = await createQuickbooksCustomer(accessToken, realmId, trimmedName, safeEmail, safePhone);
-    } catch (error) {
-      if (!error.isDuplicateName) throw error;
-      // The same family may already be there (a crash after creating the
-      // customer, before we recorded it): reuse a customer with this name
-      // AND this email. Otherwise two different families genuinely share a
-      // common name, so create one with the email appended.
-      customerId = await findQuickbooksCustomerByNameAndEmail(accessToken, realmId, trimmedName, safeEmail)
-        || await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`.slice(0, 500), safeEmail, safePhone);
+    const find = (name) => findQuickbooksCustomerByNameAndEmail(accessToken, realmId, name, safeEmail);
+    // Each name is written down before it is sent. An earlier try may have
+    // reached QuickBooks with only the answer lost, perhaps under a name the
+    // family has since changed, so those are looked up first.
+    const create = async (name) => {
+      await familyRef.set({ customerNamesTried: FieldValue.arrayUnion(name) }, { merge: true });
+      return createQuickbooksCustomer(accessToken, realmId, name, safeEmail, safePhone);
+    };
+    for (const name of (await familyRef.get()).data()?.customerNamesTried || []) {
+      customerId = await find(name);
+      if (customerId) break;
+    }
+    if (!customerId) {
+      try {
+        customerId = await create(trimmedName);
+      } catch (error) {
+        if (!error.isDuplicateName) throw error;
+        // Reuse a customer with this name AND this email. Otherwise two
+        // different families genuinely share a name, so add the email to it.
+        customerId = await find(trimmedName) || await create(`${trimmedName} (${email})`.slice(0, 500));
+      }
     }
   } catch (error) {
     // Any failure (QuickBooks not connected included) gives up the claim, or
@@ -3125,7 +3141,7 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
     throw error;
   }
 
-  await familyRef.set({ quickbooksCustomerId: customerId, customerCreationClaimedAt: null }, { merge: true });
+  await familyRef.set({ quickbooksCustomerId: customerId, customerCreationClaimedAt: null, customerNamesTried: FieldValue.delete() }, { merge: true });
   return customerId;
 };
 
@@ -7428,7 +7444,7 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   const data = request.data || {};
   const requestId = requiredId(data.requestId, 'requestId');
   const action = String(data.action || '');
-  const item = await classStore.getRegistrationRequest(requestId);
+  let item = await classStore.getRegistrationRequest(requestId);
   if (!item) throw new HttpsError('not-found', 'Registration request not found.');
   if (item.status !== 'new') throw new HttpsError('failed-precondition', 'This request was already handled.');
 
@@ -7438,7 +7454,7 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   }
 
   if (action === 'convert') {
-    await classStore.claimRegistrationRequest({ requestId, actor });
+    item = await classStore.claimRegistrationRequest({ requestId, actor });
     const classes = (await Promise.all((item.classIds || []).map((id) => classStore.getClass(id)))).filter(Boolean);
     let lead;
     try {
@@ -7513,7 +7529,7 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   }
 
   if (action === 'approve') {
-    await classStore.claimRegistrationRequest({ requestId, actor });
+    item = await classStore.claimRegistrationRequest({ requestId, actor });
     try {
       let student;
       if (data.studentId) {

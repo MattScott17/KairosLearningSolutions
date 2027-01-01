@@ -9,6 +9,10 @@ import { db, seedEntry, seedPerson, seedStudent, unique } from './seed.js';
 // never happen does: a crash, a blank screen, broken words like "NaN", or a
 // page wider than the screen. ROBOT_STEPS and ROBOT_SEED make longer or
 // different runs; a failure prints its seed and last steps.
+//
+// Some runs also have bad internet: calls to the server are slow, never leave,
+// or get done without the answer coming back. Once the internet is well again
+// nothing may be left spinning.
 
 const STEPS = Number(process.env.ROBOT_STEPS || 60);
 const SEED = Number(process.env.ROBOT_SEED || 1);
@@ -49,7 +53,28 @@ const seedWorld = async () => {
 // Broken output. "null" and "undefined" are checked as whole words.
 const BROKEN = /\b(NaN|undefined|null|Invalid Date(Time)?)\b|\[object|\$-|INTERNAL|permission-denied/;
 
-const robot = async (page, { seed, size, login }) => {
+const badInternet = async (page, seed) => {
+  const random = makeRandom(seed + 500);
+  let well = false;
+  let broke = 0;
+  await page.route(/\/us-central1\//, async (route) => {
+    const roll = random();
+    if (well || roll > 0.5 || route.request().method() === 'OPTIONS') return route.continue();
+    broke += 1;
+    if (roll < 0.2) return route.abort('internetdisconnected');
+    if (roll < 0.32) {
+      await route.fetch().catch(() => {});
+      return route.abort('connectionreset').catch(() => {});
+    }
+    await new Promise((resolve) => { setTimeout(resolve, 2500); });
+    return route.continue().catch(() => {});
+  });
+  return () => { well = true; return broke; };
+};
+
+const SPINNING = /\b(?:\w+ing)(?: [\w’' ]{1,30})?(?:…|\.\.\.)/;
+
+const robot = async (page, { seed, size, login, recover }) => {
   const random = makeRandom(seed);
   const pick = (list) => list[Math.floor(random() * list.length)];
   const steps = [];
@@ -80,7 +105,7 @@ const robot = async (page, { seed, size, login }) => {
   for (let step = 0; step < STEPS && problems.length === 0; step += 1) {
     if (await page.getByRole('heading', { name: 'Enter your PIN' }).isVisible().catch(() => false)) {
       steps.push('sign in');
-      await login();
+      await login().catch((error) => { if (!recover) throw error; });
       await page.waitForTimeout(1200);
     }
     const scope = page.locator('[role="dialog"]:visible').last();
@@ -130,6 +155,18 @@ const robot = async (page, { seed, size, login }) => {
       bad.forEach((item) => say(`hard to use: ${item}`));
     }
   }
+  if (recover && problems.length === 0) {
+    expect(recover(), 'calls that met bad internet').toBeGreaterThan(0);
+    const spinning = () => page.evaluate(() => [...document.querySelectorAll('button, p, div, span')]
+      .filter((el) => el.offsetParent && !el.children.length).map((el) => el.innerText.trim()).join('\n'));
+    let stuck = null;
+    for (let i = 0; i < 15; i += 1) {
+      stuck = (await spinning()).match(SPINNING);
+      if (!stuck) break;
+      await page.waitForTimeout(1000);
+    }
+    if (stuck) say(`still spinning after the internet came back: "${stuck[0]}"`);
+  }
   expect(problems, `robot seed ${seed}, last steps: ${steps.slice(-12).join(' > ')}`).toEqual([]);
 };
 
@@ -144,4 +181,16 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       await robot(page, { seed: SEED, size: `${role} ${size}`, login: () => enterPin(page, person.pin) });
     });
   }
+}
+
+for (const [role, size] of [['owner', 'computer'], ['owner', 'phone'], ['tutor', 'ipad'], ['tutor', 'phone']]) {
+  test(`the robot finds nothing broken with bad internet: ${role} on a ${size}`, async ({ page }) => {
+    test.setTimeout(90_000 + STEPS * 2500);
+    await page.setViewportSize(SIZES[size]);
+    const world = await seedWorld();
+    const person = role === 'owner' ? await seedPerson({ role: 'owner' }) : world.tutor;
+    const recover = await badInternet(page, SEED);
+    await page.goto('/');
+    await robot(page, { seed: SEED + 50, size: `${role} ${size}, bad internet`, login: () => enterPin(page, person.pin), recover });
+  });
 }

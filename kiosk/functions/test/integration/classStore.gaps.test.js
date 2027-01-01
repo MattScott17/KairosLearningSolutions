@@ -849,4 +849,21 @@ if (!EMULATOR) {
     await store.releaseRegistrationRequest({ requestId: open.id });
     assert.equal((await store.getRegistrationRequest(open.id)).status, 'new');
   });
+
+  test('requests: nobody can dismiss one that someone else is halfway through, and the one they hold has every class', async () => {
+    const { store, clockHelper } = await setup();
+    const base = { normalizedEmail: 'fam@example.com', normalizedStudentName: 'ava lee', email: 'fam@example.com', studentName: 'Ava Lee', contactName: 'Pat' };
+    const { id } = await store.createRegistrationRequest({ ...base, classIds: ['c1'] });
+    // The owner has the request open when the family adds a class.
+    await store.createRegistrationRequest({ ...base, classIds: ['c2'] });
+    const held = await store.claimRegistrationRequest({ requestId: id, actor: ACTOR });
+    assert.deepEqual(held.classIds, ['c1', 'c2']);
+
+    const dismiss = () => store.resolveRegistrationRequest({ requestId: id, status: 'dismissed', actor: 'owner:other' });
+    await assert.rejects(dismiss(), /already handled/);
+    // Six minutes on, whoever held it is gone.
+    clockHelper.set('2026-10-12T14:06:00.000Z');
+    await dismiss();
+    assert.equal((await store.getRegistrationRequest(id)).status, 'dismissed');
+  });
 }
