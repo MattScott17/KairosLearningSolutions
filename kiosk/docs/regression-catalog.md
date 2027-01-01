@@ -235,7 +235,7 @@ Phone opens and closes, but no card is typed), Import families, Sync payments, a
 | An edit could write fields that are not hours | `timesheet.edges` |
 | Deleting an entry while it was being clocked out left the person stuck | `timesheet.edges` |
 | Two clock outs at once could both win (this was the 1 in 4 flake of "clocking out twice") | `core.regression`: clocking out twice |
-| A sign-up form sent with objects saved "[object Object]" | `timesheet.edges`, `publicEndpoints.security` |
+| A sign-up form sent with objects saved "[object Object]" | `publicEndpoints.security` |
 | A sign-up from an email not on file could be approved by the server | `publicEndpoints.security`, `classes-exploratory` |
 | Room availability on the clock in screen stayed on yesterday after midnight | `left-open-and-offline` |
 | Some text was too light to read | `theme.test.js` |
