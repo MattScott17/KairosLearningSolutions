@@ -66,6 +66,7 @@ export const leftAt = (entry, hhmm, settings) => {
 };
 
 export const AUTO_CLOCK_OUT_RULE = `after ${MAX_SHIFT_HOURS} hours or at 11:59 PM`;
-export const autoClockOutLabel = (reason) => (
-  reason === 'end_of_day' ? '11:59 PM cutoff' : `${MAX_SHIFT_HOURS}-hour limit`
-);
+export const autoClockOutLabel = (reason) => {
+  if (reason === 'account_off') return 'your account was turned off';
+  return `your session reached the ${reason === 'end_of_day' ? '11:59 PM cutoff' : `${MAX_SHIFT_HOURS}-hour limit`}`;
+};

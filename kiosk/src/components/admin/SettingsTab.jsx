@@ -424,7 +424,7 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
                 style={inputStyle}
               />
               <p style={helpTextStyle}>
-                Pick a Sunday — pay periods run every 2 weeks starting on Sunday. All other periods are calculated from this date.
+                The first day of any pay period, usually a Sunday. Every other period is counted from it.
               </p>
             </div>
           </div>

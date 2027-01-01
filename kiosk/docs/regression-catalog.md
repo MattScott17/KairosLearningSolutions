@@ -183,13 +183,11 @@ These are real problems the security suite already found and marks as `todo`.
 The student rename finding was fixed by the student lock-down and is now a normal test.
 They pass the suite today but should be fixed:
 
-1. A 200,000 character student name is copied onto enrollments without a limit. (New and renamed students are now capped at 60 characters per name part; names from leads and public sign-ups are not yet.)
-2. The server approves an unknown-email request even though the UI hides Approve.
-3. Hostile admin PIN / owner id strings cause a 500 instead of a clean error.
-4. Six requests can lock a family's email out of registering for an hour.
-5. If the platform ever drops `request.ip`, the spoofable `x-forwarded-for` becomes the rate limit key.
-6. Objects and arrays in public form fields are stored as "[object Object]".
-7. An email like `__a@b.co__` crashes `submitRegistration`.
+1. The server approves an unknown-email request even though the UI hides Approve.
+2. Six requests can lock a family's email out of registering for an hour.
+3. If the platform ever drops `request.ip`, the spoofable `x-forwarded-for` becomes the rate limit key.
+4. Objects and arrays in public form fields are stored as "[object Object]".
+5. An email like `__a@b.co__` crashes `submitRegistration`.
 
 ## Buttons (2026-12-30 button by button pass)
 
@@ -212,8 +210,24 @@ Bugs it found and fixed:
 | Lead cards showed tour and session times as `2099-03-04T15:30` | `lead-buttons`: Schedule Tour, Log Alternate Payment |
 | The wrong PIN message was not announced to screen readers | `login-and-calendar-buttons`: PIN pad |
 
-Not pressed by a test, because each one needs a live outside service: Connect QuickBooks, Import families,
-Sync payments, Enter Card by Phone, and the buttons that send email (waiver, payment link, confirm with tutor, reports).
+Not proven by a test, because each one needs a live outside service: the QuickBooks card form (Enter Card by
+Phone opens and closes, but no card is typed), Import families, Sync payments, and email arriving in a real inbox.
+
+## Second round (2027-01-01): gaps, odd input, two people at once
+
+| Bug | Guarded by |
+|---|---|
+| "renée muñoz" became "RenéE MuñOz" on a new account | `auth`: accents in a name are kept |
+| Changing a card on file deleted the old card first, so a declined new card left the family with none, still marked on file | `family.callables`: changing a card |
+| With QuickBooks not connected, sending a second card link waited 15 seconds | `everyday.callables`: resending a card link |
+| Turning off the account of someone clocked in left the shift running until the automatic clock out | `everyday.callables`: turning an account off closes an open shift |
+| Two owners turning each other off at once left no owner | `everyday.callables`: an owner cannot turn off their own account |
+| Turning an account back on could make two active people with one name | `everyday.callables`: turning an account back on |
+| A tour or session time that isn't a date was saved, and never reached the calendar | `everyday.callables`: a tour goes on the calendar, scheduling a first session |
+| Fixing a lead's student name left the old name on the calendar | `everyday.callables`: fixing a lead's details |
+| A calendar event could be saved with a blank title | `everyday.callables`: an event cannot be given a blank title |
+| A room could be held for an event that had just been deleted, with nothing able to free it | `everyday.callables`: an event's room |
+| Broken ids and very long names crashed functions instead of saying what was wrong | `oddInput.security`, `test/labels-and-lists` |
 
 ## Known flaky or broken e2e tests
 

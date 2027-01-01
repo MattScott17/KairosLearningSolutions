@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { enterPin } from './helpers.js';
 import { OWNER_PIN } from '../global-setup.js';
+import { db } from './seed.js';
+import { createRequire } from 'node:module';
+
+const { FieldValue } = createRequire(import.meta.url)('firebase-admin/firestore');
 
 // Admin > Website: what the public site shows from the kiosk. Hours save
 // through the owner-only updateWebsiteContent callable to settings/website.
@@ -138,4 +142,35 @@ test('a summer program without dates is not saved and is pointed out', async ({ 
   await summer.getByRole('button', { name: 'Save summer programs' }).click();
   await expect(summer.getByRole('alert').filter({ hasText: 'Add the dates for "Music Camp"' })).toBeVisible();
   await expect(summer.getByText('Summer programs saved', { exact: true })).toHaveCount(0);
+});
+
+test('every box of a summer program saves, and a time row can be removed', async ({ page }) => {
+  const summer = page.getByRole('region', { name: /summer/i });
+  await summer.getByLabel('Summer of').fill('2028');
+  await summer.getByLabel('Intro (optional)').fill('Two weeks of fun.');
+  await summer.getByRole('button', { name: 'Add a program' }).click();
+  await summer.getByPlaceholder('Back-to-School Boot Camp').last().fill('Test Camp');
+  await summer.getByLabel('Dates of Test Camp').fill('July 1 to 5');
+  await summer.getByLabel('Description of Test Camp').fill('Reading and art.');
+  await summer.getByLabel('Note for Test Camp').fill('Call first.');
+  const camp = summer.getByRole('listitem', { name: 'Test Camp' });
+  for (const n of [1, 2]) {
+    if (!(await camp.getByLabel(`Test Camp times ${n}, label`).count())) await camp.getByRole('button', { name: 'Add a time' }).click();
+    await camp.getByLabel(`Test Camp times ${n}, label`).fill(`Session ${n}`);
+    await camp.getByLabel(`Test Camp times ${n}`, { exact: true }).fill(`${n} PM`);
+  }
+  await camp.getByRole('group', { name: 'Times' }).getByRole('button', { name: 'Remove', exact: true }).first().click();
+  if (!(await camp.getByLabel('Test Camp prices 1, label').count())) await camp.getByRole('button', { name: 'Add a price' }).click();
+  await camp.getByLabel('Test Camp prices 1, label').fill('One week');
+  await camp.getByLabel('Test Camp prices 1', { exact: true }).fill('$185');
+  await summer.getByRole('button', { name: /^Save/ }).click();
+  await expect(summer.getByText(/saved/i).last()).toBeVisible();
+  const ref = db().collection('settings').doc('website');
+  const saved = (await ref.get()).data().summer;
+  expect(saved).toMatchObject({ year: 2028, intro: 'Two weeks of fun.' });
+  expect(saved.programs.find((p) => p.title === 'Test Camp')).toMatchObject({
+    dates: 'July 1 to 5', description: 'Reading and art.', note: 'Call first.',
+    times: [{ label: 'Session 2', value: '2 PM' }], prices: [{ label: 'One week', value: '$185' }]
+  });
+  await ref.update({ summer: FieldValue.delete() });
 });

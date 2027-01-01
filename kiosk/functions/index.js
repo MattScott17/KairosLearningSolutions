@@ -6,7 +6,8 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { getAuth: getAdminAuth } = require('firebase-admin/auth');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
-const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onCall: onFirebaseCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { badIdField } = require('./shared/request-ids.mjs');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { defineSecret } = require('firebase-functions/params');
 const { DateTime } = require('luxon');
@@ -23,7 +24,7 @@ const { CARD_PAGE_READY } = require('./shared/features.mjs');
 const { payPeriodAt } = require('./shared/pay-period.mjs');
 const { timeText, wallDateTimeText } = require('./shared/format.mjs');
 const { OPERATING_HOURS, BOOKING_GRACE_MINUTES, BOOKABLE_ROOMS } = require('./shared/rooms.mjs');
-const { DEFAULT_TUTOR_SUBJECTS, GRADE_LEVELS, TUTOR_HOURS, WORK_TYPES, isPin } = require('./shared/lists.mjs');
+const { DEFAULT_TUTOR_SUBJECTS, GRADE_LEVELS, TUTOR_HOURS, WORK_TYPES, isPin, nameProblem } = require('./shared/lists.mjs');
 const { WEEKDAYS } = require('./shared/weekdays.mjs');
 const { EVENT_TYPE_COLORS, colors } = require('./shared/colors.mjs');
 const { brandedEmailHtml, escapeHtml } = require('./shared/email-layout.mjs');
@@ -46,6 +47,18 @@ const db = getFirestore();
 // and future — gets it injected without individually opting in and
 // risking a silent gap.
 const QUICKBOOKS_TOKEN_ENCRYPTION_KEY = defineSecret('QUICKBOOKS_TOKEN_ENCRYPTION_KEY');
+
+// Every callable goes through here. Ids name database records, so a broken one
+// is refused once, before any function looks it up and crashes.
+const onCall = (...args) => {
+  const handler = args.pop();
+  return onFirebaseCall(...args, (request) => {
+    const field = badIdField(request.data);
+    if (field) throw new HttpsError('invalid-argument', `${field} is not a valid id.`);
+    return handler(request);
+  });
+};
+
 setGlobalOptions({ secrets: [QUICKBOOKS_TOKEN_ENCRYPTION_KEY] });
 
 const SETTINGS_COLLECTION = 'settings';
@@ -459,6 +472,11 @@ const getUserByPin = async (pin, { requireOwner = false, rateLimitKey = null, re
     throw new HttpsError('invalid-argument', 'PIN is required.');
   }
 
+  // Anything else can't be somebody's PIN, or even name a record to look up.
+  if (!isPin(trimmedPin)) {
+    throw new HttpsError('permission-denied', requireOwner ? 'Invalid admin PIN.' : 'Invalid PIN or inactive account.');
+  }
+
   // The lockout check and the pin lookup are independent reads — run them
   // together. A locked-out caller still gets the lockout error (the lookup
   // result is simply discarded).
@@ -856,6 +874,9 @@ exports.reserveEventRoomSlot = onCall(async (request) => {
     // release.
     if (!currentEventSnap.exists) {
       throw new HttpsError('not-found', 'Calendar event not found.');
+    }
+    if (currentEventSnap.data().isCanceled) {
+      throw new HttpsError('failed-precondition', 'This event was deleted.');
     }
     if ((currentEventSnap.data().roomReservationIds || []).length > 0) {
       throw new HttpsError('failed-precondition', 'This event already has a room. Remove it first to pick a different one.');
@@ -1823,12 +1844,8 @@ exports.createAccount = onCall(async (request) => {
   await recordCreateAccountAttempt(rateLimitKey);
 
   const trimmedName = String(name || '').trim();
-  if (!trimmedName) {
-    throw new HttpsError('invalid-argument', 'Name is required.');
-  }
-  if (trimmedName.includes('/')) {
-    throw new HttpsError('invalid-argument', 'Name cannot contain "/".');
-  }
+  const problem = nameProblem(trimmedName);
+  if (problem) throw new HttpsError('invalid-argument', problem);
 
   const trimmedPin = String(pin || '').trim();
   if (!isPin(trimmedPin)) {
@@ -1856,14 +1873,7 @@ exports.createAccount = onCall(async (request) => {
   // check below can't see them. Without this, typing an exact existing
   // display name (e.g. an owner's) creates a second, unrelated active
   // account with the same name instead of being rejected.
-  const normalizedName = trimmedName.toLowerCase();
-  const activeUsersSnap = await db.collection(USERS_COLLECTION).where('isActive', '==', true).get();
-  const nameCollision = activeUsersSnap.docs.find(
-    (doc) => doc.id !== docId && doc.data().name?.trim().toLowerCase() === normalizedName
-  );
-  if (nameCollision) {
-    throw new HttpsError('already-exists', 'A user with this name already exists.');
-  }
+  await assertNameIsFree(trimmedName, docId);
 
   return db.runTransaction(async (transaction) => {
     // All reads (including the session doc, for activation below) must
@@ -1943,27 +1953,39 @@ exports.deactivateAccount = onCall(async (request) => {
     throw new HttpsError('not-found', 'User not found.');
   }
 
-  // Refuse to deactivate the last active owner — see the matching comment
-  // that used to guard this check on the client in authService.js.
-  if (targetSnap.data().role === 'owner' && targetSnap.data().isActive) {
-    const ownersSnapshot = await db.collection(USERS_COLLECTION)
-      .where('role', '==', 'owner')
-      .where('isActive', '==', true)
-      .get();
-    const remainingOwners = ownersSnapshot.docs.filter((docSnap) => docSnap.id !== targetId);
-    if (remainingOwners.length === 0) {
-      throw new HttpsError('failed-precondition', 'Cannot deactivate the last active owner account.');
-    }
-  }
-
   const sessionRef = getSessionRef(targetId);
-  const now = new Date().toISOString();
+  const timezone = await getAppTimezone();
+  const nowUtc = DateTime.utc();
+  const now = nowUtc.toISO();
 
   await db.runTransaction(async (transaction) => {
-    const userSnap = await transaction.get(userRef);
+    // The owners are read in here so two owners turning each other off at the
+    // same moment can't both succeed and leave nobody in charge.
+    const [userSnap, ownersSnap, openEntriesSnap] = await Promise.all([
+      transaction.get(userRef),
+      transaction.get(db.collection(USERS_COLLECTION).where('role', '==', 'owner').where('isActive', '==', true)),
+      transaction.get(db.collection(TIME_ENTRIES_COLLECTION).where('employeeId', '==', targetId).where('clockOut', '==', null))
+    ]);
     if (!userSnap.exists) {
       throw new HttpsError('not-found', 'User not found.');
     }
+    if (userSnap.data().role === 'owner' && userSnap.data().isActive && ownersSnap.docs.every((docSnap) => docSnap.id === targetId)) {
+      throw new HttpsError('failed-precondition', 'Cannot deactivate the last active owner account.');
+    }
+
+    // They can't clock out once they're signed out, so an open shift ends now
+    // (or at its automatic end, if that already passed), marked for checking.
+    openEntriesSnap.docs.forEach((entrySnap) => {
+      const entry = entrySnap.data();
+      const closed = buildAutoCloseData(entry, timezone, nowUtc) || (entry.clockIn && buildClosedEntryData(entry, now, null, {
+        isAutoClockOut: true,
+        autoClockOutReason: 'account_off',
+        autoClockOutDeadline: now,
+        clockOutReason: 'account_off',
+        closedBy: owner.id
+      }));
+      if (closed) transaction.update(entrySnap.ref, closed);
+    });
 
     transaction.update(userRef, { isActive: false });
     transaction.set(sessionRef, {
@@ -1972,12 +1994,23 @@ exports.deactivateAccount = onCall(async (request) => {
       activeDeviceId: FieldValue.delete(),
       signedOutAt: now,
       lastSeenAt: now,
+      activeEntryId: null,
+      activeEntryStartedAt: null,
       forcedReason: 'account_inactive'
     }, { merge: true });
   });
 
   return { success: true };
 });
+
+// Two active people can't share a name: the kiosk and payroll show names only.
+const assertNameIsFree = async (name, exceptId = null) => {
+  const wanted = String(name || '').trim().toLowerCase();
+  const activeUsersSnap = await db.collection(USERS_COLLECTION).where('isActive', '==', true).get();
+  if (activeUsersSnap.docs.some((doc) => doc.id !== exceptId && doc.data().name?.trim().toLowerCase() === wanted)) {
+    throw new HttpsError('already-exists', 'A user with this name already exists.');
+  }
+};
 
 exports.reactivateAccount = onCall(async (request) => {
   const { userId } = request.data || {};
@@ -1994,6 +2027,7 @@ exports.reactivateAccount = onCall(async (request) => {
     throw new HttpsError('not-found', 'User not found.');
   }
 
+  await assertNameIsFree(targetSnap.data().name, targetId);
   await userRef.update({ isActive: true });
   return { success: true };
 });
@@ -2104,12 +2138,8 @@ exports.updateAccountName = onCall(async (request) => {
   }
 
   const trimmedName = String(name || '').trim();
-  if (!trimmedName) {
-    throw new HttpsError('invalid-argument', 'Name is required.');
-  }
-  if (trimmedName.includes('/')) {
-    throw new HttpsError('invalid-argument', 'Name cannot contain "/".');
-  }
+  const problem = nameProblem(trimmedName);
+  if (problem) throw new HttpsError('invalid-argument', problem);
 
   const userRef = getUserRefFn(targetId);
   const targetSnap = await userRef.get();
@@ -2117,16 +2147,7 @@ exports.updateAccountName = onCall(async (request) => {
     throw new HttpsError('not-found', 'User not found.');
   }
 
-  // Same collision check as createAccount: case-insensitive against other
-  // *active* accounts, excluding this account itself.
-  const normalizedName = trimmedName.toLowerCase();
-  const activeUsersSnap = await db.collection(USERS_COLLECTION).where('isActive', '==', true).get();
-  const nameCollision = activeUsersSnap.docs.find(
-    (doc) => doc.id !== targetId && doc.data().name?.trim().toLowerCase() === normalizedName
-  );
-  if (nameCollision) {
-    throw new HttpsError('already-exists', 'A user with this name already exists.');
-  }
+  await assertNameIsFree(trimmedName, targetId);
 
   await userRef.update({ name: trimmedName });
   return { name: trimmedName };
@@ -2950,7 +2971,6 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
     // blocking indefinitely.
   }
 
-  const { accessToken, realmId } = await getValidQuickbooksAccessToken();
   // QuickBooks' Customer DisplayName has a documented 500-char max; without
   // a cap here, an overlong name (bad paste, data-entry mistake) would
   // otherwise reach createQuickbooksCustomer and fail with a raw error
@@ -2968,28 +2988,23 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
   const safePhone = String(contactPhone || '').slice(0, 21);
   let customerId;
   try {
-    customerId = await createQuickbooksCustomer(accessToken, realmId, trimmedName, safeEmail, safePhone);
-  } catch (error) {
-    if (error.isDuplicateName) {
+    const { accessToken, realmId } = await getValidQuickbooksAccessToken();
+    try {
+      customerId = await createQuickbooksCustomer(accessToken, realmId, trimmedName, safeEmail, safePhone);
+    } catch (error) {
+      if (!error.isDuplicateName) throw error;
       // The same family may already be there (a crash after creating the
       // customer, before we recorded it): reuse a customer with this name
       // AND this email. Otherwise two different families genuinely share a
       // common name, so create one with the email appended.
-      const existingId = await findQuickbooksCustomerByNameAndEmail(accessToken, realmId, trimmedName, safeEmail);
-      if (existingId) {
-        customerId = existingId;
-      } else {
-        try {
-          customerId = await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`.slice(0, 500), safeEmail, safePhone);
-        } catch (secondError) {
-          await familyRef.set({ customerCreationClaimedAt: null }, { merge: true });
-          throw secondError;
-        }
-      }
-    } else {
-      await familyRef.set({ customerCreationClaimedAt: null }, { merge: true });
-      throw error;
+      customerId = await findQuickbooksCustomerByNameAndEmail(accessToken, realmId, trimmedName, safeEmail)
+        || await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`.slice(0, 500), safeEmail, safePhone);
     }
+  } catch (error) {
+    // Any failure (QuickBooks not connected included) gives up the claim, or
+    // the next try would sit waiting for a customer nobody is creating.
+    await familyRef.set({ customerCreationClaimedAt: null }, { merge: true });
+    throw error;
   }
 
   await familyRef.set({ quickbooksCustomerId: customerId, customerCreationClaimedAt: null }, { merge: true });
@@ -3073,20 +3088,12 @@ const attachPaymentMethodToQuickbooksCustomer = async (customerId, intuitToken, 
   const { accessToken } = await getValidQuickbooksAccessToken();
   const endpointPath = type === 'ach' ? 'bank-accounts' : 'cards';
 
-  // Best-effort cleanup of whatever was on file before — see the long
-  // comment above for why this is wrapped to never block the attach below.
-  try {
-    const existing = await listQuickbooksPaymentMethods(customerId, type, accessToken);
-    for (const method of existing) {
-      const methodId = method?.id;
-      if (!methodId) continue;
-      await deleteQuickbooksPaymentMethod(customerId, type, methodId, accessToken).catch((deleteError) => {
-        console.error(`Non-blocking: failed to delete stale QuickBooks ${endpointPath} ${methodId} for customer ${customerId}:`, deleteError);
-      });
-    }
-  } catch (listError) {
+  // What is on file now, to clear away once the new one is saved. Best-effort:
+  // see the long comment above for why this never blocks the attach.
+  const existing = await listQuickbooksPaymentMethods(customerId, type, accessToken).catch((listError) => {
     console.error(`Non-blocking: failed to list existing QuickBooks ${endpointPath} for customer ${customerId}, skipping cleanup:`, listError);
-  }
+    return [];
+  });
 
   const response = await fetch(`${getQuickbooksPaymentsApiBaseUrl()}/quickbooks/v4/customers/${customerId}/${endpointPath}`, {
     method: 'POST',
@@ -3104,7 +3111,17 @@ const attachPaymentMethodToQuickbooksCustomer = async (customerId, intuitToken, 
     throw new Error(`Failed to attach payment method to QuickBooks customer: ${errorBody}`);
   }
 
-  return response.json();
+  const attached = await response.json();
+  // Only after the new one is saved: a declined card must not cost the family
+  // the working one they had.
+  for (const { id } of existing) {
+    if (!id || id === attached?.id) continue;
+    await deleteQuickbooksPaymentMethod(customerId, type, id, accessToken).catch((deleteError) => {
+      console.error(`Non-blocking: failed to delete stale QuickBooks ${endpointPath} ${id} for customer ${customerId}:`, deleteError);
+    });
+  }
+
+  return attached;
 };
 
 const getFamilyByPaymentLinkToken = async (token) => {
@@ -3709,6 +3726,18 @@ const naiveLocalStringToUtcIso = (value, timezone) => {
   return dt.isValid ? dt.toUTC().toISO() : null;
 };
 
+// A saved time that can't be read never reaches the calendar or the reminders,
+// so refuse it up front.
+const requireLocalTime = (value, label) => {
+  if (!naiveLocalStringToUtcIso(value, 'utc')) {
+    throw new HttpsError('invalid-argument', `${label} is not a valid date and time.`);
+  }
+};
+
+const leadEventTitle = (type, lead) => (
+  type === 'tour' ? `Tour: ${lead.studentName}` : `${lead.studentName} — ${lead.scheduledTutor || 'Tutor TBD'}`
+);
+
 // Best-effort mirror of a lead's current scheduled session/tour into
 // calendarEvents, called AFTER the lead-scheduling function's own primary
 // logic (transaction + emails) has already succeeded. Never throws — a
@@ -3748,9 +3777,7 @@ const upsertLeadCalendarEvent = async (leadId, lead, type) => {
 
     await eventRef.set({
       type,
-      title: type === 'tour'
-        ? `Tour: ${lead.studentName}`
-        : `${lead.studentName} — ${lead.scheduledTutor || 'Tutor TBD'}`,
+      title: leadEventTitle(type, lead),
       start: startIso,
       end: endIso,
       color: EVENT_TYPE_COLORS[type],
@@ -4096,7 +4123,10 @@ exports.updateCalendarEvent = onCall(async (request) => {
 
   if (scope === 'occurrence' || !event.seriesId) {
     const update = { updatedAt: now, isOverride: true };
-    if (title !== undefined) update.title = String(title).trim();
+    if (title !== undefined) {
+      update.title = String(title || '').trim();
+      if (!update.title) throw new HttpsError('invalid-argument', 'title is required.');
+    }
     if (color !== undefined) update.color = String(color).trim();
     if (showToParents !== undefined) update.parentVisible = showToParents === true;
     if (startHour !== undefined || durationMinutes !== undefined) {
@@ -4565,9 +4595,8 @@ exports.createLead = onCall(async (request) => {
   // slug), and the Admin SDK treats "/" in a .doc() argument as a path
   // separator, silently landing the student record at an unintended nested
   // path instead of a flat students/{id} doc.
-  if (trimmedStudentName.includes('/')) {
-    throw new HttpsError('invalid-argument', 'Student name cannot contain "/".');
-  }
+  const problem = nameProblem(trimmedStudentName, 'Student name');
+  if (problem) throw new HttpsError('invalid-argument', problem);
 
   const trimmedSubject = String(subject || '').trim();
   if (trimmedSubject) {
@@ -4626,9 +4655,8 @@ exports.updateLead = onCall(async (request) => {
   // Same guard createLead uses — studentName isn't a Firestore doc id on
   // the lead itself, but findOrCreateStudentForLead's slug logic assumes
   // it never contains "/", so keep the two in sync.
-  if (trimmedStudentName.includes('/')) {
-    throw new HttpsError('invalid-argument', 'Student name cannot contain "/".');
-  }
+  const problem = nameProblem(trimmedStudentName, 'Student name');
+  if (problem) throw new HttpsError('invalid-argument', problem);
 
   const leadRef = getLeadRef(trimmedLeadId);
   const leadSnap = await leadRef.get();
@@ -4653,6 +4681,11 @@ exports.updateLead = onCall(async (request) => {
   };
 
   await leadRef.update(updates);
+  const eventRef = getCalendarEventRef(`lead_${trimmedLeadId}`);
+  const eventSnap = await eventRef.get();
+  if (eventSnap.exists) {
+    await eventRef.update({ title: leadEventTitle(eventSnap.data().type, { ...leadSnap.data(), ...updates }) });
+  }
   return { id: trimmedLeadId, ...updates };
 });
 
@@ -5121,6 +5154,7 @@ exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
   if (!trimmedLeadId || !trimmedTutor || !trimmedScheduledAt) {
     throw new HttpsError('invalid-argument', 'leadId, scheduledTutor, and scheduledAt are required.');
   }
+  requireLocalTime(trimmedScheduledAt, 'Session time');
 
   const leadRef = getLeadRef(trimmedLeadId);
 
@@ -5228,6 +5262,7 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
   if (!trimmedLeadId || !trimmedTutor || !trimmedScheduledAt) {
     throw new HttpsError('invalid-argument', 'leadId, scheduledTutor, and scheduledAt are required.');
   }
+  requireLocalTime(trimmedScheduledAt, 'Session time');
 
   const leadRef = getLeadRef(trimmedLeadId);
   const now = new Date().toISOString();
@@ -5378,6 +5413,7 @@ exports.markLeadTourScheduled = onCall(async (request) => {
   if (!trimmedLeadId || !trimmedTourAt) {
     throw new HttpsError('invalid-argument', 'leadId and tourAt are required.');
   }
+  requireLocalTime(trimmedTourAt, 'Tour time');
 
   const leadRef = getLeadRef(trimmedLeadId);
 
