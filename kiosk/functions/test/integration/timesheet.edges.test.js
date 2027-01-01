@@ -69,6 +69,22 @@ if (!EMULATOR) {
     assert.equal((await entries())[0].totalHours, 24);
   });
 
+  test('hours that have not started yet are refused, or working through them would pay twice', async () => {
+    const ahead = (minutes) => new Date(Date.now() + minutes * 60000).toISOString();
+    await refused(manual({ clockIn: ahead(60), clockOut: ahead(120) }), 'invalid-argument', /hasn't started/);
+    // Typing a shift just before it ends is fine.
+    const { id } = await manual({ clockIn: ahead(-60), clockOut: ahead(20) });
+    await refused(edit(id, { clockIn: ahead(60), clockOut: ahead(120) }), 'invalid-argument', /hasn't started/);
+  });
+
+  test('typing an end time for a shift still running clocks the person out', async () => {
+    await call('loginWithPin', { pin: '1234', deviceId: 'd1' });
+    const entry = await call('clockIn', { employeeId: 'sam', employeeName: 'Sam Tutor', type: 'teaching', deviceId: 'd1' });
+    await db.doc(`timeEntries/${entry.id}`).update({ clockIn: new Date(Date.now() - 3600000).toISOString() });
+    await edit(entry.id, { clockOut: new Date().toISOString() });
+    assert.equal((await db.doc('sessions/sam').get()).data().activeEntryId, null);
+  });
+
   test('an edit can change the times, type, student and notes, and nothing else', async () => {
     const { id } = await manual({ type: 'tutoring', studentId: 'kid', studentName: 'Kid' });
     for (const updates of [{ employeeId: 'ana' }, { billedHours: 99 }, { totalHours: 99 }, { edits: [] }, { payPeriodId: 'x' }, { isManualEntry: false }]) {
