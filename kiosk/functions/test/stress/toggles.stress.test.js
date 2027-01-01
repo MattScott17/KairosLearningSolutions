@@ -21,19 +21,29 @@ if (!EMULATOR) {
   const billing = require('../../classBilling');
   const ITER = iterations('TOGGLES_ITER', 30);
 
+  // When the database really saved something. Our own stamps are taken a moment
+  // before the save, so two at once can carry them in the wrong order.
+  const savedAt = (doc) => {
+    const time = doc.createTime;
+    return time.seconds * 1e6 + Math.floor(time.nanoseconds / 1000);
+  };
+  const billedTimes = async () => new Map((await db.collectionGroup('billedPeriods').get()).docs
+    .map((doc) => [`${doc.ref.parent.parent.id}|${doc.id}`, savedAt(doc)]));
+
   // Billing must never be recorded for an enrollment while its own billing
-  // switch is off: the marker's billedAt falls inside an off interval.
+  // switch is off: the marker was saved inside an off interval.
   const checkBilledWhileOff = async (world) => {
     const out = [];
     const snap = await db.collection('classAuditEvents').get();
-    const events = snap.docs.map((d) => d.data()).filter((e) => e.enrollmentId);
+    const events = snap.docs.map((d) => ({ ...d.data(), at: savedAt(d) })).filter((e) => e.enrollmentId);
+    const billed = await billedTimes();
     const byEnrollment = new Map();
     for (const e of events) {
       if (!byEnrollment.has(e.enrollmentId)) byEnrollment.set(e.enrollmentId, []);
       byEnrollment.get(e.enrollmentId).push(e);
     }
     for (const [enrollmentId, list] of byEnrollment.entries()) {
-      list.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+      list.sort((a, b) => a.at - b.at);
       const intervals = [];
       let offSince = null;
       for (const e of list) {
@@ -46,9 +56,9 @@ if (!EMULATOR) {
           }
         }
       }
-      if (offSince !== null) intervals.push([offSince, '9999']);
+      if (offSince !== null) intervals.push([offSince, Infinity]);
       for (const marker of world.markers.filter((m) => m.enrollmentId === enrollmentId)) {
-        const hit = intervals.find(([from, to]) => marker.billedAt > from && marker.billedAt < to);
+        const hit = intervals.find(([from, to]) => billed.get(`${enrollmentId}|${marker.periodKey}`) > from && billed.get(`${enrollmentId}|${marker.periodKey}`) < to);
         if (hit) {
           out.push({
             invariant: 'nothing billed while the student\'s billing is off', enrollmentId, periodKey: marker.periodKey, billedAt: marker.billedAt, off: hit
@@ -60,18 +70,20 @@ if (!EMULATOR) {
   };
 
   // A session cancelled after its period was invoiced would leave the family
-  // billed for a class that did not meet. setSessionCancelled refuses that.
+  // billed for a class that did not meet. setSessionCancelled refuses that,
+  // except for a flat price, which does not depend on how many classes meet.
   const checkCancelledAfterBilled = async (world) => {
     const out = [];
     const snap = await db.collection('classAuditEvents').where('type', '==', 'session_cancelled').get();
-    const events = snap.docs.map((d) => d.data()).sort((a, b) => (a.at < b.at ? -1 : 1));
+    const events = snap.docs.map((d) => ({ ...d.data(), at: savedAt(d) })).sort((a, b) => a.at - b.at);
+    const billed = await billedTimes();
     const last = new Map();
     for (const e of events) last.set(`${e.classId}|${e.detail.date}`, e);
     const invoiceById = new Map(world.invoices.map((i) => [i.id, i]));
     for (const [key, e] of last.entries()) {
       if (!e.detail.cancelled) continue;
       const cls = world.classes.find((c) => c.id === e.classId);
-      if (!cls) continue;
+      if (!cls || cls.pricing.model === 'flat') continue;
       const periodKey = billing.getPeriodKeyForDate(cls, e.detail.date);
       if (!periodKey) continue;
       for (const m of world.markers) {
@@ -79,7 +91,7 @@ if (!EMULATOR) {
         const enrollment = world.enrollments.find((en) => en.id === m.enrollmentId);
         if (!enrollment || enrollment.classId !== e.classId || m.periodKey !== periodKey) continue;
         if (inv && inv.status === 'void' && inv.rebilledAt) continue;
-        if (m.billedAt < e.at) {
+        if (billed.get(`${m.enrollmentId}|${m.periodKey}`) < e.at) {
           out.push({
             invariant: 'no session cancelled after its period was invoiced', key, billedAt: m.billedAt, cancelledAt: e.at, invoiceId: m.invoiceId
           });

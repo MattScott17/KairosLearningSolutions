@@ -243,7 +243,13 @@ const buildActivatedSessionData = (sessionSnap, deviceId) => {
 // read/write involved, so read-then-write in one call is safe.
 const activateSessionInTransaction = async (transaction, userId, deviceId) => {
   const sessionRef = getSessionRef(userId);
-  const sessionSnap = await transaction.get(sessionRef);
+  const [sessionSnap, userSnap] = await Promise.all([
+    transaction.get(sessionRef), transaction.get(db.collection(USERS_COLLECTION).doc(userId))
+  ]);
+  // Turned off between typing the PIN and getting in.
+  if (!userSnap.exists || !userSnap.data().isActive) {
+    throw new HttpsError('permission-denied', 'This account is turned off.');
+  }
   transaction.set(sessionRef, buildActivatedSessionData(sessionSnap, deviceId), { merge: true });
 };
 const getReservationRef = (roomId, date, startHour) => (
@@ -1657,6 +1663,11 @@ const typedEntryHours = (clockIn, clockOut, type) => {
   if (endMs <= startMs) {
     throw new HttpsError('invalid-argument', 'Clock out time must be after clock in time.');
   }
+  // Hours typed for later today would be paid again when the person clocks in
+  // before them and works through. The end may be a little ahead.
+  if (startMs > Date.now() + 60000) {
+    throw new HttpsError('invalid-argument', 'That shift hasn\'t started yet. Add it once it has.');
+  }
   if (endMs - startMs > MAX_TYPED_SHIFT_HOURS * 3600000) {
     throw new HttpsError('invalid-argument', `One entry can't be longer than ${MAX_TYPED_SHIFT_HOURS} hours. Check the dates.`);
   }
@@ -1816,6 +1827,14 @@ exports.editTimeEntry = onCall(async (request) => {
       }
       if (updates.clockIn) {
         derived.payPeriodId = payPeriodAt(clockIn, settingsSnap.data()).id;
+      }
+    }
+
+    // Typing an end time for a shift still running clocks that person out.
+    if (!freshEntry.clockOut && clockOut) {
+      const sessionRef = getSessionRef(freshEntry.employeeId);
+      if ((await transaction.get(sessionRef)).data()?.activeEntryId === entryId) {
+        transaction.set(sessionRef, { activeEntryId: null, activeEntryStartedAt: null }, { merge: true });
       }
     }
 
@@ -2935,7 +2954,8 @@ const getMainFamilyEmail = async (typed) => {
 
 // Finds an existing customer (active or not) with this display name whose
 // primary email matches — used to recover from a customer we created but
-// never recorded.
+// never recorded. Throws when QuickBooks can't say: "not found" here makes a
+// second customer.
 const findQuickbooksCustomerByNameAndEmail = async (accessToken, realmId, displayName, email) => {
   const literal = String(displayName).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const statement = `select * from Customer where DisplayName = '${literal}' and Active in (true,false)`;
@@ -2943,7 +2963,11 @@ const findQuickbooksCustomerByNameAndEmail = async (accessToken, realmId, displa
     `${getQuickbooksApiBaseUrl()}/v3/company/${realmId}/query?minorversion=75&query=${encodeURIComponent(statement)}`,
     { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) }
   );
-  if (!response.ok) return null;
+  if (!response.ok) {
+    const error = new Error(`QuickBooks customer lookup failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   const data = await response.json();
   const customers = (data.QueryResponse && data.QueryResponse.Customer) || [];
   const wanted = cleanEmail(email);
@@ -3088,16 +3112,27 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
   let customerId;
   try {
     const { accessToken, realmId } = await getValidQuickbooksAccessToken();
-    try {
-      customerId = await createQuickbooksCustomer(accessToken, realmId, trimmedName, safeEmail, safePhone);
-    } catch (error) {
-      if (!error.isDuplicateName) throw error;
-      // The same family may already be there (a crash after creating the
-      // customer, before we recorded it): reuse a customer with this name
-      // AND this email. Otherwise two different families genuinely share a
-      // common name, so create one with the email appended.
-      customerId = await findQuickbooksCustomerByNameAndEmail(accessToken, realmId, trimmedName, safeEmail)
-        || await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`.slice(0, 500), safeEmail, safePhone);
+    const find = (name) => findQuickbooksCustomerByNameAndEmail(accessToken, realmId, name, safeEmail);
+    // Each name is written down before it is sent. An earlier try may have
+    // reached QuickBooks with only the answer lost, perhaps under a name the
+    // family has since changed, so those are looked up first.
+    const create = async (name) => {
+      await familyRef.set({ customerNamesTried: FieldValue.arrayUnion(name) }, { merge: true });
+      return createQuickbooksCustomer(accessToken, realmId, name, safeEmail, safePhone);
+    };
+    for (const name of (await familyRef.get()).data()?.customerNamesTried || []) {
+      customerId = await find(name);
+      if (customerId) break;
+    }
+    if (!customerId) {
+      try {
+        customerId = await create(trimmedName);
+      } catch (error) {
+        if (!error.isDuplicateName) throw error;
+        // Reuse a customer with this name AND this email. Otherwise two
+        // different families genuinely share a name, so add the email to it.
+        customerId = await find(trimmedName) || await create(`${trimmedName} (${email})`.slice(0, 500));
+      }
     }
   } catch (error) {
     // Any failure (QuickBooks not connected included) gives up the claim, or
@@ -3106,7 +3141,7 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
     throw error;
   }
 
-  await familyRef.set({ quickbooksCustomerId: customerId, customerCreationClaimedAt: null }, { merge: true });
+  await familyRef.set({ quickbooksCustomerId: customerId, customerCreationClaimedAt: null, customerNamesTried: FieldValue.delete() }, { merge: true });
   return customerId;
 };
 
@@ -3701,7 +3736,7 @@ const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLink
 // markLeadScheduled right after a lead's booking is committed. Never
 // throws: a QuickBooks/Resend outage must not fail the booking action
 // itself, matching every other post-commit best-effort step in this file
-// (e.g. upsertLeadCalendarEvent). Ensures the family's QuickBooks customer
+// (e.g. syncLeadCalendarEvent). Ensures the family's QuickBooks customer
 // exists, then sends a payment-method link ONLY if this family doesn't
 // already have one on file — a sibling's earlier booking may have already
 // covered this, in which case there's nothing more to do.
@@ -3855,88 +3890,59 @@ const leadEventTitle = (type, lead) => (
   type === 'tour' ? `Tour: ${lead.studentName}` : `${lead.studentName} — ${lead.scheduledTutor || 'Tutor TBD'}`
 );
 
-// Best-effort mirror of a lead's current scheduled session/tour into
-// calendarEvents, called AFTER the lead-scheduling function's own primary
-// logic (transaction + emails) has already succeeded. Never throws — a
-// failure here must not fail or roll back the underlying scheduling action,
-// which has already completed successfully by the time this runs.
-const upsertLeadCalendarEvent = async (leadId, lead, type) => {
+// Makes the calendar match a lead: on it at the right time while a tour or
+// session is booked, off it otherwise. Both are read together and the lead
+// decides, so two people changing one lead at once can't leave a lost family on
+// the calendar, or a booked one off it. A room is kept until the time moves.
+// Never throws: the booking itself is already saved.
+const syncLeadCalendarEvent = async (leadId) => {
   try {
     const timezone = await getAppTimezone();
-    const startIso = naiveLocalStringToUtcIso(type === 'tour' ? lead.tourAt : lead.scheduledAt, timezone);
-    if (!startIso) return;
-
-    const durationHours = CALENDAR_DEFAULT_SESSION_DURATION_HOURS;
-    const endIso = DateTime.fromISO(startIso).plus({ hours: durationHours }).toISO();
-    const assignedUserId = type === 'session' ? (lead.scheduledTutorId || null) : null;
-
+    const leadRef = getLeadRef(leadId);
     const eventRef = getCalendarEventRef(`lead_${leadId}`);
+    await db.runTransaction(async (transaction) => {
+      const [leadSnap, eventSnap] = await Promise.all([transaction.get(leadRef), transaction.get(eventRef)]);
+      const lead = leadSnap.exists ? leadSnap.data() : {};
+      const existing = eventSnap.exists ? eventSnap.data() : null;
+      const type = { tour_scheduled: 'tour', scheduled: 'session' }[lead.status];
+      const startIso = type ? naiveLocalStringToUtcIso(type === 'tour' ? lead.tourAt : lead.scheduledAt, timezone) : null;
+      if (!startIso && !existing) return;
 
-    // A lead's mirrored event is reused across its lifecycle (tour, then
-    // later a session, or a reschedule) via this same fixed doc ID. The
-    // .set() below always wipes roomId/roomReservationIds, since any prior
-    // reservation was made for the OLD start/end this event is about to
-    // lose — so it must be genuinely released here, not just have its
-    // pointer overwritten, or the room stays permanently blocked with
-    // nothing left able to find and free it (cancelLeadCalendarEvent only
-    // releases whatever roomReservationIds are on the doc AT THAT TIME).
-    const existingSnap = await eventRef.get();
-    if (existingSnap.exists) {
-      const existing = existingSnap.data();
-      if (Array.isArray(existing.roomReservationIds) && existing.roomReservationIds.length) {
-        await Promise.all(existing.roomReservationIds.map((reservationId) => (
-          db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
-            console.error(`Failed to release room reservation ${reservationId} while re-mirroring lead ${leadId}'s calendar event:`, error);
-          })
-        )));
+      const now = DateTime.utc().toISO();
+      const endIso = startIso && DateTime.fromISO(startIso).plus({ hours: CALENDAR_DEFAULT_SESSION_DURATION_HOURS }).toUTC().toISO();
+      const roomIds = existing && Array.isArray(existing.roomReservationIds) ? existing.roomReservationIds : [];
+      const keepRoom = Boolean(startIso) && roomIds.length > 0 && !existing.isCanceled && !isTimeChange(existing, startIso, endIso);
+      if (!keepRoom) {
+        roomIds.forEach((reservationId) => {
+          transaction.delete(db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId));
+        });
       }
-    }
-
-    await eventRef.set({
-      type,
-      title: leadEventTitle(type, lead),
-      start: startIso,
-      end: endIso,
-      color: EVENT_TYPE_COLORS[type],
-      visibility: assignedUserId ? 'personal' : 'company',
-      assignedUserId,
-      sourceLeadId: leadId,
-      seriesId: null,
-      isOverride: false,
-      isCanceled: false,
-      roomId: null,
-      roomReservationIds: null,
-      createdBy: null,
-      createdAt: DateTime.utc().toISO(),
-      updatedAt: DateTime.utc().toISO()
+      const room = keepRoom ? { roomId: existing.roomId, roomReservationIds: roomIds } : { roomId: null, roomReservationIds: null };
+      if (!startIso) {
+        transaction.update(eventRef, { isCanceled: true, ...room, updatedAt: now });
+        return;
+      }
+      const assignedUserId = type === 'session' ? (lead.scheduledTutorId || null) : null;
+      transaction.set(eventRef, {
+        type,
+        title: leadEventTitle(type, lead),
+        start: startIso,
+        end: endIso,
+        color: EVENT_TYPE_COLORS[type],
+        visibility: assignedUserId ? 'personal' : 'company',
+        assignedUserId,
+        sourceLeadId: leadId,
+        seriesId: null,
+        isOverride: false,
+        isCanceled: false,
+        ...room,
+        createdBy: null,
+        createdAt: existing?.createdAt || now,
+        updatedAt: now
+      });
     });
   } catch (error) {
-    console.error(`Failed to mirror calendar event for lead ${leadId}:`, error);
-  }
-};
-
-// Releases a lead's mirrored calendar event (and any room reservation
-// attached to it) when the lead is removed from the schedule entirely
-// (lost, or auto-canceled). Also best-effort/non-throwing, same reasoning
-// as upsertLeadCalendarEvent above.
-const cancelLeadCalendarEvent = async (leadId) => {
-  try {
-    const eventRef = getCalendarEventRef(`lead_${leadId}`);
-    const eventSnap = await eventRef.get();
-    if (!eventSnap.exists) return;
-
-    const event = eventSnap.data();
-    if (Array.isArray(event.roomReservationIds) && event.roomReservationIds.length) {
-      await Promise.all(event.roomReservationIds.map((reservationId) => (
-        db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
-          console.error(`Failed to release room reservation ${reservationId} for canceled lead ${leadId}:`, error);
-        })
-      )));
-    }
-
-    await eventRef.update({ isCanceled: true, roomId: null, roomReservationIds: null, updatedAt: DateTime.utc().toISO() });
-  } catch (error) {
-    console.error(`Failed to cancel mirrored calendar event for lead ${leadId}:`, error);
+    console.error(`Failed to match the calendar to lead ${leadId}:`, error);
   }
 };
 
@@ -4552,7 +4558,7 @@ const getMailchimpConfig = async () => {
 };
 
 // Best-effort — called after a lead is already committed, same reasoning
-// as upsertLeadCalendarEvent above (never throws, so a Mailchimp outage or
+// as syncLeadCalendarEvent above (never throws, so a Mailchimp outage or
 // missing config can't fail lead creation itself).
 //
 // Uses PUT (upsert-by-email) rather than POST, keyed on the MD5 hash of the
@@ -4821,11 +4827,7 @@ exports.updateLead = onCall(async (request) => {
   };
 
   await leadRef.update(updates);
-  const eventRef = getCalendarEventRef(`lead_${trimmedLeadId}`);
-  const eventSnap = await eventRef.get();
-  if (eventSnap.exists) {
-    await eventRef.update({ title: leadEventTitle(eventSnap.data().type, { ...leadSnap.data(), ...updates }) });
-  }
+  await syncLeadCalendarEvent(trimmedLeadId);
   return { id: trimmedLeadId, ...updates };
 });
 
@@ -5363,7 +5365,7 @@ exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
     }
   }
 
-  await upsertLeadCalendarEvent(trimmedLeadId, lead, 'session');
+  await syncLeadCalendarEvent(trimmedLeadId);
   await ensureFamilyPaymentMethodRequested(lead);
 
   return { success: true };
@@ -5467,6 +5469,9 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
     throw new HttpsError('failed-precondition', 'This lead is no longer in a state that can be confirmed — it may have already been scheduled, lost, or canceled.');
   }
 
+  // Before the emails: the lead is booked even if they fail.
+  await syncLeadCalendarEvent(trimmedLeadId);
+
   const displayScheduledAt = escapeHtml(formatScheduledAtForEmail(trimmedScheduledAt));
   const timeChanged = trimmedScheduledAt !== (lead.tentativeAt || '');
   const tutorChanged = trimmedTutor !== (lead.tentativeTutor || '');
@@ -5533,12 +5538,6 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
     }
   }
 
-  await upsertLeadCalendarEvent(trimmedLeadId, {
-    ...lead,
-    scheduledTutor: trimmedTutor,
-    scheduledTutorId: trimmedTutorId || null,
-    scheduledAt: trimmedScheduledAt
-  }, 'session');
   await ensureFamilyPaymentMethodRequested(lead);
 
   return { success: true, tutorNotified };
@@ -5563,24 +5562,23 @@ exports.markLeadTourScheduled = onCall(async (request) => {
   // stale open modal must not be able to revive a lead that independently
   // went 'lost'/'canceled'/'scheduled' in the meantime, same reasoning as
   // markLeadScheduled's precondition above.
-  const { claimed, lead } = await db.runTransaction(async (transaction) => {
+  const claimed = await db.runTransaction(async (transaction) => {
     const leadSnap = await transaction.get(leadRef);
     if (!leadSnap.exists) {
       throw new HttpsError('not-found', 'Lead not found.');
     }
-    const leadData = leadSnap.data();
-    if (leadData.status !== 'new') {
-      return { claimed: false, lead: leadData };
+    if (leadSnap.data().status !== 'new') {
+      return false;
     }
     transaction.update(leadRef, { status: 'tour_scheduled', tourAt: trimmedTourAt });
-    return { claimed: true, lead: leadData };
+    return true;
   });
 
   if (!claimed) {
     throw new HttpsError('failed-precondition', 'This lead is no longer in a state that can have a tour scheduled — it may have already moved forward, been lost, or been canceled.');
   }
 
-  await upsertLeadCalendarEvent(trimmedLeadId, { ...lead, tourAt: trimmedTourAt }, 'tour');
+  await syncLeadCalendarEvent(trimmedLeadId);
   return { success: true };
 });
 
@@ -5602,7 +5600,7 @@ exports.markLeadLost = onCall(async (request) => {
   }
 
   await leadRef.update({ status: 'lost', lostAt: new Date().toISOString(), lostReason: 'manual' });
-  await cancelLeadCalendarEvent(trimmedLeadId);
+  await syncLeadCalendarEvent(trimmedLeadId);
   return { success: true };
 });
 
@@ -5860,7 +5858,7 @@ exports.sendConfirmedSessionEscalation = onSchedule(
             }
           }
           if (clientNotified) {
-            await cancelLeadCalendarEvent(leadRef.id);
+            await syncLeadCalendarEvent(leadRef.id);
           }
         }
       }
@@ -7446,7 +7444,7 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   const data = request.data || {};
   const requestId = requiredId(data.requestId, 'requestId');
   const action = String(data.action || '');
-  const item = await classStore.getRegistrationRequest(requestId);
+  let item = await classStore.getRegistrationRequest(requestId);
   if (!item) throw new HttpsError('not-found', 'Registration request not found.');
   if (item.status !== 'new') throw new HttpsError('failed-precondition', 'This request was already handled.');
 
@@ -7456,7 +7454,7 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   }
 
   if (action === 'convert') {
-    await classStore.claimRegistrationRequest({ requestId, actor });
+    item = await classStore.claimRegistrationRequest({ requestId, actor });
     const classes = (await Promise.all((item.classIds || []).map((id) => classStore.getClass(id)))).filter(Boolean);
     let lead;
     try {
@@ -7531,7 +7529,7 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   }
 
   if (action === 'approve') {
-    await classStore.claimRegistrationRequest({ requestId, actor });
+    item = await classStore.claimRegistrationRequest({ requestId, actor });
     try {
       let student;
       if (data.studentId) {

@@ -1347,15 +1347,18 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
   // Approving has side effects (student, enrollments, invoices), so the
   // request is claimed first: a double-click or second tab gets a conflict
   // instead of running the whole thing twice.
+  // Returns the request as claimed: a family may have added a class since the
+  // caller read it.
   const claimRegistrationRequest = async ({ requestId, actor }) => {
     const ref = col('requests').doc(requestId);
-    await db.runTransaction(async (tx) => {
+    return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new StoreError('not_found', 'Registration request not found.');
       if (snap.data().status !== 'new' && !isStaleClaim(snap.data())) {
         throw new StoreError('conflict', 'This registration request was already handled.');
       }
       tx.update(ref, { status: 'processing', claimedAt: clock(), claimedBy: actor });
+      return withId(snap);
     });
   };
 
@@ -1372,7 +1375,11 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new StoreError('not_found', 'Registration request not found.');
-      if (snap.data().status !== 'new' && snap.data().status !== 'processing') {
+      // Only whoever claimed it may finish it. A dismissal claims nothing, so it
+      // must not land on a request someone is turning into a lead or student.
+      const { status: current } = snap.data();
+      const open = status === 'dismissed' ? current === 'new' || isStaleClaim(snap.data()) : current === 'new' || current === 'processing';
+      if (!open) {
         throw new StoreError('conflict', 'This registration request was already handled.');
       }
       tx.update(ref, { status, resolvedAt: clock(), resolvedBy: actor, resultRef });

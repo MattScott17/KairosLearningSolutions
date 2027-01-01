@@ -264,6 +264,34 @@ Phone opens and closes, but no card is typed), Import families, Sync payments, a
 | Sign-ups did not recognise a student by their new name, and offered students who had left | `families.edges` |
 | A new person could not use a name somebody else had been renamed from | `families.edges` |
 
+## Fifth round (2027-01-01): everybody pressing random things at once
+
+`test/property/everyday.sim.test.js` has two owners and two tutors do random things at the same moment, then checks the
+saved data. A failure prints its seed; run it again with `SIM_SEED`.
+
+| Bug | Guarded by |
+|---|---|
+| A repeating event deleted while another owner was editing it came back; editing a deleted event looked saved | `roomsAndRepeats` |
+| A tutor could not save hours after an owner took one of their subjects off the list | `timesheet.edges` |
+| Typing an end time on a running shift left the tutor marked as clocked in | `timesheet.edges` |
+| Typed hours that start in the future could be paid twice | `timesheet.edges` |
+| A booking whose email failed was not on the calendar | `leads.edges` |
+| Two people changing one lead at once left the calendar and the lead disagreeing | `leads.edges`, `everyday.sim` |
+| Signing in while the account was being turned off stayed signed in | `timesheet.edges` |
+
+## Sixth round (2027-01-01): class sign-up and billing with a shaky QuickBooks
+
+`test/property/classes.sim.test.js` runs random school terms through the real functions while QuickBooks is slow, down,
+refuses bills, or saves something and never answers. `robot.spec.js` also runs with bad internet now.
+
+| Bug | Guarded by |
+|---|---|
+| One owner could dismiss a sign-up while another was turning it into a lead | `classStore.gaps`, `classes.sim` |
+| A class the family added at the moment staff handled their sign-up was lost | `classStore.gaps` |
+| A new QuickBooks customer whose answer got lost was made a second time after a name change | `quickbooksCustomers` |
+| A parent who shares a name with another parent got stuck without a customer after a lost answer | `quickbooksCustomers` |
+| A family already in QuickBooks was made again when the lookup failed | `quickbooksCustomers` |
+
 Not proven by a test: that QuickBooks itself finds the lost invoice by its note (`findInvoiceByNote`). The tests use a
 stand-in. Random money runs: `npm run test:property` and `npm run test:stress` in `functions/` (slow, about 20 minutes).
 

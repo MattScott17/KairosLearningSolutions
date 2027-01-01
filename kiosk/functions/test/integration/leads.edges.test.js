@@ -208,4 +208,22 @@ if (!EMULATOR) {
     const [request] = (await db.collection('registrationRequests').get()).docs;
     assert.deepEqual(request.data().classIds, classIds);
   });
+
+  test('a booking whose email fails is still on the calendar, and keeps its room when the email is sent again', async () => {
+    await seed();
+    const id = await newLead();
+    onEmail = () => false;
+    await assert.rejects(call('confirmLeadScheduling', booking(id)));
+    assert.equal((await lead(id)).status, 'scheduled');
+    assert.equal((await read(`calendarEvents/lead_${id}`)).isCanceled, false);
+    const [date, time] = at.split('T');
+    const hour = Number(time.slice(0, 2));
+    await call('reserveEventRoomSlot', { pin: OWNER_PIN, eventId: `lead_${id}`, roomId: 'big', date, startHour: hour, endHour: hour + 1 });
+    onEmail = null;
+    await call('confirmLeadScheduling', booking(id));
+    assert.equal((await read(`calendarEvents/lead_${id}`)).roomId, 'big');
+    await call('markLeadLost', owner({ leadId: id }));
+    assert.equal((await read(`calendarEvents/lead_${id}`)).isCanceled, true);
+    assert.equal((await db.collection('roomReservations').get()).size, 0);
+  });
 }

@@ -216,7 +216,10 @@ if (!EMULATOR) {
     const deviceId = await login();
     const first = await call('clockIn', { ...SAM, type: 'teaching', deviceId });
     await call('clockOut', { entryId: first.id, deviceId });
-    await manual({ type: 'teaching', in: minutesAgo(-120), out: minutesAgo(-180) });
+    // Typed in before the kiosk stopped taking shifts that haven't started.
+    await db.collection('timeEntries').add({
+      ...SAM, type: 'teaching', clockIn: minutesAgo(-120), clockOut: minutesAgo(-180), totalHours: 1, edits: [], createdAt: minutesAgo(5)
+    });
     const second = await call('clockIn', { ...SAM, type: 'admin', deviceId });
     assert.equal((await read(second.id)).clockOut, null);
   });

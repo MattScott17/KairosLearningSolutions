@@ -423,7 +423,7 @@ test.describe('registration approval inbox', () => {
     await seedRequest({ email: 'xt-ada@example.com', contactName: 'Pat Lee', studentName: 'Xq Adda Lee', classIds: [cls.id] });
 
     await openClasses(page, 'Registrations');
-    await expect(page.getByText('Recognised family — waiting for your approval.')).toBeVisible();
+    await expect(page.getByText('Recognised family — waiting for your approval.')).toBeVisible({ timeout: 15000 }); // first one in, so the server is still starting
     // The nav badge announces the waiting request.
     await expect(page.getByRole('tab', { name: /^Registrations/ })).toContainText('1');
     await page.getByRole('button', { name: /Use Xq Ada Lee/ }).click();
