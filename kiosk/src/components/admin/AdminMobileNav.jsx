@@ -80,7 +80,7 @@ const AdminMobileNav = ({ activeTab, onNavigate, payPeriod, onBack, badges = {} 
         </button>
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: textSize.body, fontWeight: 600 }}>Admin Panel</div>
-          <div style={{ fontSize: textSize.tiny, opacity: 0.8 }}>
+          <div style={{ fontSize: textSize.tiny, opacity: 0.9 }}>
             {periodText(payPeriod)}
           </div>
         </div>

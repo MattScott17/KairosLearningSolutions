@@ -11,7 +11,7 @@ const VARIANTS = {
   ghost: { backgroundColor: 'transparent', color: colors.textBody, border: '1px solid transparent' },
   outline: { backgroundColor: 'white', color: colors.brand, border: `1px solid ${colors.brand}` },
   // On the green bars.
-  onBrand: { backgroundColor: 'rgba(255,255,255,0.15)', color: 'white', border: '1px solid rgba(255,255,255,0.3)' }
+  onBrand: { backgroundColor: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid rgba(255,255,255,0.3)' }
 };
 
 const SIZES = {

@@ -27,6 +27,8 @@ const LIST_LIMIT = 500;
 const PAGE_SIZE = 400;
 const MAX_SCAN = 10000;
 const MAX_LINES_PER_INVOICE = 200;
+// A form takes five classes; sending it again adds to the same request.
+const MAX_REQUEST_CLASSES = 20;
 
 class StoreError extends Error {
   // code: 'not_found' | 'precondition' | 'conflict' | 'invalid'
@@ -87,6 +89,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     tx.set(col('audit').doc(), auditDoc(event));
   };
 
+  // True once a worker has asked QuickBooks to create this invoice. An outage
+  // gives the attempt back, so `attempts` alone can't say that.
+  const qbMayHold = (invoice) => Boolean(invoice.createTriedAt) || invoice.attempts > 0;
+
   // A fee settled another way (waived/activated by staff, or billing turned
   // off) must not still be emailed to the family. An invoice that never
   // reached QuickBooks is voided through the state machine; one that exists
@@ -103,12 +109,12 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       tx.update(invoiceRef, {
         status: next.status,
         claimedAt: null,
-        lastError: invoice.attempts > 0
+        lastError: qbMayHold(invoice)
           ? 'This registration fee was withdrawn, but QuickBooks may already have created this invoice — check QuickBooks and void it there if it exists.'
           : 'This registration fee was waived, so the invoice was not sent.',
         // A create attempt was made, so QuickBooks may hold an invoice we
         // never heard about: staff must look.
-        qbMayExist: invoice.attempts > 0,
+        qbMayExist: qbMayHold(invoice),
         updatedAt: clock()
       });
       return 'voided';
@@ -436,7 +442,9 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         detail: { status: next.status, source, billingEnabled: Boolean(billingEnabled) }
       });
       return result;
-    });
+      // When a class opens, many families can sign up in the same second. The
+      // usual 5 tries turned most of 50 away with an error.
+    }, { maxAttempts: 12 });
   };
 
   // Applies one non-enrolling event (promote, fee paid/waived, override,
@@ -742,7 +750,8 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       if (fee.status === 'invoiced' && fee.invoiceId) {
         const invoiceRef = col('invoices').doc(fee.invoiceId);
         const invoiceSnap = await tx.get(invoiceRef);
-        if (!invoiceSnap.exists || invoiceSnap.data().status !== 'pending' || invoiceSnap.data().quickbooksInvoiceId) {
+        if (!invoiceSnap.exists || invoiceSnap.data().status !== 'pending'
+          || invoiceSnap.data().quickbooksInvoiceId || qbMayHold(invoiceSnap.data())) {
           return { upgraded: false };
         }
         const current = money.sumCents((invoiceSnap.data().lines || []).map((l) => l.amountCents));
@@ -796,6 +805,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     quickbooksDocNumber: null,
     payUrl: null,
     claimedAt: null,
+    createTriedAt: null,
     attempts: 0,
     sendAttempts: 0,
     syncGeneration: 0,
@@ -1086,10 +1096,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
           tx.update(ref, {
             status: superseded.status,
             claimedAt: null,
-            lastError: invoice.attempts > 0
+            lastError: qbMayHold(invoice)
               ? 'This registration fee was settled another way, but QuickBooks may already have created this invoice — check QuickBooks and void it there if it exists.'
               : 'This registration fee was settled another way, so the invoice was not sent.',
-            qbMayExist: invoice.attempts > 0,
+            qbMayExist: qbMayHold(invoice),
             updatedAt: nowIso
           });
           return null;
@@ -1109,10 +1119,14 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         status: claimed.status,
         claimedAt: nowIso,
         attempts: (invoice.attempts || 0) + 1,
+        createTriedAt: invoice.createTriedAt || nowIso,
         updatedAt: nowIso
       };
       tx.update(ref, patch);
-      return { id: invoiceId, ...invoice, ...patch };
+      // firstTriedAt is set when an earlier try may already have created it.
+      return {
+        id: invoiceId, ...invoice, ...patch, firstTriedAt: qbMayHold(invoice) ? (invoice.createTriedAt || invoice.createdAt) : null
+      };
     });
   };
 
@@ -1292,7 +1306,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         doc.data().normalizedStudentName === request.normalizedStudentName
       ));
       if (same) {
-        const merged = Array.from(new Set([...(same.data().classIds || []), ...request.classIds])).slice(0, 5);
+        const merged = Array.from(new Set([...(same.data().classIds || []), ...request.classIds])).slice(0, MAX_REQUEST_CLASSES);
         tx.update(same.ref, { classIds: merged, lastSubmittedAt: clock() });
         return { id: same.id, created: false };
       }
@@ -1323,20 +1337,28 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   };
 
-  const getRegistrationRequest = async (requestId) => withId(await col('requests').doc(requestId).get());
+  // Abandoned approvals read as new here too, or staff could see one in the
+  // list and be told it was already handled.
+  const getRegistrationRequest = async (requestId) => {
+    const request = withId(await col('requests').doc(requestId).get());
+    return request && isStaleClaim(request) ? { ...request, status: 'new' } : request;
+  };
 
   // Approving has side effects (student, enrollments, invoices), so the
   // request is claimed first: a double-click or second tab gets a conflict
   // instead of running the whole thing twice.
+  // Returns the request as claimed: a family may have added a class since the
+  // caller read it.
   const claimRegistrationRequest = async ({ requestId, actor }) => {
     const ref = col('requests').doc(requestId);
-    await db.runTransaction(async (tx) => {
+    return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new StoreError('not_found', 'Registration request not found.');
       if (snap.data().status !== 'new' && !isStaleClaim(snap.data())) {
         throw new StoreError('conflict', 'This registration request was already handled.');
       }
       tx.update(ref, { status: 'processing', claimedAt: clock(), claimedBy: actor });
+      return withId(snap);
     });
   };
 
@@ -1353,7 +1375,11 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new StoreError('not_found', 'Registration request not found.');
-      if (snap.data().status !== 'new' && snap.data().status !== 'processing') {
+      // Only whoever claimed it may finish it. A dismissal claims nothing, so it
+      // must not land on a request someone is turning into a lead or student.
+      const { status: current } = snap.data();
+      const open = status === 'dismissed' ? current === 'new' || isStaleClaim(snap.data()) : current === 'new' || current === 'processing';
+      if (!open) {
         throw new StoreError('conflict', 'This registration request was already handled.');
       }
       tx.update(ref, { status, resolvedAt: clock(), resolvedBy: actor, resultRef });

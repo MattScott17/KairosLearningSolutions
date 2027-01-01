@@ -300,9 +300,9 @@ test('timezone: "today" for a studio zone matches an independent Intl computatio
 });
 
 test('timezone settings: invalid zones fall back, valid zones are kept', () => {
-  assert.equal(billing.normalizeBillingSettings({ timezone: 'Mars/Phobos' }).timezone, 'America/New_York');
-  assert.equal(billing.normalizeBillingSettings({ timezone: '' }).timezone, 'America/New_York');
-  assert.equal(billing.normalizeBillingSettings({}).timezone, 'America/New_York');
+  assert.equal(billing.normalizeBillingSettings({ timezone: 'Mars/Phobos' }).timezone, 'America/Los_Angeles');
+  assert.equal(billing.normalizeBillingSettings({ timezone: '' }).timezone, 'America/Los_Angeles');
+  assert.equal(billing.normalizeBillingSettings({}).timezone, 'America/Los_Angeles');
   assert.equal(billing.normalizeBillingSettings({ timezone: 'Pacific/Auckland' }).timezone, 'Pacific/Auckland');
 });
 

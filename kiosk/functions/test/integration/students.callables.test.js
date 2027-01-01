@@ -132,6 +132,22 @@ if (!EMULATOR) {
     await expectCode(call('addStudent', { firstName: 'ava', lastName: '  LEE', ...(await employeeSession()) }), 'already-exists');
   });
 
+  test('two active students can never end up with one name: after a rename, by a rename, or by reactivating', async () => {
+    await seed();
+    const owner = await ownerSession();
+    // Ava becomes Cara, so no student is filed under "cara-diaz".
+    await call('renameStudent', { studentId: 'ava-lee', firstName: 'Cara', lastName: 'Diaz', ...owner });
+    await expectCode(call('addStudent', { firstName: 'Cara', lastName: 'Diaz', ...owner }), 'already-exists');
+    await call('addStudent', { firstName: 'Dee', lastName: 'Ng', ...owner });
+    await expectCode(call('renameStudent', { studentId: 'dee-ng', firstName: 'cara', lastName: 'DIAZ', ...owner }), 'already-exists');
+    await call('renameStudent', { studentId: 'dee-ng', firstName: 'DEE', lastName: 'Ng', ...owner });
+    // Archived Ben, and a new Ben since.
+    await call('addStudent', { firstName: 'Ben', lastName: 'Cruz', ...owner });
+    await expectCode(call('reactivateStudent', { studentId: 'ben-cruz', ...owner }), 'already-exists');
+    await call('renameStudent', { studentId: 'ben-cruz', firstName: 'Ben', lastName: 'Cruz Senior', ...owner });
+    await call('reactivateStudent', { studentId: 'ben-cruz', ...owner });
+  });
+
   test('an archived student with the same name is never overwritten; the new one gets a suffix', async () => {
     await seed();
     const created = await call('addStudent', { firstName: 'Ben', lastName: 'Cruz', ...(await employeeSession()) });

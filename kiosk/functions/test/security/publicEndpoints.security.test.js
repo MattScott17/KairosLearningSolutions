@@ -318,7 +318,7 @@ if (!S.EMULATOR) {
     assert.equal(({}).polluted, undefined);
   });
 
-  test('3: FINDING (info) — non-string JSON values are String()-coerced, so objects/arrays become staged junk like "[object Object]"', { todo: 'MINOR: type confusion on contactName/studentName stages junk requests' }, async () => {
+  test('3: values that are not text are refused, never saved as "[object Object]"', async () => {
     await seed();
     for (const overrides of [{ studentName: {} }, { contactName: {} }, { studentName: ['a', 'b'] }]) {
       await resetLimits();
@@ -338,7 +338,7 @@ if (!S.EMULATOR) {
     assert.equal(await enrollmentCount(), 0);
   });
 
-  test('3: FINDING — an email that as a whole starts and ends with "__" (e.g. __a@b.co__) passes the validator and crashes submitRegistration with a non-HttpsError', { todo: 'MINOR: isValidEmailFormat only rejects /^__.*__@/; the whole address is the families doc id, so "__a@b.co__" is a reserved id -> Firestore INVALID_ARGUMENT (HTTP 500)' }, async () => {
+  test('3: an email that as a whole starts and ends with "__" (e.g. __a@b.co__) never crashes submitRegistration', async () => {
     await seed();
     for (const email of ['__a@b.co__', '__@b.co__']) {
       const r = await S.attempt(() => submit(good({ email })));
@@ -420,7 +420,7 @@ if (!S.EMULATOR) {
   });
 
   // ---------------------------------------- owner-side handling of staged data ---
-  test('3: FINDING — a staged student name shaped like a reserved id (__a__) must not make the owner convert/approve crash with a non-HttpsError', { todo: 'MINOR: slug of the staged name reaches students.doc() unguarded (convert -> createLeadRecord -> findOrCreateStudentForLead)' }, async () => {
+  test('3: a staged student name shaped like a reserved id (__a__) must not make the owner convert/approve crash with a non-HttpsError', async () => {
     await seed();
     await submit(good({ email: 'slug@example.com', studentName: '__a__' }));
     const requestId = (await requestDocs())[0].id;

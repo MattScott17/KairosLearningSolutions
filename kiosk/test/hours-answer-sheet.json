@@ -15,7 +15,7 @@
     { "why": "1 h 5 min = 1.0833", "type": "admin", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-03T00:05:00.000Z", "hours": 1.08 },
     { "why": "10 s = 0.0028", "type": "admin", "in": "2026-12-02T23:00:00.000Z", "out": "2026-12-02T23:00:10.000Z", "hours": 0 },
     { "why": "clocks fall back: 12:30 AM PDT to 3:30 AM PST is 4 real hours", "type": "teaching", "in": "2026-11-01T07:30:00.000Z", "out": "2026-11-01T11:30:00.000Z", "hours": 4 },
-    { "why": "clocks spring forward: 1:30 AM PST to 3:30 AM PDT is 1 real hour", "type": "tutoring", "in": "2027-03-14T09:30:00.000Z", "out": "2027-03-14T10:30:00.000Z", "hours": 1, "billed": 1 }
+    { "why": "clocks spring forward: 1:30 AM PST to 3:30 AM PDT is 1 real hour", "type": "tutoring", "in": "2026-03-08T09:30:00.000Z", "out": "2026-03-08T10:30:00.000Z", "hours": 1, "billed": 1 }
   ],
   "payPeriods": [
     { "why": "last second of a Salinas period", "zone": "America/Los_Angeles", "at": "2026-12-13T07:59:59.000Z", "start": "2026-11-29" },

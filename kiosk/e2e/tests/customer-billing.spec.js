@@ -148,6 +148,10 @@ test('an earlier week can be opened, exported and emailed, with an amount on eve
       expect(sent.htmlBody.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replaceAll(' :', ':')).toContain(text);
     }
     expect(sent.pdfFilename).toBe(`customer-billing-${monday.toISODate()}.pdf`);
+    // The built-in PDF fonts garble letters like the "Ł" in a name.
+    const pdf = Buffer.from(sent.pdfBase64, 'base64').toString('latin1');
+    expect(pdf).toContain('/NotoSans');
+    expect(pdf).toMatch(/ToUnicode/);
 
     await page.getByRole('button', { name: 'Next week' }).click();
     await expect(page.getByText('1.00 hrs × $45.00/hr')).toBeVisible();

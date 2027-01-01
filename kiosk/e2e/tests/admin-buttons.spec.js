@@ -345,6 +345,31 @@ test('Settings: the time zone can be changed, and every clock follows it', async
   }
 });
 
+test('Edit entry: an emptied box is pointed out, not skipped', async ({ page }) => {
+  const person = await seedPerson();
+  const id = await seedEntry(person, { clockIn: at('00:05'), clockOut: at('00:35'), totalHours: 0.5 });
+  await openAdmin(page);
+  await page.getByLabel('Search employees').fill(person.name);
+  await card(page, person).click();
+  await page.getByRole('button', { name: `Edit entry for ${person.name}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit Time Entry' });
+  await dialog.getByLabel('Reason for Edit *').fill('Still here');
+  const save = dialog.getByRole('button', { name: 'Save Changes' });
+  // Clock in moves too, so there is something to save.
+  await dialog.getByLabel('Clock In Time').fill('00:06');
+  await dialog.getByLabel('Clock Out Time').fill('');
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('Fill in both the clock out date and time.');
+  await dialog.getByLabel('Clock Out Date').fill('');
+  await expect(dialog.getByText('Leave clock out empty if still clocked in')).toHaveCount(0);
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('needs a clock out');
+  await dialog.getByLabel('Clock In Date').fill('');
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('Fill in both the clock in date and time.');
+  expect((await getDoc('timeEntries', id)).totalHours).toBe(0.5);
+});
+
 test('Edit entry: every date and time box counts, and Cancel asks before dropping a reason', async ({ page }) => {
   const person = await seedPerson();
   const id = await seedEntry(person, { clockIn: at('00:05'), clockOut: at('00:35'), totalHours: 0.5 });

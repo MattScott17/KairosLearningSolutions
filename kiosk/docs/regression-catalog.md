@@ -181,13 +181,10 @@ written alongside the fix rounds from fe449f8 to 3faa734. No new tests added.
 
 These are real problems the security suite already found and marks as `todo`.
 The student rename finding was fixed by the student lock-down and is now a normal test.
-They pass the suite today but should be fixed:
+1. Six requests can lock a family's email out of registering for an hour.
+2. If the platform ever drops `request.ip`, the spoofable `x-forwarded-for` becomes the rate limit key.
 
-1. The server approves an unknown-email request even though the UI hides Approve.
-2. Six requests can lock a family's email out of registering for an hour.
-3. If the platform ever drops `request.ip`, the spoofable `x-forwarded-for` becomes the rate limit key.
-4. Objects and arrays in public form fields are stored as "[object Object]".
-5. An email like `__a@b.co__` crashes `submitRegistration`.
+(Approving an unknown email, objects in form fields, and the `__a@b.co__` crash were fixed in rounds two and three.)
 
 ## Buttons (2026-12-30 button by button pass)
 
@@ -228,6 +225,75 @@ Phone opens and closes, but no card is typed), Import families, Sync payments, a
 | A calendar event could be saved with a blank title | `everyday.callables`: an event cannot be given a blank title |
 | A room could be held for an event that had just been deleted, with nothing able to free it | `everyday.callables`: an event's room |
 | Broken ids and very long names crashed functions instead of saying what was wrong | `oddInput.security`, `test/labels-and-lists` |
+
+## Third round (2027-01-01): timesheets, no connection, random clicking
+
+| Bug | Guarded by |
+|---|---|
+| Two saves of the same manual entry at once were both paid | `timesheet.edges` |
+| An entry could be longer than a day, or tutoring with no student | `timesheet.edges` |
+| An edit could write fields that are not hours | `timesheet.edges` |
+| Deleting an entry while it was being clocked out left the person stuck | `timesheet.edges` |
+| Two clock outs at once could both win (this was the 1 in 4 flake of "clocking out twice") | `core.regression`: clocking out twice |
+| A sign-up form sent with objects saved "[object Object]" | `publicEndpoints.security` |
+| A sign-up from an email not on file could be approved by the server | `publicEndpoints.security`, `classes-exploratory` |
+| Room availability on the clock in screen stayed on yesterday after midnight | `left-open-and-offline` |
+| Some text was too light to read | `theme.test.js` |
+
+`robot.spec.js` clicks at random through the staff and owner screens and fails on any crash or broken number.
+
+## Fourth round (2027-01-01): lost answers, second parents, renames
+
+| Bug | Guarded by |
+|---|---|
+| Names with letters outside Western Europe were garbled on waivers and reports (Chinese, Japanese and Korean still are) | `pdfNames`, `customer-billing` |
+| Two functions renewing the QuickBooks key at once said "needs to be reconnected" | `quickbooksConnection` |
+| A family could be invoiced twice when QuickBooks saved an invoice and its answer was lost | `quickbooksLostReply` |
+| A waived or changed fee was not flagged while QuickBooks might hold the old one | `quickbooksLostReply` |
+| 50 families signing up for one class at once: some got an error | `stress/targeted` |
+| Two owners could block the same room hours; a deleted block or repeating event came back overnight; one broken block stopped the nightly job | `roomsAndRepeats` |
+| Edit Time Entry ignored a box that had been emptied | `admin-buttons`: an emptied box is pointed out |
+| Two active students could share a name after a rename, add or reactivate | `students.callables` |
+| A lost family that came back had its new booking canceled by the old clock | `leads.edges` |
+| A second booking email could not be resent; a failed email undid Mark Lost; the office email showed a raw time; reminders had no signing link | `leads.edges` |
+| A new lead was filed under a renamed student, so the waiver went on the wrong child | `leads.edges` |
+| Turning a sign-up into a lead twice made two leads | `leads.edges` |
+| A sign-up whose approval died half way was listed but could not be handled | `leads.edges` |
+| Signing up again dropped every class after the fifth | `leads.edges`, `classStore.gaps` |
+| The second parent's email was treated as a new family, with its own bill and card | `families.edges` |
+| Sign-ups did not recognise a student by their new name, and offered students who had left | `families.edges` |
+| A new person could not use a name somebody else had been renamed from | `families.edges` |
+
+## Fifth round (2027-01-01): everybody pressing random things at once
+
+`test/property/everyday.sim.test.js` has two owners and two tutors do random things at the same moment, then checks the
+saved data. A failure prints its seed; run it again with `SIM_SEED`.
+
+| Bug | Guarded by |
+|---|---|
+| A repeating event deleted while another owner was editing it came back; editing a deleted event looked saved | `roomsAndRepeats` |
+| A tutor could not save hours after an owner took one of their subjects off the list | `timesheet.edges` |
+| Typing an end time on a running shift left the tutor marked as clocked in | `timesheet.edges` |
+| Typed hours that start in the future could be paid twice | `timesheet.edges` |
+| A booking whose email failed was not on the calendar | `leads.edges` |
+| Two people changing one lead at once left the calendar and the lead disagreeing | `leads.edges`, `everyday.sim` |
+| Signing in while the account was being turned off stayed signed in | `timesheet.edges` |
+
+## Sixth round (2027-01-01): class sign-up and billing with a shaky QuickBooks
+
+`test/property/classes.sim.test.js` runs random school terms through the real functions while QuickBooks is slow, down,
+refuses bills, or saves something and never answers. `robot.spec.js` also runs with bad internet now.
+
+| Bug | Guarded by |
+|---|---|
+| One owner could dismiss a sign-up while another was turning it into a lead | `classStore.gaps`, `classes.sim` |
+| A class the family added at the moment staff handled their sign-up was lost | `classStore.gaps` |
+| A new QuickBooks customer whose answer got lost was made a second time after a name change | `quickbooksCustomers` |
+| A parent who shares a name with another parent got stuck without a customer after a lost answer | `quickbooksCustomers` |
+| A family already in QuickBooks was made again when the lookup failed | `quickbooksCustomers` |
+
+Not proven by a test: that QuickBooks itself finds the lost invoice by its note (`findInvoiceByNote`). The tests use a
+stand-in. Random money runs: `npm run test:property` and `npm run test:stress` in `functions/` (slow, about 20 minutes).
 
 ## Known flaky or broken e2e tests
 

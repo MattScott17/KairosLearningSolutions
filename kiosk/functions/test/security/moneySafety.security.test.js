@@ -266,7 +266,7 @@ if (!S.EMULATOR) {
   // ----------------------------------------- approve path & approvals gate ---
   test('4: approve dry-run writes nothing', async () => {
     const { classId } = await seedBilling();
-    await submit({ email: 'stranger@example.com', contactName: 'Stranger', studentName: 'New Kid', classIds: [classId], contactPhone: '' });
+    await submit({ email: 'fam@example.com', contactName: 'Fam Parent', studentName: 'New Kid', classIds: [classId], contactPhone: '' });
     const requestId = (await db.collection('registrationRequests').get()).docs[0].id;
     const before = await S.snapshotDb();
     const r = await call('resolveRegistrationRequest', { adminPin: S.OWNER_PIN, requestId, action: 'approve', dryRun: true });
@@ -274,7 +274,7 @@ if (!S.EMULATOR) {
     assert.equal(await S.snapshotDb(), before);
   });
 
-  test('4: FINDING (minor) — the server approves an unknown-email request even though the UI hides Approve for it', { todo: 'MINOR: only the UI enforces "Approve hidden for unknown email"' }, async () => {
+  test('4: the server also refuses to approve a request from an email that is not on file', async () => {
     const { classId } = await seedBilling();
     await submit({ email: 'attacker-chosen@evil.example', contactName: 'Pay Evil Co', studentName: 'Ghost Kid', classIds: [classId], contactPhone: '' });
     const [staged] = await requests();
@@ -353,7 +353,7 @@ if (!S.EMULATOR) {
     }
   });
 
-  test('4: FINDING — a 200,000-character student name is copied onto enrollments without bound (invoice lines are bounded by safeLabel)', { todo: 'MINOR: enrollments.studentName is not length-bounded; only the invoice line is' }, async () => {
+  test('4: a 200,000-character student name never reaches an enrollment', async () => {
     const { classId } = await seedBilling();
     await renameStudentAsAnonymous('ava-lee', 'N'.repeat(200000));
     await call('enrollStudent', { adminPin: S.OWNER_PIN, classId, studentId: 'ava-lee', familyEmail: 'fam@example.com', contactName: 'Fam' });

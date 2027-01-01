@@ -274,6 +274,22 @@ const createQuickbooksInvoiceClient = ({
     return all.slice(0, maxRecords);
   };
 
+  // The live invoice carrying this exact private note, created since about
+  // `sinceIso`, or null. QuickBooks can't search by note, so it is matched here.
+  const findInvoiceByNote = async (note, sinceIso) => {
+    // Ten minutes of slack for clocks that differ.
+    const since = new Date(Date.parse(sinceIso) - 10 * 60 * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
+    const invoices = await queryAll('Invoice', `MetaData.CreateTime >= '${since}'`);
+    const found = invoices.find((invoice) => invoice.PrivateNote === note && Number(invoice.TotalAmt) > 0);
+    if (!found) return null;
+    return {
+      id: String(found.Id),
+      docNumber: found.DocNumber || null,
+      totalCents: money.dollarsNumberToCents(found.TotalAmt, 'Invoice total'),
+      customerId: found.CustomerRef ? String(found.CustomerRef.value) : null
+    };
+  };
+
   // Used by the one-time QuickBooks import (quickbooksImport.js). Read only.
   const listActiveCustomers = () => queryAll('Customer', 'Active = true');
   const listOpenInvoices = () => queryAll('Invoice', "Balance > '0'");
@@ -283,6 +299,7 @@ const createQuickbooksInvoiceClient = ({
     listOpenInvoices,
     ensureItem,
     createInvoice,
+    findInvoiceByNote,
     sendInvoice,
     getInvoiceLink,
     getInvoiceStatuses,

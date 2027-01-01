@@ -435,6 +435,21 @@ const createBillingEngine = ({
   );
 
   const createInQuickbooks = async (claimed) => {
+    // An earlier try may have reached QuickBooks with only the answer lost.
+    // The request id catches that for an identical retry, but not once the
+    // customer changed or staff pressed Retry, and then the family would be
+    // billed twice. So look for it first.
+    if (claimed.firstTriedAt) {
+      const existing = await quickbooks.findInvoiceByNote(billing.invoiceNote(claimed.id), claimed.firstTriedAt);
+      if (existing) {
+        return {
+          created: existing,
+          payload: { totalCents: money.sumCents(claimed.lines.map((line) => line.amountCents)) },
+          customerId: existing.customerId,
+          requestId: null
+        };
+      }
+    }
     const attemptCreate = async () => {
       const customerId = await ensureCustomer(claimed.familyEmail);
       const itemIds = await resolveItemIds();
@@ -513,7 +528,7 @@ const createBillingEngine = ({
       invoiceId: claimed.id,
       event: V.QB_CREATED,
       patch: {
-        quickbooksCustomerId: String(customerId),
+        quickbooksCustomerId: customerId ? String(customerId) : null,
         quickbooksInvoiceId: created.id,
         quickbooksDocNumber: created.docNumber,
         quickbooksRealmId: realmId || null,

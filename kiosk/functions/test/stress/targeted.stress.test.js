@@ -140,8 +140,9 @@ if (!EMULATOR) {
     const qbInvoice = [...env.qb.invoices.values()][0];
     console.log('STRESS[T-orphan]', JSON.stringify({ ourStatus: after.status, ourQbId: after.quickbooksInvoiceId, qbState: qbInvoice.balanceCents > 0 ? 'open' : 'closed' }));
     // Correct behaviour: either never voided locally without confirming QuickBooks
-    // has nothing, or the QuickBooks invoice id is known so staff can void it.
-    assert.ok(after.status !== 'void' || after.quickbooksInvoiceId || qbInvoice.totalCents === 0,
+    // has nothing, or the QuickBooks invoice id is known so staff can void it,
+    // or staff are told to look for it there.
+    assert.ok(after.status !== 'void' || after.quickbooksInvoiceId || after.qbMayExist || qbInvoice.totalCents === 0,
       'invoice voided locally with no QuickBooks id while an open QuickBooks invoice exists for it');
   });
 
@@ -210,12 +211,12 @@ if (!EMULATOR) {
     let interfered = false;
     const proxied = {
       ...env.store,
-      markBillingSettled: async (id) => {
+      markBillingSettled: async (id, seen) => {
         if (!interfered) {
           interfered = true;
           await env.store.setSessionCancelled({ classId: cls.id, date: '2026-10-15', cancelled: false, actor: 'owner:staff' });
         }
-        return realSettle(id);
+        return realSettle(id, seen);
       }
     };
     const engine = createBillingEngine({
@@ -252,11 +253,13 @@ if (!EMULATOR) {
     env.qb.cfg.createTransient = 1;
     env.lc.advanceMinutes(8 * 24 * 60);
     await engine.syncInvoice(inv.id);
-    const failed = await env.store.getInvoice(inv.id);
-    assert.equal(failed.status, 'failed', 'a transient error after 7 days becomes a terminal failure');
-    // Service comes back; staff press Retry.
+    // Service comes back; staff press Retry if it gave up. (It may instead
+    // have found the invoice QuickBooks made, and be done.)
     env.qb.cfg.on = false;
-    await env.newEngine('staff').retryInvoice(inv.id, { actor: 'staff:test' });
+    if ((await env.store.getInvoice(inv.id)).status === 'failed') {
+      await env.newEngine('staff').retryInvoice(inv.id, { actor: 'staff:test' });
+    }
+    assert.equal((await env.store.getInvoice(inv.id)).status, 'sent');
     const forNote = [...env.qb.invoices.values()].filter((q) => q.body.PrivateNote === `kairos-invoice:${inv.id}`);
     console.log('STRESS[T-7day]', JSON.stringify({ qbInvoicesForOneLogicalInvoice: forNote.length, requestIds: forNote.map((q) => q.requestId) }));
     assert.equal(forNote.length, 1, 'Retry created a second QuickBooks invoice for the same logical invoice');

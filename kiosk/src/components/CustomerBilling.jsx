@@ -204,7 +204,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         borderRadius: radius.card
       }}>
         <h2 style={{ fontSize: textSize.title, fontWeight: 700, margin: '0 0 4px' }}>Customer Billing</h2>
-        <p style={{ fontSize: textSize.roomy, opacity: 0.85, margin: 0 }}>
+        <p style={{ fontSize: textSize.roomy, opacity: 0.9, margin: 0 }}>
           Week of {periodText(week, 'MMM d', 'MMM d, yyyy')}
         </p>
         <div style={{ display: 'flex', gap: '10px', marginTop: '14px' }}>
@@ -265,7 +265,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
               <div>
                 <div style={{ fontSize: textSize.heading, fontWeight: 700 }}>{student.name}</div>
                 {student.parentEmail && (
-                  <div style={{ fontSize: textSize.note, opacity: 0.8, marginTop: '2px' }}>{student.parentEmail}</div>
+                  <div style={{ fontSize: textSize.note, opacity: 0.9, marginTop: '2px' }}>{student.parentEmail}</div>
                 )}
                 {student.rateCents === null && (
                   <Badge tone="warning" style={{ marginTop: '4px' }}>
@@ -275,7 +275,7 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: textSize.pageTitle, fontWeight: 700 }}>{formatUsd(student.cents)}</div>
-                <div style={{ fontSize: textSize.small, opacity: 0.8 }}>
+                <div style={{ fontSize: textSize.small, opacity: 0.9 }}>
                   {hoursText(student.hours)} hrs × {formatUsd(student.rateCents ?? 0)}/hr
                 </div>
               </div>

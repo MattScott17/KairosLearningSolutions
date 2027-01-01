@@ -213,6 +213,14 @@ const makeChaosQuickbooks = ({ rng, chaos = {} }) => {
       if (hit(cfg.createTimeoutAfter)) throw new QuickbooksError('transient', 'chaos: timeout after the invoice was created', { status: 504 });
       return result;
     },
+    async findInvoiceByNote(note) {
+      await jitter();
+      if (hit(cfg.statusBatchFail)) throw new QuickbooksError('transient', 'chaos: search failed');
+      const found = [...invoices.values()].find((invoice) => invoice.body.PrivateNote === note && invoice.totalCents > 0);
+      return found ? {
+        id: found.id, docNumber: found.docNumber, totalCents: found.totalCents, customerId: found.body.CustomerRef.value
+      } : null;
+    },
     async sendInvoice(id) {
       counters.sends += 1;
       await jitter();
@@ -387,7 +395,8 @@ const isExpectedError = (error) => {
   if (error.name === 'StoreError' || error.name === 'InvalidTransition' || error.name === 'QuickbooksError') return true;
   return false;
 };
-const isContention = (error) => /too much contention|ABORTED|10 ABORTED|aborted/i.test(String(error && error.message));
+// "invalid or closed" is how the emulator says a busy transaction timed out.
+const isContention = (error) => /Transaction is invalid or closed|too much contention|ABORTED|10 ABORTED|aborted/i.test(String(error && error.message));
 
 module.exports = {
   EMULATOR,

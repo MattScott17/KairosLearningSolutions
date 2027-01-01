@@ -405,6 +405,9 @@ if (!EMULATOR) {
     assert.equal(requests[0].classes[0].name, 'Writing Lab');
     const byName = Object.fromEntries(requests.map((r) => [r.studentName, r.id]));
 
+    // Nobody can be approved on an email that isn't on file.
+    await expectCode(call('resolveRegistrationRequest', { requestId: byName['Max Lee'], action: 'approve' }), 'failed-precondition');
+    await db.collection('families').doc('new1@example.com').set({ email: 'new1@example.com' });
     const approved = await call('resolveRegistrationRequest', { requestId: byName['Max Lee'], action: 'approve' });
     assert.equal(approved.status, 'approved');
     assert.equal(approved.outcomes[0].outcome, 'enrolled');
@@ -502,6 +505,7 @@ if (!EMULATOR) {
   test('approve previews the consequences first (no writes), then enrolls on confirm', async () => {
     await seed();
     const cls = await createClass({ capacity: 5 });
+    await db.collection('families').doc('fam@example.com').set({ email: 'fam@example.com' });
     await call('submitRegistration', {
       email: 'fam@example.com', contactName: 'Pat Lee', classIds: [cls.id], studentName: 'Kai Lee'
     }, { owner: false });

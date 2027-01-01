@@ -19,7 +19,7 @@ const classViews = require('./classViews');
 const money = require('./money');
 // Rules shared with the screens. See functions/shared.
 const { businessZone, isTimeZone } = require('./shared/time-zone.mjs');
-const { autoClockOut, entryHours } = require('./shared/hours.mjs');
+const { autoClockOut, entryHours, MAX_TYPED_SHIFT_HOURS } = require('./shared/hours.mjs');
 const { CARD_PAGE_READY } = require('./shared/features.mjs');
 const { payPeriodAt } = require('./shared/pay-period.mjs');
 const { timeText, wallDateTimeText } = require('./shared/format.mjs');
@@ -243,7 +243,13 @@ const buildActivatedSessionData = (sessionSnap, deviceId) => {
 // read/write involved, so read-then-write in one call is safe.
 const activateSessionInTransaction = async (transaction, userId, deviceId) => {
   const sessionRef = getSessionRef(userId);
-  const sessionSnap = await transaction.get(sessionRef);
+  const [sessionSnap, userSnap] = await Promise.all([
+    transaction.get(sessionRef), transaction.get(db.collection(USERS_COLLECTION).doc(userId))
+  ]);
+  // Turned off between typing the PIN and getting in.
+  if (!userSnap.exists || !userSnap.data().isActive) {
+    throw new HttpsError('permission-denied', 'This account is turned off.');
+  }
   transaction.set(sessionRef, buildActivatedSessionData(sessionSnap, deviceId), { merge: true });
 };
 const getReservationRef = (roomId, date, startHour) => (
@@ -662,10 +668,24 @@ const writeInstancesInBatches = async (instances, transform) => {
 // that gap per-chunk (each instance's own transaction, not one giant
 // transaction across a whole rule's instances, which could exceed Firestore's
 // per-transaction write limit for a long-running 90-day rule).
-const writeInstancesWithConflictCheck = async (instances, transform) => {
+//
+// It also re-checks that no other block took the hours (two owners at once),
+// and that the block itself wasn't deleted meanwhile: its hours would stay
+// taken with nothing left to remove them by.
+const writeInstancesWithConflictCheck = async (ruleId, instances, transform) => {
   const chunks = chunkArray(instances, 200);
   for (const chunk of chunks) {
     await db.runTransaction(async (transaction) => {
+      const ruleSnap = await transaction.get(db.collection(ROOM_BLOCK_RULES_COLLECTION).doc(ruleId));
+      if (!ruleSnap.exists || ruleSnap.data().active !== true) {
+        throw new HttpsError('not-found', 'Room block rule not found.');
+      }
+      const blockSnaps = await Promise.all(chunk.map((instance) => (
+        transaction.get(getBlockInstanceRef(instance.roomId, instance.date, instance.startHour))
+      )));
+      if (blockSnaps.some((snap) => snap.exists && snap.data().ruleId !== ruleId)) {
+        throw new HttpsError('already-exists', 'One or more room block hours conflict with an existing block.');
+      }
       const reservationRefs = chunk.map((instance) => (
         getReservationRef(instance.roomId, instance.date, instance.startHour)
       ));
@@ -986,7 +1006,7 @@ exports.createRoomBlockRule = onCall(async (request) => {
   });
 
   try {
-    await writeInstancesWithConflictCheck(instances, (writer, instance) => {
+    await writeInstancesWithConflictCheck(ruleRef.id, instances, (writer, instance) => {
       writer.set(getBlockInstanceRef(instance.roomId, instance.date, instance.startHour), {
         roomId: instance.roomId,
         date: instance.date,
@@ -1035,6 +1055,9 @@ exports.deleteRoomBlockRule = onCall(async (request) => {
   if (!ruleSnap.exists) {
     throw new HttpsError('not-found', 'Room block rule not found.');
   }
+
+  // Off first, so the nightly job can't add hours behind this.
+  await ruleRef.update({ active: false });
 
   const instancesSnapshot = await db.collection(ROOM_BLOCK_INSTANCES_COLLECTION)
     .where('ruleId', '==', ruleId)
@@ -1227,39 +1250,44 @@ const syncRoomBlockInstancesInternal = async () => {
 
   let createdCount = 0;
   for (const ruleDoc of rulesSnapshot.docs) {
-    const rule = { id: ruleDoc.id, ...ruleDoc.data() };
-    const instances = buildBlockInstancesForRule(rule, timezone);
-    const missingInstances = [];
+    // One block that can't be filled in must not stop the others.
+    try {
+      const rule = { id: ruleDoc.id, ...ruleDoc.data() };
+      const instances = buildBlockInstancesForRule(rule, timezone);
+      const missingInstances = [];
 
-    const chunks = chunkArray(instances, 200);
-    for (const chunk of chunks) {
-      const results = await Promise.all(
-        chunk.flatMap((instance) => [
-          getBlockInstanceRef(instance.roomId, instance.date, instance.startHour).get(),
-          getReservationRef(instance.roomId, instance.date, instance.startHour).get()
-        ])
-      );
-      for (let i = 0; i < results.length; i += 2) {
-        if (!results[i].exists && !results[i + 1].exists) {
-          missingInstances.push(chunk[i / 2]);
+      const chunks = chunkArray(instances, 200);
+      for (const chunk of chunks) {
+        const results = await Promise.all(
+          chunk.flatMap((instance) => [
+            getBlockInstanceRef(instance.roomId, instance.date, instance.startHour).get(),
+            getReservationRef(instance.roomId, instance.date, instance.startHour).get()
+          ])
+        );
+        for (let i = 0; i < results.length; i += 2) {
+          if (!results[i].exists && !results[i + 1].exists) {
+            missingInstances.push(chunk[i / 2]);
+          }
         }
       }
-    }
 
-    if (!missingInstances.length) continue;
+      if (!missingInstances.length) continue;
 
-    createdCount += missingInstances.length;
-    await writeInstancesWithConflictCheck(missingInstances, (writer, instance) => {
-      writer.set(getBlockInstanceRef(instance.roomId, instance.date, instance.startHour), {
-        roomId: instance.roomId,
-        date: instance.date,
-        startHour: instance.startHour,
-        endHour: instance.endHour,
-        title: instance.title,
-        ruleId: instance.ruleId,
-        createdAt: DateTime.utc().toISO()
+      await writeInstancesWithConflictCheck(rule.id, missingInstances, (writer, instance) => {
+        writer.set(getBlockInstanceRef(instance.roomId, instance.date, instance.startHour), {
+          roomId: instance.roomId,
+          date: instance.date,
+          startHour: instance.startHour,
+          endHour: instance.endHour,
+          title: instance.title,
+          ruleId: instance.ruleId,
+          createdAt: DateTime.utc().toISO()
+        });
       });
-    });
+      createdCount += missingInstances.length;
+    } catch (error) {
+      console.error(`Room block sync failed for ${ruleDoc.id}:`, error);
+    }
   }
 
   return createdCount;
@@ -1373,15 +1401,20 @@ exports.deleteTimeEntry = onCall(async (request) => {
   const adminUser = await requireOwner(request);
 
   const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
-  const entrySnap = await entryRef.get();
-  if (!entrySnap.exists) {
-    throw new HttpsError('not-found', 'Time entry not found.');
-  }
-
   const archiveRef = db.collection(DELETED_TIME_ENTRIES_COLLECTION).doc(entryId);
   const now = DateTime.utc().toISO();
 
   await db.runTransaction(async (transaction) => {
+    // Read here, so the archived copy has an edit saved a moment ago.
+    const entrySnap = await transaction.get(entryRef);
+    if (!entrySnap.exists) {
+      throw new HttpsError('not-found', 'Time entry not found.');
+    }
+    const sessionRef = getSessionRef(entrySnap.data().employeeId);
+    const sessionSnap = await transaction.get(sessionRef);
+    if (sessionSnap.data()?.activeEntryId === entryId) {
+      transaction.set(sessionRef, { activeEntryId: null, activeEntryStartedAt: null }, { merge: true });
+    }
     transaction.set(archiveRef, {
       entry: entrySnap.data(),
       deletedBy: adminUser.name || adminUser.id,
@@ -1414,8 +1447,12 @@ const buildClosedEntryData = (entry, clockOutISO, sessionNotes, extraFields) => 
 // "this device is genuinely employeeId" — that's exactly what the sessions
 // security fix (status/activeDeviceId are Cloud-Functions-only) makes safe
 // to check here.
-const assertActiveEmployeeSession = async (employeeId, deviceId) => {
-  const sessionSnap = await getSessionRef(employeeId).get();
+//
+// Inside a transaction, pass it in: reading the session outside one waits on a
+// second tap's lock, and that tap waits on this one.
+const assertActiveEmployeeSession = async (employeeId, deviceId, transaction = null) => {
+  const sessionRef = getSessionRef(employeeId);
+  const sessionSnap = await (transaction ? transaction.get(sessionRef) : sessionRef.get());
   const sessionData = sessionSnap.exists ? sessionSnap.data() : null;
   const trimmedDeviceId = String(deviceId || '').trim();
 
@@ -1427,9 +1464,20 @@ const assertActiveEmployeeSession = async (employeeId, deviceId) => {
   ) {
     throw new HttpsError('permission-denied', 'Not authorized to clock in/out as this employee.');
   }
+  return sessionSnap;
 };
 
 const VALID_ENTRY_TYPES = new Set(WORK_TYPES.map((work) => work.type));
+
+const assertEntryType = (type, studentId) => {
+  if (!VALID_ENTRY_TYPES.has(type)) {
+    throw new HttpsError('invalid-argument', 'Invalid entry type.');
+  }
+  // Hours with no student are left off every family's bill.
+  if (type === 'tutoring' && !studentId) {
+    throw new HttpsError('invalid-argument', 'Tutoring needs a student.');
+  }
+};
 
 exports.clockIn = onCall(async (request) => {
   const {
@@ -1439,9 +1487,7 @@ exports.clockIn = onCall(async (request) => {
   if (!employeeId || !employeeName) {
     throw new HttpsError('invalid-argument', 'employeeId and employeeName are required.');
   }
-  if (!VALID_ENTRY_TYPES.has(type)) {
-    throw new HttpsError('invalid-argument', 'Invalid entry type.');
-  }
+  assertEntryType(type, studentId);
 
   const [, settingsSnap] = await Promise.all([
     assertActiveEmployeeSession(employeeId, deviceId),
@@ -1531,7 +1577,7 @@ exports.clockOut = onCall(async (request) => {
     }
 
     const entry = entryDoc.data();
-    await assertActiveEmployeeSession(entry.employeeId, deviceId);
+    const sessionSnap = await assertActiveEmployeeSession(entry.employeeId, deviceId, transaction);
 
     if (entry.clockOut) {
       closedEntry = { id: entryId, ...entry };
@@ -1539,8 +1585,6 @@ exports.clockOut = onCall(async (request) => {
     }
 
     const nowISO = DateTime.utc().toISO();
-    const sessionRef = getSessionRef(entry.employeeId);
-    const sessionSnap = await transaction.get(sessionRef);
     const updateData = buildClosedEntryData(entry, nowISO, sessionNotes, {
       isAutoClockOut: false,
       autoClockOutReason: null,
@@ -1551,9 +1595,8 @@ exports.clockOut = onCall(async (request) => {
 
     transaction.update(entryRef, updateData);
 
-    const sessionData = sessionSnap.exists ? sessionSnap.data() : null;
-    if (sessionData && sessionData.activeEntryId === entryId) {
-      transaction.set(sessionRef, {
+    if (sessionSnap.data().activeEntryId === entryId) {
+      transaction.set(sessionSnap.ref, {
         activeEntryId: null,
         activeEntryStartedAt: null,
         lastClockActionAt: nowISO
@@ -1579,6 +1622,7 @@ exports.checkAndAutoClockOut = onCall(async (request) => {
   }
 
   const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
+  const timezone = await getAppTimezone();
   let closedEntry = null;
 
   await db.runTransaction(async (transaction) => {
@@ -1588,20 +1632,15 @@ exports.checkAndAutoClockOut = onCall(async (request) => {
     const entry = entryDoc.data();
     if (entry.clockOut) return;
 
-    await assertActiveEmployeeSession(entry.employeeId, deviceId);
+    const sessionSnap = await assertActiveEmployeeSession(entry.employeeId, deviceId, transaction);
 
-    const updateData = buildAutoCloseData(entry, await getAppTimezone(), DateTime.utc());
+    const updateData = buildAutoCloseData(entry, timezone, DateTime.utc());
     if (!updateData) return;
-
-    const sessionRef = getSessionRef(entry.employeeId);
-    // Firestore transactions require all reads before any writes, so this
-    // read must happen before the entry update below.
-    const sessionSnap = await transaction.get(sessionRef);
 
     transaction.update(entryRef, updateData);
 
-    if (sessionSnap.exists && sessionSnap.data().activeEntryId === entryId) {
-      transaction.set(sessionRef, {
+    if (sessionSnap.data().activeEntryId === entryId) {
+      transaction.set(sessionSnap.ref, {
         activeEntryId: null,
         activeEntryStartedAt: null,
         lastClockActionAt: updateData.clockOut
@@ -1614,15 +1653,41 @@ exports.checkAndAutoClockOut = onCall(async (request) => {
   return closedEntry;
 });
 
+// The hours an owner typed in, once they make sense.
+const typedEntryHours = (clockIn, clockOut, type) => {
+  const startMs = Date.parse(clockIn);
+  const endMs = Date.parse(clockOut);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+    throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
+  }
+  if (endMs <= startMs) {
+    throw new HttpsError('invalid-argument', 'Clock out time must be after clock in time.');
+  }
+  // Hours typed for later today would be paid again when the person clocks in
+  // before them and works through. The end may be a little ahead.
+  if (startMs > Date.now() + 60000) {
+    throw new HttpsError('invalid-argument', 'That shift hasn\'t started yet. Add it once it has.');
+  }
+  if (endMs - startMs > MAX_TYPED_SHIFT_HOURS * 3600000) {
+    throw new HttpsError('invalid-argument', `One entry can't be longer than ${MAX_TYPED_SHIFT_HOURS} hours. Check the dates.`);
+  }
+  const hours = entryHours(clockIn, clockOut, type);
+  if (hours.totalHours <= 0) {
+    throw new HttpsError('invalid-argument', 'Duration is too short (rounds to 0 hours).');
+  }
+  return hours;
+};
+
 // Manual entry creation and edits both let an admin type in arbitrary clock
 // in/out times with no cross-check against that employee's other entries —
 // a fat-fingered time window can silently double-pay a chunk of overlapping
 // time. This looks up that employee's entries and rejects a save whose
 // [start, end) window overlaps any existing entry (an entry still clocked
 // in, with no clockOut, is treated as open-ended).
-const assertNoOverlappingEntry = async (employeeId, startMs, endMs, { excludeEntryId = null, transaction = null } = {}) => {
-  const query = db.collection(TIME_ENTRIES_COLLECTION).where('employeeId', '==', employeeId);
-  const existingSnap = await (transaction ? transaction.get(query) : query.get());
+const assertNoOverlappingEntry = async (transaction, employeeId, startMs, endMs, excludeEntryId = null) => {
+  const existingSnap = await transaction.get(
+    db.collection(TIME_ENTRIES_COLLECTION).where('employeeId', '==', employeeId)
+  );
 
   const overlap = existingSnap.docs.find((doc) => {
     if (doc.id === excludeEntryId) return false;
@@ -1655,25 +1720,11 @@ exports.createManualEntry = onCall(async (request) => {
   if (!employeeId || !employeeName) {
     throw new HttpsError('invalid-argument', 'employeeId and employeeName are required.');
   }
-  if (!VALID_ENTRY_TYPES.has(type)) {
-    throw new HttpsError('invalid-argument', 'Invalid entry type.');
-  }
+  assertEntryType(type, studentId);
 
+  const hours = typedEntryHours(clockIn, clockOut, type);
   const clockInDate = new Date(clockIn);
   const clockOutDate = new Date(clockOut);
-  if (Number.isNaN(clockInDate.getTime()) || Number.isNaN(clockOutDate.getTime())) {
-    throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
-  }
-  if (clockOutDate <= clockInDate) {
-    throw new HttpsError('invalid-argument', 'Clock out time must be after clock in time.');
-  }
-
-  const hours = entryHours(clockInDate, clockOutDate, type);
-  if (hours.totalHours <= 0) {
-    throw new HttpsError('invalid-argument', 'Duration is too short (rounds to 0 hours).');
-  }
-
-  await assertNoOverlappingEntry(employeeId, clockInDate.getTime(), clockOutDate.getTime());
 
   const settingsSnap = await getSettingsRef().get();
 
@@ -1700,12 +1751,36 @@ exports.createManualEntry = onCall(async (request) => {
     createdAt: nowISO
   };
 
-  const docRef = await db.collection(TIME_ENTRIES_COLLECTION).add(entry);
+  // Checked and saved together, so the same entry saved twice at once is kept once.
+  const docRef = db.collection(TIME_ENTRIES_COLLECTION).doc();
+  await db.runTransaction(async (transaction) => {
+    await assertNoOverlappingEntry(transaction, employeeId, clockInDate.getTime(), clockOutDate.getTime());
+    transaction.set(docRef, entry);
+  });
   return { id: docRef.id, ...entry };
 });
 
+const EDITABLE_ENTRY_FIELDS = new Set(['clockIn', 'clockOut', 'type', 'studentId', 'studentName', 'notes']);
+
+// Checks what an edit asks for, and writes its times like every other saved
+// time: they are sorted and filtered as text.
+const cleanEntryUpdates = (sent) => {
+  const updates = { ...sent };
+  // Sent when someone confirms an automatic clock out. Every edit turns it off.
+  delete updates.isAutoClockOut;
+  const unknown = Object.keys(updates).find((field) => !EDITABLE_ENTRY_FIELDS.has(field));
+  if (unknown) throw new HttpsError('invalid-argument', `"${unknown}" can't be changed on a time entry.`);
+  for (const field of ['clockIn', 'clockOut']) {
+    if (!updates[field]) continue;
+    const ms = Date.parse(updates[field]);
+    if (Number.isNaN(ms)) throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
+    updates[field] = new Date(ms).toISOString();
+  }
+  return updates;
+};
+
 exports.editTimeEntry = onCall(async (request) => {
-  const { entryId, updates = {}, comment, editedBy } = request.data || {};
+  const { entryId, comment, editedBy } = request.data || {};
 
   const adminUser = await requireOwner(request);
 
@@ -1715,6 +1790,7 @@ exports.editTimeEntry = onCall(async (request) => {
   if (!comment || !String(comment).trim()) {
     throw new HttpsError('invalid-argument', 'Comment is required for edits.');
   }
+  const updates = cleanEntryUpdates(request.data.updates);
 
   const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
   const settingsSnap = await getSettingsRef().get();
@@ -1735,30 +1811,30 @@ exports.editTimeEntry = onCall(async (request) => {
     const clockOut = updates.clockOut || freshEntry.clockOut;
     const type = updates.type || freshEntry.type;
     const derived = { totalHours: freshEntry.totalHours };
+    if (updates.type) assertEntryType(type, updates.studentId || freshEntry.studentId);
 
     if (timesChanged || updates.type) {
       const startMs = Date.parse(clockIn);
       // An entry still open runs until now.
       const endMs = clockOut ? Date.parse(clockOut) : Date.now();
-      if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
-        throw new HttpsError('invalid-argument', 'Invalid clock in or clock out time.');
-      }
-      if (endMs <= startMs) {
-        throw new HttpsError('invalid-argument', clockOut
-          ? 'Clock out time must be after clock in time.'
-          : 'Clock in time can\'t be in the future.');
-      }
       if (clockOut) {
-        Object.assign(derived, entryHours(clockIn, clockOut, type));
-        if (derived.totalHours <= 0) {
-          throw new HttpsError('invalid-argument', 'Duration is too short (rounds to 0 hours).');
-        }
+        Object.assign(derived, typedEntryHours(clockIn, clockOut, type));
+      } else if (endMs <= startMs) {
+        throw new HttpsError('invalid-argument', 'Clock in time can\'t be in the future.');
       }
       if (timesChanged) {
-        await assertNoOverlappingEntry(freshEntry.employeeId, startMs, endMs, { excludeEntryId: entryId, transaction });
+        await assertNoOverlappingEntry(transaction, freshEntry.employeeId, startMs, endMs, entryId);
       }
       if (updates.clockIn) {
         derived.payPeriodId = payPeriodAt(clockIn, settingsSnap.data()).id;
+      }
+    }
+
+    // Typing an end time for a shift still running clocks that person out.
+    if (!freshEntry.clockOut && clockOut) {
+      const sessionRef = getSessionRef(freshEntry.employeeId);
+      if ((await transaction.get(sessionRef)).data()?.activeEntryId === entryId) {
+        transaction.set(sessionRef, { activeEntryId: null, activeEntryStartedAt: null }, { merge: true });
       }
     }
 
@@ -1802,6 +1878,18 @@ const getUserRefFn = (userId) => db.collection(USERS_COLLECTION).doc(userId);
 const getUserPrivateRef = (userId) => db.collection(USER_PRIVATE_COLLECTION).doc(userId);
 const getPinRefFn = (pin) => db.collection(PINS_COLLECTION).doc(pin);
 const createDocIdFromName = (name) => name.trim().toLowerCase().replace(/\s+/g, '_');
+
+// An account keeps its id when it is renamed, so a new person's name can lead
+// to somebody else's id. They get the next free one.
+const findAccountId = async (name) => {
+  const base = createDocIdFromName(name);
+  for (let number = 1; number <= 20; number += 1) {
+    const id = number === 1 ? base : `${base}_${number}`;
+    const snap = await db.collection(USERS_COLLECTION).doc(id).get();
+    if (!snap.exists || createDocIdFromName(String(snap.data().name || '')) === base) return id;
+  }
+  return base;
+};
 
 // Employee sign-in. Runs server-side (Admin SDK) so it can look PINs up via
 // the Cloud-Functions-only pins/{pin} index and apply the same rate-limiting
@@ -1862,7 +1950,7 @@ exports.createAccount = onCall(async (request) => {
   // Taken-PIN probes are throttled by the same per-IP PIN lockout as login.
   await assertPinAttemptsAllowed(rateLimitKey, trimmedPin);
 
-  const docId = createDocIdFromName(trimmedName);
+  const docId = await findAccountId(trimmedName);
   const userRef = getUserRefFn(docId);
   const pinRef = getPinRefFn(trimmedPin);
   const sessionRef = getSessionRef(docId);
@@ -2208,11 +2296,13 @@ exports.updateTutorAvailability = onCall(async (request) => {
   // was ever marked a tutor — without this check, any signed-in employee
   // could self-write a tutorAvailability doc by calling this function
   // directly, bypassing the isTutor-gated UI entirely.
-  // These two reads target unrelated docs (users/{targetId}, settings) and
-  // neither depends on the other's result, so fetch them concurrently.
-  const [targetSnap, settingsSnap] = await Promise.all([
+  // These reads target unrelated docs (users/{targetId}, settings) and
+  // none depends on another, so fetch them together.
+  const tutorAvailabilityRef = db.collection(TUTOR_AVAILABILITY_COLLECTION).doc(targetId);
+  const [targetSnap, settingsSnap, savedSnap] = await Promise.all([
     getUserRefFn(targetId).get(),
-    getSettingsRef().get()
+    getSettingsRef().get(),
+    tutorAvailabilityRef.get()
   ]);
   if (!targetSnap.exists || !targetSnap.data().isTutor) {
     throw new HttpsError('failed-precondition', 'This employee is not marked as a tutor.');
@@ -2223,11 +2313,13 @@ exports.updateTutorAvailability = onCall(async (request) => {
   }
 
   const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || DEFAULT_TUTOR_SUBJECTS;
-  if (!isValidSubjects(subjects, allowedSubjects)) {
+  // A subject the tutor already had stays valid after an owner takes it off the
+  // list, or they could never save their hours again.
+  const savedSubjects = ((savedSnap.exists && savedSnap.data().subjects) || []).map((entry) => entry.subject);
+  if (!isValidSubjects(subjects, [...allowedSubjects, ...savedSubjects])) {
     throw new HttpsError('invalid-argument', 'subjects is invalid.');
   }
 
-  const tutorAvailabilityRef = db.collection(TUTOR_AVAILABILITY_COLLECTION).doc(targetId);
   await tutorAvailabilityRef.set({
     employeeId: targetId,
     weeklyAvailability,
@@ -2797,7 +2889,17 @@ const getValidQuickbooksAccessToken = async () => {
     const errorBody = await refreshResponse.text();
     // A refused refresh token (revoked, expired, disconnected in QuickBooks)
     // will never work again: say reconnect, not "try later".
+    // Unless it was refused because another function used it a moment ago:
+    // then the new one is already saved, so use that.
     if (refreshResponse.status === 400 || refreshResponse.status === 401) {
+      for (let tries = 0; tries < 5; tries += 1) {
+        const latest = (await getSecureSettingsRef().get()).data() || {};
+        if (latest.quickbooksAccessToken && latest.quickbooksRefreshToken !== previousEncryptedRefreshToken) {
+          return { accessToken: decryptQuickbooksToken(latest.quickbooksAccessToken), realmId: latest.quickbooksRealmId };
+        }
+        // The other function may still be saving it.
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
       throw new HttpsError('failed-precondition', 'QuickBooks needs to be reconnected in Settings.');
     }
     throw new HttpsError('internal', `Failed to refresh QuickBooks access token: ${errorBody}`);
@@ -2834,9 +2936,26 @@ const getValidQuickbooksAccessToken = async () => {
 // email as an identity signal elsewhere.
 const getFamilyRef = (email) => db.collection(FAMILIES_COLLECTION).doc(cleanEmail(email));
 
+const getParentLoginRef = (email) => db.collection(PARENT_LOGINS_COLLECTION).doc(cleanEmail(email));
+
+// A family can have more than one parent, each with their own email. Whichever
+// one is used, this gives the family's main email, so a second parent never
+// becomes a second family with their own bill. An extra parent only counts
+// while the family still lists them.
+const getMainFamilyEmail = async (typed) => {
+  const email = cleanEmail(typed);
+  if (!email) return '';
+  const loginSnap = await getParentLoginRef(email).get();
+  const main = loginSnap.exists ? cleanEmail(loginSnap.data().familyEmail) : '';
+  if (!main) return email;
+  const familySnap = await getFamilyRef(main).get();
+  return familySnap.exists && (familySnap.data().extraParentEmails || []).includes(email) ? main : email;
+};
+
 // Finds an existing customer (active or not) with this display name whose
 // primary email matches — used to recover from a customer we created but
-// never recorded.
+// never recorded. Throws when QuickBooks can't say: "not found" here makes a
+// second customer.
 const findQuickbooksCustomerByNameAndEmail = async (accessToken, realmId, displayName, email) => {
   const literal = String(displayName).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const statement = `select * from Customer where DisplayName = '${literal}' and Active in (true,false)`;
@@ -2844,7 +2963,11 @@ const findQuickbooksCustomerByNameAndEmail = async (accessToken, realmId, displa
     `${getQuickbooksApiBaseUrl()}/v3/company/${realmId}/query?minorversion=75&query=${encodeURIComponent(statement)}`,
     { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) }
   );
-  if (!response.ok) return null;
+  if (!response.ok) {
+    const error = new Error(`QuickBooks customer lookup failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   const data = await response.json();
   const customers = (data.QueryResponse && data.QueryResponse.Customer) || [];
   const wanted = cleanEmail(email);
@@ -2989,16 +3112,27 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
   let customerId;
   try {
     const { accessToken, realmId } = await getValidQuickbooksAccessToken();
-    try {
-      customerId = await createQuickbooksCustomer(accessToken, realmId, trimmedName, safeEmail, safePhone);
-    } catch (error) {
-      if (!error.isDuplicateName) throw error;
-      // The same family may already be there (a crash after creating the
-      // customer, before we recorded it): reuse a customer with this name
-      // AND this email. Otherwise two different families genuinely share a
-      // common name, so create one with the email appended.
-      customerId = await findQuickbooksCustomerByNameAndEmail(accessToken, realmId, trimmedName, safeEmail)
-        || await createQuickbooksCustomer(accessToken, realmId, `${trimmedName} (${email})`.slice(0, 500), safeEmail, safePhone);
+    const find = (name) => findQuickbooksCustomerByNameAndEmail(accessToken, realmId, name, safeEmail);
+    // Each name is written down before it is sent. An earlier try may have
+    // reached QuickBooks with only the answer lost, perhaps under a name the
+    // family has since changed, so those are looked up first.
+    const create = async (name) => {
+      await familyRef.set({ customerNamesTried: FieldValue.arrayUnion(name) }, { merge: true });
+      return createQuickbooksCustomer(accessToken, realmId, name, safeEmail, safePhone);
+    };
+    for (const name of (await familyRef.get()).data()?.customerNamesTried || []) {
+      customerId = await find(name);
+      if (customerId) break;
+    }
+    if (!customerId) {
+      try {
+        customerId = await create(trimmedName);
+      } catch (error) {
+        if (!error.isDuplicateName) throw error;
+        // Reuse a customer with this name AND this email. Otherwise two
+        // different families genuinely share a name, so add the email to it.
+        customerId = await find(trimmedName) || await create(`${trimmedName} (${email})`.slice(0, 500));
+      }
     }
   } catch (error) {
     // Any failure (QuickBooks not connected included) gives up the claim, or
@@ -3007,7 +3141,7 @@ const ensureQuickbooksCustomerForFamily = async (email, contactName, contactPhon
     throw error;
   }
 
-  await familyRef.set({ quickbooksCustomerId: customerId, customerCreationClaimedAt: null }, { merge: true });
+  await familyRef.set({ quickbooksCustomerId: customerId, customerCreationClaimedAt: null, customerNamesTried: FieldValue.delete() }, { merge: true });
   return customerId;
 };
 
@@ -3291,7 +3425,7 @@ exports.attachPaymentMethodForLead = onCall({ timeoutSeconds: 120 }, async (requ
     throw new HttpsError('not-found', 'Lead not found.');
   }
   const lead = leadSnap.data();
-  const email = cleanEmail(lead.contactEmail);
+  const email = await getMainFamilyEmail(lead.contactEmail);
   if (!email) {
     throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
   }
@@ -3374,7 +3508,7 @@ exports.logAlternatePaymentMethod = onCall(async (request) => {
   if (!leadSnap.exists) {
     throw new HttpsError('not-found', 'Lead not found.');
   }
-  const email = cleanEmail(leadSnap.data().contactEmail);
+  const email = await getMainFamilyEmail(leadSnap.data().contactEmail);
   if (!email) {
     throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
   }
@@ -3409,7 +3543,7 @@ exports.resendPaymentMethodLink = onCall({ timeoutSeconds: 120 }, async (request
     throw new HttpsError('not-found', 'Lead not found.');
   }
   const lead = leadSnap.data();
-  const email = cleanEmail(lead.contactEmail);
+  const email = await getMainFamilyEmail(lead.contactEmail);
   if (!email) {
     throw new HttpsError('failed-precondition', 'This lead has no contact email on file.');
   }
@@ -3504,7 +3638,7 @@ exports.getFamilyPaymentStatus = onCall(async (request) => {
     return { statuses: {} };
   }
 
-  const snaps = await Promise.all(uniqueEmails.map((email) => getFamilyRef(email).get()));
+  const snaps = await Promise.all(uniqueEmails.map(async (email) => getFamilyRef(await getMainFamilyEmail(email)).get()));
   const statuses = {};
   snaps.forEach((snap, index) => {
     const data = snap.exists ? snap.data() : {};
@@ -3547,7 +3681,7 @@ exports.backfillPaymentMethodRequests = onCall({ timeoutSeconds: 300 }, async (r
   for (const doc of snap.docs) {
     try {
       const lead = doc.data();
-      const email = cleanEmail(lead.contactEmail);
+      const email = await getMainFamilyEmail(lead.contactEmail);
       if (!email) {
         skipped += 1;
         continue;
@@ -3602,13 +3736,13 @@ const sendPaymentMethodLinkEmail = async (contactEmail, contactName, paymentLink
 // markLeadScheduled right after a lead's booking is committed. Never
 // throws: a QuickBooks/Resend outage must not fail the booking action
 // itself, matching every other post-commit best-effort step in this file
-// (e.g. upsertLeadCalendarEvent). Ensures the family's QuickBooks customer
+// (e.g. syncLeadCalendarEvent). Ensures the family's QuickBooks customer
 // exists, then sends a payment-method link ONLY if this family doesn't
 // already have one on file — a sibling's earlier booking may have already
 // covered this, in which case there's nothing more to do.
 const ensureFamilyPaymentMethodRequested = async (lead) => {
   try {
-    const email = cleanEmail(lead.contactEmail);
+    const email = await getMainFamilyEmail(lead.contactEmail);
     if (!email) return;
 
     const familyRef = getFamilyRef(email);
@@ -3709,6 +3843,24 @@ const formatScheduledAtForEmail = (value) => (
 );
 
 const getLeadRef = (leadId) => db.collection(LEADS_COLLECTION).doc(leadId);
+
+// Puts a lead back after its email failed, but only if it is still exactly as
+// this call left it. Someone may have moved it on while the email was going.
+const undoLeadClaim = (leadRef, claimed, previous) => db.runTransaction(async (transaction) => {
+  const snap = await transaction.get(leadRef);
+  if (!snap.exists || Object.entries(claimed).some(([key, value]) => snap.data()[key] !== value)) return;
+  transaction.update(leadRef, previous);
+}).catch((error) => {
+  console.error(`Failed to roll back lead ${leadRef.id} after an email failure:`, error);
+});
+
+// The button that opens a lead's waiver, or nothing when its link has expired.
+const waiverLinkButton = (lead) => (
+  lead.waiverSignToken && DateTime.fromISO(lead.waiverSignTokenExpiresAt || '') > DateTime.utc()
+    ? { ctaText: 'Complete Your Waiver', ctaUrl: `${KIOSK_URL}/sign-waiver?token=${lead.waiverSignToken}` }
+    : {}
+);
+
 const getCalendarEventRef = (eventId) => db.collection(CALENDAR_EVENTS_COLLECTION).doc(eventId);
 
 // scheduledAt/tourAt are naive "YYYY-MM-DDTHH:mm" strings meaning the
@@ -3738,88 +3890,59 @@ const leadEventTitle = (type, lead) => (
   type === 'tour' ? `Tour: ${lead.studentName}` : `${lead.studentName} — ${lead.scheduledTutor || 'Tutor TBD'}`
 );
 
-// Best-effort mirror of a lead's current scheduled session/tour into
-// calendarEvents, called AFTER the lead-scheduling function's own primary
-// logic (transaction + emails) has already succeeded. Never throws — a
-// failure here must not fail or roll back the underlying scheduling action,
-// which has already completed successfully by the time this runs.
-const upsertLeadCalendarEvent = async (leadId, lead, type) => {
+// Makes the calendar match a lead: on it at the right time while a tour or
+// session is booked, off it otherwise. Both are read together and the lead
+// decides, so two people changing one lead at once can't leave a lost family on
+// the calendar, or a booked one off it. A room is kept until the time moves.
+// Never throws: the booking itself is already saved.
+const syncLeadCalendarEvent = async (leadId) => {
   try {
     const timezone = await getAppTimezone();
-    const startIso = naiveLocalStringToUtcIso(type === 'tour' ? lead.tourAt : lead.scheduledAt, timezone);
-    if (!startIso) return;
-
-    const durationHours = CALENDAR_DEFAULT_SESSION_DURATION_HOURS;
-    const endIso = DateTime.fromISO(startIso).plus({ hours: durationHours }).toISO();
-    const assignedUserId = type === 'session' ? (lead.scheduledTutorId || null) : null;
-
+    const leadRef = getLeadRef(leadId);
     const eventRef = getCalendarEventRef(`lead_${leadId}`);
+    await db.runTransaction(async (transaction) => {
+      const [leadSnap, eventSnap] = await Promise.all([transaction.get(leadRef), transaction.get(eventRef)]);
+      const lead = leadSnap.exists ? leadSnap.data() : {};
+      const existing = eventSnap.exists ? eventSnap.data() : null;
+      const type = { tour_scheduled: 'tour', scheduled: 'session' }[lead.status];
+      const startIso = type ? naiveLocalStringToUtcIso(type === 'tour' ? lead.tourAt : lead.scheduledAt, timezone) : null;
+      if (!startIso && !existing) return;
 
-    // A lead's mirrored event is reused across its lifecycle (tour, then
-    // later a session, or a reschedule) via this same fixed doc ID. The
-    // .set() below always wipes roomId/roomReservationIds, since any prior
-    // reservation was made for the OLD start/end this event is about to
-    // lose — so it must be genuinely released here, not just have its
-    // pointer overwritten, or the room stays permanently blocked with
-    // nothing left able to find and free it (cancelLeadCalendarEvent only
-    // releases whatever roomReservationIds are on the doc AT THAT TIME).
-    const existingSnap = await eventRef.get();
-    if (existingSnap.exists) {
-      const existing = existingSnap.data();
-      if (Array.isArray(existing.roomReservationIds) && existing.roomReservationIds.length) {
-        await Promise.all(existing.roomReservationIds.map((reservationId) => (
-          db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
-            console.error(`Failed to release room reservation ${reservationId} while re-mirroring lead ${leadId}'s calendar event:`, error);
-          })
-        )));
+      const now = DateTime.utc().toISO();
+      const endIso = startIso && DateTime.fromISO(startIso).plus({ hours: CALENDAR_DEFAULT_SESSION_DURATION_HOURS }).toUTC().toISO();
+      const roomIds = existing && Array.isArray(existing.roomReservationIds) ? existing.roomReservationIds : [];
+      const keepRoom = Boolean(startIso) && roomIds.length > 0 && !existing.isCanceled && !isTimeChange(existing, startIso, endIso);
+      if (!keepRoom) {
+        roomIds.forEach((reservationId) => {
+          transaction.delete(db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId));
+        });
       }
-    }
-
-    await eventRef.set({
-      type,
-      title: leadEventTitle(type, lead),
-      start: startIso,
-      end: endIso,
-      color: EVENT_TYPE_COLORS[type],
-      visibility: assignedUserId ? 'personal' : 'company',
-      assignedUserId,
-      sourceLeadId: leadId,
-      seriesId: null,
-      isOverride: false,
-      isCanceled: false,
-      roomId: null,
-      roomReservationIds: null,
-      createdBy: null,
-      createdAt: DateTime.utc().toISO(),
-      updatedAt: DateTime.utc().toISO()
+      const room = keepRoom ? { roomId: existing.roomId, roomReservationIds: roomIds } : { roomId: null, roomReservationIds: null };
+      if (!startIso) {
+        transaction.update(eventRef, { isCanceled: true, ...room, updatedAt: now });
+        return;
+      }
+      const assignedUserId = type === 'session' ? (lead.scheduledTutorId || null) : null;
+      transaction.set(eventRef, {
+        type,
+        title: leadEventTitle(type, lead),
+        start: startIso,
+        end: endIso,
+        color: EVENT_TYPE_COLORS[type],
+        visibility: assignedUserId ? 'personal' : 'company',
+        assignedUserId,
+        sourceLeadId: leadId,
+        seriesId: null,
+        isOverride: false,
+        isCanceled: false,
+        ...room,
+        createdBy: null,
+        createdAt: existing?.createdAt || now,
+        updatedAt: now
+      });
     });
   } catch (error) {
-    console.error(`Failed to mirror calendar event for lead ${leadId}:`, error);
-  }
-};
-
-// Releases a lead's mirrored calendar event (and any room reservation
-// attached to it) when the lead is removed from the schedule entirely
-// (lost, or auto-canceled). Also best-effort/non-throwing, same reasoning
-// as upsertLeadCalendarEvent above.
-const cancelLeadCalendarEvent = async (leadId) => {
-  try {
-    const eventRef = getCalendarEventRef(`lead_${leadId}`);
-    const eventSnap = await eventRef.get();
-    if (!eventSnap.exists) return;
-
-    const event = eventSnap.data();
-    if (Array.isArray(event.roomReservationIds) && event.roomReservationIds.length) {
-      await Promise.all(event.roomReservationIds.map((reservationId) => (
-        db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
-          console.error(`Failed to release room reservation ${reservationId} for canceled lead ${leadId}:`, error);
-        })
-      )));
-    }
-
-    await eventRef.update({ isCanceled: true, roomId: null, roomReservationIds: null, updatedAt: DateTime.utc().toISO() });
-  } catch (error) {
-    console.error(`Failed to cancel mirrored calendar event for lead ${leadId}:`, error);
+    console.error(`Failed to match the calendar to lead ${leadId}:`, error);
   }
 };
 
@@ -3896,6 +4019,19 @@ const buildOccurrenceDocData = (instance, { createdBy, createdAt, roomId = null,
   updatedAt: DateTime.utc().toISO()
 });
 
+// Adds one missing occurrence, from the series as it is right now: the owner
+// may have deleted or changed it since the job listed it.
+const createSeriesOccurrence = (seriesRef, instanceId, timezone) => db.runTransaction(async (transaction) => {
+  const eventRef = getCalendarEventRef(instanceId);
+  const [seriesSnap, eventSnap] = await Promise.all([transaction.get(seriesRef), transaction.get(eventRef)]);
+  if (eventSnap.exists || !seriesSnap.exists || seriesSnap.data().isActive !== true) return false;
+  const series = { id: seriesRef.id, ...seriesSnap.data() };
+  const instance = buildCalendarEventInstancesForSeries(series, timezone).find((item) => item.id === instanceId);
+  if (!instance) return false;
+  transaction.set(eventRef, buildOccurrenceDocData(instance, { createdBy: series.createdBy, createdAt: DateTime.utc().toISO() }));
+  return true;
+});
+
 // Materializes any occurrence of an active series that doesn't already
 // exist at its deterministic ID — an occurrence that was individually
 // edited (isOverride) or deleted (isCanceled) already exists at that ID,
@@ -3907,19 +4043,15 @@ const syncCalendarEventSeriesInternal = async () => {
   let created = 0;
 
   for (const seriesDoc of seriesSnap.docs) {
-    const series = { id: seriesDoc.id, ...seriesDoc.data() };
-    const instances = buildCalendarEventInstancesForSeries(series, timezone);
-
-    for (const instance of instances) {
-      const eventRef = getCalendarEventRef(instance.id);
-      const eventSnap = await eventRef.get();
-      if (eventSnap.exists) continue;
-
-      await eventRef.set(buildOccurrenceDocData(instance, {
-        createdBy: series.createdBy,
-        createdAt: DateTime.utc().toISO()
-      }));
-      created += 1;
+    // One series that can't be filled in must not stop the others.
+    try {
+      const instances = buildCalendarEventInstancesForSeries({ id: seriesDoc.id, ...seriesDoc.data() }, timezone);
+      for (const instance of instances) {
+        if ((await getCalendarEventRef(instance.id).get()).exists) continue;
+        if (await createSeriesOccurrence(seriesDoc.ref, instance.id, timezone)) created += 1;
+      }
+    } catch (error) {
+      console.error(`Calendar series sync failed for ${seriesDoc.id}:`, error);
     }
   }
 
@@ -4115,6 +4247,9 @@ exports.updateCalendarEvent = onCall(async (request) => {
     throw new HttpsError('not-found', 'Calendar event not found.');
   }
   const event = eventSnap.data();
+  if (event.isCanceled) {
+    throw new HttpsError('not-found', 'This event was deleted.');
+  }
   if (event.type !== 'freeform') {
     throw new HttpsError('failed-precondition', 'Only freeform events can be edited.');
   }
@@ -4165,7 +4300,7 @@ exports.updateCalendarEvent = onCall(async (request) => {
   // scope === 'series'
   const seriesRef = getCalendarEventSeriesRef(event.seriesId);
   const existingSeriesSnap = await seriesRef.get();
-  if (!existingSeriesSnap.exists) {
+  if (!existingSeriesSnap.exists || existingSeriesSnap.data().isActive !== true) {
     throw new HttpsError('not-found', 'Calendar event series not found.');
   }
   const existingSeries = existingSeriesSnap.data();
@@ -4202,7 +4337,9 @@ exports.updateCalendarEvent = onCall(async (request) => {
     if (instance.startIso < now) continue;
     const instanceRef = getCalendarEventRef(instance.id);
     const result = await db.runTransaction(async (transaction) => {
-      const instanceSnap = await transaction.get(instanceRef);
+      const [instanceSnap, liveSeries] = await Promise.all([transaction.get(instanceRef), transaction.get(seriesRef)]);
+      // Deleted by somebody else since this change began: don't bring it back.
+      if (!liveSeries.exists || liveSeries.data().isActive !== true) return { updated: false, released: false };
       const existing = instanceSnap.exists ? instanceSnap.data() : null;
       // isCanceled: an individually deleted occurrence must stay deleted —
       // rewriting it here (isCanceled: false) would resurrect it.
@@ -4339,6 +4476,16 @@ const MAX_STUDENT_SLUG_ATTEMPTS = 20;
 
 // `neverMerge` always creates a separate record (suffixing the id), for staff
 // who have confirmed this is a different child with the same name.
+// Active students going by this name, capitals and spacing aside.
+const activeStudentsNamed = async (name, transaction = null) => {
+  const query = db.collection(STUDENTS_COLLECTION).where('isActive', '==', true);
+  const snap = await (transaction ? transaction.get(query) : query.get());
+  const wanted = normalizeStudentNameForCompare(name);
+  return snap.docs
+    .filter((doc) => normalizeStudentNameForCompare(doc.data().name) === wanted)
+    .map((doc) => ({ ref: doc.ref, data: doc.data() }));
+};
+
 const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId, neverMerge = false }) => {
   const trimmedName = String(studentName || '').trim();
   const trimmedDob = String(studentDob || '').trim();
@@ -4356,6 +4503,18 @@ const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId, ne
   }
 
   return db.runTransaction(async (transaction) => {
+    // Matched by the name they go by now, not by the id their first name left
+    // behind: a renamed student would get another child's lead and waiver.
+    if (!neverMerge) {
+      for (const { ref, data } of await activeStudentsNamed(fullName, transaction)) {
+        const knownDob = String(data.dob || '').trim();
+        // Same name but a different birthday is a different child.
+        if (knownDob && trimmedDob && knownDob !== trimmedDob) continue;
+        if (!knownDob && trimmedDob) transaction.update(ref, { dob: trimmedDob });
+        return { studentId: ref.id, wasCreated: false };
+      }
+    }
+
     for (let suffix = 0; suffix < MAX_STUDENT_SLUG_ATTEMPTS; suffix += 1) {
       const candidateId = suffix === 0 ? baseSlug : `${baseSlug}-${suffix + 1}`;
       const candidateRef = db.collection(STUDENTS_COLLECTION).doc(candidateId);
@@ -4378,21 +4537,8 @@ const findOrCreateStudentForLead = async ({ studentName, studentDob, ownerId, ne
         return { studentId: candidateRef.id, wasCreated: true };
       }
 
-      const candidateData = candidateSnap.data();
-      if (candidateData.isActive && !neverMerge) {
-        const candidateDob = String(candidateData.dob || '').trim();
-        if (!candidateDob || !trimmedDob || candidateDob === trimmedDob) {
-          if (!candidateDob && trimmedDob) {
-            transaction.update(candidateRef, { dob: trimmedDob });
-          }
-          return { studentId: candidateRef.id, wasCreated: false };
-        }
-        // Name matches but DOB doesn't — a different child with the same
-        // name. Try the next suffixed slug instead of merging.
-      }
-      // Slug taken by an inactive (archived) student, or an active one with
-      // a genuinely different DOB — try the next suffix rather than
-      // reactivating or overwriting someone else's record.
+      // Taken by someone else (archived, renamed, or another child with this
+      // name): try the next suffix, never overwrite their record.
     }
     throw new HttpsError('internal', 'Could not find an available student record slot.');
   });
@@ -4412,7 +4558,7 @@ const getMailchimpConfig = async () => {
 };
 
 // Best-effort — called after a lead is already committed, same reasoning
-// as upsertLeadCalendarEvent above (never throws, so a Mailchimp outage or
+// as syncLeadCalendarEvent above (never throws, so a Mailchimp outage or
 // missing config can't fail lead creation itself).
 //
 // Uses PUT (upsert-by-email) rather than POST, keyed on the MD5 hash of the
@@ -4681,11 +4827,7 @@ exports.updateLead = onCall(async (request) => {
   };
 
   await leadRef.update(updates);
-  const eventRef = getCalendarEventRef(`lead_${trimmedLeadId}`);
-  const eventSnap = await eventRef.get();
-  if (eventSnap.exists) {
-    await eventRef.update({ title: leadEventTitle(eventSnap.data().type, { ...leadSnap.data(), ...updates }) });
-  }
+  await syncLeadCalendarEvent(trimmedLeadId);
   return { id: trimmedLeadId, ...updates };
 });
 
@@ -4799,8 +4941,8 @@ exports.sendWaiverEmail = onCall(async (request) => {
     // freshly-generated token in place is harmless (it just won't have been
     // emailed) and avoids fighting a legitimate immediate retry.
     if (lead.status === 'new') {
-      await leadRef.update({ status: 'new', waiverSentAt: null, reminderCount: 0, lastReminderAt: null }).catch((rollbackError) => {
-        console.error(`Failed to roll back lead ${trimmedLeadId} after waiver email send failure:`, rollbackError);
+      await undoLeadClaim(leadRef, { status: 'waiver_sent', waiverSignToken }, {
+        status: 'new', waiverSentAt: null, reminderCount: 0, lastReminderAt: null
       });
     }
     throw error;
@@ -5208,7 +5350,7 @@ exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
             <p>${escapeHtml(lead.studentName)} (contact: ${escapeHtml(lead.contactName)}, ${escapeHtml(lead.contactPhone)})
             has been scheduled for their first tutoring session.</p>
             <p><strong>Tutor:</strong> ${escapeHtml(trimmedTutor)}<br/>
-            <strong>Time:</strong> ${escapeHtml(trimmedScheduledAt)}</p>
+            <strong>Time:</strong> ${escapeHtml(formatScheduledAtForEmail(trimmedScheduledAt))}</p>
             <p>This is a first-time student — give ${escapeHtml(lead.contactPhone)} a personal call.</p>
           `
         });
@@ -5223,7 +5365,7 @@ exports.markLeadScheduled = onCall({ timeoutSeconds: 120 }, async (request) => {
     }
   }
 
-  await upsertLeadCalendarEvent(trimmedLeadId, lead, 'session');
+  await syncLeadCalendarEvent(trimmedLeadId);
   await ensureFamilyPaymentMethodRequested(lead);
 
   return { success: true };
@@ -5316,6 +5458,8 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
       scheduledTutorEmail: trimmedTutorEmail || null,
       scheduledAt: trimmedScheduledAt,
       confirmedAt: now,
+      cancelReminderSentAt: null,
+      confirmationEmailSentAt: null,
       ...tokenUpdate
     });
     return { claimed: true, resending: false, lead: leadData, signingToken };
@@ -5324,6 +5468,9 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
   if (!claimed) {
     throw new HttpsError('failed-precondition', 'This lead is no longer in a state that can be confirmed — it may have already been scheduled, lost, or canceled.');
   }
+
+  // Before the emails: the lead is booked even if they fail.
+  await syncLeadCalendarEvent(trimmedLeadId);
 
   const displayScheduledAt = escapeHtml(formatScheduledAtForEmail(trimmedScheduledAt));
   const timeChanged = trimmedScheduledAt !== (lead.tentativeAt || '');
@@ -5391,12 +5538,6 @@ exports.confirmLeadScheduling = onCall({ timeoutSeconds: 120 }, async (request) 
     }
   }
 
-  await upsertLeadCalendarEvent(trimmedLeadId, {
-    ...lead,
-    scheduledTutor: trimmedTutor,
-    scheduledTutorId: trimmedTutorId || null,
-    scheduledAt: trimmedScheduledAt
-  }, 'session');
   await ensureFamilyPaymentMethodRequested(lead);
 
   return { success: true, tutorNotified };
@@ -5421,24 +5562,23 @@ exports.markLeadTourScheduled = onCall(async (request) => {
   // stale open modal must not be able to revive a lead that independently
   // went 'lost'/'canceled'/'scheduled' in the meantime, same reasoning as
   // markLeadScheduled's precondition above.
-  const { claimed, lead } = await db.runTransaction(async (transaction) => {
+  const claimed = await db.runTransaction(async (transaction) => {
     const leadSnap = await transaction.get(leadRef);
     if (!leadSnap.exists) {
       throw new HttpsError('not-found', 'Lead not found.');
     }
-    const leadData = leadSnap.data();
-    if (leadData.status !== 'new') {
-      return { claimed: false, lead: leadData };
+    if (leadSnap.data().status !== 'new') {
+      return false;
     }
     transaction.update(leadRef, { status: 'tour_scheduled', tourAt: trimmedTourAt });
-    return { claimed: true, lead: leadData };
+    return true;
   });
 
   if (!claimed) {
     throw new HttpsError('failed-precondition', 'This lead is no longer in a state that can have a tour scheduled — it may have already moved forward, been lost, or been canceled.');
   }
 
-  await upsertLeadCalendarEvent(trimmedLeadId, { ...lead, tourAt: trimmedTourAt }, 'tour');
+  await syncLeadCalendarEvent(trimmedLeadId);
   return { success: true };
 });
 
@@ -5460,7 +5600,7 @@ exports.markLeadLost = onCall(async (request) => {
   }
 
   await leadRef.update({ status: 'lost', lostAt: new Date().toISOString(), lostReason: 'manual' });
-  await cancelLeadCalendarEvent(trimmedLeadId);
+  await syncLeadCalendarEvent(trimmedLeadId);
   return { success: true };
 });
 
@@ -5490,7 +5630,10 @@ exports.reactivateLead = onCall(async (request) => {
     throw new HttpsError('failed-precondition', 'Only a lead marked lost can be reactivated.');
   }
 
-  await leadRef.update({ status: 'new', lostAt: null, lostReason: null });
+  // The old booking's clock goes too, or the next booking is canceled by it.
+  await leadRef.update({
+    status: 'new', lostAt: null, lostReason: null, confirmedAt: null, cancelReminderSentAt: null, confirmationEmailSentAt: null
+  });
   return { success: true };
 });
 
@@ -5554,8 +5697,9 @@ exports.sendLeadWaiverReminders = onSchedule(
             bodyHtml: `
               <p>Hi ${escapeHtml(lead.contactName)},</p>
               <p>This is a reminder to complete the waiver for ${escapeHtml(lead.studentName)} so we can
-              save their tutoring spot. Please reply to this email or give us a call back.</p>
-            `
+              save their tutoring spot. Please ${waiverLinkButton(lead).ctaUrl ? 'use the secure link below' : 'give us a call back'}.</p>
+            `,
+            ...waiverLinkButton(lead)
           });
           try {
             await sendEmailViaResend({
@@ -5572,9 +5716,7 @@ exports.sendLeadWaiverReminders = onSchedule(
             // reminder the family never received, which would otherwise
             // shave a real reminder off their 72-hour window for no reason.
             console.error(`Lead waiver reminder email failed for ${leadRef.id}:`, error);
-            await leadRef.update({ reminderCount, lastReminderAt: lead.lastReminderAt ?? null }).catch((rollbackError) => {
-              console.error(`Failed to roll back lead ${leadRef.id} after reminder email failure:`, rollbackError);
-            });
+            await undoLeadClaim(leadRef, { lastReminderAt: now }, { reminderCount, lastReminderAt: lead.lastReminderAt ?? null });
           }
         }
       } else {
@@ -5646,7 +5788,8 @@ exports.sendConfirmedSessionEscalation = onSchedule(
               <p>This is a reminder to complete the waiver for ${escapeHtml(lead.studentName)}'s tutoring session
               with ${escapeHtml(lead.scheduledTutor || 'your tutor')}. If we don't hear back within 24 hours,
               we'll need to release this time slot.</p>
-            `
+            `,
+            ...waiverLinkButton(lead)
           });
           try {
             await sendEmailViaResend({
@@ -5656,9 +5799,7 @@ exports.sendConfirmedSessionEscalation = onSchedule(
             });
           } catch (error) {
             console.error(`Confirmed-session reminder email failed for ${leadRef.id}:`, error);
-            await leadRef.update({ cancelReminderSentAt: null }).catch((rollbackError) => {
-              console.error(`Failed to roll back lead ${leadRef.id} after confirmed-session reminder failure:`, rollbackError);
-            });
+            await undoLeadClaim(leadRef, { cancelReminderSentAt: now }, { cancelReminderSentAt: null });
           }
         }
       } else {
@@ -5701,8 +5842,8 @@ exports.sendConfirmedSessionEscalation = onSchedule(
           } catch (error) {
             console.error(`Cancellation email to client failed for ${leadRef.id}:`, error);
             clientNotified = false;
-            await leadRef.update({ status: 'scheduled', canceledAt: null, cancelReason: null }).catch((rollbackError) => {
-              console.error(`Failed to roll back lead ${leadRef.id} after cancellation email failure:`, rollbackError);
+            await undoLeadClaim(leadRef, { status: 'canceled', canceledAt: now }, {
+              status: 'scheduled', canceledAt: null, cancelReason: null
             });
           }
           if (clientNotified && lead.scheduledTutorEmail) {
@@ -5717,7 +5858,7 @@ exports.sendConfirmedSessionEscalation = onSchedule(
             }
           }
           if (clientNotified) {
-            await cancelLeadCalendarEvent(leadRef.id);
+            await syncLeadCalendarEvent(leadRef.id);
           }
         }
       }
@@ -5872,6 +6013,15 @@ exports.listStudents = onCall(async (request) => {
   return { students };
 });
 
+// Two active students with one name can't be told apart when a tutor clocks
+// in, so the hours go on the wrong family's bill. Adding checked only the
+// student first filed under that name, and renaming checked nothing.
+const assertStudentNameIsFree = async (transaction, name, exceptId = null) => {
+  if ((await activeStudentsNamed(name, transaction)).some(({ ref }) => ref.id !== exceptId)) {
+    throw new HttpsError('already-exists', 'Student with this name already exists');
+  }
+};
+
 exports.addStudent = onCall(async (request) => {
   const caller = await requireStaff(request);
   const firstName = cleanStudentNamePart(request.data?.firstName, 'First name');
@@ -5897,6 +6047,7 @@ exports.addStudent = onCall(async (request) => {
   // to a different record (its own waiver, DOB and time entries), so it is
   // never overwritten; the next suffix is tried instead.
   const docId = await db.runTransaction(async (transaction) => {
+    await assertStudentNameIsFree(transaction, fullName);
     for (let suffix = 0; suffix < MAX_STUDENT_SLUG_ATTEMPTS; suffix += 1) {
       const candidateId = suffix === 0 ? baseSlug : `${baseSlug}-${suffix + 1}`;
       const candidateRef = db.collection(STUDENTS_COLLECTION).doc(candidateId);
@@ -5905,10 +6056,6 @@ exports.addStudent = onCall(async (request) => {
         transaction.set(candidateRef, student);
         return candidateId;
       }
-      const candidateData = candidateSnap.data();
-      if (candidateData.isActive && normalizeStudentNameForCompare(candidateData.name) === normalizeStudentNameForCompare(fullName)) {
-        throw new HttpsError('already-exists', 'Student with this name already exists');
-      }
     }
     throw new HttpsError('resource-exhausted', 'Could not find an available student record slot');
   });
@@ -5916,13 +6063,14 @@ exports.addStudent = onCall(async (request) => {
   return { id: docId, ...student, hasSignedWaiver: false };
 });
 
-const updateExistingStudent = async (studentId, patch) => {
+const updateExistingStudent = async (studentId, patch, check = async () => {}) => {
   const ref = db.collection(STUDENTS_COLLECTION).doc(studentId);
   await db.runTransaction(async (transaction) => {
     const snap = await transaction.get(ref);
     if (!snap.exists) {
       throw new HttpsError('not-found', 'Student not found.');
     }
+    await check(transaction, snap.data());
     transaction.update(ref, patch);
   });
   return toStudentSummary(await ref.get());
@@ -5935,7 +6083,13 @@ exports.renameStudent = onCall(async (request) => {
   const studentId = requireStudentId(request.data?.studentId);
   const firstName = cleanStudentNamePart(request.data?.firstName, 'First name');
   const lastName = cleanStudentNamePart(request.data?.lastName, 'Last name');
-  return updateExistingStudent(studentId, { name: `${firstName} ${lastName}`, firstName, lastName });
+  const name = `${firstName} ${lastName}`;
+  // An archived student isn't offered to tutors, and fixing only the
+  // capitals of a name is always fine.
+  return updateExistingStudent(studentId, { name, firstName, lastName }, async (transaction, student) => {
+    const same = normalizeStudentNameForCompare(student.name) === normalizeStudentNameForCompare(name);
+    if (student.isActive && !same) await assertStudentNameIsFree(transaction, name, studentId);
+  });
 });
 
 exports.archiveStudent = onCall(async (request) => {
@@ -5945,7 +6099,10 @@ exports.archiveStudent = onCall(async (request) => {
 
 exports.reactivateStudent = onCall(async (request) => {
   await requireOwner(request);
-  return updateExistingStudent(requireStudentId(request.data?.studentId), { isActive: true });
+  const studentId = requireStudentId(request.data?.studentId);
+  return updateExistingStudent(studentId, { isActive: true }, async (transaction, student) => {
+    if (!student.isActive) await assertStudentNameIsFree(transaction, student.name, studentId);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -5970,8 +6127,6 @@ const { PASSWORD_NOT_ALLOWED_MESSAGE, isEmailLinkSignInEvent } = require('./pare
 const assertEmailLinkSignIn = (event) => {
   if (!isEmailLinkSignInEvent(event)) throw new HttpsError('permission-denied', PASSWORD_NOT_ALLOWED_MESSAGE);
 };
-
-const getParentLoginRef = (email) => db.collection(PARENT_LOGINS_COLLECTION).doc(cleanEmail(email));
 
 // Resolves the signed-in parent to their family, or throws. Every future
 // parent callable must start with this and scope every read to the
@@ -6663,33 +6818,29 @@ const getActiveStudent = async (studentId) => {
 // by contact email) and from billing-rate records (matched by parent email).
 const getKnownStudentsForEmail = async (email) => {
   const typed = String(email || '').trim();
-  const variants = Array.from(new Set([typed, cleanEmail(typed)])).filter(Boolean);
-  if (variants.length === 0) return [];
+  if (!typed) return [];
+  const familySnap = await getFamilyRef(await getMainFamilyEmail(typed)).get();
+  const family = familySnap.exists ? familySnap.data() : {};
+  // Either parent's email finds the family's students.
+  const variants = Array.from(new Set(
+    [typed, cleanEmail(typed)].concat(familySnap.exists ? [familySnap.id, ...(family.extraParentEmails || [])] : [])
+  ));
   const [leadsSnap, ratesSnap] = await Promise.all([
     db.collection(LEADS_COLLECTION).where('contactEmail', 'in', variants).limit(50).get(),
     db.collection(CUSTOMER_RATES_COLLECTION).where('parentEmail', 'in', variants).limit(50).get()
   ]);
-  const known = new Map();
-  // Students staff have enrolled for this family directly.
-  const familySnap = await getFamilyRef(typed).get();
-  const linkedIds = familySnap.exists && Array.isArray(familySnap.data().knownStudentIds)
-    ? familySnap.data().knownStudentIds.slice(0, 50)
-    : [];
-  const linkedSnaps = await Promise.all(linkedIds.map((id) => db.collection(STUDENTS_COLLECTION).doc(id).get()));
-  linkedSnaps.forEach((doc) => {
-    if (doc.exists && doc.data().isActive !== false && doc.data().name) {
-      known.set(doc.id, { id: doc.id, name: doc.data().name });
-    }
-  });
-  leadsSnap.forEach((doc) => {
-    const lead = doc.data();
-    if (lead.linkedStudentId) known.set(lead.linkedStudentId, { id: lead.linkedStudentId, name: lead.studentName });
-  });
-  ratesSnap.forEach((doc) => {
-    const rate = doc.data();
-    if (!known.has(doc.id)) known.set(doc.id, { id: doc.id, name: rate.studentName });
-  });
-  return Array.from(known.values()).filter((student) => student.name);
+  const ids = new Set([
+    // Students staff have enrolled for this family directly.
+    ...(Array.isArray(family.knownStudentIds) ? family.knownStudentIds.slice(0, 50) : []),
+    ...leadsSnap.docs.map((doc) => doc.data().linkedStudentId).filter(Boolean),
+    ...ratesSnap.docs.map((doc) => doc.id)
+  ]);
+  // Leads and rates keep the name from when they were made, so the name (and
+  // whether they still come) is always read from the student.
+  const students = await Promise.all(Array.from(ids).map((id) => db.collection(STUDENTS_COLLECTION).doc(id).get()));
+  return students
+    .filter((doc) => doc.exists && doc.data().isActive !== false && doc.data().name)
+    .map((doc) => ({ id: doc.id, name: doc.data().name }));
 };
 
 exports.getEnrollmentFamilySuggestions = classCallable(async (request) => {
@@ -6752,10 +6903,10 @@ exports.listEnrollments = classCallable(async (request) => {
 // Shared by the owner callable and the "approve" path of a registration
 // request. `dryRun` runs the identical code path and writes nothing.
 const enrollStudentForOwner = async ({ classId, student, familyEmail, contactName, contactPhone, startDate, dryRun, actor, source = 'admin', reconcile = true, requireContactName = true }) => {
-  const email = cleanEmail(familyEmail);
-  if (!email || !isEmail(email)) {
+  if (!isEmail(cleanEmail(familyEmail))) {
     throw new HttpsError('invalid-argument', 'Enter a valid family email address.');
   }
+  const email = await getMainFamilyEmail(familyEmail);
   const cls = await classStore.getClass(classId);
   if (!cls) throw new HttpsError('not-found', 'Class not found.');
   const { billing } = await loadClassSettings();
@@ -7163,10 +7314,12 @@ const hashForAbuseLog = (value) => crypto
 
 const parsePublicRegistration = (data) => {
   const fields = {};
-  const email = String(data.email || '').trim();
-  const contactName = String(data.contactName || '').trim();
-  const contactPhone = String(data.contactPhone || '').trim();
-  const studentName = String(data.studentName || '').trim();
+  // Anything that isn't text counts as blank, never as "[object Object]".
+  const text = (value) => (typeof value === 'string' ? value.trim() : '');
+  const email = text(data.email);
+  const contactName = text(data.contactName);
+  const contactPhone = text(data.contactPhone);
+  const studentName = text(data.studentName);
   const classIds = Array.isArray(data.classIds)
     ? Array.from(new Set(data.classIds.map((id) => String(id || '').trim()).filter(Boolean)))
     : [];
@@ -7216,7 +7369,7 @@ exports.submitRegistration = onCall(async (request) => {
 
   const { billing } = await loadClassSettings();
   const todayStr = getTodayStr(billing.timezone);
-  const familySnap = await getFamilyRef(normalizedEmail).get();
+  const familySnap = await getFamilyRef(await getMainFamilyEmail(normalizedEmail)).get();
   const known = familySnap.exists ? await getKnownStudentsForEmail(input.email) : [];
   const matched = familySnap.exists ? classBilling.recognizeStudentForFamily(input.studentName, known) : null;
 
@@ -7278,7 +7431,7 @@ exports.listRegistrationRequests = classCallable(async (request) => {
 
   const views = [];
   for (const item of requests) {
-    const familySnap = await getFamilyRef(item.normalizedEmail || item.email).get();
+    const familySnap = await getFamilyRef(await getMainFamilyEmail(item.normalizedEmail || item.email)).get();
     const knownStudents = familySnap.exists ? await getKnownStudentsForEmail(item.email) : [];
     const classes = (await Promise.all((item.classIds || []).map(getClassName))).filter(Boolean);
     views.push(classViews.requestView(item, { knownStudents, classes }));
@@ -7291,7 +7444,7 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   const data = request.data || {};
   const requestId = requiredId(data.requestId, 'requestId');
   const action = String(data.action || '');
-  const item = await classStore.getRegistrationRequest(requestId);
+  let item = await classStore.getRegistrationRequest(requestId);
   if (!item) throw new HttpsError('not-found', 'Registration request not found.');
   if (item.status !== 'new') throw new HttpsError('failed-precondition', 'This request was already handled.');
 
@@ -7301,37 +7454,47 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   }
 
   if (action === 'convert') {
+    item = await classStore.claimRegistrationRequest({ requestId, actor });
     const classes = (await Promise.all((item.classIds || []).map((id) => classStore.getClass(id)))).filter(Boolean);
-    const lead = await createLeadRecord({
-      trimmedContactName: item.contactName,
-      trimmedContactEmail: item.email,
-      trimmedStudentName: item.studentName,
-      trimmedSubject: '',
-      contactPhone: item.contactPhone || '',
-      studentDob: '',
-      studentGrade: '',
-      reason: 'Online class registration',
-      availability: '',
-      notes: classes.length ? `Asked to register for: ${classes.map((cls) => cls.name).join(', ')}` : '',
-      tentativeTutor: null,
-      tentativeAt: null,
-      ownerId: owner.id,
-      extraFields: { source: 'website_registration', requestedClasses: item.classIds || [] },
-      skipMailchimp: true
-    });
+    let lead;
+    try {
+      lead = await createLeadRecord({
+        trimmedContactName: item.contactName,
+        trimmedContactEmail: item.email,
+        trimmedStudentName: item.studentName,
+        trimmedSubject: '',
+        contactPhone: item.contactPhone || '',
+        studentDob: '',
+        studentGrade: '',
+        reason: 'Online class registration',
+        availability: '',
+        notes: classes.length ? `Asked to register for: ${classes.map((cls) => cls.name).join(', ')}` : '',
+        tentativeTutor: null,
+        tentativeAt: null,
+        ownerId: owner.id,
+        extraFields: { source: 'website_registration', requestedClasses: item.classIds || [] },
+        skipMailchimp: true
+      });
+    } catch (error) {
+      await classStore.releaseRegistrationRequest({ requestId }).catch(() => {});
+      throw error;
+    }
     await classStore.resolveRegistrationRequest({ requestId, status: 'converted', actor, resultRef: `lead:${lead.id}` });
     return { status: 'converted', leadId: lead.id };
+  }
+
+  // The screen offers only "make a lead" here. Approving would open a family
+  // and a QuickBooks customer from an email nobody has checked.
+  if (action === 'approve' && !(await getFamilyRef(await getMainFamilyEmail(item.normalizedEmail || item.email)).get()).exists) {
+    throw new HttpsError('failed-precondition', 'We don’t have this email on file. Turn the request into a lead first.');
   }
 
   // Students already on file with this exact name. Approving with no chosen
   // student would otherwise merge into one of them (they may belong to a
   // different family), so staff must pick one or ask for a separate record.
-  const sameNameStudents = async () => {
-    const snap = await db.collection(STUDENTS_COLLECTION).where('name', '==', item.studentName).limit(10).get();
-    return snap.docs
-      .filter((doc) => doc.data().isActive !== false)
-      .map((doc) => ({ id: doc.id, name: doc.data().name }));
-  };
+  const sameNameStudents = async () => (
+    (await activeStudentsNamed(item.studentName)).map(({ ref, data: found }) => ({ id: ref.id, name: found.name }))
+  );
 
   if (action === 'approve' && data.dryRun === true) {
     // Same enrollment code path, nothing written: what approving would do,
@@ -7366,7 +7529,7 @@ exports.resolveRegistrationRequest = classCallable(async (request) => {
   }
 
   if (action === 'approve') {
-    await classStore.claimRegistrationRequest({ requestId, actor });
+    item = await classStore.claimRegistrationRequest({ requestId, actor });
     try {
       let student;
       if (data.studentId) {

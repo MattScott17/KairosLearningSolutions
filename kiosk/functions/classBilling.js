@@ -420,6 +420,9 @@ const buildRequestId = (invoiceId, generation = 0) => {
   return requestId;
 };
 
+// Written on every QuickBooks invoice we make, so we can find it again.
+const invoiceNote = (invoiceId) => `kairos-invoice:${invoiceId}`;
+
 // The single builder for the QuickBooks invoice body. Used by the real run,
 // the dry run and tests — one code path.
 const buildQuickbooksInvoicePayload = ({ invoice, customerId, itemIds, requestId }) => {
@@ -460,7 +463,7 @@ const buildQuickbooksInvoicePayload = ({ invoice, customerId, itemIds, requestId
       BillEmail: { Address: invoice.familyEmail },
       AllowOnlineCreditCardPayment: true,
       AllowOnlineACHPayment: true,
-      PrivateNote: `kairos-invoice:${invoice.id}`,
+      PrivateNote: invoiceNote(invoice.id),
       Line: lines
     }
   };
@@ -766,6 +769,7 @@ module.exports = {
   hasRemainingBillable,
   buildRegistrationFeeLine,
   buildRequestId,
+  invoiceNote,
   buildQuickbooksInvoicePayload,
   normalizeStudentName,
   recognizeStudentForFamily,

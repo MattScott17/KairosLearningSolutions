@@ -823,7 +823,7 @@ if (!EMULATOR) {
 
   // ------------------------------------------------ registration requests ---
 
-  test('requests: a repeat submission merges classes up to five, and releasing never reopens a resolved request', async () => {
+  test('requests: a repeat submission keeps every class asked for, up to twenty, and releasing never reopens a resolved request', async () => {
     const { store } = await setup();
     const base = {
       normalizedEmail: 'fam@example.com', normalizedStudentName: 'ava lee', email: 'fam@example.com',
@@ -834,7 +834,9 @@ if (!EMULATOR) {
     const second = await store.createRegistrationRequest({ ...base, classIds: ['c3', 'c4', 'c5', 'c6', 'c7'] });
     assert.deepEqual(second, { id: first.id, created: false });
     const merged = await store.getRegistrationRequest(first.id);
-    assert.deepEqual(merged.classIds, ['c1', 'c2', 'c3', 'c4', 'c5']);
+    assert.deepEqual(merged.classIds, ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']);
+    for (let n = 8; n <= 24; n += 1) await store.createRegistrationRequest({ ...base, classIds: [`c${n}`] });
+    assert.equal((await store.getRegistrationRequest(first.id)).classIds.length, 20);
 
     await store.claimRegistrationRequest({ requestId: first.id, actor: ACTOR });
     await store.resolveRegistrationRequest({ requestId: first.id, status: 'approved', actor: ACTOR });
@@ -846,5 +848,22 @@ if (!EMULATOR) {
     assert.equal((await store.getRegistrationRequest(open.id)).status, 'processing');
     await store.releaseRegistrationRequest({ requestId: open.id });
     assert.equal((await store.getRegistrationRequest(open.id)).status, 'new');
+  });
+
+  test('requests: nobody can dismiss one that someone else is halfway through, and the one they hold has every class', async () => {
+    const { store, clockHelper } = await setup();
+    const base = { normalizedEmail: 'fam@example.com', normalizedStudentName: 'ava lee', email: 'fam@example.com', studentName: 'Ava Lee', contactName: 'Pat' };
+    const { id } = await store.createRegistrationRequest({ ...base, classIds: ['c1'] });
+    // The owner has the request open when the family adds a class.
+    await store.createRegistrationRequest({ ...base, classIds: ['c2'] });
+    const held = await store.claimRegistrationRequest({ requestId: id, actor: ACTOR });
+    assert.deepEqual(held.classIds, ['c1', 'c2']);
+
+    const dismiss = () => store.resolveRegistrationRequest({ requestId: id, status: 'dismissed', actor: 'owner:other' });
+    await assert.rejects(dismiss(), /already handled/);
+    // Six minutes on, whoever held it is gone.
+    clockHelper.set('2026-10-12T14:06:00.000Z');
+    await dismiss();
+    assert.equal((await store.getRegistrationRequest(id)).status, 'dismissed');
   });
 }

@@ -82,7 +82,7 @@ const PayPeriodOverview = ({ employeeId, settings }) => {
         <h3 style={{ fontSize: textSize.heading, fontWeight: 600, margin: 0 }}>
           Current Pay Period
         </h3>
-        <p style={{ fontSize: textSize.roomy, opacity: 0.85, margin: '6px 0 0' }}>
+        <p style={{ fontSize: textSize.roomy, opacity: 0.9, margin: '6px 0 0' }}>
           {periodText(payPeriod, 'MMM d', 'MMM d, yyyy')}
         </p>
       </div>

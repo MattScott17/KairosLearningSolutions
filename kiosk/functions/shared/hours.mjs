@@ -3,6 +3,8 @@ import { DateTime } from 'luxon';
 import { businessZone } from './time-zone.mjs';
 
 export const MAX_SHIFT_HOURS = 12;
+// The longest entry an owner can type in. Anything longer is a wrong date.
+export const MAX_TYPED_SHIFT_HOURS = 24;
 
 const ms = (at) => new Date(at).getTime();
 

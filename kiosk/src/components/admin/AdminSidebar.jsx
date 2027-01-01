@@ -53,19 +53,19 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
     }}>
       <style>{NAV_CSS}</style>
       <div style={{ flexShrink: 0, padding: '0 4px' }}>
-        <div style={{ fontSize: textSize.input, opacity: 0.8 }}>
+        <div style={{ fontSize: textSize.input, opacity: 0.9 }}>
           {clock.day}
         </div>
         <div style={{ marginTop: '4px', display: 'flex', alignItems: 'baseline' }}>
           <span className="admin-clock-time" style={{ fontSize: textSize.icon, fontWeight: 300, letterSpacing: '-2px' }}>
             {clock.time}
           </span>
-          <span className="admin-clock-ampm" style={{ fontSize: textSize.number, marginLeft: '8px', opacity: 0.8 }}>
+          <span className="admin-clock-ampm" style={{ fontSize: textSize.number, marginLeft: '8px', opacity: 0.9 }}>
             {clock.ampm}
           </span>
         </div>
         <div className="admin-clock-period" style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
-          <div style={{ fontSize: textSize.small, opacity: 0.7, marginBottom: '4px' }}>Pay Period</div>
+          <div style={{ fontSize: textSize.small, opacity: 0.9, marginBottom: '4px' }}>Pay Period</div>
           <div style={{ fontSize: textSize.input, fontWeight: 500 }}>
             {periodText(payPeriod)}
           </div>
@@ -139,7 +139,7 @@ const AdminSidebar = ({ user, activeTab, onNavigate, payPeriod, timezone, onBack
         </Button>
         <div style={{ paddingTop: '10px' }}>
           <KairosLogo size="sm" className="brightness-0 invert" />
-          <p style={{ fontSize: textSize.small, marginTop: '6px', marginBottom: 0, opacity: 0.7 }}>Admin Panel</p>
+          <p style={{ fontSize: textSize.small, marginTop: '6px', marginBottom: 0, opacity: 0.9 }}>Admin Panel</p>
         </div>
       </div>
     </div>

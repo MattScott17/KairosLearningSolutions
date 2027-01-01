@@ -125,6 +125,12 @@ const makeFakeQuickbooks = () => {
       counters.created += 1;
       return byRequest.get(requestId);
     },
+    async findInvoiceByNote(note) {
+      const found = [...invoices.values()].find((invoice) => invoice.body.PrivateNote === note && invoice.totalCents > 0);
+      return found ? {
+        id: found.id, docNumber: found.docNumber, totalCents: found.totalCents, customerId: found.body.CustomerRef.value
+      } : null;
+    },
     async sendInvoice(id) {
       if (failures.sendInvoice.length > 0) throw failures.sendInvoice.shift();
       const invoice = invoices.get(String(id));
