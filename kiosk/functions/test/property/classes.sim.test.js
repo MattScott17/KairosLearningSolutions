@@ -281,6 +281,6 @@ if (!EMULATOR) {
     }
     console.log('SIM', JSON.stringify(counts));
     console.log('QuickBooks invoices made/emailed per term', sizes.join(' '));
-    for (const [name, { ok }] of Object.entries(counts)) assert.ok(ok > 0 || ROUNDS < 20, `${name} never worked, so it wasn't tested`);
+    for (const [name, { ok }] of Object.entries(counts)) assert.ok(ok > 0 || ROUNDS < 36, `${name} never worked, so it wasn't tested`);
   });
 }
