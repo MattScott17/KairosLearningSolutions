@@ -2277,11 +2277,13 @@ exports.updateTutorAvailability = onCall(async (request) => {
   // was ever marked a tutor — without this check, any signed-in employee
   // could self-write a tutorAvailability doc by calling this function
   // directly, bypassing the isTutor-gated UI entirely.
-  // These two reads target unrelated docs (users/{targetId}, settings) and
-  // neither depends on the other's result, so fetch them concurrently.
-  const [targetSnap, settingsSnap] = await Promise.all([
+  // These reads target unrelated docs (users/{targetId}, settings) and
+  // none depends on another, so fetch them together.
+  const tutorAvailabilityRef = db.collection(TUTOR_AVAILABILITY_COLLECTION).doc(targetId);
+  const [targetSnap, settingsSnap, savedSnap] = await Promise.all([
     getUserRefFn(targetId).get(),
-    getSettingsRef().get()
+    getSettingsRef().get(),
+    tutorAvailabilityRef.get()
   ]);
   if (!targetSnap.exists || !targetSnap.data().isTutor) {
     throw new HttpsError('failed-precondition', 'This employee is not marked as a tutor.');
@@ -2292,11 +2294,13 @@ exports.updateTutorAvailability = onCall(async (request) => {
   }
 
   const allowedSubjects = (settingsSnap.exists && settingsSnap.data().tutorSubjects) || DEFAULT_TUTOR_SUBJECTS;
-  if (!isValidSubjects(subjects, allowedSubjects)) {
+  // A subject the tutor already had stays valid after an owner takes it off the
+  // list, or they could never save their hours again.
+  const savedSubjects = ((savedSnap.exists && savedSnap.data().subjects) || []).map((entry) => entry.subject);
+  if (!isValidSubjects(subjects, [...allowedSubjects, ...savedSubjects])) {
     throw new HttpsError('invalid-argument', 'subjects is invalid.');
   }
 
-  const tutorAvailabilityRef = db.collection(TUTOR_AVAILABILITY_COLLECTION).doc(targetId);
   await tutorAvailabilityRef.set({
     employeeId: targetId,
     weeklyAvailability,
@@ -4237,6 +4241,9 @@ exports.updateCalendarEvent = onCall(async (request) => {
     throw new HttpsError('not-found', 'Calendar event not found.');
   }
   const event = eventSnap.data();
+  if (event.isCanceled) {
+    throw new HttpsError('not-found', 'This event was deleted.');
+  }
   if (event.type !== 'freeform') {
     throw new HttpsError('failed-precondition', 'Only freeform events can be edited.');
   }
@@ -4287,7 +4294,7 @@ exports.updateCalendarEvent = onCall(async (request) => {
   // scope === 'series'
   const seriesRef = getCalendarEventSeriesRef(event.seriesId);
   const existingSeriesSnap = await seriesRef.get();
-  if (!existingSeriesSnap.exists) {
+  if (!existingSeriesSnap.exists || existingSeriesSnap.data().isActive !== true) {
     throw new HttpsError('not-found', 'Calendar event series not found.');
   }
   const existingSeries = existingSeriesSnap.data();
@@ -4324,7 +4331,9 @@ exports.updateCalendarEvent = onCall(async (request) => {
     if (instance.startIso < now) continue;
     const instanceRef = getCalendarEventRef(instance.id);
     const result = await db.runTransaction(async (transaction) => {
-      const instanceSnap = await transaction.get(instanceRef);
+      const [instanceSnap, liveSeries] = await Promise.all([transaction.get(instanceRef), transaction.get(seriesRef)]);
+      // Deleted by somebody else since this change began: don't bring it back.
+      if (!liveSeries.exists || liveSeries.data().isActive !== true) return { updated: false, released: false };
       const existing = instanceSnap.exists ? instanceSnap.data() : null;
       // isCanceled: an individually deleted occurrence must stay deleted —
       // rewriting it here (isCanceled: false) would resurrect it.

@@ -112,4 +112,45 @@ if (!EMULATOR) {
       assert.equal(left.length, 0, `${left.length} events came back (try ${i})`);
     }
   });
+
+  test('an event somebody else already deleted says so instead of pretending to save', async () => {
+    await seed();
+    const { eventId } = await call('createCalendarEvent', owner({ title: 'Staff lunch', startDate: day(2), startHour: 12, durationMinutes: 60 }));
+    await call('deleteCalendarEvent', owner({ eventId, scope: 'occurrence' }));
+    await assert.rejects(call('updateCalendarEvent', owner({ eventId, scope: 'occurrence', title: 'Team lunch' })), { code: 'not-found' });
+  });
+
+  test('a repeating event deleted while another owner changes it stays deleted', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await seed();
+      const start = day(1).replaceAll('-', '');
+      const { seriesId } = await call('createCalendarEvent', owner({
+        title: 'Chess club', startDate: day(1), startHour: 15, durationMinutes: 60, rrule: `DTSTART:${start}T000000Z\nRRULE:FREQ=DAILY;COUNT=40`
+      }));
+      const events = await db.collection('calendarEvents').where('seriesId', '==', seriesId).get();
+      // Days the change would fill in.
+      await Promise.all(events.docs.slice(20).map((d) => d.ref.delete()));
+      const eventId = events.docs[0].id;
+      await Promise.allSettled([
+        call('updateCalendarEvent', { adminPin: OWNER2_PIN, eventId, scope: 'series', title: 'Chess' }),
+        new Promise((resolve) => setTimeout(resolve, 30 + i * 40)).then(() => call('deleteCalendarEvent', owner({ eventId, scope: 'series' })))
+      ]);
+      const left = (await all('calendarEvents')).filter((event) => !event.isCanceled);
+      assert.equal(left.length, 0, `${left.length} events came back (try ${i})`);
+    }
+  });
+
+  test('a tutor can still save their hours after an owner takes one of their subjects off the list', async () => {
+    await seed();
+    await db.doc('settings/appSettings').update({ tutorSubjects: ['Math', 'Chess'] });
+    const week = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((key) => [key, []]));
+    const save = (subject, extra = {}) => call('updateTutorAvailability', owner({
+      employeeId: 'sam_tutor', weeklyAvailability: { ...week, ...extra }, subjects: [{ subject, gradeMin: 'K', gradeMax: '12th' }]
+    }));
+    await save('Chess');
+    await db.doc('settings/appSettings').update({ tutorSubjects: ['Math'] });
+    await save('Chess', { mon: [15] });
+    assert.deepEqual((await db.doc('tutorAvailability/sam_tutor').get()).data().weeklyAvailability.mon, [15]);
+    await assert.rejects(save('Juggling'), { code: 'invalid-argument' });
+  });
 }

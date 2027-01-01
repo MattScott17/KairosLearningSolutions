@@ -8,6 +8,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 import { createServer } from 'vite';
 import { autoClockOut, billedHours, billedHoursOf, entryHours, leftAt, payHours } from '../functions/shared/hours.mjs';
 import { payPeriodAt, payPeriodsUntil } from '../functions/shared/pay-period.mjs';
@@ -33,9 +34,15 @@ before(async () => {
     resolve: { alias: [{ find: /^jspdf$/, replacement: 'jspdf/dist/jspdf.es.min.js' }] },
     ssr: { noExternal: ['jspdf', 'jspdf-autotable'] }
   });
+  // The browser gets the report's font from the app; here it comes off the disk.
+  globalThis.fetch = async (url) => new Response(readFileSync(new URL(`..${String(url).split('?')[0]}`, import.meta.url)));
   report = await vite.ssrLoadModule('/src/services/payReport.js');
 });
-after(() => vite.close());
+const realFetch = globalThis.fetch;
+after(() => {
+  globalThis.fetch = realFetch;
+  return vite.close();
+});
 
 const settings = (zone, start = '2025-01-26', length = 14) => ({ timezone: zone, payPeriodStartDate: start, payPeriodLengthDays: length });
 
@@ -152,9 +159,31 @@ const expectedRows = [
   ['Ben Cole', '0.00', '0.00', '0.10', '0.10', 'No']
 ];
 
+// Reads the words back out of the finished file, the way a PDF reader does:
+// each font's own table says which letter each character number stands for.
 const pdfText = async (period) => {
-  const doc = await report.payReportPdf(entries, period);
-  return [...doc.output().matchAll(/\((.*?)\) Tj/g)].map((m) => m[1]);
+  const file = (await report.payReportPdf(entries, period)).output();
+  const objects = new Map([...file.matchAll(/(\d+) 0 obj([\s\S]*?)endobj/g)].map(([, id, body]) => {
+    const stream = body.match(/stream\r?\n([\s\S]*?)\r?\nendstream/);
+    if (!stream) return [id, body];
+    const bytes = Buffer.from(stream[1], 'latin1');
+    return [id, body.includes('FlateDecode') ? body.slice(0, stream.index) + inflateSync(bytes).toString('latin1') : body];
+  }));
+  const all = [...objects.values()].join('\n');
+  const fonts = new Map();
+  for (const [, name, id] of all.matchAll(/\/(F\d+) (\d+) 0 R/g)) {
+    const table = objects.get(objects.get(id)?.match(/\/ToUnicode (\d+) 0 R/)?.[1]);
+    if (!table) continue;
+    fonts.set(name, new Map([...table.matchAll(/<([0-9a-f]{4})><([0-9a-f]{4})>/gi)]
+      .map(([, glyph, letter]) => [glyph.toLowerCase(), String.fromCharCode(parseInt(letter, 16))])));
+  }
+  let font;
+  const lines = [];
+  for (const [, name, hex] of all.matchAll(/\/(F\d+) [\d.]+ Tf|<([0-9a-f]+)> Tj/gi)) {
+    if (name) font = fonts.get(name);
+    else lines.push(hex.match(/.{4}/g).map((glyph) => font?.get(glyph.toLowerCase()) ?? '?').join(''));
+  }
+  return lines;
 };
 const decemberPeriod = (zone) => payPeriodAt('2026-12-15T18:00:00Z', settings(zone));
 
@@ -172,7 +201,7 @@ test('the report behind the email has the same hours as the CSV', () => {
 
 test('the PDF shows the right totals and a row for each person', async () => {
   const text = await pdfText(decemberPeriod(SALINAS));
-  assert.ok(text.includes('Total Hours \\(All Employees\\): 16.42 hours'), text.join('|'));
+  assert.ok(text.includes('Total Hours (All Employees): 16.42 hours'), text.join('|'));
   assert.ok(text.includes('Total Tutoring Hours: 2.25 hours'));
   assert.ok(text.includes('Total Teaching Hours: 12.99 hours'));
   assert.ok(text.includes('Total Admin Hours: 1.18 hours'));
