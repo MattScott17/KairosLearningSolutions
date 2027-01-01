@@ -243,7 +243,13 @@ const buildActivatedSessionData = (sessionSnap, deviceId) => {
 // read/write involved, so read-then-write in one call is safe.
 const activateSessionInTransaction = async (transaction, userId, deviceId) => {
   const sessionRef = getSessionRef(userId);
-  const sessionSnap = await transaction.get(sessionRef);
+  const [sessionSnap, userSnap] = await Promise.all([
+    transaction.get(sessionRef), transaction.get(db.collection(USERS_COLLECTION).doc(userId))
+  ]);
+  // Turned off between typing the PIN and getting in.
+  if (!userSnap.exists || !userSnap.data().isActive) {
+    throw new HttpsError('permission-denied', 'This account is turned off.');
+  }
   transaction.set(sessionRef, buildActivatedSessionData(sessionSnap, deviceId), { merge: true });
 };
 const getReservationRef = (roomId, date, startHour) => (

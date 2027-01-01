@@ -69,6 +69,17 @@ if (!EMULATOR) {
     assert.equal((await entries())[0].totalHours, 24);
   });
 
+  test('someone signing in while their account is turned off does not stay signed in', async () => {
+    for (let i = 0; i < 30; i += 1) {
+      await db.doc('users/sam').update({ isActive: true });
+      await Promise.allSettled([
+        owner({ fn: 'deactivateAccount', userId: 'sam' })(),
+        new Promise((resolve) => setTimeout(resolve, i)).then(() => call('loginWithPin', { pin: '1234', deviceId: 'd1' }))
+      ]);
+      assert.equal((await db.doc('sessions/sam').get()).data()?.status, 'signed_out', `try ${i}`);
+    }
+  });
+
   test('hours that have not started yet are refused, or working through them would pay twice', async () => {
     const ahead = (minutes) => new Date(Date.now() + minutes * 60000).toISOString();
     await refused(manual({ clockIn: ahead(60), clockOut: ahead(120) }), 'invalid-argument', /hasn't started/);

@@ -32,6 +32,7 @@ if (!EMULATOR) {
   let ipCounter = 0;
   const call = (name, data) => {
     ipCounter += 1;
+    if (data === null) return fns[name].run({});
     return fns[name].run({ data, rawRequest: { ip: `10.90.${Math.floor(ipCounter / 250) % 250}.${ipCounter % 250}`, headers: {} } });
   };
   const all = async (name) => (await db.collection(name).get()).docs.map((doc) => ({ id: doc.id, ...doc.data() }));
@@ -71,7 +72,7 @@ if (!EMULATOR) {
     const [entries, leads, events, rooms, blocks, students] = await Promise.all(
       ['timeEntries', 'leads', 'calendarEvents', 'roomReservations', 'roomBlockRules', 'students'].map(all)
     );
-    return { entries, leads, events: events.filter((event) => !event.isCanceled), rooms, blocks, students };
+    return { entries, leads, events: events.filter((event) => !event.isCanceled), rooms, blocks, students, people: await all('users') };
   };
 
   const step = (rng, now) => {
@@ -104,6 +105,18 @@ if (!EMULATOR) {
       ['renameStudent', { adminPin, studentId: student.id, firstName, lastName }],
       [student.isActive ? 'archiveStudent' : 'reactivateStudent', { adminPin, studentId: student.id }]
     ];
+    const person = rng.pick(now.people);
+    const nextWeek = `DTSTART:${date.replaceAll('-', '')}T000000Z\nRRULE:FREQ=WEEKLY;COUNT=4`;
+    options.push(
+      ['loginWithPin', { pin: tutor.pin, deviceId: tutor.deviceId }], ['loginWithPin', { pin: tutor.pin, deviceId: tutor.deviceId }],
+      ['createCalendarEvent', { adminPin, title: 'Club', startDate: date, startHour: hour, durationMinutes: 60, rrule: nextWeek }],
+      ['syncRoomBlockInstancesDaily', null], ['syncCalendarEventSeriesDaily', null], ['autoClockOutTimeEntries', null],
+      [person.isActive ? 'deactivateAccount' : 'reactivateAccount', { adminPin, userId: person.id }], ['reactivateAccount', { adminPin, userId: tutor.id }],
+      ['updateAccountName', { adminPin, accountId: tutor.id, name: rng.pick(['Sam Tutor', 'Tess Tutor', 'Robin']) }],
+      // Only ever swaps somebody onto the spare PIN and back.
+      ['resetUserPin', { adminPin, userId: tutor.id, newPin: rng.pick([tutor.pin, '7777']) }],
+      ['createAccount', { name: rng.pick(['Robin', 'Sam Tutor']), pin: rng.pick(['7777', '8888']), deviceId: 'd9' }]
+    );
     const open = now.entries.find((e) => e.employeeId === tutor.id && !e.clockOut);
     if (open) options.push(['clockOut', { entryId: open.id, deviceId: tutor.deviceId }], ['clockOut', { entryId: open.id, deviceId: tutor.deviceId }]);
     if (entry) {
@@ -122,7 +135,9 @@ if (!EMULATOR) {
       options.push(
         ['reserveEventRoomSlot', { pin: tutor.pin, eventId: event.id, roomId, date, startHour: hour, endHour: hour + 1 }],
         ['updateCalendarEvent', { adminPin, eventId: event.id, scope: 'occurrence', startHour: hour }],
-        ['deleteCalendarEvent', { adminPin, eventId: event.id, scope: 'occurrence' }]
+        ['deleteCalendarEvent', { adminPin, eventId: event.id, scope: 'occurrence' }],
+        ['updateCalendarEvent', { adminPin, eventId: event.id, scope: 'series', startHour: hour, title: rng.pick(['Club', 'Chess']) }],
+        ['deleteCalendarEvent', { adminPin, eventId: event.id, scope: 'series' }]
       );
     }
     if (now.rooms.length) options.push(['cancelRoomReservation', { pin: adminPin, bookingId: rng.pick(now.rooms).id }]);
@@ -137,11 +152,29 @@ if (!EMULATOR) {
     const { entries, leads, rooms, blocks, students } = await look();
     const [events, sessions, blockHours] = await Promise.all(['calendarEvents', 'sessions', 'roomBlockInstances'].map(all));
 
+    const [people, pins, series] = await Promise.all(['users', 'pins', 'calendarEventSeries'].map(all));
+    check(people.some((p) => p.role === 'owner' && p.isActive), 'nobody is left in charge');
+    const working = people.filter((p) => p.isActive).map((p) => p.name.toLowerCase());
+    check(new Set(working).size === working.length, `two people share a name: ${working.sort().join(', ')}`);
+    for (const p of people) check(pins.filter((pin) => pin.userId === p.id).length === 1, `${p.id} has ${pins.filter((pin) => pin.userId === p.id).length} PINs`);
+    for (const p of pins) check(people.some((person) => person.id === p.userId), `PIN of nobody: ${p.userId}`);
+    for (const e of entries) {
+      check(e.clockOut || people.find((p) => p.id === e.employeeId).isActive, `${e.employeeId} is turned off and still clocked in`);
+    }
+    for (const event of events.filter((e) => e.seriesId && !e.isCanceled && e.start > new Date().toISOString())) {
+      const from = series.find((item) => item.id === event.seriesId);
+      check(from.isActive, `event ${event.id} is from a deleted repeating event`);
+      if (!event.isOverride && from.isActive) {
+        check(event.title === from.title && DateTime.fromISO(event.start, { zone: ZONE }).hour === from.startHour, `event ${event.id} doesn't match its repeating event`);
+      }
+    }
+
     for (const { id } of TUTORS) {
       const mine = entries.filter((e) => e.employeeId === id).sort((a, b) => Date.parse(a.clockIn) - Date.parse(b.clockIn));
       const open = mine.filter((e) => !e.clockOut);
-      check(open.length <= 1, `${id} is clocked in ${open.length} times`);
       const session = sessions.find((s) => s.id === id);
+      check(session.status !== 'active' || people.find((p) => p.id === id).isActive, `${id} is turned off and still signed in`);
+      check(open.length <= 1, `${id} is clocked in ${open.length} times`);
       check((session.activeEntryId || null) === (open[0]?.id || null), `${id}'s screen says ${session.activeEntryId}, the open shift is ${open[0]?.id}`);
       mine.forEach((e, i) => {
         if (mine[i + 1]) check(e.clockOut && Date.parse(e.clockOut) <= Date.parse(mine[i + 1].clockIn), `${id} has overlapping hours ${e.id} ${mine[i + 1].id}`);
@@ -198,7 +231,9 @@ if (!EMULATOR) {
           counts[name][key] += 1;
           log.push(`${i}: ${name} ${key}${result.reason ? ` (${result.reason.message})` : ''}`);
           // A refusal is fine. A crash isn't.
-          const crash = result.reason && !result.reason.code;
+          // The emulator gives up on a busy record with one of these.
+          const busy = result.reason?.code === 10 || /Transaction is invalid or closed/.test(result.reason?.message);
+          const crash = result.reason && typeof result.reason.code !== 'string' && !busy;
           assert.ok(!crash, `seed ${seedNumber}: ${name} crashed: ${result.reason?.stack}`);
         });
         const found = await problems();
