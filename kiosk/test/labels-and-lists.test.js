@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { clockTimeText, dateTimeText, hourRangeText, hourText, nextWallTime, isoDay, wallDateTimeText, wallDayAndHour } from '../functions/shared/format.mjs';
 import { SUNDAY_FIRST, WEEKDAYS, isoDayName } from '../functions/shared/weekdays.mjs';
 import { BOOKABLE_ROOMS } from '../functions/shared/rooms.mjs';
-import { isPin } from '../functions/shared/lists.mjs';
+import { MAX_NAME_LENGTH, isPin, nameProblem } from '../functions/shared/lists.mjs';
+import { badIdField } from '../functions/shared/request-ids.mjs';
 import { cleanEmail, isEmail } from '../functions/shared/contact.mjs';
 
 test('clock times read the same everywhere', () => {
@@ -62,4 +63,18 @@ test('rooms, PINs and emails', () => {
   assert.deepEqual(['a@b.co', 'a+x@b.co', 'a/b@x.com', 'a@b@c.com', '__a__@b.co', 'a@b', ''].map(isEmail),
     [true, true, false, false, false, false, false]);
   assert.equal(cleanEmail('  Mom@Example.COM '), 'mom@example.com');
+});
+
+test('a name that cannot be a record is refused, and real names are not', () => {
+  for (const name of ['Ana O\'Brien-Nuñez', '李小龍', 'J', 'x'.repeat(MAX_NAME_LENGTH)]) assert.equal(nameProblem(name), null, name);
+  for (const name of ['', '..', '.', '__x__', 'a/b', '!!!', 'x'.repeat(MAX_NAME_LENGTH + 1)]) assert.ok(nameProblem(name), name);
+  assert.equal(nameProblem('', 'Student name'), 'Student name is required.');
+});
+
+test('a broken id is named, and a blank or missing one is left for the function to explain', () => {
+  assert.equal(badIdField({ leadId: 'lead_1', id: 'a b', note: 'x/y', studentIds: ['a', null], eventId: '', roomId: null }), null);
+  for (const bad of ['a/b', '.', '..', '__x__', 5, {}, ['a'], 'x'.repeat(1001)]) assert.equal(badIdField({ leadId: bad }), 'leadId');
+  assert.equal(badIdField({ studentIds: ['ok', 'a/b'] }), 'studentIds');
+  assert.equal(badIdField(null), null);
+  assert.equal(badIdField('text'), null);
 });

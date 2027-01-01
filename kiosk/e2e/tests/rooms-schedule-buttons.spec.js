@@ -215,3 +215,54 @@ test.describe('on a device half a day away', () => {
     await expect(page.getByRole('dialog').getByText(`${DateTime.now().setZone(zone).toFormat('MMM d, yyyy')}, 2:00 PM – 3:00 PM`)).toBeVisible();
   });
 });
+
+test('admin Rooms tab: an owner can cancel somebody else\'s booking', async ({ page }) => {
+  const person = await seedPerson();
+  const id = `room3_${today()}_17`;
+  await db().collection('roomReservations').doc(id).set({
+    roomId: 'room3', date: today(), startHour: 17, endHour: 18, employeeId: person.id, employeeName: person.name, createdAt: new Date().toISOString()
+  });
+  await signIn(page, await seedPerson({ role: 'owner' }));
+  await page.getByRole('button', { name: 'Admin Panel' }).click();
+  await page.getByRole('button', { name: 'Rooms', exact: true }).click();
+  const cancel = page.locator('div').filter({ hasText: `Booked by ${person.name}` }).getByRole('button', { name: 'Cancel', exact: true }).last();
+  await cancel.click();
+  await page.getByRole('dialog', { name: 'Cancel booking?' }).getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('Booking canceled.')).toBeVisible({ timeout: 15000 });
+  expect(await getDoc('roomReservations', id)).toBeUndefined();
+});
+
+test('schedule: every box of a repeating event saves, and an edit can change the whole series', async ({ page }) => {
+  await openSchedule(page);
+  const title = `Series ${unique()}`;
+  const start = DateTime.now().setZone(zone).plus({ days: 1 });
+  const days = [start, start.plus({ days: 1 })];
+  await createEvent(page, title, async (dialog) => {
+    await dialog.getByLabel('Start Date *').fill(start.toFormat('yyyy-MM-dd'));
+    await dialog.getByLabel('Duration (minutes)').fill('45');
+    await dialog.locator('#create-event-parents').check();
+    await dialog.getByLabel('Repeats').selectOption('custom');
+    for (const d of days) await dialog.getByRole('button', { name: d.toFormat('ccc') }).click();
+    await dialog.getByLabel('Ends (optional)').fill(start.plus({ days: 7 }).toFormat('yyyy-MM-dd'));
+  });
+  const made = (await eventByTitle(title)).sort((a, b) => a.start.localeCompare(b.start));
+  const when = (event) => DateTime.fromISO(event.start).setZone(zone).toFormat('yyyy-MM-dd HH:mm');
+  expect(made.map(when)).toEqual([0, 1, 7].map((n) => `${start.plus({ days: n }).toFormat('yyyy-MM-dd')} 14:00`));
+  expect(made.every((e) => e.parentVisible && Date.parse(e.end) - Date.parse(e.start) === 45 * 60000)).toBe(true);
+
+  await page.getByRole('button', { name: 'Agenda' }).click();
+  await page.getByText(title, { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('#edit-event-title').fill(`${title} B`);
+  await page.locator('#edit-event-color').selectOption({ index: 2 });
+  await page.locator('#edit-event-start-hour').selectOption('15');
+  await page.locator('#edit-event-parents').uncheck();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Whole series' }).click();
+  await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+  const edited = await eventByTitle(`${title} B`);
+  expect(edited).toHaveLength(3);
+  expect(edited.every((e) => !e.parentVisible && when(e).endsWith('15:00'))).toBe(true);
+  expect(new Set(edited.map((e) => e.color)).size).toBe(1);
+  expect(edited[0].color).not.toBe(made[0].color);
+});

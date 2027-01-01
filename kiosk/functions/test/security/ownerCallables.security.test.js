@@ -179,7 +179,7 @@ if (!S.EMULATOR) {
   // Hostile credential strings used as Firestore document ids by the auth
   // helpers (pins/{pin}, users/{ownerUserId}) must not surface as a 500.
   const HOSTILE_CRED_STRINGS = ['12/34', '..', '.', '__x__', 'a'.repeat(2000), 'a\u0000b', '../users/owner1'];
-  test('1a: hostile adminPin / ownerUserId strings give HttpsError, never an unhandled Firestore error', { todo: 'MINOR: ids with "/", "..", "__x__" reach doc() in getUserByPin / getActiveOwnerSessionUser -> 500' }, async (t) => {
+  test('1a: hostile adminPin / ownerUserId strings give HttpsError, never an unhandled Firestore error', async (t) => {
     await seedWorld();
     const failures = [];
     for (const value of HOSTILE_CRED_STRINGS) {

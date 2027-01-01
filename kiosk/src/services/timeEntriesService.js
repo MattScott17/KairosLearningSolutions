@@ -24,7 +24,7 @@ export const getAutoClockOutMessage = (entry, timezone) => {
   if (!entry?.clockOut) {
     return 'You were automatically clocked out.';
   }
-  return `You were automatically clocked out at ${timeText(entry.clockOut, timezone)} because your session reached the ${autoClockOutLabel(entry.autoClockOutReason)}.`;
+  return `You were automatically clocked out at ${timeText(entry.clockOut, timezone)} because ${autoClockOutLabel(entry.autoClockOutReason)}.`;
 };
 
 // clockIn/clockOut run server-side (Cloud Functions, Admin SDK) rather than

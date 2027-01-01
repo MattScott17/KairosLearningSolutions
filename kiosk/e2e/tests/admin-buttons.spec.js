@@ -344,3 +344,115 @@ test('Settings: the time zone can be changed, and every clock follows it', async
     await db().collection('settings').doc('appSettings').update({ timezone: ZONE });
   }
 });
+
+test('Edit entry: every date and time box counts, and Cancel asks before dropping a reason', async ({ page }) => {
+  const person = await seedPerson();
+  const id = await seedEntry(person, { clockIn: at('00:05'), clockOut: at('00:35'), totalHours: 0.5 });
+  await openAdmin(page);
+  await page.getByLabel('Search employees').fill(person.name);
+  await card(page, person).click();
+  await page.getByRole('button', { name: `Edit entry for ${person.name}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit Time Entry' });
+  await dialog.getByLabel('Reason for Edit *').fill('Wrong day');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('dialog', { name: 'Discard edit reason?' }).getByRole('button', { name: 'Keep editing' }).click();
+  // Out before in is refused.
+  await dialog.getByLabel('Clock In Time').fill('00:50');
+  await dialog.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 15000 });
+  expect((await getDoc('timeEntries', id)).totalHours).toBe(0.5);
+  const before = shiftDay().minus({ days: 1 }).toFormat('yyyy-MM-dd');
+  await dialog.getByLabel('Clock In Date').fill(before);
+  await dialog.getByLabel('Clock Out Date').fill(before);
+  await dialog.getByLabel('Clock Out Time').fill('03:20');
+  await dialog.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(page.getByText('Time entry updated successfully!')).toBeVisible();
+  const saved = await getDoc('timeEntries', id);
+  expect(DateTime.fromISO(saved.clockIn, { zone: ZONE }).toFormat('yyyy-MM-dd HH:mm')).toBe(`${before} 00:50`);
+  expect(saved.totalHours).toBe(2.5);
+});
+
+test('Accounts: Escape and Cancel leave the name and email alone', async ({ page }) => {
+  const person = await seedPerson();
+  await openAdmin(page, 'Accounts');
+  await page.getByLabel('Search accounts').fill(person.name);
+  for (const leave of ['Escape', 'Cancel']) {
+    for (const [open, box] of [[`Edit name, ${person.name}`, `Name for ${person.name}`], ['No email — click to add', `Email for ${person.name}`]]) {
+      await page.getByRole('button', { name: open }).click();
+      const input = page.getByLabel(box);
+      await input.fill('changed@example.com');
+      if (leave === 'Escape') await input.press('Escape');
+      else await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(input).toHaveCount(0);
+    }
+  }
+  expect((await getDoc('users', person.id)).name).toBe(person.name);
+});
+
+test('Students: a waiver that is not there says so instead of opening a blank tab', async ({ page }) => {
+  const student = await seedStudent();
+  await db().collection('students').doc(student.id).update({ hasSignedWaiver: true });
+  await openAdmin(page, 'Students');
+  await page.getByPlaceholder(/search/i).fill(student.name);
+  await page.getByRole('button', { name: new RegExp(`${student.name}`) }).last().click();
+  await page.getByRole('menuitem', { name: /waiver/i }).first().click();
+  await expect(page.getByText('No signed waiver found for this student.', { exact: false })).toBeVisible();
+});
+
+test('Tutors tab: subjects can be changed and removed, and leaving one half done asks', async ({ page }) => {
+  const tutor = await seedPerson({ isTutor: true });
+  const other = await seedPerson({ isTutor: true });
+  await openAdmin(page, 'Tutors');
+  const box = page.locator('div').filter({ has: page.getByRole('button', { name: new RegExp(`availability for ${tutor.name}$`) }) }).last();
+  await box.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: '+ Add Subject' }).click();
+  await page.getByRole('button', { name: '+ Add Subject' }).click();
+  const selects = page.locator('main select, select');
+  await selects.nth(0).selectOption('Writing');
+  await selects.nth(1).selectOption('2nd');
+  await selects.nth(2).selectOption('5th');
+  await page.getByRole('button', { name: /^Remove .* row$/ }).last().click();
+  const slot = page.getByRole('checkbox', { name: 'Tuesday 4:00 PM' });
+  await slot.click();
+  await slot.click();
+  await page.getByRole('checkbox', { name: 'Tuesday 5:00 PM' }).click();
+  await page.getByRole('button', { name: `View availability for ${other.name}` }).click();
+  await page.getByRole('dialog', { name: 'Discard availability changes?' }).getByRole('button', { name: 'Keep editing' }).click();
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect.poll(async () => getDoc('tutorAvailability', tutor.id)).toMatchObject({
+    subjects: [{ subject: 'Writing', gradeMin: '2nd', gradeMax: '5th' }], weeklyAvailability: { tue: [17] }
+  });
+});
+
+test('Settings: emails, pay period and keys save, and keys stay off the public record', async ({ page }) => {
+  const ref = db().collection('settings').doc('appSettings');
+  const secure = db().collection('secureSettings').doc('appSettings');
+  const [before, secureBefore] = [(await ref.get()).data(), (await secure.get()).data()];
+  try {
+    await openAdmin(page, 'Settings');
+    await page.getByLabel(/^Owner Email/).fill('boss@example.com');
+    await page.getByLabel('Lead Notification Email').fill('leads@example.com');
+    await page.getByLabel('Pay Period Length').selectOption('7');
+    await page.getByLabel('Pay Period Reference Date').fill('2026-12-27');
+    await page.locator('#settings-new-subject').fill('Chess');
+    await page.locator('#settings-new-subject').press('Enter');
+    await page.getByLabel(/^Resend API Key/).fill('re_secret_1');
+    await page.getByLabel(/^QuickBooks Client ID/).fill('qb_public_1');
+    await page.getByLabel('QuickBooks Client Secret').fill('qb_secret_1');
+    await page.getByRole('button', { name: /^Save Settings/i }).click();
+    await expect(page.getByText('Settings saved successfully!')).toBeVisible();
+    const saved = (await ref.get()).data();
+    expect(saved).toMatchObject({ payPeriodLengthDays: 7, payPeriodStartDate: '2026-12-27' });
+    expect(saved.tutorSubjects).toContain('Chess');
+    for (const secret of ['re_secret_1', 'qb_secret_1', 'qb_public_1']) expect(JSON.stringify(saved)).not.toContain(secret);
+    expect((await secure.get()).data()).toMatchObject({ resendApiKey: 're_secret_1', quickbooksClientSecret: 'qb_secret_1' });
+
+    await page.route('https://appcenter.intuit.com/**', (route) => route.fulfill({ body: 'QuickBooks sign in' }));
+    await page.getByRole('button', { name: 'Connect to QuickBooks' }).click();
+    await page.waitForURL(/appcenter\.intuit\.com/);
+    expect(new URL(page.url()).searchParams.get('client_id')).toBe('qb_public_1');
+  } finally {
+    await ref.set(before);
+    await secure.set(secureBefore || {});
+  }
+});

@@ -237,7 +237,7 @@ const CreateAccount = ({ onSuccess, onCancel }) => {
                     onChange={(e) => {
                       // Auto-capitalize first letter of each word
                       const value = e.target.value;
-                      const capitalized = value.replace(/\b\w/g, (char) => char.toUpperCase());
+                      const capitalized = value.replace(/(?<![\p{L}\p{M}])\p{L}/gu, (char) => char.toUpperCase());
                       setName(capitalized);
                     }}
                     placeholder="First and Last Name"
