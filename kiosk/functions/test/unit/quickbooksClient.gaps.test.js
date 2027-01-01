@@ -147,3 +147,14 @@ test('JSON bodies are declared as JSON and reads carry no content type', async (
   assert.equal(calls[0].options.headers['Content-Type'], 'application/json');
   assert.equal(calls[1].options.headers['Content-Type'], undefined);
 });
+
+test('finding an invoice by its note matches the exact note, and ignores voided ones', async () => {
+  const row = (Id, PrivateNote, TotalAmt) => ({ Id, PrivateNote, TotalAmt, DocNumber: `D${Id}`, CustomerRef: { value: '5' } });
+  const rows = [row('1', 'kairos-invoice:abc2', 10), row('2', 'kairos-invoice:abc', 0), row('3', 'kairos-invoice:abc', 75.5)];
+  const { client, calls } = makeClient([jsonResponse(200, { QueryResponse: { Invoice: rows } }), jsonResponse(200, { QueryResponse: {} })]);
+  assert.deepEqual(await client.findInvoiceByNote('kairos-invoice:abc', '2027-01-01T10:00:00.000Z'), {
+    id: '3', docNumber: 'D3', totalCents: 7550, customerId: '5'
+  });
+  assert.match(calls[0].url.searchParams.get('query'), /^select \* from Invoice where MetaData\.CreateTime >= '2027-01-01T09:50:00Z' startposition 1 /);
+  assert.equal(await client.findInvoiceByNote('kairos-invoice:abc', '2027-01-01T10:00:00.000Z'), null);
+});

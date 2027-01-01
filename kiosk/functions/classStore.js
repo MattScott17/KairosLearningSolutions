@@ -87,6 +87,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     tx.set(col('audit').doc(), auditDoc(event));
   };
 
+  // True once a worker has asked QuickBooks to create this invoice. An outage
+  // gives the attempt back, so `attempts` alone can't say that.
+  const qbMayHold = (invoice) => Boolean(invoice.createTriedAt) || invoice.attempts > 0;
+
   // A fee settled another way (waived/activated by staff, or billing turned
   // off) must not still be emailed to the family. An invoice that never
   // reached QuickBooks is voided through the state machine; one that exists
@@ -103,12 +107,12 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       tx.update(invoiceRef, {
         status: next.status,
         claimedAt: null,
-        lastError: invoice.attempts > 0
+        lastError: qbMayHold(invoice)
           ? 'This registration fee was withdrawn, but QuickBooks may already have created this invoice — check QuickBooks and void it there if it exists.'
           : 'This registration fee was waived, so the invoice was not sent.',
         // A create attempt was made, so QuickBooks may hold an invoice we
         // never heard about: staff must look.
-        qbMayExist: invoice.attempts > 0,
+        qbMayExist: qbMayHold(invoice),
         updatedAt: clock()
       });
       return 'voided';
@@ -436,7 +440,9 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         detail: { status: next.status, source, billingEnabled: Boolean(billingEnabled) }
       });
       return result;
-    });
+      // When a class opens, many families can sign up in the same second. The
+      // usual 5 tries turned most of 50 away with an error.
+    }, { maxAttempts: 12 });
   };
 
   // Applies one non-enrolling event (promote, fee paid/waived, override,
@@ -742,7 +748,8 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
       if (fee.status === 'invoiced' && fee.invoiceId) {
         const invoiceRef = col('invoices').doc(fee.invoiceId);
         const invoiceSnap = await tx.get(invoiceRef);
-        if (!invoiceSnap.exists || invoiceSnap.data().status !== 'pending' || invoiceSnap.data().quickbooksInvoiceId) {
+        if (!invoiceSnap.exists || invoiceSnap.data().status !== 'pending'
+          || invoiceSnap.data().quickbooksInvoiceId || qbMayHold(invoiceSnap.data())) {
           return { upgraded: false };
         }
         const current = money.sumCents((invoiceSnap.data().lines || []).map((l) => l.amountCents));
@@ -796,6 +803,7 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     quickbooksDocNumber: null,
     payUrl: null,
     claimedAt: null,
+    createTriedAt: null,
     attempts: 0,
     sendAttempts: 0,
     syncGeneration: 0,
@@ -1086,10 +1094,10 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
           tx.update(ref, {
             status: superseded.status,
             claimedAt: null,
-            lastError: invoice.attempts > 0
+            lastError: qbMayHold(invoice)
               ? 'This registration fee was settled another way, but QuickBooks may already have created this invoice — check QuickBooks and void it there if it exists.'
               : 'This registration fee was settled another way, so the invoice was not sent.',
-            qbMayExist: invoice.attempts > 0,
+            qbMayExist: qbMayHold(invoice),
             updatedAt: nowIso
           });
           return null;
@@ -1109,10 +1117,14 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
         status: claimed.status,
         claimedAt: nowIso,
         attempts: (invoice.attempts || 0) + 1,
+        createTriedAt: invoice.createTriedAt || nowIso,
         updatedAt: nowIso
       };
       tx.update(ref, patch);
-      return { id: invoiceId, ...invoice, ...patch };
+      // firstTriedAt is set when an earlier try may already have created it.
+      return {
+        id: invoiceId, ...invoice, ...patch, firstTriedAt: qbMayHold(invoice) ? (invoice.createTriedAt || invoice.createdAt) : null
+      };
     });
   };
 

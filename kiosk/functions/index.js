@@ -2832,7 +2832,17 @@ const getValidQuickbooksAccessToken = async () => {
     const errorBody = await refreshResponse.text();
     // A refused refresh token (revoked, expired, disconnected in QuickBooks)
     // will never work again: say reconnect, not "try later".
+    // Unless it was refused because another function used it a moment ago:
+    // then the new one is already saved, so use that.
     if (refreshResponse.status === 400 || refreshResponse.status === 401) {
+      for (let tries = 0; tries < 5; tries += 1) {
+        const latest = (await getSecureSettingsRef().get()).data() || {};
+        if (latest.quickbooksAccessToken && latest.quickbooksRefreshToken !== previousEncryptedRefreshToken) {
+          return { accessToken: decryptQuickbooksToken(latest.quickbooksAccessToken), realmId: latest.quickbooksRealmId };
+        }
+        // The other function may still be saving it.
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
       throw new HttpsError('failed-precondition', 'QuickBooks needs to be reconnected in Settings.');
     }
     throw new HttpsError('internal', `Failed to refresh QuickBooks access token: ${errorBody}`);

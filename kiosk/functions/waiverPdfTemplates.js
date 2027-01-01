@@ -20,10 +20,21 @@ Font.register({
   src: path.join(__dirname, 'assets/DancingScript-Regular.woff')
 });
 
+// The PDF format's own fonts only know Western European letters: "Łukasz" came
+// out as "Aukasz" on a signed waiver. These cover every Latin, Greek and
+// Cyrillic letter, Vietnamese included.
+Font.register({
+  family: 'Noto Sans',
+  fonts: [
+    { src: path.join(__dirname, 'assets/NotoSans-Regular.ttf') },
+    { src: path.join(__dirname, 'assets/NotoSans-Bold.ttf'), fontWeight: 700 }
+  ]
+});
+
 const styles = StyleSheet.create({
-  page: { padding: 40, fontSize: 10.5, fontFamily: 'Helvetica', lineHeight: 1.4 },
+  page: { padding: 40, fontSize: 10, fontFamily: 'Noto Sans', lineHeight: 1.4 },
   logo: { width: 140, marginBottom: 12, alignSelf: 'center' },
-  h1: { fontSize: 16, fontWeight: 700, marginBottom: 2, textAlign: 'center' },
+  h1: { fontSize: 16, fontWeight: 700, marginBottom: 8, textAlign: 'center' },
   h2: { fontSize: 12, fontWeight: 700, marginBottom: 14, textAlign: 'center' },
   field: { marginBottom: 8 },
   fieldLabel: { fontWeight: 700 },
@@ -31,7 +42,7 @@ const styles = StyleSheet.create({
   bullet: { marginBottom: 10, marginLeft: 4 },
   signatureBlock: { marginTop: 24 },
   signatureLine: { marginTop: 4, marginBottom: 14 },
-  signatureName: { fontFamily: 'Dancing Script', fontSize: 26, marginTop: 4 }
+  signatureName: { fontFamily: ['Dancing Script', 'Noto Sans'], fontSize: 26, marginTop: 4 }
 });
 
 const e = React.createElement;
@@ -99,7 +110,7 @@ const buildLiabilityWaiverPdf = async ({
         e(Text, { style: styles.field }, e(Text, { style: styles.fieldLabel }, 'Date: '), signedDate || ''),
         e(Text, { style: styles.fieldLabel }, 'Parent/Guardian Signature:'),
         e(Text, { style: styles.signatureName }, signedByName || ''),
-        e(Text, { style: { marginTop: 14 } }, e(Text, { style: styles.fieldLabel }, 'Print Parent/Guardian Name: '), signedByName || '')
+        e(Text, { style: { marginTop: 24 } }, e(Text, { style: styles.fieldLabel }, 'Print Parent/Guardian Name: '), signedByName || '')
       )
     )
   );
@@ -167,7 +178,7 @@ const buildPhotoConsentPdf = async ({
       e(View, { style: styles.signatureBlock },
         e(Text, { style: styles.fieldLabel }, 'Signature:'),
         e(Text, { style: styles.signatureName }, signedByName || ''),
-        e(Text, { style: { marginTop: 20 } }, e(Text, { style: styles.fieldLabel }, 'Date: '), signedDate || ''),
+        e(Text, { style: { marginTop: 26 } }, e(Text, { style: styles.fieldLabel }, 'Date: '), signedDate || ''),
         e(Text, { style: { marginTop: 10 } }, e(Text, { style: styles.fieldLabel }, '(Parent/Guardian) Printed Name: '), signedByName || '')
       )
     )

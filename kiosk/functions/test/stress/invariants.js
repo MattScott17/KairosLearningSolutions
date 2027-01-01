@@ -244,6 +244,8 @@ const checkConverged = (world, qb, { allowFailed = true } = {}) => {
       if (!known.has(q.id)) {
         const ourId = q.body.PrivateNote.replace('kairos-invoice:', '');
         const ours = world.invoices.find((i) => i.id === ourId);
+        // Withdrawn while QuickBooks was being asked: staff are told to look.
+        if (ours && ours.status === 'void' && ours.qbMayExist === true) continue;
         out.push({
           invariant: 'converged: no orphan QuickBooks invoice',
           qbId: q.id,

@@ -9,16 +9,18 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('a new lead appears in the Leads tab after submitting', async ({ page }) => {
-  await page.getByRole('textbox', { name: 'Contact Name' }).fill('Playwright Test Parent');
+  const parent = `Playwright Parent ${Date.now()}`;
+  const kid = `Playwright Kid ${Date.now()}`;
+  await page.getByRole('textbox', { name: 'Contact Name' }).fill(parent);
   await page.locator('input[type="email"]').first().fill('playwright-test@example.com');
-  await page.getByRole('textbox', { name: 'Student Name' }).fill('Playwright Test Kid');
+  await page.getByRole('textbox', { name: 'Student Name' }).fill(kid);
 
   await page.getByRole('button', { name: 'Add Lead' }).click();
 
   // The list lives on its own tab, not under the form.
   await page.getByRole('tab', { name: /^Leads/ }).click();
-  await expect(page.getByText('Playwright Test Parent')).toBeVisible();
-  await expect(page.getByText('Playwright Test Kid')).toBeVisible();
+  await expect(page.getByText(parent)).toBeVisible();
+  await expect(page.getByText(kid)).toBeVisible();
 });
 
 // Regression test for a data-loss pattern found and fixed repeatedly

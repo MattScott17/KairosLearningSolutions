@@ -3,11 +3,33 @@ import { functions } from '../firebase/config';
 import { ownerAuthArgs } from './authService';
 import { colors } from '@shared/colors.mjs';
 import { brandedEmailHtml } from '@shared/email-layout.mjs';
+import regularFont from '../../functions/assets/NotoSans-Regular.ttf?url';
+import boldFont from '../../functions/assets/NotoSans-Bold.ttf?url';
 
 // Shared by the pay period report and the customer billing report, so both
 // PDFs, emails and spreadsheets are made the same way.
 
 const sendReportEmailCallable = httpsCallable(functions, 'sendReportEmail');
+
+// A PDF's built-in fonts turn letters like the "Ł" in "Łukasz" into others, so
+// reports carry their own, the same one the signed waivers use.
+const FONT = 'NotoSans';
+const addFont = async (doc) => {
+  const files = [['normal', regularFont], ['bold', boldFont]];
+  const loaded = await Promise.all(files.map(async ([style, url]) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Could not load the report font (${response.status}).`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return [style, btoa(binary)];
+  }));
+  loaded.forEach(([style, data]) => {
+    doc.addFileToVFS(`${FONT}-${style}.ttf`, data);
+    doc.addFont(`${FONT}-${style}.ttf`, FONT, style);
+  });
+  doc.setFont(FONT, 'normal');
+};
 
 const PAGE_END = 250;
 export const PAGE_TOP = 20;
@@ -18,7 +40,8 @@ export const startPdf = async (title, subtitle) => {
     import('jspdf'),
     import('jspdf-autotable')
   ]);
-  const doc = new jsPDF();
+  const doc = new jsPDF({ compress: true });
+  await addFont(doc);
   doc.setFontSize(20);
   doc.setTextColor(colors.brand);
   doc.text(title, 14, 20);
@@ -36,7 +59,7 @@ export const startPdf = async (title, subtitle) => {
         theme: 'striped',
         headStyles: { fillColor: colors.brand },
         margin: { left: 14, right: 14 },
-        styles: { fontSize }
+        styles: { fontSize, font: FONT }
       });
       return doc.lastAutoTable.finalY + 10;
     },

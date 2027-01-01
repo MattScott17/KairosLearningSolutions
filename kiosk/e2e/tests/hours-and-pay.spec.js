@@ -68,7 +68,8 @@ test.beforeAll(async () => {
   await callable('updateEmployeeRate', { employeeId: ANA.id, tutoringRate: '22.50', teachingRate: '24.70', adminRate: '18.25' });
   await callable('updateEmployeeRate', { employeeId: CAL.id, tutoringRate: 0, teachingRate: '24.70', adminRate: 0 });
   const add = (person, type, days, startMinute, minutes) => callable('createManualEntry', {
-    employeeId: person.id, employeeName: person.name, type, clockIn: at(days, startMinute), clockOut: at(days, startMinute + minutes)
+    employeeId: person.id, employeeName: person.name, type, clockIn: at(days, startMinute), clockOut: at(days, startMinute + minutes),
+    ...(type === 'tutoring' ? { studentId: 'hours-student', studentName: 'Hours Student' } : {})
   });
   await add(ANA, 'tutoring', 5, 0, 119); // pays 1.98, bills 1.75
   await add(ANA, 'tutoring', 5, 180, 44); // pays 0.73, bills 0.50
