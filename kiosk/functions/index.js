@@ -1604,10 +1604,16 @@ exports.clockIn = onCall(async (request) => {
       throw new HttpsError('already-exists', `Your timesheet already has hours until ${until}. Ask an owner to fix that entry, or clock in after it ends.`);
     }
 
+    // A clock out that landed while this was waiting its turn ends a moment
+    // after `nowISO`. Start from there, so the two shifts never overlap.
+    entry.clockIn = recentSnap.docs.map((doc) => doc.data())
+      .filter((data) => data.clockOut && Date.parse(data.clockIn) <= nowMs && Date.parse(data.clockOut) > nowMs)
+      .reduce((latest, { clockOut }) => (Date.parse(clockOut) > Date.parse(latest) ? clockOut : latest), nowISO);
+
     transaction.set(entryRef, entry);
     transaction.set(sessionRef, {
       activeEntryId: entryRef.id,
-      activeEntryStartedAt: nowISO,
+      activeEntryStartedAt: entry.clockIn,
       lastClockActionAt: nowISO
     }, { merge: true });
   });

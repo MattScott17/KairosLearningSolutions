@@ -68,6 +68,17 @@ if (!EMULATOR) {
     assert.equal((await read(`timeEntries/${entry.id}`)).notes, 'Spelling\nLeft early');
   });
 
+  test('clocking in while a clock out is still landing starts where the old shift ended', async () => {
+    const first = await clockInSam();
+    await call('clockOut', { entryId: first.id, deviceId: 'ipad' });
+    const ended = new Date(Date.now() + 5000).toISOString();
+    await db.doc(`timeEntries/${first.id}`).update({ clockOut: ended });
+    const second = await call('clockIn', { employeeId: 'sam', employeeName: 'Sam', type: 'admin', deviceId: 'ipad' });
+    assert.equal(second.clockIn, ended);
+    assert.equal((await read(`timeEntries/${second.id}`)).clockIn, ended);
+    assert.equal((await read('sessions/sam')).activeEntryStartedAt, ended);
+  });
+
   // ------------------------------------------------------ deleted entries ---
 
   test('a deleted shift can be put back exactly as it was', async () => {

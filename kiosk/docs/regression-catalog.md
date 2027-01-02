@@ -330,6 +330,7 @@ screens in `e2e/data-loss`.
 | Notes typed while a shift ended elsewhere were thrown away, or turned up in the next shift | Saved with the shift they were typed for |
 | Changing or deleting an event could free a room hour that somebody else had booked since | Only its own hours are freed |
 | Signing a waiver again replaced the first signed paper and the old phone number | Earlier ones are kept (`studentWaivers.previous`, `previousContactPhone`) |
+| Clocking out and back in at the same moment could leave two shifts overlapping by a blink, which then blocks fixing either one | The new shift starts where the old one ended (`dataLoss`, `everyday.sim`) |
 | A new version going live left open screens blank | They reload, or show a Reload button (`ErrorScreen`) |
 | Closing the tab dropped typed notes, rates, settings and class forms | The browser asks first (`useWarnOnClose`) |
 
