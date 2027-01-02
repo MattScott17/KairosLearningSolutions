@@ -117,7 +117,7 @@ Go to Firestore > Indexes and create these composite indexes:
 1. Go to [Resend](https://resend.com/)
 2. Sign up for a free account
 3. Get your API key from [API Keys page](https://resend.com/api-keys)
-4. **Important**: the key must come from the Resend account where `kairoslearningsolutions.com` is verified. Emails are sent from `OFFICE.email` (`functions/shared/contact.mjs`). With any other account the kiosk falls back to `onboarding@resend.dev`, which only reaches that account's own email.
+4. **Important**: In production, you'll need to verify your domain. For testing, you can use `onboarding@resend.dev` as the sender.
 
 ### 5. Create Owner Account
 

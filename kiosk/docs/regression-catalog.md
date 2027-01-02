@@ -291,7 +291,6 @@ refuses bills, or saves something and never answers. `robot.spec.js` also runs w
 | A new QuickBooks customer whose answer got lost was made a second time after a name change | `quickbooksCustomers` |
 | A parent who shares a name with another parent got stuck without a customer after a lost answer | `quickbooksCustomers` |
 | A family already in QuickBooks was made again when the lookup failed | `quickbooksCustomers` |
-| Emails to families came from Resend's test address, which only reaches the Resend account's own email | `emailSender` |
 
 Not proven by a test: that QuickBooks itself finds the lost invoice by its note (`findInvoiceByNote`). The tests use a
 stand-in. Random money runs: `npm run test:property` and `npm run test:stress` in `functions/` (slow, about 20 minutes).
