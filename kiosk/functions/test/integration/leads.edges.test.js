@@ -13,6 +13,7 @@ if (!EMULATOR) {
 } else {
   process.env.GCLOUD_PROJECT = 'demo-kairos';
   process.env.QUICKBOOKS_TOKEN_ENCRYPTION_KEY = 'test-secret-key';
+  process.env.TEST_WAIVER_STEPS = 'on'; // see waiverSteps.test.js for the pause
   const fns = require('../../index.js');
 
   const ZONE = 'America/Los_Angeles';
