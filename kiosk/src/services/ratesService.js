@@ -43,13 +43,14 @@ export const getEmployeeRates = async (employeeId) => {
 /**
  * Update employee rates
  */
-export const updateEmployeeRates = async (employeeId, tutoringRate, teachingRate, adminRate, currentUser = null) => {
+export const updateEmployeeRates = async (employeeId, tutoringRate, teachingRate, adminRate, currentUser = null, seen = null) => {
   try {
     const response = await updateEmployeeRateCallable({
       employeeId,
       tutoringRate,
       teachingRate,
       adminRate,
+      seen,
       ...ownerAuthArgs(currentUser)
     });
     return response.data;

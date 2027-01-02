@@ -104,7 +104,7 @@ const EditEntryModal = ({ entry, user, timezone, onClose, onSaved, onDeleted, on
   const handleDelete = async () => {
     if (!(await confirm({
       title: 'Delete time entry?',
-      message: `Are you sure you want to permanently delete this time entry for ${entry.employeeName} on ${clockInAt.toFormat('MMM d, yyyy')}? This cannot be undone.`,
+      message: `Delete this time entry for ${entry.employeeName} on ${clockInAt.toFormat('MMM d, yyyy')}? It comes off their hours and pay. You can put it back from Deleted Entries.`,
       confirmLabel: 'Delete entry',
       tone: 'danger',
     }))) {

@@ -69,10 +69,10 @@ if (!EMULATOR) {
 
   // What is on the screens right now, so steps act on things that exist.
   const look = async () => {
-    const [entries, leads, events, rooms, blocks, students] = await Promise.all(
-      ['timeEntries', 'leads', 'calendarEvents', 'roomReservations', 'roomBlockRules', 'students'].map(all)
+    const [entries, leads, events, rooms, blocks, students, deleted] = await Promise.all(
+      ['timeEntries', 'leads', 'calendarEvents', 'roomReservations', 'roomBlockRules', 'students', 'deletedTimeEntries'].map(all)
     );
-    return { entries, leads, events: events.filter((event) => !event.isCanceled), rooms, blocks, students, people: await all('users') };
+    return { entries, leads, events: events.filter((event) => !event.isCanceled), rooms, blocks, students, deleted, people: await all('users') };
   };
 
   const step = (rng, now) => {
@@ -124,6 +124,8 @@ if (!EMULATOR) {
       options.push(['editTimeEntry', { adminPin, entryId: entry.id, comment: 'fix', updates: { clockOut: new Date().toISOString() } }]);
       options.push(['deleteTimeEntry', { adminPin, entryId: entry.id, reason: 'wrong' }]);
     }
+    // More than once, because most are refused: those hours are often taken again.
+    for (const { id } of now.deleted.slice(0, 4)) options.push(['restoreTimeEntry', { adminPin, entryId: id }]);
     if (lead) {
       options.push(
         ['sendWaiverEmail', { adminPin, leadId: lead.id }], ['confirmLeadScheduling', booking], ['markLeadScheduled', booking],
@@ -149,7 +151,8 @@ if (!EMULATOR) {
   const problems = async () => {
     const found = [];
     const check = (ok, text) => { if (!ok) found.push(text); };
-    const { entries, leads, rooms, blocks, students } = await look();
+    const { entries, leads, rooms, blocks, students, deleted } = await look();
+    for (const { id } of deleted) check(!entries.some((e) => e.id === id), `${id} is deleted and still there`);
     const [events, sessions, blockHours] = await Promise.all(['calendarEvents', 'sessions', 'roomBlockInstances'].map(all));
 
     const [people, pins, series] = await Promise.all(['users', 'pins', 'calendarEventSeries'].map(all));

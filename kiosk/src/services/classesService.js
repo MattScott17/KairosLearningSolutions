@@ -32,8 +32,10 @@ export const createClass = async (classInput, currentUser) => {
   return response.data.class;
 };
 
-export const updateClass = async (classId, classInput, currentUser) => {
-  const response = await updateClassCallable({ classId, class: classInput, ...ownerAuthArgs(currentUser) });
+// `seen` is the class as it was when its form opened, so a save can't undo
+// what somebody else changed since.
+export const updateClass = async (classId, classInput, currentUser, seen) => {
+  const response = await updateClassCallable({ classId, class: classInput, seen, ...ownerAuthArgs(currentUser) });
   return response.data.class;
 };
 

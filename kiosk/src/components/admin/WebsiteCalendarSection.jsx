@@ -1,5 +1,5 @@
 import { textSize } from '../../styles/scale';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Button from '../ui/Button';
 import useUnsaved from './useUnsaved';
 import Notice from '../ui/Notice';
@@ -33,6 +33,7 @@ const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, unsaved
   const [fieldErrors, setFieldErrors] = useState({});
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+  const seenRef = useRef(initialCalendar); // as loaded or last saved
   const [justSaved, setJustSaved] = useState(false);
   useUnsaved('calendar', { label, firstMonth, rows }, justSaved, unsavedRef);
 
@@ -56,7 +57,9 @@ const WebsiteCalendarSection = ({ user, initialCalendar, initiallySaved, unsaved
     setFieldErrors({});
     try {
       const events = rows.map(({ start, end, label: name, kind }) => ({ start, end: end || null, label: name, kind }));
-      await updateWebsiteContent({ calendar: { label, firstMonth, events } }, user);
+      const calendar = { label, firstMonth, events };
+      await updateWebsiteContent({ calendar }, user, { calendar: seenRef.current });
+      seenRef.current = calendar;
       // The server sorts by date; show the same order.
       setRows((prev) => [...prev].sort((a, b) => (a.start === b.start ? a.label.localeCompare(b.label) : (a.start < b.start ? -1 : 1))));
       setSaved(true);

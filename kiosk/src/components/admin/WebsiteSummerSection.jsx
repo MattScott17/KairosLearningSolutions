@@ -1,5 +1,5 @@
 import { textSize, radius } from '../../styles/scale';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Button from '../ui/Button';
 import useUnsaved from './useUnsaved';
 import Notice from '../ui/Notice';
@@ -66,6 +66,7 @@ const WebsiteSummerSection = ({ user, initialSummer, unsavedRef, onSuccess }) =>
   const [fieldErrors, setFieldErrors] = useState({});
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+  const seenRef = useRef(initialSummer); // as loaded or last saved
   const [justSaved, setJustSaved] = useState(false);
   useUnsaved('summer', { year, intro, programs }, justSaved, unsavedRef);
 
@@ -96,7 +97,8 @@ const WebsiteSummerSection = ({ user, initialSummer, unsavedRef, onSuccess }) =>
           title, dates, description, note, times: strip(times), prices: strip(prices)
         }))
       };
-      await updateWebsiteContent({ summer }, user);
+      await updateWebsiteContent({ summer }, user, { summer: seenRef.current });
+      seenRef.current = summer;
       // The server drops blank time and price rows; show the same.
       setPrograms((prev) => prev.map((p) => ({
         ...p,

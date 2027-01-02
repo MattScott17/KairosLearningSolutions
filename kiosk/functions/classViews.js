@@ -9,6 +9,7 @@
 
 const billing = require('./classBilling');
 const money = require('./money');
+const { sameValue } = require('./shared/merge-edits.mjs');
 
 const classView = (cls) => ({
   id: cls.id,
@@ -36,6 +37,34 @@ const classView = (cls) => ({
   billingLocked: Boolean(cls.billingLockedAt),
   summary: billing.summarizeClass(cls)
 });
+
+// What the class form edits, and what to call it.
+const FORM_FIELDS = {
+  name: 'name',
+  description: 'description',
+  subject: 'subject',
+  gradeMin: 'grades',
+  gradeMax: 'grades',
+  instructorId: 'instructor',
+  roomId: 'room',
+  schedule: 'days or times',
+  startDate: 'start date',
+  endDate: 'end date',
+  capacity: 'seats',
+  status: 'status',
+  term: 'term',
+  registrationFeeTier: 'registration fee',
+  pricing: 'price',
+  billing: 'invoicing'
+};
+
+// The parts of the form that are saved differently now than in `seen`, the
+// class as it looked when the form was opened.
+const changedFormFields = (seen, cls) => {
+  if (!seen || typeof seen !== 'object') return [];
+  const now = classView(cls);
+  return [...new Set(Object.keys(FORM_FIELDS).filter((key) => key in seen && !sameValue(seen[key], now[key])).map((key) => FORM_FIELDS[key]))];
+};
 
 const enrollmentView = (enrollment, explanation, fee = null, feeInvoice = null) => ({
   id: enrollment.id,
@@ -257,6 +286,7 @@ const publicClassView = (cls, settings) => {
 };
 
 module.exports = {
+  changedFormFields,
   classView,
   enrollmentView,
   invoiceView,

@@ -200,6 +200,19 @@ export const deleteTimeEntry = async (entryId, reason, currentUser) => {
   return response.data;
 };
 
+const restoreTimeEntryCallable = httpsCallable(functions, 'restoreTimeEntry');
+
+// The entries owners deleted last, newest first.
+export const getDeletedEntries = async () => {
+  const snapshot = await getDocs(query(collection(db, 'deletedTimeEntries'), orderBy('deletedAt', 'desc'), limit(50)));
+  return snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
+};
+
+export const restoreTimeEntry = async (entryId, currentUser) => {
+  const response = await restoreTimeEntryCallable({ entryId, ...ownerAuthArgs(currentUser) });
+  return response.data;
+};
+
 // currentUser (an owner with an active session) and adminPin (a freshly
 // entered admin PIN, e.g. an employee confirming their own auto-clock-out)
 // are alternate ways to authorize — mirrors requireOwner's two paths

@@ -281,7 +281,22 @@ const validateWebsiteUpdate = (content) => {
   return update;
 };
 
+// What a form showed when it was opened, in the shape it would be saved in.
+// A section that can't be read that way is left out, so it isn't compared.
+const storedSections = (seen) => {
+  const sections = {};
+  for (const [key, value] of Object.entries(seen && typeof seen === 'object' ? seen : {})) {
+    try {
+      Object.assign(sections, validateWebsiteUpdate({ [key]: value }));
+    } catch {
+      // Not comparable.
+    }
+  }
+  return sections;
+};
+
 module.exports = {
+  storedSections,
   WEBSITE_DOC,
   DAYS,
   WebsiteContentError,

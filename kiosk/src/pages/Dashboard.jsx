@@ -25,6 +25,7 @@ import { leftAt } from '@shared/hours.mjs';
 import { timeText } from '@shared/format.mjs';
 import { businessZone } from '@shared/time-zone.mjs';
 import useConfirm from '../hooks/useConfirm';
+import useWarnOnClose from '../hooks/useWarnOnClose';
 import Sidebar from '../components/dashboard/Sidebar';
 import MobileBottomNav from '../components/dashboard/MobileBottomNav';
 import ClockInMenu from '../components/dashboard/ClockInMenu';
@@ -112,6 +113,10 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   const [roomDataStale, setRoomDataStale] = useState(false);
   const [roomBlocks, setRoomBlocks] = useState([]);
   const activeEntryRef = useRef(null);
+  // Which shift the notes window was opened for, and what is typed in it. The
+  // shift can end (automatic clock out, an owner, another device) meanwhile.
+  const notesEntryIdRef = useRef(null);
+  const notesRef = useRef('');
   const displayedAutoClockOutEntryIdRef = useRef(null);
   // Synchronous (not state-based) re-entry guard: a rapid double-tap on a
   // clock-in button fires two event handlers before React re-renders with
@@ -122,7 +127,21 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
   // but nobody is on the clock then.
   const openEntry = activeEntry?.clockOut ? null : activeEntry;
 
+  useEffect(() => { notesRef.current = notes; }, [notes]);
+  useEffect(() => {
+    if (showNotesModal) notesEntryIdRef.current = activeEntryRef.current?.id || null;
+  }, [showNotesModal]);
+  useWarnOnClose(() => Boolean(notes.trim()) || availabilityDirtyRef.current);
+
   const showAutoClockOutNotice = useCallback((entry) => {
+    // Half typed notes go on the shift that just ended. Left here they would
+    // turn up in the next one.
+    const typed = notesRef.current.trim();
+    if (typed && notesEntryIdRef.current === entry.id) {
+      clockOut(entry.id, typed)
+        .then(() => setNotes((now) => (now.trim() === typed ? '' : now)))
+        .catch((err) => console.error('Failed to keep the notes of a shift that ended:', err));
+    }
     displayedAutoClockOutEntryIdRef.current = entry.id;
     setActiveEntry(entry);
     setShowEditModal(true);
@@ -454,10 +473,19 @@ const Dashboard = ({ user, onLogout, onViewAdmin, onViewClientIntake, onViewSche
 
   const handleNotesSubmit = async () => {
     setShowNotesModal(false);
-    if (!activeEntry) {
-      setError('This session was already closed, so your notes were not saved.');
-      setTimeout(() => setError(''), 8000);
-      setNotes('');
+    if (!openEntry) {
+      // The shift ended somewhere else while they were typing.
+      const typed = notes.trim();
+      setClockInType(null);
+      if (!typed || !notesEntryIdRef.current) return;
+      try {
+        await clockOut(notesEntryIdRef.current, typed);
+        setNotes('');
+        setError('This shift was already clocked out. Your notes were saved with it.');
+        setTimeout(() => setError(''), 8000);
+      } catch (err) {
+        setError(errorText(err));
+      }
       return;
     }
     if (activeEntry) {

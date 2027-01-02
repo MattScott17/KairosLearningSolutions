@@ -1,6 +1,7 @@
 import { textSize, radius, shadow } from '../styles/scale';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import useConfirm from '../hooks/useConfirm';
+import useWarnOnClose from '../hooks/useWarnOnClose';
 import Modal from './Modal';
 import Notice from './ui/Notice';
 import { getAllCustomerRates, updateCustomerRate } from '../services/billingService';
@@ -77,6 +78,8 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
     return ['rate', 'parentEmail'].some((field) => String(now[field]) !== String(savedRates[id][field]));
   });
 
+  useWarnOnClose(() => changedStudents.length > 0);
+
   const handleRateChange = (studentId, field, value) => {
     setRateEdits((prev) => ({ ...prev, [studentId]: { ...prev[studentId], [field]: value } }));
   };
@@ -91,7 +94,8 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
             student.name,
             rateFor(student.id).rate,
             rateFor(student.id).parentEmail,
-            currentUser
+            currentUser,
+            savedRates[student.id]
           )
         ))
       );
@@ -108,10 +112,16 @@ const CustomerBilling = ({ ownerEmail, hasResendApiKey, currentUser, timezone, o
         // what failed.
         const done = changedStudents.filter((student) => !failedStudentIds.has(student.id));
         setSavedRates((prev) => ({ ...prev, ...Object.fromEntries(done.map(({ id }) => [id, rateFor(id)])) }));
-        onError(`Failed to save ${failedStudentIds.size} of ${changedStudents.length} rate change(s) — those edits are still here, ready to retry.`);
+        // Only the boxes really typed in are kept, so a retry can't put back
+        // something another owner changed.
+        const typed = ({ id }) => Object.fromEntries(Object.entries(rateEdits[id] || {})
+          .filter(([field, value]) => String(value) !== String(savedRates[id][field])));
+        setRateEdits(Object.fromEntries(changedStudents.filter(({ id }) => failedStudentIds.has(id)).map((student) => [student.id, typed(student)])));
+        const why = results.find((result) => result.status === 'rejected').reason;
+        onError(`Failed to save ${failedStudentIds.size} of ${changedStudents.length} rate change(s). Those edits are still here, ready to retry. ${errorText(why, '')}`.trim());
         // The rates that did save must still reach the report/exports.
         try {
-          await fetchReport();
+          await Promise.all([fetchReport(), fetchRates()]);
         } catch (err) {
           console.error('Error refreshing billing report:', err);
         }

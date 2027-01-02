@@ -137,9 +137,31 @@ const SettingsTab = ({ user, settings, onSettingsSaved, onCancel, dirtyRef, onEr
         onError('Could not check the current settings before saving. Check your connection and try again.');
         return;
       }
-      const clobberedFields = Object.keys(editedFields).filter((key) => (
-        JSON.stringify(latestSettings[key] ?? null) !== JSON.stringify(settings?.[key] ?? null)
-      ));
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const opened = {
+        ownerEmail: settings?.ownerEmail || '',
+        leadNotifyEmail: settings?.leadNotifyEmail || '',
+        tutorSubjects: settings?.tutorSubjects || [],
+        payPeriodStartDate: settings?.payPeriodStartDate || DEFAULT_PAY_PERIOD_START,
+        payPeriodLengthDays: settings?.payPeriodLengthDays || DEFAULT_PAY_PERIOD_LENGTH,
+        timezone: businessZone(settings)
+      };
+      const changedElsewhere = Object.keys(editedFields).filter((key) => !same(latestSettings[key] ?? null, settings?.[key] ?? null));
+      // A box nobody touched here takes the newer value. Only a box both
+      // people changed is worth asking about.
+      const clobberedFields = changedElsewhere.filter((key) => !same(editedFields[key], opened[key]));
+      const show = {
+        ownerEmail: setOwnerEmail,
+        leadNotifyEmail: setLeadNotifyEmail,
+        tutorSubjects: setTutorSubjects,
+        payPeriodStartDate: setPayPeriodStartDate,
+        payPeriodLengthDays: setPayPeriodLengthDays,
+        timezone: setTimezone
+      };
+      changedElsewhere.filter((key) => !clobberedFields.includes(key)).forEach((key) => {
+        editedFields[key] = latestSettings[key];
+        show[key](latestSettings[key]);
+      });
       if (clobberedFields.length > 0) {
         const proceed = await confirm({
           title: 'Overwrite newer settings?',

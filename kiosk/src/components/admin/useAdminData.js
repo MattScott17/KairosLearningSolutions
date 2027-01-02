@@ -46,9 +46,11 @@ export const useEmployeesAndRates = ({ onError }) => {
       // every employee's rate from this (possibly stale) snapshot, silently
       // reverting a concurrent edit another admin made in the meantime.
       setOriginalRates(editing);
+      return editing;
     } catch (err) {
       console.error('Failed to load employees and rates:', err);
       onError('Failed to load employees and pay rates. Please refresh and try again.');
+      return null;
     }
   }, [onError]);
 

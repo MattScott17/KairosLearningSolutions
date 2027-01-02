@@ -6,6 +6,7 @@ import { getSettings, updateSettings, subscribeToSettings, DEFAULT_LEAD_PHONE_SC
 import { getAllTutorAvailability } from '../services/tutorAvailabilityService';
 import { getAllAccounts } from '../services/authService';
 import { cleanEmail } from '@shared/contact.mjs';
+import { AUTOMATIC_WAIVER_STEPS } from '@shared/features.mjs';
 import { dayText, hourRangeText, nextWallTime, isoDay, wallDateTimeText, wallDayAndHour } from '@shared/format.mjs';
 import { GRADE_LEVELS, TUTOR_HOURS as HOURS } from '@shared/lists.mjs';
 import { WEEKDAYS as DAYS } from '@shared/weekdays.mjs';
@@ -39,7 +40,8 @@ import { colors } from '@shared/colors.mjs';
 import ToggleButton from '../components/ui/ToggleButton';
 import CountPill from '../components/ui/CountPill';
 import Badge from '../components/ui/Badge';
-import { errorText } from '../services/callableErrors';
+import { errorText, getCallableErrorInfo } from '../services/callableErrors';
+import { rebaseEdits, sameValue } from '@shared/merge-edits.mjs';
 
 const STATUS_LABELS = {
   new: 'New Lead',
@@ -72,7 +74,9 @@ const OPERATIONS_CHECKLIST = [
   'Submit the New Lead form.',
   'Call the tutor to confirm the time.',
   'Schedule the student with that tutor.',
-  'If they haven\'t filled out the emailed form after 24 hours, they\'ll get an automatic reminder. If it\'s still not filled out 24 hours after that, they\'ll get one more reminder — and if it\'s still not done, their session is automatically canceled.'
+  AUTOMATIC_WAIVER_STEPS
+    ? 'If they haven\'t filled out the emailed form after 24 hours, they\'ll get an automatic reminder. If it\'s still not filled out 24 hours after that, they\'ll get one more reminder — and if it\'s still not done, their session is automatically canceled.'
+    : 'If they haven\'t filled out the form, call them. Automatic reminders and cancellations are off for now.'
 ];
 
 const EMPTY_INTAKE_FORM = {
@@ -98,6 +102,9 @@ const EMPTY_EDIT_FORM = {
   studentDob: '',
   studentGrade: ''
 };
+
+// The edit form's boxes, filled in from a lead.
+const leadForm = (lead) => Object.fromEntries(Object.keys(EMPTY_EDIT_FORM).map((key) => [key, lead[key] || '']));
 
 // The New Lead form is filled out live on a phone call, so losing it to
 // something the staffer didn't choose — the tab getting backgrounded long
@@ -371,13 +378,18 @@ const ClientIntake = ({ user, onBack }) => {
   const handleSaveScript = async () => {
     setSavingScript(true);
     try {
-      await updateSettings({ leadPhoneScript: scriptDraft }, user);
+      await updateSettings({ leadPhoneScript: scriptDraft }, user, { leadPhoneScript: phoneScript });
       setPhoneScript(scriptDraft);
       setEditingScript(false);
       setSuccess('Phone script updated.');
     } catch (err) {
       console.error('Failed to save phone script:', err);
-      setError('Failed to save phone script.');
+      setError(errorText(err, 'Failed to save phone script.'));
+      // The draft stays open. Saving again is then a choice, not an accident.
+      if (getCallableErrorInfo(err).code === 'aborted') {
+        const latest = await getSettings({ strict: true }).catch(() => null);
+        if (latest) setPhoneScript(latest.leadPhoneScript);
+      }
     } finally {
       setSavingScript(false);
     }
@@ -541,14 +553,7 @@ const ClientIntake = ({ user, onBack }) => {
 
   const openEditModal = (lead) => {
     setEditLead(lead);
-    setEditForm({
-      contactName: lead.contactName || '',
-      contactPhone: lead.contactPhone || '',
-      contactEmail: lead.contactEmail || '',
-      studentName: lead.studentName || '',
-      studentDob: lead.studentDob || '',
-      studentGrade: lead.studentGrade || ''
-    });
+    setEditForm(leadForm(lead));
     setEditError('');
   };
 
@@ -559,14 +564,7 @@ const ClientIntake = ({ user, onBack }) => {
   // typo) would otherwise vanish silently on a stray tap outside the modal.
   const closeEditModal = async () => {
     if (savingEdit) return;
-    const hasUnsavedEdits = editLead && (
-      editForm.contactName !== (editLead.contactName || '')
-      || editForm.contactPhone !== (editLead.contactPhone || '')
-      || editForm.contactEmail !== (editLead.contactEmail || '')
-      || editForm.studentName !== (editLead.studentName || '')
-      || editForm.studentDob !== (editLead.studentDob || '')
-      || editForm.studentGrade !== (editLead.studentGrade || '')
-    );
+    const hasUnsavedEdits = editLead && !sameValue(editForm, leadForm(editLead));
     if (hasUnsavedEdits && !(await confirm({ title: 'Discard changes?', message: 'Discard these changes?', tone: 'discard' }))) {
       return;
     }
@@ -586,7 +584,7 @@ const ClientIntake = ({ user, onBack }) => {
     setSavingEdit(true);
     setEditError('');
     try {
-      await updateLead(editLead.id, editForm, user);
+      await updateLead(editLead.id, editForm, user, leadForm(editLead));
       setSuccess(`${editForm.contactName}'s info updated.`);
       setEditLead(null);
       await refresh();
@@ -596,6 +594,14 @@ const ClientIntake = ({ user, onBack }) => {
       // above — this modal sits on a full-viewport overlay, so a
       // page-level banner underneath it would be invisible while open.
       setEditError(errorText(err, 'Failed to save changes.'));
+      if (getCallableErrorInfo(err).code === 'aborted') {
+        // Show the newer version, with what was typed here kept.
+        const latest = (await listLeads(user).catch(() => [])).find(({ id }) => id === editLead.id);
+        if (latest) {
+          setEditForm(rebaseEdits(leadForm(latest), leadForm(editLead), editForm));
+          setEditLead(latest);
+        }
+      }
     } finally {
       setSavingEdit(false);
     }

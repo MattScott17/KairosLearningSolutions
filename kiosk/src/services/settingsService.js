@@ -87,9 +87,9 @@ export const subscribeToSettings = (callback) => {
  * Function — the settings doc is client-read-only (Cloud Functions trust
  * where it says to email waivers/lead PII and how pay periods are cut).
  */
-export const updateSettings = async (settings, currentUser) => {
+export const updateSettings = async (settings, currentUser, seen = null) => {
   try {
-    await updateSettingsCallable({ settings, ...ownerAuthArgs(currentUser) });
+    await updateSettingsCallable({ settings, seen, ...ownerAuthArgs(currentUser) });
     return settings;
   } catch (error) {
     console.error('Error updating settings:', error);

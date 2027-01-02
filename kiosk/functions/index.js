@@ -20,13 +20,14 @@ const money = require('./money');
 // Rules shared with the screens. See functions/shared.
 const { businessZone, isTimeZone } = require('./shared/time-zone.mjs');
 const { autoClockOut, entryHours, MAX_TYPED_SHIFT_HOURS } = require('./shared/hours.mjs');
-const { CARD_PAGE_READY } = require('./shared/features.mjs');
+const { AUTOMATIC_WAIVER_STEPS, CARD_PAGE_READY } = require('./shared/features.mjs');
 const { payPeriodAt } = require('./shared/pay-period.mjs');
 const { timeText, wallDateTimeText } = require('./shared/format.mjs');
 const { OPERATING_HOURS, BOOKING_GRACE_MINUTES, BOOKABLE_ROOMS } = require('./shared/rooms.mjs');
 const { DEFAULT_TUTOR_SUBJECTS, GRADE_LEVELS, TUTOR_HOURS, WORK_TYPES, isPin, nameProblem } = require('./shared/lists.mjs');
 const { WEEKDAYS } = require('./shared/weekdays.mjs');
 const { EVENT_TYPE_COLORS, colors } = require('./shared/colors.mjs');
+const { mergeEdits, sameValue } = require('./shared/merge-edits.mjs');
 const { brandedEmailHtml, escapeHtml } = require('./shared/email-layout.mjs');
 const { KIOSK_URL, OFFICE, cleanEmail, isEmail } = require('./shared/contact.mjs');
 const websiteContent = require('./websiteContent');
@@ -252,6 +253,26 @@ const activateSessionInTransaction = async (transaction, userId, deviceId) => {
   }
   transaction.set(sessionRef, buildActivatedSessionData(sessionSnap, deviceId), { merge: true });
 };
+// Saves only what this person changed. If somebody else changed the same box
+// since the form was opened, nothing is saved and the person is told. An old
+// screen that doesn't send `seen` saves the way it always did.
+const keepBothEdits = (current, seen, sent, names, next = 'Check the new version, then save again.') => {
+  const { values, conflicts } = mergeEdits(current, seen && typeof seen === 'object' ? seen : null, sent);
+  if (conflicts.length) {
+    throw new HttpsError('aborted', `Somebody else just changed the ${conflicts.map((key) => names[key] || key).join(' and the ')}, so your change was not saved. ${next}`);
+  }
+  return values;
+};
+
+// The room hours an event really holds. An hour it let go of may have been
+// booked by somebody else since, under the same id.
+const readRoomHolds = async (transaction, eventId, reservationIds) => {
+  const snaps = await Promise.all((Array.isArray(reservationIds) ? reservationIds : []).map((id) => (
+    transaction.get(db.collection(ROOM_RESERVATIONS_COLLECTION).doc(id))
+  )));
+  return snaps.filter((snap) => snap.exists && snap.data().calendarEventId === eventId).map((snap) => snap.ref);
+};
+
 const getReservationRef = (roomId, date, startHour) => (
   db.collection(ROOM_RESERVATIONS_COLLECTION).doc(`${roomId}_${date}_${startHour}`)
 );
@@ -787,7 +808,6 @@ exports.cancelRoomReservation = onCall(async (request) => {
   const user = sessionStaff || await getUserByPin(pin, { rateLimitKey: getRateLimitKeyFromRequest(request) });
   const reservationRef = db.collection(ROOM_RESERVATIONS_COLLECTION).doc(bookingId);
 
-  let canceledBooking = null;
   await db.runTransaction(async (transaction) => {
     const reservationSnap = await transaction.get(reservationRef);
     if (!reservationSnap.exists) {
@@ -799,29 +819,20 @@ exports.cancelRoomReservation = onCall(async (request) => {
       throw new HttpsError('permission-denied', 'This is not your booking.');
     }
 
+    // The event lets go of the room in the same step, so it can never point at
+    // an hour somebody else books next. Several hours of one event are canceled
+    // at the same time, so its list is read in here too.
+    const eventRef = booking.calendarEventId ? getCalendarEventRef(booking.calendarEventId) : null;
+    const eventSnap = eventRef ? await transaction.get(eventRef) : null;
     transaction.delete(reservationRef);
-    canceledBooking = booking;
-  });
-
-  if (canceledBooking?.calendarEventId) {
-    const eventRef = getCalendarEventRef(canceledBooking.calendarEventId);
-    // Transactional read-modify-write: a multi-hour event's reservations are
-    // canceled in parallel (one call per hour), and an unguarded
-    // read-then-update let each call write back the array minus only its
-    // own id — leaving the event holding a room whose reservations are gone.
-    await db.runTransaction(async (transaction) => {
-      const eventSnap = await transaction.get(eventRef);
-      if (!eventSnap.exists) return;
-      const remainingIds = (eventSnap.data().roomReservationIds || []).filter((id) => id !== bookingId);
-      transaction.update(eventRef, {
-        roomReservationIds: remainingIds.length ? remainingIds : null,
-        roomId: remainingIds.length ? eventSnap.data().roomId : null,
-        updatedAt: DateTime.utc().toISO()
-      });
-    }).catch((error) => {
-      console.error(`Failed to clear room fields on calendar event ${canceledBooking.calendarEventId} after cancel:`, error);
+    if (!eventSnap?.exists) return;
+    const remainingIds = (eventSnap.data().roomReservationIds || []).filter((id) => id !== bookingId);
+    transaction.update(eventRef, {
+      roomReservationIds: remainingIds.length ? remainingIds : null,
+      roomId: remainingIds.length ? eventSnap.data().roomId : null,
+      updatedAt: DateTime.utc().toISO()
     });
-  }
+  });
 
   return { bookingId };
 });
@@ -1428,6 +1439,49 @@ exports.deleteTimeEntry = onCall(async (request) => {
   return { entryId };
 });
 
+// Puts a deleted entry back as it was, with a line in its history saying so.
+exports.restoreTimeEntry = onCall(async (request) => {
+  const { entryId } = request.data || {};
+  if (!entryId) {
+    throw new HttpsError('invalid-argument', 'Entry ID is required.');
+  }
+  const adminUser = await requireOwner(request);
+
+  const entryRef = db.collection(TIME_ENTRIES_COLLECTION).doc(entryId);
+  const archiveRef = db.collection(DELETED_TIME_ENTRIES_COLLECTION).doc(entryId);
+  await db.runTransaction(async (transaction) => {
+    const [archiveSnap, entrySnap] = await Promise.all([transaction.get(archiveRef), transaction.get(entryRef)]);
+    if (!archiveSnap.exists || entrySnap.exists) {
+      throw new HttpsError('not-found', 'That entry is not in the deleted list any more.');
+    }
+    const { entry, reason, deletedAt } = archiveSnap.data();
+    // Deleting a running shift clocked the person out. It comes back ended at
+    // that moment and flagged, for an owner to check.
+    const closed = entry.clockOut ? {} : buildClosedEntryData(entry, deletedAt, null, {
+      isAutoClockOut: true,
+      autoClockOutReason: 'deleted',
+      autoClockOutDeadline: deletedAt,
+      clockOutReason: 'deleted',
+      closedBy: adminUser.id
+    });
+    const restored = { ...entry, ...closed };
+    await assertNoOverlappingEntry(transaction, entry.employeeId, Date.parse(restored.clockIn), Date.parse(restored.clockOut));
+    transaction.set(entryRef, {
+      ...restored,
+      edits: [...(entry.edits || []), {
+        timestamp: DateTime.utc().toISO(),
+        editedBy: adminUser.name || adminUser.id,
+        comment: `Put back after it was deleted (${reason})`,
+        changes: {},
+        previous: {}
+      }]
+    });
+    transaction.delete(archiveRef);
+  });
+
+  return { entryId };
+});
+
 // Every way an open entry gets closed goes through here.
 const buildClosedEntryData = (entry, clockOutISO, sessionNotes, extraFields) => {
   const updateData = {
@@ -1550,10 +1604,16 @@ exports.clockIn = onCall(async (request) => {
       throw new HttpsError('already-exists', `Your timesheet already has hours until ${until}. Ask an owner to fix that entry, or clock in after it ends.`);
     }
 
+    // A clock out that landed while this was waiting its turn ends a moment
+    // after `nowISO`. Start from there, so the two shifts never overlap.
+    entry.clockIn = recentSnap.docs.map((doc) => doc.data())
+      .filter((data) => data.clockOut && Date.parse(data.clockIn) <= nowMs && Date.parse(data.clockOut) > nowMs)
+      .reduce((latest, { clockOut }) => (Date.parse(clockOut) > Date.parse(latest) ? clockOut : latest), nowISO);
+
     transaction.set(entryRef, entry);
     transaction.set(sessionRef, {
       activeEntryId: entryRef.id,
-      activeEntryStartedAt: nowISO,
+      activeEntryStartedAt: entry.clockIn,
       lastClockActionAt: nowISO
     }, { merge: true });
   });
@@ -1580,6 +1640,14 @@ exports.clockOut = onCall(async (request) => {
     const sessionSnap = await assertActiveEmployeeSession(entry.employeeId, deviceId, transaction);
 
     if (entry.clockOut) {
+      // The shift ended while they were typing (the automatic clock out, an
+      // owner, another device). Their notes still belong to it.
+      const late = String(sessionNotes || '').trim();
+      const notes = String(entry.notes || '');
+      if (late && !notes.includes(late)) {
+        entry.notes = notes ? `${notes}\n${late}` : late;
+        transaction.update(entryRef, { notes: entry.notes });
+      }
       closedEntry = { id: entryId, ...entry };
       return;
     }
@@ -2473,15 +2541,35 @@ const parseRegistrationFeeTiers = (value) => {
   return tiers;
 };
 
+const SETTING_NAMES = {
+  ownerEmail: 'owner email',
+  leadNotifyEmail: 'lead notification email',
+  leadPhoneScript: 'phone script',
+  payPeriodStartDate: 'pay period start date',
+  payPeriodLengthDays: 'pay period length',
+  timezone: 'time zone',
+  tutorSubjects: 'subjects',
+  registrationFeeTiers: 'fee levels',
+  defaultRegistrationFeeTier: 'default fee level',
+  schoolYearStartMonth: 'school year start month',
+  invoiceLeadDays: 'days before each class'
+};
+
+// As it is stored, so what a form saw can be compared with what is saved.
+const storedSetting = (key, value) => {
+  if (key === 'registrationFeeTiers') return parseRegistrationFeeTiers(value);
+  return typeof value === 'string' && key !== 'leadPhoneScript' ? value.trim() : value;
+};
+
 exports.updateSettings = onCall(async (request) => {
-  const { settings } = request.data || {};
+  const { settings, seen } = request.data || {};
   const owner = await requireOwner(request);
 
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
     throw new HttpsError('invalid-argument', 'settings is required.');
   }
 
-  const update = {};
+  let update = {};
   for (const [key, value] of Object.entries(settings)) {
     const validate = SETTINGS_EDITABLE_VALIDATORS[key];
     if (!validate) {
@@ -2492,15 +2580,17 @@ exports.updateSettings = onCall(async (request) => {
         ? 'Check the fee levels: each needs a name and an amount in dollars and cents (for example 75 or 75.00).'
         : `Invalid value for ${key}.`);
     }
-    if (key === 'registrationFeeTiers') {
-      update[key] = parseRegistrationFeeTiers(value);
-    } else {
-      update[key] = typeof value === 'string' && key !== 'leadPhoneScript' ? value.trim() : value;
-    }
+    update[key] = storedSetting(key, value);
   }
   if (Object.keys(update).length === 0) {
     throw new HttpsError('invalid-argument', 'No settings to update.');
   }
+
+  const before = (await getSettingsRef().get()).data() || {};
+  const seenSettings = seen && typeof seen === 'object'
+    ? Object.fromEntries(Object.entries(seen).map(([key, value]) => [key, storedSetting(key, value)]))
+    : null;
+  update = keepBothEdits(before, seenSettings, update, SETTING_NAMES);
 
   const touchesClassBilling = ['registrationFeeTiers', 'defaultRegistrationFeeTier', 'classBillingEnabled']
     .some((key) => key in update);
@@ -2541,7 +2631,16 @@ exports.updateSettings = onCall(async (request) => {
     }
   }
 
-  await getSettingsRef().set(update, { merge: true });
+  // Everything above was worked out from `before`. If one of these settings
+  // moved since, start over rather than undo it.
+  await db.runTransaction(async (transaction) => {
+    const now = (await transaction.get(getSettingsRef())).data() || {};
+    const moved = Object.keys(update).filter((key) => !sameValue(now[key], before[key]));
+    const kept = seenSettings
+      ? keepBothEdits(now, before, Object.fromEntries(moved.map((key) => [key, update[key]])), SETTING_NAMES)
+      : {};
+    transaction.set(getSettingsRef(), { ...update, ...kept }, { merge: true });
+  });
   if ('classBillingEnabled' in update) {
     await classStore.appendAuditEvent({
       actor: `owner:${owner.id}`,
@@ -2557,7 +2656,7 @@ exports.updateSettings = onCall(async (request) => {
 // straight from Firestore. Everything is validated in websiteContent.js;
 // the client never writes it directly.
 exports.updateWebsiteContent = onCall(async (request) => {
-  const { content } = request.data || {};
+  const { content, seen } = request.data || {};
   const owner = await requireOwner(request);
   let update;
   try {
@@ -2568,11 +2667,15 @@ exports.updateWebsiteContent = onCall(async (request) => {
     }
     throw error;
   }
-  await db.collection(SETTINGS_COLLECTION).doc(websiteContent.WEBSITE_DOC).set({
-    ...update,
-    updatedAt: FieldValue.serverTimestamp(),
-    updatedBy: owner.id
-  }, { merge: true });
+  const ref = db.collection(SETTINGS_COLLECTION).doc(websiteContent.WEBSITE_DOC);
+  await db.runTransaction(async (transaction) => {
+    const saved = (await transaction.get(ref)).data() || {};
+    transaction.set(ref, {
+      ...keepBothEdits(saved, websiteContent.storedSections(seen), update, { calendar: 'school calendar', summer: 'summer programs' }, 'Leave the Website tab and come back to see the new version.'),
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedBy: owner.id
+    }, { merge: true });
+  });
   return { success: true };
 });
 
@@ -2655,7 +2758,7 @@ const parseBoundedRate = (rawRate, label) => {
 // rate to anything). Moved server-side the same way every other
 // financial/authorization-sensitive write in this app already is.
 exports.updateEmployeeRate = onCall(async (request) => {
-  const { employeeId, tutoringRate, teachingRate, adminRate, ownerUserId } = request.data || {};
+  const { employeeId, tutoringRate, teachingRate, adminRate, ownerUserId, seen } = request.data || {};
   await requireOwner(request);
 
   const trimmedEmployeeId = String(employeeId || '').trim();
@@ -2663,17 +2766,22 @@ exports.updateEmployeeRate = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'employeeId is required.');
   }
 
-  const rateData = {
-    employeeId: trimmedEmployeeId,
+  const sent = {
     tutoringRate: parseBoundedRate(tutoringRate, 'Tutoring rate'),
     teachingRate: parseBoundedRate(teachingRate, 'Teaching rate'),
-    adminRate: parseBoundedRate(adminRate, 'Admin rate'),
-    updatedAt: new Date().toISOString(),
-    updatedBy: ownerUserId || null
+    adminRate: parseBoundedRate(adminRate, 'Admin rate')
   };
-
-  await db.collection(RATES_COLLECTION).doc(trimmedEmployeeId).set(rateData, { merge: true });
-  return rateData;
+  const ref = db.collection(RATES_COLLECTION).doc(trimmedEmployeeId);
+  return db.runTransaction(async (transaction) => {
+    const rateData = {
+      employeeId: trimmedEmployeeId,
+      ...keepBothEdits((await transaction.get(ref)).data(), seen, sent, { tutoringRate: 'tutoring rate', teachingRate: 'teaching rate', adminRate: 'admin rate' }),
+      updatedAt: new Date().toISOString(),
+      updatedBy: ownerUserId || null
+    };
+    transaction.set(ref, rateData, { merge: true });
+    return rateData;
+  });
 });
 
 // Owner-only. Customer billing rates feed directly into the customer
@@ -2682,7 +2790,7 @@ exports.updateEmployeeRate = onCall(async (request) => {
 // (`customerRates/{rateId}` was `allow write: if true` with no Cloud
 // Function in front of it), now closed the same way.
 exports.updateCustomerRate = onCall(async (request) => {
-  const { studentId, studentName, rate, parentEmail, ownerUserId } = request.data || {};
+  const { studentId, studentName, rate, parentEmail, ownerUserId, seen } = request.data || {};
   await requireOwner(request);
 
   const trimmedStudentId = String(studentId || '').trim();
@@ -2694,18 +2802,23 @@ exports.updateCustomerRate = onCall(async (request) => {
     throw new HttpsError('invalid-argument', 'parentEmail does not look like a valid email address.');
   }
 
-  const rateData = {
-    studentId: trimmedStudentId,
-    studentName: String(studentName || '').trim(),
+  const sent = {
     // Blank means no rate yet, so the bill keeps saying so. $0 means free.
     rate: String(rate ?? '').trim() === '' ? null : parseBoundedRate(rate, 'Rate'),
-    parentEmail: trimmedParentEmail,
-    updatedAt: new Date().toISOString(),
-    updatedBy: ownerUserId || null
+    parentEmail: trimmedParentEmail
   };
-
-  await db.collection(CUSTOMER_RATES_COLLECTION).doc(trimmedStudentId).set(rateData);
-  return rateData;
+  const ref = db.collection(CUSTOMER_RATES_COLLECTION).doc(trimmedStudentId);
+  return db.runTransaction(async (transaction) => {
+    const rateData = {
+      studentId: trimmedStudentId,
+      studentName: String(studentName || '').trim(),
+      ...keepBothEdits((await transaction.get(ref)).data(), seen, sent, { rate: 'rate', parentEmail: 'parent email' }),
+      updatedAt: new Date().toISOString(),
+      updatedBy: ownerUserId || null
+    };
+    transaction.set(ref, rateData);
+    return rateData;
+  });
 });
 
 // Owner-only. Same secureSettings/settings split as updateResendApiKey and
@@ -3913,9 +4026,7 @@ const syncLeadCalendarEvent = async (leadId) => {
       const roomIds = existing && Array.isArray(existing.roomReservationIds) ? existing.roomReservationIds : [];
       const keepRoom = Boolean(startIso) && roomIds.length > 0 && !existing.isCanceled && !isTimeChange(existing, startIso, endIso);
       if (!keepRoom) {
-        roomIds.forEach((reservationId) => {
-          transaction.delete(db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId));
-        });
+        (await readRoomHolds(transaction, eventRef.id, roomIds)).forEach((ref) => transaction.delete(ref));
       }
       const room = keepRoom ? { roomId: existing.roomId, roomReservationIds: roomIds } : { roomId: null, roomReservationIds: null };
       if (!startIso) {
@@ -4257,43 +4368,44 @@ exports.updateCalendarEvent = onCall(async (request) => {
   const now = DateTime.utc().toISO();
 
   if (scope === 'occurrence' || !event.seriesId) {
-    const update = { updatedAt: now, isOverride: true };
-    if (title !== undefined) {
-      update.title = String(title || '').trim();
-      if (!update.title) throw new HttpsError('invalid-argument', 'title is required.');
-    }
-    if (color !== undefined) update.color = String(color).trim();
-    if (showToParents !== undefined) update.parentVisible = showToParents === true;
-    if (startHour !== undefined || durationMinutes !== undefined) {
-      const timezone = await getAppTimezone();
-      const currentStart = DateTime.fromISO(event.start, { zone: timezone });
-      const newStartHour = startHour !== undefined ? startHour : currentStart.hour;
-      const newDurationMinutes = durationMinutes !== undefined
-        ? durationMinutes
-        : DateTime.fromISO(event.end).diff(DateTime.fromISO(event.start), 'minutes').minutes;
-      assertValidCalendarEventTemplate({ title: title ?? event.title, startHour: newStartHour, durationMinutes: newDurationMinutes });
-      const newStart = currentStart.set({ hour: newStartHour, minute: 0, second: 0, millisecond: 0 });
-      update.start = newStart.toUTC().toISO();
-      update.end = newStart.plus({ minutes: newDurationMinutes }).toUTC().toISO();
-    }
-    // Room reservations are hour-specific docs — moving the event would
-    // otherwise leave the room held at the OLD hours (blocking others) and
-    // unreserved at the new ones. Release them; the event then shows no
-    // room and the staff member can reserve one for the new time.
-    let roomReleased = false;
-    if (
-      update.start
-      && isTimeChange(event, update.start, update.end)
-      && Array.isArray(event.roomReservationIds) && event.roomReservationIds.length
-    ) {
-      await Promise.all(event.roomReservationIds.map((reservationId) => (
-        db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete()
-      )));
-      update.roomId = null;
-      update.roomReservationIds = null;
-      roomReleased = true;
-    }
-    await eventRef.update(update);
+    const timezone = await getAppTimezone();
+    const roomReleased = await db.runTransaction(async (transaction) => {
+      // Read again in here: somebody may be giving it a room, moving it or
+      // deleting it at this moment.
+      const saved = (await transaction.get(eventRef)).data();
+      if (!saved || saved.isCanceled) throw new HttpsError('not-found', 'This event was deleted.');
+      const update = { updatedAt: now, isOverride: true };
+      if (title !== undefined) {
+        update.title = String(title || '').trim();
+        if (!update.title) throw new HttpsError('invalid-argument', 'title is required.');
+      }
+      if (color !== undefined) update.color = String(color).trim();
+      if (showToParents !== undefined) update.parentVisible = showToParents === true;
+      if (startHour !== undefined || durationMinutes !== undefined) {
+        const currentStart = DateTime.fromISO(saved.start, { zone: timezone });
+        const newStartHour = startHour !== undefined ? startHour : currentStart.hour;
+        const newDurationMinutes = durationMinutes !== undefined
+          ? durationMinutes
+          : DateTime.fromISO(saved.end).diff(DateTime.fromISO(saved.start), 'minutes').minutes;
+        assertValidCalendarEventTemplate({ title: title ?? saved.title, startHour: newStartHour, durationMinutes: newDurationMinutes });
+        const newStart = currentStart.set({ hour: newStartHour, minute: 0, second: 0, millisecond: 0 });
+        update.start = newStart.toUTC().toISO();
+        update.end = newStart.plus({ minutes: newDurationMinutes }).toUTC().toISO();
+      }
+      // Room reservations are hour-specific docs — moving the event would
+      // otherwise leave the room held at the OLD hours (blocking others) and
+      // unreserved at the new ones. Release them; the event then shows no
+      // room and the staff member can reserve one for the new time.
+      const release = Boolean(update.start) && isTimeChange(saved, update.start, update.end)
+        && Array.isArray(saved.roomReservationIds) && saved.roomReservationIds.length > 0;
+      if (release) {
+        (await readRoomHolds(transaction, trimmedEventId, saved.roomReservationIds)).forEach((ref) => transaction.delete(ref));
+        update.roomId = null;
+        update.roomReservationIds = null;
+      }
+      transaction.update(eventRef, update);
+      return release;
+    });
     return { eventId: trimmedEventId, scope: 'occurrence', roomReleased };
   }
 
@@ -4350,9 +4462,7 @@ exports.updateCalendarEvent = onCall(async (request) => {
       const existingIds = Array.isArray(existing?.roomReservationIds) ? existing.roomReservationIds : [];
       const release = existingIds.length > 0 && isTimeChange(existing, instance.startIso, instance.endIso);
       if (release) {
-        existingIds.forEach((reservationId) => {
-          transaction.delete(db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId));
-        });
+        (await readRoomHolds(transaction, instance.id, existingIds)).forEach((ref) => transaction.delete(ref));
       }
       transaction.set(instanceRef, buildOccurrenceDocData(instance, {
         createdBy: series.createdBy,
@@ -4393,19 +4503,15 @@ exports.deleteCalendarEvent = onCall(async (request) => {
     throw new HttpsError('failed-precondition', 'Only freeform events can be deleted.');
   }
 
-  const releaseRoomForEvent = async (ref, data) => {
-    if (Array.isArray(data.roomReservationIds) && data.roomReservationIds.length) {
-      await Promise.all(data.roomReservationIds.map((reservationId) => (
-        db.collection(ROOM_RESERVATIONS_COLLECTION).doc(reservationId).delete().catch((error) => {
-          console.error(`Failed to release room reservation ${reservationId} for deleted event ${ref.id}:`, error);
-        })
-      )));
-    }
-    await ref.update({ isCanceled: true, roomId: null, roomReservationIds: null, updatedAt: DateTime.utc().toISO() });
-  };
+  const cancelEvent = (ref) => db.runTransaction(async (transaction) => {
+    const saved = (await transaction.get(ref)).data();
+    if (!saved) return;
+    (await readRoomHolds(transaction, ref.id, saved.roomReservationIds)).forEach((roomRef) => transaction.delete(roomRef));
+    transaction.update(ref, { isCanceled: true, roomId: null, roomReservationIds: null, updatedAt: DateTime.utc().toISO() });
+  });
 
   if (scope === 'occurrence' || !event.seriesId) {
-    await releaseRoomForEvent(eventRef, event);
+    await cancelEvent(eventRef);
     return { eventId: trimmedEventId, scope: 'occurrence' };
   }
 
@@ -4425,7 +4531,7 @@ exports.deleteCalendarEvent = onCall(async (request) => {
   for (const occurrenceDoc of seriesOccurrencesSnap.docs) {
     const occurrenceData = occurrenceDoc.data();
     if (occurrenceData.isCanceled || occurrenceData.start < nowIso) continue;
-    await releaseRoomForEvent(occurrenceDoc.ref, occurrenceData);
+    await cancelEvent(occurrenceDoc.ref);
     canceledCount += 1;
   }
 
@@ -4778,7 +4884,8 @@ exports.updateLead = onCall(async (request) => {
     contactEmail,
     studentName,
     studentDob,
-    studentGrade
+    studentGrade,
+    seen
   } = request.data || {};
 
   await requireOwner(request);
@@ -4804,12 +4911,6 @@ exports.updateLead = onCall(async (request) => {
   const problem = nameProblem(trimmedStudentName, 'Student name');
   if (problem) throw new HttpsError('invalid-argument', problem);
 
-  const leadRef = getLeadRef(trimmedLeadId);
-  const leadSnap = await leadRef.get();
-  if (!leadSnap.exists) {
-    throw new HttpsError('not-found', 'Lead not found.');
-  }
-
   // If studentName changed here, the linked student record (linkedStudentId)
   // is intentionally left untouched — same reasoning updateAccountName's
   // comment gives for renameStudent: the student doc's id was derived from
@@ -4817,7 +4918,7 @@ exports.updateLead = onCall(async (request) => {
   // records reference the student by id, not by name, so nothing downstream
   // needs this to cascade. Staff can rename the student record separately
   // via the Students page if the two should also match.
-  const updates = {
+  const sent = {
     contactName: trimmedContactName,
     contactPhone: String(contactPhone || '').trim(),
     contactEmail: trimmedContactEmail,
@@ -4826,7 +4927,23 @@ exports.updateLead = onCall(async (request) => {
     studentGrade: String(studentGrade || '').trim()
   };
 
-  await leadRef.update(updates);
+  const leadRef = getLeadRef(trimmedLeadId);
+  const updates = await db.runTransaction(async (transaction) => {
+    const leadSnap = await transaction.get(leadRef);
+    if (!leadSnap.exists) {
+      throw new HttpsError('not-found', 'Lead not found.');
+    }
+    const values = keepBothEdits(leadSnap.data(), seen, sent, {
+      contactName: 'contact name',
+      contactPhone: 'phone number',
+      contactEmail: 'email',
+      studentName: "student's name",
+      studentDob: 'date of birth',
+      studentGrade: 'grade'
+    });
+    transaction.update(leadRef, values);
+    return values;
+  });
   await syncLeadCalendarEvent(trimmedLeadId);
   return { id: trimmedLeadId, ...updates };
 });
@@ -5146,12 +5263,20 @@ exports.signWaiverByToken = onCall(async (request) => {
     // surfacing a confusing "link isn't valid" instead of "thank you,
     // already signed." The token can't be used to sign again regardless —
     // signWaiverByToken's own claim check above rejects on waiverSigned.
+    const waiverRef = getStudentWaiverRef(studentId);
+    const signedBefore = (await transaction.get(waiverRef)).data();
     transaction.update(leadRef, {
       waiverSigned: true,
       waiverSignedAt: nowIso,
-      contactPhone: trimmedEmergencyPhone
+      contactPhone: trimmedEmergencyPhone,
+      // A parent may type a grandparent's number here. Keep the one we had.
+      ...(freshLead.contactPhone && freshLead.contactPhone !== trimmedEmergencyPhone ? { previousContactPhone: freshLead.contactPhone } : {})
     });
-    transaction.set(getStudentWaiverRef(studentId), {
+    // Signing again replaces what the screens show. The earlier signed papers
+    // are still legal records, so where they are is kept.
+    const { previous = [], ...earlier } = signedBefore || {};
+    transaction.set(waiverRef, {
+      ...(earlier.liabilityWaiverPdfPath ? { previous: [...previous, earlier] } : {}),
       healthInsuranceCompany: trimmedHealthInsuranceCompany,
       healthInsurancePolicyNumber: trimmedPolicyNumber,
       photoVideoConsent,
@@ -5645,6 +5770,23 @@ exports.reactivateLead = onCall(async (request) => {
 // above, called from createLead), so there's nothing left for a separate
 // action to do.
 
+// The pause on the two jobs below (AUTOMATIC_WAIVER_STEPS). While off, every
+// run only notes the time. Once on, anything older than that note is from
+// before or during the pause and starts over from it, so nobody is marked lost
+// or canceled for the time the steps were off.
+const waiverStepsRef = () => db.collection(SECURE_SETTINGS_COLLECTION).doc('automaticWaiverSteps');
+// Tests switch the steps on themselves; the live server can't.
+const waiverStepsOn = () => AUTOMATIC_WAIVER_STEPS
+  || (Boolean(process.env.FIRESTORE_EMULATOR_HOST) && process.env.TEST_WAIVER_STEPS === 'on');
+
+// null while paused. Otherwise when the last pause ended ('' if never paused).
+const waiverStepsPausedUntil = async () => {
+  if (waiverStepsOn()) return (await waiverStepsRef().get()).data()?.pausedUntil || '';
+  await waiverStepsRef().set({ pausedUntil: DateTime.utc().toISO() });
+  console.log('Automatic waiver steps are paused.');
+  return null;
+};
+
 // Runs every 2 hours with no user session at all — checks leads sitting in
 // 'waiver_sent' for how long it's been since the last reminder (or the
 // waiver send, for the first check), and sends up to LEAD_MAX_REMINDERS
@@ -5657,6 +5799,8 @@ exports.reactivateLead = onCall(async (request) => {
 exports.sendLeadWaiverReminders = onSchedule(
   { schedule: 'every 2 hours', timeZone: 'UTC' },
   async () => {
+    const pausedUntil = await waiverStepsPausedUntil();
+    if (pausedUntil === null) return;
     const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'waiver_sent').get();
     if (snap.empty) {
       console.log('Lead waiver reminders: no leads awaiting a waiver.');
@@ -5668,9 +5812,15 @@ exports.sendLeadWaiverReminders = onSchedule(
     for (const leadDoc of snap.docs) {
       const lead = leadDoc.data();
       if (lead.waiverSigned) continue;
-      const reminderCount = lead.reminderCount || 0;
-      const referenceIso = reminderCount === 0 ? lead.waiverSentAt : lead.lastReminderAt;
-      if (!referenceIso) continue;
+      const savedCount = lead.reminderCount || 0;
+      const savedIso = savedCount === 0 ? lead.waiverSentAt : lead.lastReminderAt;
+      if (!savedIso) continue;
+      // Someone acted on the lead, or another run got there first.
+      const changedSince = (fresh) => fresh.status !== 'waiver_sent' || fresh.waiverSigned
+        || (fresh.reminderCount || 0) !== savedCount || (fresh.lastReminderAt || null) !== (lead.lastReminderAt || null);
+      const startsOver = savedIso < pausedUntil;
+      const reminderCount = startsOver ? 0 : savedCount;
+      const referenceIso = startsOver ? pausedUntil : savedIso;
 
       const referenceTime = DateTime.fromISO(referenceIso, { zone: 'utc' });
       const elapsedHours = nowUtc.diff(referenceTime, 'hours').hours;
@@ -5685,7 +5835,7 @@ exports.sendLeadWaiverReminders = onSchedule(
           const freshSnap = await transaction.get(leadRef);
           if (!freshSnap.exists) return false;
           const freshData = freshSnap.data();
-          if (freshData.status !== 'waiver_sent' || freshData.waiverSigned || (freshData.reminderCount || 0) !== reminderCount) {
+          if (changedSince(freshData)) {
             return false;
           }
           transaction.update(leadRef, { reminderCount: nextReminderCount, lastReminderAt: now });
@@ -5716,7 +5866,7 @@ exports.sendLeadWaiverReminders = onSchedule(
             // reminder the family never received, which would otherwise
             // shave a real reminder off their 72-hour window for no reason.
             console.error(`Lead waiver reminder email failed for ${leadRef.id}:`, error);
-            await undoLeadClaim(leadRef, { lastReminderAt: now }, { reminderCount, lastReminderAt: lead.lastReminderAt ?? null });
+            await undoLeadClaim(leadRef, { lastReminderAt: now }, { reminderCount: savedCount, lastReminderAt: lead.lastReminderAt ?? null });
           }
         }
       } else {
@@ -5724,7 +5874,7 @@ exports.sendLeadWaiverReminders = onSchedule(
           const freshSnap = await transaction.get(leadRef);
           if (!freshSnap.exists) return;
           const freshData = freshSnap.data();
-          if (freshData.status !== 'waiver_sent' || freshData.waiverSigned || (freshData.reminderCount || 0) !== reminderCount) {
+          if (changedSince(freshData)) {
             return;
           }
           transaction.update(leadRef, { status: 'lost', lostAt: now, lostReason: 'no_waiver_response' });
@@ -5748,7 +5898,10 @@ exports.sendLeadWaiverReminders = onSchedule(
 exports.sendConfirmedSessionEscalation = onSchedule(
   { schedule: 'every 2 hours', timeZone: 'UTC' },
   async () => {
+    const pausedUntil = await waiverStepsPausedUntil();
+    if (pausedUntil === null) return;
     const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'scheduled').get();
+    const appTimezone = await getAppTimezone();
     if (snap.empty) {
       console.log('Confirmed session escalation: no scheduled leads.');
       return;
@@ -5761,7 +5914,12 @@ exports.sendConfirmedSessionEscalation = onSchedule(
       if (lead.waiverSigned) continue;
       if (!lead.confirmedAt) continue;
 
-      const referenceIso = lead.cancelReminderSentAt || lead.confirmedAt;
+      const savedIso = lead.cancelReminderSentAt || lead.confirmedAt;
+      const startsOver = savedIso < pausedUntil;
+      // The session came and went during the pause: nothing left to hold.
+      if (startsOver && DateTime.fromISO(lead.scheduledAt || '', { zone: appTimezone }) < nowUtc) continue;
+      const reminderSentAt = startsOver ? null : lead.cancelReminderSentAt || null;
+      const referenceIso = startsOver ? pausedUntil : savedIso;
       const referenceTime = DateTime.fromISO(referenceIso, { zone: 'utc' });
       const elapsedHours = nowUtc.diff(referenceTime, 'hours').hours;
       if (elapsedHours < LEAD_REMINDER_INTERVAL_HOURS) continue;
@@ -5769,12 +5927,12 @@ exports.sendConfirmedSessionEscalation = onSchedule(
       const leadRef = leadDoc.ref;
       const now = nowUtc.toISO();
 
-      if (!lead.cancelReminderSentAt) {
+      if (!reminderSentAt) {
         const claimed = await db.runTransaction(async (transaction) => {
           const freshSnap = await transaction.get(leadRef);
           if (!freshSnap.exists) return false;
           const freshData = freshSnap.data();
-          if (freshData.status !== 'scheduled' || freshData.waiverSigned || freshData.cancelReminderSentAt) {
+          if (freshData.status !== 'scheduled' || freshData.waiverSigned || (freshData.cancelReminderSentAt || null) !== (lead.cancelReminderSentAt || null)) {
             return false;
           }
           transaction.update(leadRef, { cancelReminderSentAt: now });
@@ -5799,7 +5957,7 @@ exports.sendConfirmedSessionEscalation = onSchedule(
             });
           } catch (error) {
             console.error(`Confirmed-session reminder email failed for ${leadRef.id}:`, error);
-            await undoLeadClaim(leadRef, { cancelReminderSentAt: now }, { cancelReminderSentAt: null });
+            await undoLeadClaim(leadRef, { cancelReminderSentAt: now }, { cancelReminderSentAt: lead.cancelReminderSentAt ?? null });
           }
         }
       } else {
@@ -5913,6 +6071,7 @@ const classToHttpsError = (error) => {
       not_found: 'not-found',
       precondition: 'failed-precondition',
       conflict: 'failed-precondition',
+      changed: 'aborted',
       invalid: 'invalid-argument'
     };
     return new HttpsError(codes[error.code] || 'internal', error.message);
@@ -6731,8 +6890,11 @@ exports.createClass = classCallable(async (request) => {
 exports.updateClass = classCallable(async (request) => {
   const { actor } = await requireClassOwner(request);
   const classId = requiredId((request.data || {}).classId, 'classId');
-  const value = await prepareClassValue((request.data || {}).class);
-  const updated = await classStore.updateClass({ classId, value, actor });
+  const { class: input, seen } = request.data || {};
+  const value = await prepareClassValue(input);
+  const updated = await classStore.updateClass({
+    classId, value, actor, changedSince: (saved) => classViews.changedFormFields(seen, { id: classId, ...saved })
+  });
   return { class: classViews.classView(updated) };
 });
 

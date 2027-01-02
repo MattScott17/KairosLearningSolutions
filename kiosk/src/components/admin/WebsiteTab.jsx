@@ -1,5 +1,5 @@
 import { textSize } from '../../styles/scale';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Button from '../ui/Button';
 import useUnsaved from './useUnsaved';
 import Notice from '../ui/Notice';
@@ -44,6 +44,7 @@ const WebsiteTab = ({ user, unsavedRef, onSuccess }) => {
   const [saveError, setSaveError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const seenRef = useRef(null); // as loaded or last saved
   const [justSaved, setJustSaved] = useState(false);
   useUnsaved('hours', hours, justSaved, unsavedRef);
 
@@ -51,7 +52,9 @@ const WebsiteTab = ({ user, unsavedRef, onSuccess }) => {
     setLoadError('');
     try {
       const content = await getWebsiteContent();
-      setHours(content.hours.map((h) => ({ ...h, opens: h.opens || '09:00', closes: h.closes || '18:00' })));
+      const loaded = content.hours.map((h) => ({ ...h, opens: h.opens || '09:00', closes: h.closes || '18:00' }));
+      setHours(loaded);
+      seenRef.current = loaded;
       setSaved(content.hoursSaved);
       setCalendar(content);
     } catch (error) {
@@ -81,7 +84,8 @@ const WebsiteTab = ({ user, unsavedRef, onSuccess }) => {
     setSaveError('');
     setFieldErrors({});
     try {
-      await updateWebsiteContent({ hours }, user);
+      await updateWebsiteContent({ hours }, user, { hours: seenRef.current });
+      seenRef.current = hours;
       setSaved(true);
       setJustSaved(true);
       onSuccess?.('Hours saved. The website shows them within a few minutes.');

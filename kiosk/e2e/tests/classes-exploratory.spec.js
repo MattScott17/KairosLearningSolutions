@@ -2043,7 +2043,15 @@ test.describe('refresh and back', () => {
     await page.getByRole('menuitem', { name: 'Edit' }).click();
     await page.getByRole('dialog', { name: 'Edit class' }).locator('#class-form-name').fill('XT Typed Then Refreshed');
 
-    page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    // The browser asks first. Staying keeps what was typed.
+    const asked = page.waitForEvent('dialog');
+    await page.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
+    const question = await asked;
+    expect(question.type()).toBe('beforeunload');
+    await question.dismiss();
+    await expect(page.getByRole('dialog', { name: 'Edit class' }).locator('#class-form-name')).toHaveValue('XT Typed Then Refreshed');
+
+    page.on('dialog', (d) => d.accept().catch(() => {}));
     await page.reload();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     // The session survives a refresh: the owner lands back in a usable app.

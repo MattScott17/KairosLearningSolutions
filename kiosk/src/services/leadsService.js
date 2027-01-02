@@ -25,8 +25,10 @@ export const createLead = async (fields, currentUser) => {
   return response.data;
 };
 
-export const updateLead = async (leadId, fields, currentUser) => {
-  const response = await updateLeadCallable({ leadId, ...fields, ...authArgs(currentUser) });
+// `seen` is what the form showed when it was opened, so a save can't undo
+// something another person changed since.
+export const updateLead = async (leadId, fields, currentUser, seen) => {
+  const response = await updateLeadCallable({ leadId, ...fields, seen, ...authArgs(currentUser) });
   return response.data;
 };
 
