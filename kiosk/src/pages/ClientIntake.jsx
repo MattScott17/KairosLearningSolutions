@@ -6,6 +6,7 @@ import { getSettings, updateSettings, subscribeToSettings, DEFAULT_LEAD_PHONE_SC
 import { getAllTutorAvailability } from '../services/tutorAvailabilityService';
 import { getAllAccounts } from '../services/authService';
 import { cleanEmail } from '@shared/contact.mjs';
+import { AUTOMATIC_WAIVER_STEPS } from '@shared/features.mjs';
 import { dayText, hourRangeText, nextWallTime, isoDay, wallDateTimeText, wallDayAndHour } from '@shared/format.mjs';
 import { GRADE_LEVELS, TUTOR_HOURS as HOURS } from '@shared/lists.mjs';
 import { WEEKDAYS as DAYS } from '@shared/weekdays.mjs';
@@ -72,7 +73,9 @@ const OPERATIONS_CHECKLIST = [
   'Submit the New Lead form.',
   'Call the tutor to confirm the time.',
   'Schedule the student with that tutor.',
-  'If they haven\'t filled out the emailed form after 24 hours, they\'ll get an automatic reminder. If it\'s still not filled out 24 hours after that, they\'ll get one more reminder — and if it\'s still not done, their session is automatically canceled.'
+  AUTOMATIC_WAIVER_STEPS
+    ? 'If they haven\'t filled out the emailed form after 24 hours, they\'ll get an automatic reminder. If it\'s still not filled out 24 hours after that, they\'ll get one more reminder — and if it\'s still not done, their session is automatically canceled.'
+    : 'If they haven\'t filled out the form, call them. Automatic reminders and cancellations are off for now.'
 ];
 
 const EMPTY_INTAKE_FORM = {
