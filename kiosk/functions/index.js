@@ -20,7 +20,7 @@ const money = require('./money');
 // Rules shared with the screens. See functions/shared.
 const { businessZone, isTimeZone } = require('./shared/time-zone.mjs');
 const { autoClockOut, entryHours, MAX_TYPED_SHIFT_HOURS } = require('./shared/hours.mjs');
-const { CARD_PAGE_READY } = require('./shared/features.mjs');
+const { AUTOMATIC_WAIVER_STEPS, CARD_PAGE_READY } = require('./shared/features.mjs');
 const { payPeriodAt } = require('./shared/pay-period.mjs');
 const { timeText, wallDateTimeText } = require('./shared/format.mjs');
 const { OPERATING_HOURS, BOOKING_GRACE_MINUTES, BOOKABLE_ROOMS } = require('./shared/rooms.mjs');
@@ -5645,6 +5645,23 @@ exports.reactivateLead = onCall(async (request) => {
 // above, called from createLead), so there's nothing left for a separate
 // action to do.
 
+// The pause on the two jobs below (AUTOMATIC_WAIVER_STEPS). While off, every
+// run only notes the time. Once on, anything older than that note is from
+// before or during the pause and starts over from it, so nobody is marked lost
+// or canceled for the time the steps were off.
+const waiverStepsRef = () => db.collection(SECURE_SETTINGS_COLLECTION).doc('automaticWaiverSteps');
+// Tests switch the steps on themselves; the live server can't.
+const waiverStepsOn = () => AUTOMATIC_WAIVER_STEPS
+  || (Boolean(process.env.FIRESTORE_EMULATOR_HOST) && process.env.TEST_WAIVER_STEPS === 'on');
+
+// null while paused. Otherwise when the last pause ended ('' if never paused).
+const waiverStepsPausedUntil = async () => {
+  if (waiverStepsOn()) return (await waiverStepsRef().get()).data()?.pausedUntil || '';
+  await waiverStepsRef().set({ pausedUntil: DateTime.utc().toISO() });
+  console.log('Automatic waiver steps are paused.');
+  return null;
+};
+
 // Runs every 2 hours with no user session at all — checks leads sitting in
 // 'waiver_sent' for how long it's been since the last reminder (or the
 // waiver send, for the first check), and sends up to LEAD_MAX_REMINDERS
@@ -5657,6 +5674,8 @@ exports.reactivateLead = onCall(async (request) => {
 exports.sendLeadWaiverReminders = onSchedule(
   { schedule: 'every 2 hours', timeZone: 'UTC' },
   async () => {
+    const pausedUntil = await waiverStepsPausedUntil();
+    if (pausedUntil === null) return;
     const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'waiver_sent').get();
     if (snap.empty) {
       console.log('Lead waiver reminders: no leads awaiting a waiver.');
@@ -5668,9 +5687,15 @@ exports.sendLeadWaiverReminders = onSchedule(
     for (const leadDoc of snap.docs) {
       const lead = leadDoc.data();
       if (lead.waiverSigned) continue;
-      const reminderCount = lead.reminderCount || 0;
-      const referenceIso = reminderCount === 0 ? lead.waiverSentAt : lead.lastReminderAt;
-      if (!referenceIso) continue;
+      const savedCount = lead.reminderCount || 0;
+      const savedIso = savedCount === 0 ? lead.waiverSentAt : lead.lastReminderAt;
+      if (!savedIso) continue;
+      // Someone acted on the lead, or another run got there first.
+      const changedSince = (fresh) => fresh.status !== 'waiver_sent' || fresh.waiverSigned
+        || (fresh.reminderCount || 0) !== savedCount || (fresh.lastReminderAt || null) !== (lead.lastReminderAt || null);
+      const startsOver = savedIso < pausedUntil;
+      const reminderCount = startsOver ? 0 : savedCount;
+      const referenceIso = startsOver ? pausedUntil : savedIso;
 
       const referenceTime = DateTime.fromISO(referenceIso, { zone: 'utc' });
       const elapsedHours = nowUtc.diff(referenceTime, 'hours').hours;
@@ -5685,7 +5710,7 @@ exports.sendLeadWaiverReminders = onSchedule(
           const freshSnap = await transaction.get(leadRef);
           if (!freshSnap.exists) return false;
           const freshData = freshSnap.data();
-          if (freshData.status !== 'waiver_sent' || freshData.waiverSigned || (freshData.reminderCount || 0) !== reminderCount) {
+          if (changedSince(freshData)) {
             return false;
           }
           transaction.update(leadRef, { reminderCount: nextReminderCount, lastReminderAt: now });
@@ -5716,7 +5741,7 @@ exports.sendLeadWaiverReminders = onSchedule(
             // reminder the family never received, which would otherwise
             // shave a real reminder off their 72-hour window for no reason.
             console.error(`Lead waiver reminder email failed for ${leadRef.id}:`, error);
-            await undoLeadClaim(leadRef, { lastReminderAt: now }, { reminderCount, lastReminderAt: lead.lastReminderAt ?? null });
+            await undoLeadClaim(leadRef, { lastReminderAt: now }, { reminderCount: savedCount, lastReminderAt: lead.lastReminderAt ?? null });
           }
         }
       } else {
@@ -5724,7 +5749,7 @@ exports.sendLeadWaiverReminders = onSchedule(
           const freshSnap = await transaction.get(leadRef);
           if (!freshSnap.exists) return;
           const freshData = freshSnap.data();
-          if (freshData.status !== 'waiver_sent' || freshData.waiverSigned || (freshData.reminderCount || 0) !== reminderCount) {
+          if (changedSince(freshData)) {
             return;
           }
           transaction.update(leadRef, { status: 'lost', lostAt: now, lostReason: 'no_waiver_response' });
@@ -5748,7 +5773,10 @@ exports.sendLeadWaiverReminders = onSchedule(
 exports.sendConfirmedSessionEscalation = onSchedule(
   { schedule: 'every 2 hours', timeZone: 'UTC' },
   async () => {
+    const pausedUntil = await waiverStepsPausedUntil();
+    if (pausedUntil === null) return;
     const snap = await db.collection(LEADS_COLLECTION).where('status', '==', 'scheduled').get();
+    const appTimezone = await getAppTimezone();
     if (snap.empty) {
       console.log('Confirmed session escalation: no scheduled leads.');
       return;
@@ -5761,7 +5789,12 @@ exports.sendConfirmedSessionEscalation = onSchedule(
       if (lead.waiverSigned) continue;
       if (!lead.confirmedAt) continue;
 
-      const referenceIso = lead.cancelReminderSentAt || lead.confirmedAt;
+      const savedIso = lead.cancelReminderSentAt || lead.confirmedAt;
+      const startsOver = savedIso < pausedUntil;
+      // The session came and went during the pause: nothing left to hold.
+      if (startsOver && DateTime.fromISO(lead.scheduledAt || '', { zone: appTimezone }) < nowUtc) continue;
+      const reminderSentAt = startsOver ? null : lead.cancelReminderSentAt || null;
+      const referenceIso = startsOver ? pausedUntil : savedIso;
       const referenceTime = DateTime.fromISO(referenceIso, { zone: 'utc' });
       const elapsedHours = nowUtc.diff(referenceTime, 'hours').hours;
       if (elapsedHours < LEAD_REMINDER_INTERVAL_HOURS) continue;
@@ -5769,12 +5802,12 @@ exports.sendConfirmedSessionEscalation = onSchedule(
       const leadRef = leadDoc.ref;
       const now = nowUtc.toISO();
 
-      if (!lead.cancelReminderSentAt) {
+      if (!reminderSentAt) {
         const claimed = await db.runTransaction(async (transaction) => {
           const freshSnap = await transaction.get(leadRef);
           if (!freshSnap.exists) return false;
           const freshData = freshSnap.data();
-          if (freshData.status !== 'scheduled' || freshData.waiverSigned || freshData.cancelReminderSentAt) {
+          if (freshData.status !== 'scheduled' || freshData.waiverSigned || (freshData.cancelReminderSentAt || null) !== (lead.cancelReminderSentAt || null)) {
             return false;
           }
           transaction.update(leadRef, { cancelReminderSentAt: now });
@@ -5799,7 +5832,7 @@ exports.sendConfirmedSessionEscalation = onSchedule(
             });
           } catch (error) {
             console.error(`Confirmed-session reminder email failed for ${leadRef.id}:`, error);
-            await undoLeadClaim(leadRef, { cancelReminderSentAt: now }, { cancelReminderSentAt: null });
+            await undoLeadClaim(leadRef, { cancelReminderSentAt: now }, { cancelReminderSentAt: lead.cancelReminderSentAt ?? null });
           }
         }
       } else {
