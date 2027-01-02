@@ -8,7 +8,9 @@ import useAdminLayout from './useAdminLayout';
 import { getChangedRateEntries } from './useAdminData';
 import { WORK_TYPES } from '@shared/lists.mjs';
 import { colors } from '@shared/colors.mjs';
+import { rebaseEdits } from '@shared/merge-edits.mjs';
 import MoneyInput from '../ui/MoneyInput';
+import { errorText } from '../../services/callableErrors';
 
 const RATE_COLORS = { tutoring: colors.success, teaching: colors.accent, admin: colors.textMuted };
 const RATE_FIELDS = WORK_TYPES.map(({ type, label, rateField }) => ({ key: rateField, label, color: RATE_COLORS[type] }));
@@ -34,22 +36,24 @@ const RatesTab = ({ user, employees, editingRates, setEditingRates, originalRate
 
       const results = await Promise.allSettled(
         changedEntries.map(([employeeId, empRates]) => (
-          updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate, empRates.adminRate, user)
+          updateEmployeeRates(employeeId, empRates.tutoringRate, empRates.teachingRate, empRates.adminRate, user, originalRates[employeeId])
         ))
       );
 
-      await reloadRates();
+      const latest = await reloadRates();
 
       const failures = results.filter((result) => result.status === 'rejected');
       if (failures.length > 0) {
         // reloadRates() resets every edit to the server value — put the
         // rejected edits back so they stay dirty and the admin can fix and
-        // retry them instead of having to remember and retype them.
+        // retry them instead of having to remember and retype them. Only the
+        // boxes they typed in: the others may have been changed by somebody else.
         const failedEdits = Object.fromEntries(
           changedEntries.filter((_, i) => results[i].status === 'rejected')
+            .map(([id, rates]) => [id, latest?.[id] ? rebaseEdits(latest[id], originalRates[id], rates) : rates])
         );
         setEditingRates((prev) => ({ ...prev, ...failedEdits }));
-        onError(`Failed to save ${failures.length} of ${changedEntries.length} rate change(s). Please review and retry.`);
+        onError(`Failed to save ${failures.length} of ${changedEntries.length} rate change(s). ${errorText(failures[0].reason, 'Please review and retry.')}`);
       } else if (changedEntries.length === 0) {
         onSuccess('No rate changes to save.');
       } else {

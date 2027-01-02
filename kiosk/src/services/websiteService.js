@@ -151,6 +151,7 @@ export const getWebsiteContent = async () => {
   };
 };
 
-export const updateWebsiteContent = async (content, currentUser) => {
-  await updateWebsiteContentCallable({ content, ...ownerAuthArgs(currentUser) });
+// `seen` is the section as it was when the form opened (or was last saved).
+export const updateWebsiteContent = async (content, currentUser, seen) => {
+  await updateWebsiteContentCallable({ content, seen, ...ownerAuthArgs(currentUser) });
 };

@@ -45,6 +45,7 @@ const RULES = [
     left: { 'src/services/reports.js': 2 } },
   { name: 'a raw error on the screen', find: /\b(err|error)\??\.message\b/g, use: 'errorText (services/callableErrors.js)', only: 'src/',
     left: {
+      'src/components/ErrorScreen.jsx': 1, // tells an old version from a crash, never shown
       'src/pages/AddPaymentMethod.jsx': 1, // the card form's own words
       'src/pages/SignWaiver.jsx': 1, // tells "expired" from "already signed"
       'src/services/callableErrors.js': 1
@@ -69,7 +70,6 @@ const RULES = [
       'src/components/admin/AdminSidebar.jsx': 1,
       'src/components/admin/EmployeeEntriesCard.jsx': 3,
       'src/components/admin/MoreMenu.jsx': 1,
-      'src/components/admin/PayPeriodHistory.jsx': 1,
       'src/components/classes/ClassRosterModal.jsx': 1,
       'src/components/classes/ClassesPanel.jsx': 1,
       'src/components/dashboard/MobileBottomNav.jsx': 1,
@@ -80,6 +80,7 @@ const RULES = [
       'src/components/rooms/RoomDetailModal.jsx': 1,
       'src/components/tutors/TutorAvailabilityEditor.jsx': 1,
       'src/components/ui/Button.jsx': 1,
+      'src/components/ui/CollapsibleCard.jsx': 1,
       'src/components/ui/IconButton.jsx': 1,
       'src/components/ui/PinKeys.jsx': 3,
       'src/components/ui/ToggleButton.jsx': 1,

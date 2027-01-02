@@ -13,6 +13,7 @@
 const billing = require('./classBilling');
 const states = require('./classStates');
 const money = require('./money');
+const { sameValue } = require('./shared/merge-edits.mjs');
 
 const COLLECTIONS = {
   classes: 'classes',
@@ -31,7 +32,7 @@ const MAX_LINES_PER_INVOICE = 200;
 const MAX_REQUEST_CLASSES = 20;
 
 class StoreError extends Error {
-  // code: 'not_found' | 'precondition' | 'conflict' | 'invalid'
+  // code: 'not_found' | 'precondition' | 'conflict' | 'invalid' | 'changed'
   constructor(code, message) {
     super(message);
     this.name = 'StoreError';
@@ -44,18 +45,6 @@ const enrollmentIdFor = (classId, studentId) => `${classId}__${studentId}`;
 const withId = (snap) => (snap.exists ? { id: snap.id, ...snap.data() } : null);
 
 const LOCKED_CLASS_FIELDS = ['schedule', 'startDate', 'endDate', 'pricing', 'billing'];
-
-// Key-order-independent deep equality. Firestore returns map keys sorted,
-// so comparing JSON strings would call an unchanged class "changed".
-const deepEqual = (a, b) => {
-  if (a === b) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
-  if (keysA.length !== keysB.length) return false;
-  return keysA.every((key) => Object.prototype.hasOwnProperty.call(b, key) && deepEqual(a[key], b[key]));
-};
 
 const INVOICE_EVENT_AUDIT = {
   [states.INVOICE_EVENTS.QB_CREATED]: 'invoice_created',
@@ -166,15 +155,19 @@ const createClassStore = ({ db, clock = () => new Date().toISOString() }) => {
     return { id: ref.id, ...doc };
   };
 
-  const updateClass = async ({ classId, value, actor }) => {
+  const updateClass = async ({ classId, value, actor, changedSince = () => [] }) => {
     const ref = col('classes').doc(classId);
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new StoreError('not_found', 'Class not found.');
       const existing = snap.data();
 
+      const changedFields = changedSince(existing);
+      if (changedFields.length > 0) {
+        throw new StoreError('changed', `Somebody else just changed this class (${changedFields.join(', ')}), so yours was not saved. Close this and open the class again to see the new version.`);
+      }
       if (existing.billingLockedAt) {
-        const changed = LOCKED_CLASS_FIELDS.filter((field) => !deepEqual(existing[field], value[field]));
+        const changed = LOCKED_CLASS_FIELDS.filter((field) => !sameValue(existing[field], value[field]));
         if (changed.length > 0) {
           throw new StoreError('precondition', 'Prices, invoicing and the schedule are locked because invoices have already been created for this class.');
         }

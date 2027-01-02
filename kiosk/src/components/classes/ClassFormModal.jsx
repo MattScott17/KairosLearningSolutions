@@ -4,6 +4,7 @@ import Modal from '../Modal';
 import Button from '../ui/Button';
 import Notice from '../ui/Notice';
 import useConfirm from '../../hooks/useConfirm';
+import useWarnOnClose from '../../hooks/useWarnOnClose';
 import useAdminLayout from '../admin/useAdminLayout';
 import { labelStyle, autoFitGrid, helpTextStyle, errorTextStyle } from '../../styles/common';
 import { createClass, updateClass, previewClassBilling } from '../../services/classesService';
@@ -125,7 +126,7 @@ const withCurrent = (options, value, label) => (
 const lockedStyle = { backgroundColor: colors.page, color: colors.textSoft };
 const sectionTitleStyle = { fontSize: textSize.input, fontWeight: 700, color: colors.text, margin: '0 0 12px' };
 
-const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile, onSaved }) => {
+const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile, onSaved, onStale }) => {
   const confirm = useConfirm();
   const { touch } = useAdminLayout();
   const [initialJson] = useState(() => JSON.stringify(draftFromClass(existingClass)));
@@ -142,6 +143,7 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
 
   const locked = Boolean(existingClass?.billingLocked);
   const dirty = JSON.stringify(draft) !== initialJson;
+  useWarnOnClose(() => dirty);
   const grid = isMobile ? { display: 'grid', gridTemplateColumns: '1fr', gap: '12px' } : autoFitGrid;
 
   const setField = (key, value) => {
@@ -242,12 +244,14 @@ const ClassFormInner = ({ onClose, user, config, tutors, existingClass, isMobile
     try {
       const input = buildInput(draft);
       const saved = existingClass
-        ? await updateClass(existingClass.id, input, user)
+        ? await updateClass(existingClass.id, input, user, existingClass)
         : await createClass(input, user);
       onSaved(saved);
       onClose();
     } catch (err) {
       const info = getCallableErrorInfo(err);
+      // So opening the class again shows the newer version.
+      if (info.code === 'aborted') onStale();
       const mapped = {};
       const unmapped = [];
       Object.entries(info.fields).forEach(([key, message]) => {

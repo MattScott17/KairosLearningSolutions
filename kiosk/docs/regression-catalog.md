@@ -311,6 +311,25 @@ Each job was tried the way a first-time user would, on an iPad, a laptop and a p
 | The student picker showed four names and hid the rest in a small scroll box | The whole list shows, in two columns |
 | "No rate set" gave no way to set one | Set rate, on that student's bill (`customer-billing`) |
 
+## Data loss (2027-01-02)
+
+Looked for work that disappears without anybody being told. Server side in `dataLoss` (`functions/test/integration`),
+screens in `e2e/data-loss`.
+
+| Bug | Now |
+|---|---|
+| Two people saving the same form: the second save put old values back (pay rates, family rates, leads, settings, website, classes) | Boxes nobody touched keep the newer value. The same box changed twice is refused and says so (`shared/merge-edits.mjs`) |
+| A deleted time entry could not be brought back | Deleted Entries on the Hours tab, Put Back (`restoreTimeEntry`) |
+| Notes typed while a shift ended elsewhere were thrown away, or turned up in the next shift | Saved with the shift they were typed for |
+| Changing or deleting an event could free a room hour that somebody else had booked since | Only its own hours are freed |
+| Signing a waiver again replaced the first signed paper and the old phone number | Earlier ones are kept (`studentWaivers.previous`, `previousContactPhone`) |
+| A new version going live left open screens blank | They reload, or show a Reload button (`ErrorScreen`) |
+| Closing the tab dropped typed notes, rates, settings and class forms | The browser asks first (`useWarnOnClose`) |
+
+Forms send `seen`, what they showed when opened. A screen from before this change doesn't, and saves as it always did.
+Not covered: deleted calendar events have no undo, and the database itself can only be brought back if Firestore backups
+are on (they were off on 2027-01-02).
+
 ## Known flaky or broken e2e tests
 
 - `classes-exploratory.spec.js` "fee levels: add, validate, save..." failed once in a full run on 2026-12-17 and passed on retry when run alone. Not investigated yet.

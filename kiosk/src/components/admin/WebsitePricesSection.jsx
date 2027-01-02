@@ -1,5 +1,5 @@
 import { textSize } from '../../styles/scale';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Button from '../ui/Button';
 import useUnsaved from './useUnsaved';
 import Notice from '../ui/Notice';
@@ -27,6 +27,7 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, unsavedRef,
   const [fieldErrors, setFieldErrors] = useState({});
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+  const seenRef = useRef(initialPrices); // as loaded or last saved
   const [justSaved, setJustSaved] = useState(false);
   useUnsaved('prices', prices, justSaved, unsavedRef);
 
@@ -47,7 +48,8 @@ const WebsitePricesSection = ({ user, initialPrices, initiallySaved, unsavedRef,
     setSaveError('');
     setFieldErrors({});
     try {
-      await updateWebsiteContent({ prices }, user);
+      await updateWebsiteContent({ prices }, user, { prices: seenRef.current });
+      seenRef.current = prices;
       setSaved(true);
       setJustSaved(true);
       onSuccess?.('Prices saved. The website shows them within a few minutes.');

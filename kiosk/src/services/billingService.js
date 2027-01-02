@@ -37,13 +37,14 @@ export const getAllCustomerRates = async () => {
 /**
  * Update customer billing rate
  */
-export const updateCustomerRate = async (studentId, studentName, rate, parentEmail = '', currentUser = null) => {
+export const updateCustomerRate = async (studentId, studentName, rate, parentEmail = '', currentUser = null, seen = null) => {
   try {
     const response = await updateCustomerRateCallable({
       studentId,
       studentName,
       rate,
       parentEmail,
+      seen,
       ...ownerAuthArgs(currentUser)
     });
     return response.data;

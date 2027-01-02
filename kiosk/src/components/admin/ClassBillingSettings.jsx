@@ -5,7 +5,7 @@ import Notice from '../ui/Notice';
 import useConfirm from '../../hooks/useConfirm';
 import { updateSettings } from '../../services/settingsService';
 import { getClassBillingConfig } from '../../services/classesService';
-import { errorText } from '../../services/callableErrors';
+import { errorText, getCallableErrorInfo } from '../../services/callableErrors';
 import { cardStyle, inputStyle, cardHeaderTitleStyle, helpTextStyle, labelStyle } from '../../styles/common';
 import useAdminLayout from './useAdminLayout';
 import { colors } from '@shared/colors.mjs';
@@ -156,12 +156,28 @@ const ClassBillingSettings = ({ user, onError, onSuccess, onDirtyChange, focusOn
         defaultRegistrationFeeTier: defaultTier,
         schoolYearStartMonth: Number(startMonth),
         invoiceLeadDays: Number(leadDays)
-      }, user);
+      }, user, {
+        registrationFeeTiers: tiersFromConfig(config),
+        defaultRegistrationFeeTier: config.defaultRegistrationFeeTier || '',
+        schoolYearStartMonth: Number(config.schoolYearStartMonth || 8),
+        invoiceLeadDays: Number(config.invoiceLeadDays ?? 0)
+      });
       onSuccess('Classes & invoicing settings saved.');
       await load();
     } catch (err) {
       console.error('Failed to save class billing settings:', err);
       const message = errorText(err);
+      if (getCallableErrorInfo(err).code === 'aborted') {
+        // Show the newer version in the boxes that weren't touched here.
+        const latest = await getClassBillingConfig(user).catch(() => null);
+        if (latest) {
+          if (JSON.stringify(tiers) === JSON.stringify(tiersFromConfig(config))) setTiers(tiersFromConfig(latest));
+          if (defaultTier === (config.defaultRegistrationFeeTier || '')) setDefaultTier(latest.defaultRegistrationFeeTier || '');
+          if (String(startMonth) === String(config.schoolYearStartMonth || 8)) setStartMonth(String(latest.schoolYearStartMonth || 8));
+          if (String(leadDays) === String(config.invoiceLeadDays ?? 0)) setLeadDays(String(latest.invoiceLeadDays ?? 0));
+          setConfig(latest);
+        }
+      }
       if (onlyMonthChanged) {
         setMonthError(message);
       } else {

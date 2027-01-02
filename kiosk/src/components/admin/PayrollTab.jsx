@@ -15,6 +15,7 @@ import useAdminLayout from './useAdminLayout';
 import EditEntryModal from './EditEntryModal';
 import AddEntryModal from './AddEntryModal';
 import PayPeriodHistory from './PayPeriodHistory';
+import DeletedEntries from './DeletedEntries';
 import EmployeeEntriesCard from './EmployeeEntriesCard';
 import { colors } from '@shared/colors.mjs';
 import { errorText } from '../../services/callableErrors';
@@ -165,6 +166,7 @@ const PayrollTab = ({ user, settings, payPeriod, employees, onNeedSettings, onEr
       <AutoLogoutAlerts entries={entries} timezone={businessZone(settings)} onFix={setEditingEntry} />
 
       <PayPeriodHistory settings={settings} onError={onError} onSuccess={onSuccess} />
+      <DeletedEntries user={user} entries={entries} timezone={businessZone(settings)} onRestored={loadEntries} onSuccess={onSuccess} />
 
       <div style={{ marginBottom: '20px' }}>
         <input

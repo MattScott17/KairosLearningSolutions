@@ -341,6 +341,7 @@ const ClassesPanel = ({
         tutors={tutors}
         existingClass={formState.cls}
         isMobile={isMobile}
+        onStale={onReload}
         onSaved={(saved) => {
           const wasEditing = Boolean(formState.cls);
           closeForm();

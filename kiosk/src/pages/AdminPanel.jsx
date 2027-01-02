@@ -22,6 +22,7 @@ import { payPeriodAt } from '@shared/pay-period.mjs';
 import { getSettings } from '../services/settingsService';
 import { getClassesAttentionCounts } from '../services/classesService';
 import useConfirm from '../hooks/useConfirm';
+import useWarnOnClose from '../hooks/useWarnOnClose';
 import { colors } from '@shared/colors.mjs';
 
 const ERROR_DISMISS_MS = 10000;
@@ -48,6 +49,7 @@ const AdminPanel = ({ user, onBack, onViewClientIntake }) => {
   // The parts of the Website tab (hours, calendar, prices, summer) with
   // edits that haven't been saved.
   const websiteUnsavedRef = useRef(new Set());
+  useWarnOnClose(() => settingsDirtyRef.current || tutorsDirtyRef.current || websiteUnsavedRef.current.size > 0);
   // Set when the settings read fails — the Settings tab must not render
   // (and so cannot save) the built-in defaults as if they were stored.
   const [settingsLoadFailed, setSettingsLoadFailed] = useState(false);
